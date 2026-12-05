@@ -4,13 +4,12 @@
 [48;2;32;31;38m  [38;2;96;95;107m─────────────────────────────────────────────────────────────────────────────────────────────────[39m [m
 [48;2;32;31;38m                                                                                                    [m
 [48;2;32;31;38m    [38;2;191;188;200m/repo [name]            [38;2;96;95;107mthe repository it works in[39m                                              [m
-[48;2;32;31;38m    [38;2;191;188;200m/from [branch | #n]     [38;2;96;95;107mthe branch it forks from, or the card it stacks on[39m                      [m
+[48;2;32;31;38m    [38;2;191;188;200m/from [branch]          [38;2;96;95;107mthe branch it forks from[39m                                                [m
 [48;2;32;31;38m    [38;2;191;188;200m/worktree               [38;2;96;95;107mwork on a branch and worktree of its own (the default)[39m                  [m
 [48;2;32;31;38m    [38;2;191;188;200m/main                   [38;2;96;95;107mwork in the main checkout: no branch, no worktree[39m                       [m
 [48;2;32;31;38m    [38;2;191;188;200m/agent                  [38;2;96;95;107man agent: a home of its own, in no repository[39m                           [m
 [48;2;32;31;38m    [38;2;191;188;200m/model                  [38;2;96;95;107mthe agent and model it runs on[39m                                          [m
 [48;2;32;31;38m    [38;2;191;188;200m/budget <dollars>       [38;2;96;95;107mwhat it may spend — 0 is uncapped[39m                                       [m
-[48;2;32;31;38m    [38;2;191;188;200m/profile [name]         [38;2;96;95;107mthe profile its workflow steps run on[39m                                   [m
 [48;2;32;31;38m                                                                                                    [m
 [48;2;32;31;38m                                                                                                    [m
 [48;2;32;31;38m                                                                                                    [m
@@ -23,7 +22,8 @@
 [48;2;32;31;38m                                                                                                    [m
 [48;2;32;31;38m                                                                                                    [m
 [48;2;32;31;38m                                                                                                    [m
-[48;2;32;31;38m    [38;2;96;95;107min[39m its own worktree [38;2;96;95;107m·[39m [38;2;96;95;107mfrom[39m checked-out [38;2;96;95;107m·[39m [38;2;96;95;107mbudget[39m $20 [38;2;96;95;107m·[39m [38;2;96;95;107mprofile[39m thrifty                           [m
+[48;2;32;31;38m                                                                                                    [m
+[48;2;32;31;38m    [38;2;96;95;107min[39m its own worktree [38;2;96;95;107m·[39m [38;2;96;95;107mfrom[39m checked-out [38;2;96;95;107m·[39m [38;2;96;95;107mbudget[39m $20                                             [m
 [48;2;32;31;38m                                                                                                    [m
 [48;2;32;31;38m  [38;2;191;188;200m┃ [39m/[38;2;107;80;255;7m [39;27m                                                                                              [m
 [48;2;32;31;38m                                                                                                    [m

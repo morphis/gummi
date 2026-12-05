@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/publish"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
@@ -161,6 +160,26 @@ type actionSpec struct {
 // folding leaves them in the list, on their key, one row away.
 var promotedActions = map[string]bool{}
 
+// closeHelp is the one sentence the close verb wears everywhere.
+const closeHelp = "end the session — its worktree is removed and its branch kept"
+
+// allowSessionsID is the agent's allowance to start sessions (DESIGN §29).
+const allowSessionsID = "allow-sessions"
+
+func allowSessionsLabel(on bool) string {
+	if on {
+		return "stop letting it start sessions"
+	}
+	return "let it start sessions"
+}
+
+func allowSessionsDetail(on bool) string {
+	if on {
+		return "take back the agent's standing allowance: session_start is refused until you give it again"
+	}
+	return "a standing allowance: the agent may start sessions in your repositories with session_start, each paid from its own budget"
+}
+
 // foreignSafeActions are the actions that survive on a card this board
 // may watch but not steer (featureRow.watchOnly): reading it, and
 // watching its live stream. Everything else would write to a card this
@@ -169,12 +188,6 @@ var promotedActions = map[string]bool{}
 // lands its own cards, would fight it from inside this very process — so
 // they are withheld while the drive lasts, not disabled forever.
 //
-// handOffHelp is the one sentence the hand-off verb wears everywhere —
-// the action inventory, the board's key table, the ? overlay. It names
-// what is kept before what is lost, because keeping the branch is the
-// whole reason anyone reaches for it.
-const handOffHelp = "close it without landing — nothing reaches the base"
-
 // foreignBlockedKeys is the same rule stated as accelerators, for the
 // board's key handler (shell.go's boardVerb). The two must stay in
 // lockstep: an action absent from the list but answered by its key is
@@ -182,7 +195,7 @@ const handOffHelp = "close it without landing — nothing reaches the base"
 // (new card, ingest, inbox, navigation) are not card verbs and are not
 // listed — they never touch the driven card.
 var foreignSafeActions = map[string]bool{
-	"run": true, "spec": true, "diff": true,
+	"run":   true,
 	"inbox": true, "duplicate": true, "ask": true,
 }
 
@@ -193,12 +206,7 @@ var foreignBlockedKeys = map[string]bool{
 	"g": true, // advance / decompose
 	"b": true, // bounce
 	"u": true, // envelope
-	"o": true, // repo picker
-	"r": true, // rebase
-	"h": true, // hand off
-	"m": true, // merge
-	"z": true, // squash
-	"c": true, // clean
+	"h": true, // close
 	"D": true, // delete
 }
 
@@ -220,38 +228,15 @@ var foreignBlockedKeys = map[string]bool{
 // diverge the way they used to when the handler answered a key the
 // table didn't advertise.
 func cardActionsFor(in nextInput, r featureRow) []cardAction {
-	research := in.kind == domain.KindResearch
 	// A retired workflow card (anything but a session) is read-only: it
 	// keeps the verbs that read it and put it away, and none that would
 	// run it — "not shown" and "not available" must not diverge.
 	freeform := in.kind == domain.KindFreeform
 	doneStage := in.stage == domain.StageDone
-	// carries a branch: a session from its mint, a retired card only if
-	// its worktree is still here. A research card never had one.
-	needsWT := !research && (freeform || r.HasWorktree)
-
-	// A landing is offered only where one would go through: the floor
-	// every landing door reads (merge.go's landingRefusal, carried in as
-	// in.landRefused) and the one order a stack imposes (the card below
-	// lands first). Each withheld entry still answers its key with the
-	// refusal's own sentence (boardVerb), and the decision says why
-	// nothing lands yet ("lands after …").
-	landable := in.landRefused == "" && in.stackBlocker == ""
-	// A closed card — done, or its branch already on its base — has no
+	// A closed card — done — has no
 	// work left for the verbs that steer work. Each one's key refuses the
 	// same way (closedRefusal).
 	closed := in.closed()
-
-	// A session has no noun of its own (artifactNoun(KindFreeform) is
-	// empty), but it may still have a document to open: its own spec,
-	// the same predicate the tab bar and alt+s answer from
-	// (cardHasSessionSpec), so the three cannot disagree about whether
-	// this card has one.
-	sessionSpec := cardHasSessionSpec(r)
-	specLabel := artifactNoun(in.kind)
-	if sessionSpec {
-		specLabel = "spec"
-	}
 
 	specs := []actionSpec{
 		// on a card something else drives, enter can only watch
@@ -263,18 +248,6 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 		{
 			"pause", "p", "stop this turn", "stop it mid-turn — whatever it has written stays in the worktree, uncommitted", false,
 			in.freeformBusy,
-		},
-		{
-			// the label is the interface, so it takes the card's own noun
-			// for its document — "spec" for a session that has one. The id
-			// stays "spec": that is what the Shell switches on, not what a
-			// reader sees.
-			"spec", "s", specLabel, "read the " + specLabel, false,
-			!freeform || sessionSpec,
-		},
-		{
-			"diff", "d", "diff", "read or comment on the diff (tab toggles commenting)", false,
-			needsWT,
 		},
 		{
 			// a session runs on the agent and model its person picked
@@ -315,30 +288,18 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 			r.HasWorktree,
 		},
 		{
-			"rebase", "r", "rebase", "rebase branch onto " + r.baseBranch() + " (conflicts go to an agent)", false,
-			needsWT && !r.F.MainCheckout && rebaseRefusal(r) == nil,
+			// Only the person can say when a session's work is finished,
+			// and saying so IS the ending (DESIGN §29): it goes to done,
+			// its worktree is removed and its branch kept. Never while a
+			// turn is writing the tree it would remove.
+			"close", "h", "close", closeHelp, false,
+			freeform && !closed && !in.freeformBusy,
 		},
 		{
-			// Only the person can say when a card's work is finished, and
-			// saying so IS the ending (DESIGN §19). Never while a turn, or
-			// a workflow run, is writing the branch it keeps
-			// (Engine.RunHoldsClose). A main-checkout session has no
-			// worktree row to require: the work it keeps is loose in the
-			// checkout, and that is what the confirm names.
-			"handoff", "h", "hand off", handOffHelp, false,
-			((needsWT && r.HasWorktree) || in.mainCheckout) &&
-				!r.Landed && !in.freeformBusy && r.OpenRun == nil && !closed,
-		},
-		{
-			// never on a card linked to a pull request, which lands there
-			// (prepareMerge refuses it with the two ways that do)
-			"merge", "m", "merge", mergeHelp(r.F.Kind, r.baseBranch(), r.F.Offers(domain.LandMerge)), false,
-			needsWT && r.HasWorktree && !r.Landed && !in.freeformBusy && (!doneStage || r.F.HandedOff()) &&
-				landable && r.F.PullRequest.Empty(),
-		},
-		{
-			"squash", "z", "squash", "collapse the branch to one commit in place (review & approve the drafted message)", false,
-			needsWT && r.HasWorktree && !r.Landed && !in.freeformBusy,
+			// a person's standing allowance (DESIGN §29): the agent's
+			// session_start then starts sessions with no confirm of its own
+			allowSessionsID, "", allowSessionsLabel(r.MayStartSessions), allowSessionsDetail(r.MayStartSessions), false,
+			r.F.Home && !closed && !r.watchOnly(),
 		},
 		{
 			// keyless like the other setting changes: it defines a
@@ -361,77 +322,6 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 			"objective", "", "objective…", "keep the session going until something is done — an auditor judges each turn, and gummi sends the next", false,
 			freeform && in.stage == domain.StageOpen && in.agentWired && !r.watchOnly(),
 		},
-		{
-			"clean", "c", "clean up", r.cleanHelp(), true,
-			needsWT && r.cleanable(),
-		},
-		// a session follows a pull request that already exists for its
-		// branch — one opened on GitHub, or by hand — once it is linked
-		{
-			"prlink", "", "link PR…", "link this session to a GitHub pull request that already exists, by its URL or number, to follow its review and checks", false,
-			freeform && !r.F.Home && !r.F.MainCheckout && !r.Landed && r.F.PullRequest.Empty() && !r.watchOnly(),
-		},
-		// unlinking destroys one row (PullRequestRef), not any diff
-		// annotations already pulled from it — so it is not danger:true;
-		// the confirm names what changes instead.
-		{
-			"prunlink", "", "unlink PR", "clear the linked PR — the card becomes locally landable again", false,
-			!r.F.PullRequest.Empty(),
-		},
-		// publishing (DESIGN §22): keyless, offered only where gh is
-		// signed in and the card is one publish.Refusal lets through on
-		// what the row already knows; the confirm reads the rest
-		{
-			"prcreate", "", "open pull request…", "push the branch and open its pull request on GitHub — you confirm where it goes first", false,
-			publishable(in, r) && r.F.PullRequest.Empty(),
-		},
-		{
-			// a session spanning repositories (DESIGN §27.7): one PR in
-			// each, the descriptions naming one another
-			publishSpanID, "", "open pull requests in every repository…", "push each repository's branch and open a pull request in each, every description naming the others — you confirm each first", false,
-			publishable(in, r) && r.F.PullRequest.Empty() && spansUnlanded(r),
-		},
-		{
-			// a person's standing allowance (DESIGN §22.14): the session's
-			// own pr_* tools then publish with no confirm of their own
-			agentPublishID, "", agentPublishLabel(in.agentPublish), agentPublishDetail(in.agentPublish), false,
-			agentPublishOffered(in, r),
-		},
-		{
-			// a person's switch for specs and workflow runs, this session
-			// only; it wins over the workspace setting
-			sessionWorkflowsID, "", sessionWorkflowsLabel(in.workflows), sessionWorkflowsDetail(in.workflows), false,
-			sessionWorkflowsOffered(in, r),
-		},
-		{
-			sessionWorkflowsResetID, "", "follow the workspace setting for workflows", "drop this session's own switch; the workspace setting decides again", false,
-			sessionWorkflowsOffered(in, r) && in.workflowsSet,
-		},
-		{
-			"push", "", "push to GitHub…", "push the branch's new commits to its remote", false,
-			publishable(in, r),
-		},
-		{
-			"prready", "", "mark PR ready…", "mark the linked draft PR ready for review", false,
-			publishable(in, r) && !r.F.PullRequest.Empty(),
-		},
-		{
-			"prdraft", "", "PR back to draft…", "turn the linked PR back into a draft", false,
-			publishable(in, r) && !r.F.PullRequest.Empty(),
-		},
-		// prpull rises out of the fold via nextActions' ranking (see
-		// nextsteps.go) in the states where pulling the review is the
-		// move, without spending a letter that has to be right forever.
-		{
-			"prpull", "", "pull PR review", "read the PR's review comments back onto the diff", false,
-			!r.F.PullRequest.Empty() && needsWT,
-		},
-		// read from GitHub by gummi, with the person's own gh: a session is
-		// never lent the credential to look for itself
-		{
-			"prchecks", "", "send failing checks", prChecksDetail(), false,
-			!r.F.PullRequest.Empty() && needsWT && freeform,
-		},
 		// no accelerator: y is "yes" in the confirm this very action raises,
 		// so binding it here made one letter mean two things one keystroke
 		// apart. The list and the command menu are how you reach it now.
@@ -446,15 +336,13 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 		{
 			"newbug", "", "start a follow-up session",
 			"a fresh session carrying this card's spec, branch and thread", false,
-			(doneStage || r.Landed) && in.kind != domain.KindGoal,
+			doneStage && in.kind != domain.KindGoal,
 		},
 		{
 			"delete", "D", "delete", "remove the worktree, branch, and record — irrecoverable", true,
 			true,
 		},
 	}
-
-	specs = append(specs, repoActions(in, r)...)
 
 	// seed ordering and why text from the ranked suggestions: first
 	// occurrence of a key wins, so the recommendation (steps[0]) always
@@ -545,14 +433,10 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 // menu withholds the same verbs on the same test (cardActionsFor's
 // closed), so a row that is not listed is a key that says why.
 func closedRefusal(r featureRow, what string) *noticeMsg {
-	if r.F.Stage != domain.StageDone && !r.Landed {
+	if r.F.Stage != domain.StageDone {
 		return nil
 	}
-	how := "is done"
-	if r.Landed {
-		how = "has landed on " + r.baseBranch()
-	}
-	return &noticeMsg{text: r.F.Name() + " " + how + " — " + what, isErr: true, id: r.F.ID}
+	return &noticeMsg{text: r.F.Name() + " is done — " + what, isErr: true, id: r.F.ID}
 }
 
 // envelopeRefusal is closedRefusal for the budget: a closed card spends
@@ -562,16 +446,6 @@ func envelopeRefusal(r featureRow) *noticeMsg {
 		return nil
 	}
 	return closedRefusal(r, "nothing is left for a budget to pay for")
-}
-
-// rebaseRefusal is closedRefusal for the rebase, which a handed-off card
-// still has a use for: its branch can be landed after all, and landing it
-// may want it on the base's tip first.
-func rebaseRefusal(r featureRow) *noticeMsg {
-	if r.F.HandedOff() && !r.Landed {
-		return nil
-	}
-	return closedRefusal(r, "there is nothing left to rebase")
 }
 
 // markerWidth is the width of the per-row cursor marker ("▸ " / "  ");
@@ -791,50 +665,4 @@ func (d *cardActionsDialog) View(s *theme.Styles, w, h int) string {
 		d.list.View(s, innerW, listRows, true) + "\n\n" +
 		s.Faint.Render(footer)
 	return s.DialogFrame.Width(frameW).Render(body)
-}
-
-// mergeHelp describes the merge action: a goal lands as one merge commit
-// over its cards' commits; every other card lands as one squash commit, or
-// as a merge commit keeping its own commits when choice is set (the person
-// picks which in the message dialog).
-func mergeHelp(kind domain.Kind, base string, choice bool) string {
-	if kind == domain.KindGoal {
-		return "merge the goal branch into " + base + " over its cards' commits (review & approve the drafted message)"
-	}
-	what := landWhy(choice, "squash-merge branch into "+base, "land branch into "+base)
-	if kind == domain.KindFreeform {
-		// prepareMerge refuses loose work on a session: its commits are
-		// the person's own, and the reader should know before pressing
-		return what + " — uncommitted work has to be committed first, with your own message (" + landMessageNote(choice) + ")"
-	}
-	return what + " (" + landMessageNote(choice) + ")"
-}
-
-// landMessageNote says who writes a landing's message. A squash's is the
-// drafted one the reader approves; a merge commit takes git's own, so where
-// the card may choose, the note names both.
-func landMessageNote(choice bool) string {
-	if choice {
-		return "a squash takes the drafted message, reviewed and approved; a merge commit takes git's own"
-	}
-	return "review & approve the drafted message"
-}
-
-// landWhy picks the wording of a landing. A card that may keep its commits
-// lands as one squash commit or a merge commit, which the message dialog's
-// toggle chooses, so its wording names both; any other card keeps squash.
-func landWhy(choice bool, squash, either string) string {
-	if !choice {
-		return squash
-	}
-	return either + " — one squash commit, or a merge commit keeping its commits (chosen with the message)"
-}
-
-// publishable is the row-level half of publish.Refusal: the board offers
-// the publish rows only where the card could be published at all.
-func publishable(in nextInput, r featureRow) bool {
-	if !in.publish || !r.HasWorktree || r.Landed || r.watchOnly() {
-		return false
-	}
-	return publish.Refusal(publish.Card{F: &r.F, Busy: in.freeformBusy}) == nil
 }

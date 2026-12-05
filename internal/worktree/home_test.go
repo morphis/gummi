@@ -14,7 +14,7 @@ import (
 func homePool(t *testing.T) (*Pool, *domain.Feature, string) {
 	t.Helper()
 	root := newRepo(t)
-	p, err := NewPool(ctx, root, root, nil, &memForkStore{}, false)
+	p, err := NewPool(ctx, root, root, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestAnAgentsHomeIsARepositoryOfItsOwn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := NewPool(ctx, root, root, nil, &memForkStore{}, false)
+	p, err := NewPool(ctx, root, root, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

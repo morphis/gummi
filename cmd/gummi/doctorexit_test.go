@@ -36,7 +36,7 @@ func doctorExit(t *testing.T, repo string, args ...string) int {
 // workspace was fine.
 func TestDoctorExitsNonZeroWhenNotReady(t *testing.T) {
 	clearDoctorEnv(t)
-	// no backend reachable and no profile it can drive: a failed check
+	// no backend reachable: a failed check
 	t.Setenv("GUMMI_AGENT", "headless")
 	t.Setenv("GUMMI_AGENT_CMD", "definitely-not-on-path --serve")
 	repo := gitRepo(t)
@@ -63,15 +63,6 @@ func TestDoctorExitsZeroWhenReady(t *testing.T) {
 	t.Setenv("GUMMI_ENVELOPE", "500")
 	stubBackendBins(t, "fakeagent")
 	repo := gitRepo(t)
-	writeProfiles(t, repo, `
-default: p
-profiles:
-  p:
-    architect: { backend: headless, model: m }
-    implementer: { backend: headless, model: m }
-    reviewer: { backend: headless, model: m }
-    scribe: { backend: headless, model: m }
-`)
 	if !buildDoctorReport(repo, doctorOpts{}).Ready {
 		t.Fatal("workspace was supposed to be ready")
 	}

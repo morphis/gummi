@@ -20,7 +20,7 @@
         "ref": "verify:FD-012:verify",
         "kind": "verify",
         "question": "verification stopped here — choose what happens next.",
-        "anchor": "diff",
+        "anchor": "thread",
         "against": {
           "token": "verify:FD-012:verify#1a2b3c4d@9f8e7d6",
           "label": "feat/dark-mode at 9f8e7d6"
@@ -30,8 +30,7 @@
             "id": "bounce",
             "label": "send it back",
             "words": true,
-            "relabel": "send it back with your words",
-            "carriesComments": true
+            "relabel": "send it back with your words"
           },
           {
             "id": "advance",
@@ -43,29 +42,14 @@
       "decisionsMore": 0,
       "actions": [
         {
-          "id": "profile",
-          "label": "profile",
-          "needs": "profile",
-          "default": "thrifty",
-          "choices": [
-            {
-              "value": "premium",
-              "label": "premium",
-              "detail": "copilot · gpt-5"
-            }
-          ]
+          "id": "model",
+          "label": "model",
+          "needs": "model",
+          "default": "copilot · gpt-5"
         },
         {
-          "id": "repo",
-          "label": "repository",
-          "key": "o",
-          "needs": "repo",
-          "choices": [
-            {
-              "value": "api",
-              "label": "api"
-            }
-          ]
+          "id": "allow-sessions",
+          "label": "allow it to start sessions"
         }
       ],
       "composer": {
@@ -77,7 +61,8 @@
   "action": {
     "number": 750,
     "confirm": "c1a2b3c4d5e6f7a8b9c0d1e2 c9f8e7d6c5b4a3f2e1d0c9b8",
-    "repo": "api",
+    "backend": "copilot",
+    "model": "gpt-5",
     "against": "verify:FD-012:verify#1a2b3c4d@9f8e7d6"
   },
   "refusals": [
@@ -116,7 +101,7 @@
   "create": {
     "kind": "freeform",
     "title": "Slow board",
-    "stackOn": "FD-002"
+    "base": "main"
   },
   "board": {
     "repo": "gummi",
@@ -142,12 +127,6 @@
         },
         "spend": 0,
         "envelope": 0,
-        "stack": {
-          "id": "ST-1",
-          "name": "rows",
-          "pos": 1,
-          "of": 2
-        },
         "waits": [
           "FD-012"
         ]

@@ -31,10 +31,6 @@ func (e *Engine) SkillPack() *skillpack.Pack {
 	return e.pack
 }
 
-// workflowSkills are gummi's own skills a session with workflows off is not
-// given.
-var workflowSkills = map[string]bool{"workflows": true, "workflow-recipes": true}
-
 // skillDirsFor returns the pack's skill directories that reach f's
 // session on ag. key names the conversation and continuing says it is one
 // going on (a resume, a reopen, a switch of backend): a conversation keeps
@@ -53,22 +49,7 @@ func (e *Engine) skillDirsFor(ctx context.Context, ag agent.Agent, f *domain.Fea
 		}
 		return skillpack.Prefixed(dir)
 	}
-	// gummi's own skills come first, and whatever the pack holds: a pack
-	// that cannot be read still leaves them.
-	// a run's step cards are not sessions: they keep both skills whatever
-	// the setting
-	wfOn := f.IsChild() || e.WorkflowsOn(ctx, f.ID)
 	var dirs []string
-	if dir, err := skillpack.Builtin(e.SkillPack().BuiltinDir); err == nil {
-		if dir, err = prefixed(dir); err == nil {
-			for _, d := range skillpack.DirsFor(dir, f.Repo) {
-				if !wfOn && workflowSkills[strings.TrimPrefix(filepath.Base(d), skillpack.Prefix)] {
-					continue
-				}
-				dirs = append(dirs, d)
-			}
-		}
-	}
 	dir, _, err := e.SkillPack().SessionDir(ctx, key, string(f.ID), continuing)
 	if err != nil || dir == "" {
 		return dirs // `gummi curator status` and doctor show a pack that cannot be read
@@ -80,14 +61,7 @@ func (e *Engine) skillDirsFor(ctx context.Context, ag agent.Agent, f *domain.Fea
 	if dir, err = prefixed(dir); err != nil {
 		return dirs
 	}
-	for _, d := range skillpack.DirsFor(dir, f.Repo) {
-		// A pack skill a person named like one of gummi's own by hand
-		// never stands in for it.
-		if !skillpack.IsBuiltin(strings.TrimPrefix(filepath.Base(d), skillpack.Prefix)) {
-			dirs = append(dirs, d)
-		}
-	}
-	return dirs
+	return append(dirs, skillpack.DirsFor(dir, f.Repo)...)
 }
 
 // missingOnBase is the grounding lint's read (§23.3): which of paths the
@@ -190,11 +164,10 @@ func skillCalled(tool, detail string) (name string, view bool) {
 // noteSkillUse counts one tool call of card's session toward the skill it
 // used, if any. It is called for every session's tool calls, stage and
 // freeform alike; a name the pack does not hold is counted harmlessly and
-// never read. gummi's own skills are not the pack's: no count, and no
-// question about fixing one a session cannot change.
+// never read.
 func (e *Engine) noteSkillUse(card domain.FeatureID, tool, detail string, at time.Time) {
 	name, view := skillCalled(tool, detail)
-	if name == "" || skillpack.IsBuiltin(name) {
+	if name == "" {
 		return
 	}
 	e.countSkillUseAt(string(card), name, view, at)
@@ -356,19 +329,3 @@ func (e *Engine) SkillDoc(ctx context.Context, card, name string) (SkillDoc, err
 // endLine ends md in one newline: the pack's read trims it and a staged
 // file keeps it, and a review's diff must not show the difference.
 func endLine(md string) string { return strings.TrimRight(md, "\n") + "\n" }
-
-// sessionWorkflowHintFor is the workflow hint for a session on ag, naming
-// gummi's own skills on the workflows where ag takes skills (§23.2).
-func sessionWorkflowHintFor(ag agent.Agent) string {
-	if ag == nil || !ag.Capabilities().SkillDirs {
-		return sessionWorkflowHint
-	}
-	name := func(n string) string {
-		if ag.Capabilities().SkillNamespace {
-			return packNamespace + ":" + n
-		}
-		return skillpack.Prefix + n
-	}
-	return sessionWorkflowHint + " Read the " + name("workflows") + " skill before you propose a run or write done-when checks, and " +
-		name("workflow-recipes") + " before you write a recipe."
-}

@@ -1,14 +1,11 @@
 package engine
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/morphis/gummi/internal/agent"
 )
 
 const testCard = "ENVIRONMENT CARD: this repo is built inside a container; the real hardware is a remote ARM dev VM at 10.0.0.7."
@@ -55,36 +52,6 @@ func TestEnvironmentCardIsFirstHint(t *testing.T) {
 	if hints[0] != testCard {
 		t.Errorf("SystemHints[0] = %q, want %q", hints[0], testCard)
 	}
-}
-
-func TestEnvironmentCardNotInOneShot(t *testing.T) {
-	t.Run("CommitMessage", func(t *testing.T) {
-		ws, store, wt := newRepo(t)
-		writeEnvironmentCard(t, ws.Root, testCard)
-		rec := recordingAgent()
-		// Produce a parseable fenced block so the draft path completes cleanly.
-		rec.Responder = func(_ agent.SessionOpts, _ string) []agent.Event {
-			return []agent.Event{
-				{Kind: agent.EventMessage, Text: "```gummi-commit\nfeat(ui): x\n\n- reason\n```"},
-				{Kind: agent.EventIdle},
-			}
-		}
-		e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-		t.Cleanup(func() { e.Close() })
-
-		f := freeformCard(1, "x")
-		withWorktree(t, wt, f)
-		if _, err := e.DraftCommitMessage(context.Background(), f); err != nil {
-			// Only NewSession failures matter here; guard/parse errors happen
-			// after the session opts are already captured.
-			t.Fatalf("DraftCommitMessage failed before capturing session opts: %v", err)
-		}
-		for _, h := range rec.opts().SystemHints {
-			if strings.Contains(h, testCard) {
-				t.Errorf("DraftCommitMessage session received the environment card: %q", h)
-			}
-		}
-	})
 }
 
 func TestEnvironmentCardOversizeTruncates(t *testing.T) {

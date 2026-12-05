@@ -83,8 +83,6 @@ type Row struct {
 	// live session, or whose backend never reports tokens, has none to
 	// show.
 	Context *AgentContext `json:"context,omitempty"`
-	// Profile names the card's profile, when it has one.
-	Profile string `json:"profile,omitempty"`
 	// Repo names the card's managed repository; empty is the default.
 	Repo string `json:"repo,omitempty"`
 	// Home is set on an agent: where its home is, relative to the
@@ -96,24 +94,21 @@ type Row struct {
 	Elsewhere bool `json:"elsewhere,omitempty"`
 	// Severity is a bug's severity.
 	Severity string `json:"severity,omitempty"`
-	// Stack places the card in a stack.
-	Stack *RowStack `json:"stack,omitempty"`
 	// Objective is a freeform card's objective state (active, paused, met,
 	// stuck, exhausted, capped, failed), empty when it has none: the row's
 	// mark, coloured by it.
 	Objective string `json:"objective,omitempty"`
 	// Waits names the cards this one's dependencies are waiting on.
 	Waits []string `json:"waits,omitempty"`
-	// Landed marks a card whose branch was squash-merged; PR is the linked
-	// pull request's compact badge ("#123 open").
-	Landed bool   `json:"landed,omitempty"`
-	PR     string `json:"pr,omitempty"`
-	// DispatchedBy is the agent (its id) whose run minted this session;
+	// DispatchedBy is the agent (its id) that started this session;
 	// DispatchedByTitle its title. Dispatched is, on an agent, how many of
-	// the sessions it dispatched are still open (DESIGN §26.9).
+	// the sessions it started are still open (DESIGN §29).
 	DispatchedBy      string `json:"dispatchedBy,omitempty"`
 	DispatchedByTitle string `json:"dispatchedByTitle,omitempty"`
 	Dispatched        int    `json:"dispatched,omitempty"`
+	// MayStartSessions is, on an agent, the person's standing allowance
+	// for it to start sessions of its own (DESIGN §29).
+	MayStartSessions bool `json:"mayStartSessions,omitempty"`
 }
 
 // NeedsKind is why a card is waiting on a person.
@@ -149,15 +144,6 @@ type RowRunning struct {
 	Pausing bool `json:"pausing,omitempty"`
 }
 
-// RowStack places a card in a stack: position Pos (0 at the bottom) of Of.
-type RowStack struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Pos   int    `json:"pos"`
-	Of    int    `json:"of"`
-	Stale bool   `json:"stale,omitempty"`
-}
-
 // Settings is GET /api/settings and PUT /api/settings' answer: the
 // workspace's own knobs. Name is what this instance is called, empty when
 // it is unnamed; Repo is the workspace folder's name, which the page
@@ -167,9 +153,6 @@ type Settings struct {
 	Repo string `json:"repo"`
 	// MaxName is the longest name the workspace accepts, in characters.
 	MaxName int `json:"maxName"`
-	// Credentials is what the workspace holds for GitHub, described and
-	// never disclosed.
-	Credentials Credentials `json:"credentials"`
 	// Identity is who git writes this workspace's commits as.
 	Identity Identity `json:"identity"`
 	// CoAuthors are the people named in a Co-authored-by trailer on every
@@ -178,15 +161,16 @@ type Settings struct {
 	CoAuthors []string `json:"coAuthors"`
 	// MaxCoAuthors is how many the workspace accepts.
 	MaxCoAuthors int `json:"maxCoAuthors"`
-	// Workflows is whether sessions are offered workflows and specs when
-	// they have no switch of their own; off by default.
-	Workflows bool `json:"workflows"`
+	// Agent is the agent and model a new session runs on when nothing is
+	// picked: the workspace's default (config.yaml's agent block).
+	Agent SessionModel `json:"agent"`
 }
 
-// WorkflowsRequest is PUT /api/settings/workflows' body: the workspace's
-// setting.
-type WorkflowsRequest struct {
-	On bool `json:"on"`
+// AgentRequest is PUT /api/settings/agent's body: the workspace's default
+// agent and model.
+type AgentRequest struct {
+	Backend string `json:"backend"`
+	Model   string `json:"model"`
 }
 
 // CoAuthorsRequest is PUT /api/settings/coauthors' body: the whole list,
@@ -211,38 +195,8 @@ type IdentityRequest struct {
 	Email string `json:"email"`
 }
 
-// Credentials describes the GitHub token and SSH key stored for this
-// workspace. Neither secret is ever in an answer: a token is named by its
-// last characters, a key by its type, fingerprint and public half.
-type Credentials struct {
-	TokenSet  bool   `json:"tokenSet"`
-	TokenHint string `json:"tokenHint,omitempty"`
-	KeySet    bool   `json:"keySet"`
-	KeyType   string `json:"keyType,omitempty"`
-	// KeyFingerprint is the key's SHA256 fingerprint, as GitHub lists it.
-	KeyFingerprint string `json:"keyFingerprint,omitempty"`
-	// KeyPublic is the key's authorized_keys line, for adding to GitHub.
-	KeyPublic string `json:"keyPublic,omitempty"`
-	// Signing reports that commits made in this workspace are signed with
-	// the stored key.
-	Signing bool `json:"signing"`
-}
-
 // SettingsRequest is PUT /api/settings' body. An empty Name clears the
 // name.
 type SettingsRequest struct {
 	Name string `json:"name"`
-}
-
-// CredentialsRequest is PUT /api/settings/credentials' body. A field left
-// out is left as it is; an empty one forgets what was stored.
-type CredentialsRequest struct {
-	GitHubToken *string `json:"githubToken,omitempty"`
-	SSHKey      *string `json:"sshKey,omitempty"`
-	// GenerateSSHKey makes a fresh key on the host in place of any held;
-	// it may not be sent together with SSHKey.
-	GenerateSSHKey bool `json:"generateSshKey,omitempty"`
-	// SignCommits switches signing commits with the stored key on or off;
-	// on is refused with no key held.
-	SignCommits *bool `json:"signCommits,omitempty"`
 }

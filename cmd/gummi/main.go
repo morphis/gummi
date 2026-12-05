@@ -21,7 +21,6 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/agentcli"
 	"github.com/morphis/gummi/internal/config"
-	"github.com/morphis/gummi/internal/credentials"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/gummidir"
 	"github.com/morphis/gummi/internal/hooks"
@@ -46,14 +45,6 @@ func version() string {
 }
 
 func main() {
-	// git signing a commit with the stored SSH key calls gummi as its
-	// signing program (credentials.UseSigner), in ssh-keygen's grammar
-	if credentials.IsSignerCall(os.Args[1:]) {
-		os.Exit(credentials.RunSigner(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
-	}
-	if exe, err := os.Executable(); err == nil {
-		credentials.UseSigner(credentials.StablePath(exe))
-	}
 	err := run(os.Args[1:])
 	if err == nil {
 		err = restartIfRequested()
@@ -116,7 +107,6 @@ func wireHooks(st *state.Store, pool *worktree.Pool, ws state.Workspace) *hooks.
 	}
 	d := hooks.New(cfg.Hooks, ws.Root, st)
 	st.SetObserver(d.Observe)
-	pool.SetMergeHook(d.Merged)
 	return d
 }
 
@@ -188,14 +178,14 @@ func quitOnHangup(p *tea.Program) func() {
 // With no engine, why says what stopped it, for the board to repeat when
 // a card is asked to run: the line on stderr is gone by then, and on a
 // web host was never in front of the person asking.
-func buildEngine(store *state.Store, pool *worktree.Pool, ws state.Workspace, locks *state.CardLocks) (_ *engine.Engine, _ []string, cleanup func(), why string) {
-	eng, agents, names, why, err := engineFromEnv(store, pool, ws)
+func buildEngine(store *state.Store, pool *worktree.Pool, ws state.Workspace, locks *state.CardLocks) (_ *engine.Engine, cleanup func(), why string) {
+	eng, agents, why, err := engineFromEnv(store, pool, ws)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
 		why = err.Error()
 	}
 	if eng == nil {
-		return nil, nil, nil, why
+		return nil, nil, why
 	}
 	// The board drives cards for as long as it is open, so it takes each
 	// card's lock before the first session, so a second board (or
@@ -206,7 +196,7 @@ func buildEngine(store *state.Store, pool *worktree.Pool, ws state.Workspace, lo
 	if err := eng.Restore(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "gummi: restoring sessions:", err)
 	}
-	return eng, names, func() {
+	return eng, func() {
 		_ = eng.Close()
 		closeAgents(agents)
 	}, ""
@@ -221,13 +211,7 @@ func buildEngine(store *state.Store, pool *worktree.Pool, ws state.Workspace, lo
 // The error is non-nil only when permissions: guarded is paired with a
 // backend that can't honor it (agent.GuardedSupport); every other
 // nil-engine path keeps returning a nil error.
-func engineFromEnv(store *state.Store, pool *worktree.Pool, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, _ []string, why string, _ error) {
-	// per-role model routing from .gummi/profiles.yaml (falls back to
-	// the single env model when absent or a role isn't covered)
-	profiles, err := config.LoadProfiles(ws.ProfilesFile())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "gummi:", err)
-	}
+func engineFromEnv(store *state.Store, pool *worktree.Pool, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, why string, _ error) {
 	// Honor the repo's permission mode from config.yaml. Without this the
 	// parsed value was inert and "permissions: guarded" silently ran allow-all.
 	// Loaded before buildAgents so a guarded/backend mismatch is caught
@@ -237,7 +221,7 @@ func engineFromEnv(store *state.Store, pool *worktree.Pool, ws state.Workspace) 
 	var instructions []string
 	var curator *config.Curator
 	triage := true
-	workflows := false
+	var def *config.AgentDefault
 	userPath, err := config.UserConfigPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
@@ -246,35 +230,29 @@ func engineFromEnv(store *state.Store, pool *worktree.Pool, ws state.Workspace) 
 	if cfg, _, err := config.LoadLayered(userPath, ws.ConfigFile()); err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
 	} else {
+		def = cfg.Agent
 		if cfg.Guarded() {
 			perm = agent.PermissionGuarded
-			if issues := guardedIncompatibilities(defaultBackendName(), profiles); len(issues) > 0 {
-				return nil, nil, nil, "", fmt.Errorf("permissions: guarded is incompatible with the resolved backend for %s",
-					formatGuardedIncompatibilities(issues))
-			}
 		}
 		sandboxMode = cfg.Sandbox
 		instructions = cfg.Instructions
 		curator = cfg.Curator
 		triage = cfg.TriageOn()
-		workflows = cfg.WorkflowsOn()
 	}
-	// Adapter selection: GUMMI_AGENT picks the default backend, and any
-	// distinct `backend:` referenced across the loaded profiles is
-	// started too. The map is keyed by adapter name, and the default is
-	// duplicated under the "" key so the engine's fallback lookup works.
-	agents, err := buildAgents(profiles)
+	backend, model := defaultAgent(def)
+	if perm == agent.PermissionGuarded {
+		if support, known := agent.GuardedSupport(backend); known && !support {
+			return nil, nil, "", fmt.Errorf("permissions: guarded is incompatible with the default backend %q", backend)
+		}
+	}
+	// The default backend starts now; any other a session picks starts
+	// when it is first asked for (startSessionAdapter).
+	ag, err := startAdapter(backend)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
-		return nil, nil, nil, err.Error(), nil
+		return nil, nil, err.Error(), nil
 	}
-	if len(agents) == 0 {
-		return nil, nil, nil, "none of the backends the profiles name could start", nil
-	}
-	// No default model: a role no profile covers runs on its backend's own
-	// default. A named fallback belongs to one vendor, and the default
-	// backend may be another's — claude told to drive gpt-5.
-	model := os.Getenv("GUMMI_MODEL")
+	agents := map[string]agent.Agent{backend: ag, "": ag}
 	var stageBudget float64
 	if v := os.Getenv("GUMMI_STAGE_BUDGET"); v != "" {
 		if b, err := strconv.ParseFloat(v, 64); err == nil && b > 0 {
@@ -291,46 +269,15 @@ func engineFromEnv(store *state.Store, pool *worktree.Pool, ws state.Workspace) 
 	}
 	eng := engine.New(engine.Config{
 		Agents: agents, Store: store, Pool: pool, Workspace: ws,
-		Model: model, Persist: true,
-		Profiles: profiles, StageBudget: stageBudget, TurnReserve: turnReserve,
+		Backend: backend, Model: model, Persist: true,
+		StageBudget: stageBudget, TurnReserve: turnReserve,
 		Permission: perm, Sandbox: sandboxMode, Instructions: instructions,
-		Curator: curator, Triage: triage, Workflows: workflows,
-		// A session may run on any installed agent, not only the ones the
-		// profiles name (DESIGN §19.8); this is how the board starts one it
-		// did not launch.
+		Curator: curator, Triage: triage,
+		// A session may run on any installed agent, not only the default
+		// (DESIGN §19.8); this is how the board starts one it did not launch.
 		StartAgent: startSessionAdapter,
 	})
-	// Teach every worktree manager how to resolve a card's base. Until
-	// this is installed a card forks from whatever the checkout has out,
-	// which is what gummi did before bases were selectable — so the
-	// lookup going in late is a widening, never a change of behavior for
-	// a card that names no base.
-	//
-	// It is installed here rather than at pool construction because only
-	// the engine can answer the question: a stacked card's base is the
-	// branch of the card below it, which takes the store.
-	pool.SetBaseLookup(eng.StackBaseFor)
-	// Names() already orders the declared default first (the rest sorted) so
-	// index 0 is the intended default for the forms and the CLI --profile
-	// fallback. Re-sorting alphabetically here would silently pick the wrong
-	// default (e.g. "premium" ahead of the configured "thrifty").
-	names := profiles.Names()
-	return eng, agents, names, "", nil
-}
-
-// profileNames returns the profile names declared in .gummi/profiles.yaml
-// in display order (the declared default first, the rest sorted), or nil
-// when none could be loaded. It is deliberately independent of the agent
-// engine: the yaml list is available whether or not any CLI agent can
-// start, so the board's dialogs show the real profiles even when the
-// backend is down.
-func profileNames(ws state.Workspace) []string {
-	profiles, err := config.LoadProfiles(ws.ProfilesFile())
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "gummi:", err)
-		return nil
-	}
-	return profiles.Names()
+	return eng, agents, "", nil
 }
 
 // defaultBackendName returns the backend name selected by GUMMI_AGENT
@@ -414,64 +361,18 @@ func startSessionAdapter(name string) (agent.Agent, error) {
 	return startAdapter(name)
 }
 
-// requiredBackends returns the set of backend names the loaded profiles
-// actually need, expanding a role's omitted `backend:` field to the
-// engine default. With no profiles at all every role falls through to the
-// default, so it is always required. It is the single place that decides
-// whether the default backend must start: it is needed only when some
-// role lacks an explicit backend or a profile references it directly —
-// never when every role in every profile names a different backend.
-func requiredBackends(def string, profiles config.Profiles) map[string]struct{} {
-	needed := map[string]struct{}{}
-	if len(profiles.Profiles) == 0 {
-		needed[def] = struct{}{}
+// defaultAgent is the backend and model a session starts on when nobody
+// picked one. GUMMI_AGENT (or GUMMI_AGENT_CMD) named in the environment
+// wins, with GUMMI_MODEL as its model; otherwise config.yaml's agent block;
+// otherwise the backend found on this host, on its own default model.
+func defaultAgent(def *config.AgentDefault) (backend, model string) {
+	if strings.TrimSpace(os.Getenv("GUMMI_AGENT")) != "" || strings.TrimSpace(os.Getenv("GUMMI_AGENT_CMD")) != "" {
+		return defaultBackendName(), os.Getenv("GUMMI_MODEL")
 	}
-	for _, prof := range profiles.Profiles {
-		for _, rc := range prof {
-			name := rc.Backend
-			if name == "" {
-				name = def
-			}
-			needed[name] = struct{}{}
-		}
+	if def != nil && strings.TrimSpace(def.Backend) != "" {
+		return strings.TrimSpace(def.Backend), strings.TrimSpace(def.Model)
 	}
-	return needed
-}
-
-// buildAgents starts exactly the backends the loaded profiles reference,
-// returning them keyed by adapter name: the default first when it is
-// required (aliased under the empty-string key so engine.agentFor("")
-// resolves), then every distinct profile backend. A default that no role
-// needs is not started at all, so gummi works with all-non-default
-// backends (e.g. opencode/headless) even when the default CLI — copilot,
-// when GUMMI_AGENT is unset — is not installed. If a profile-referenced
-// backend fails to start, its error is reported and it is skipped; only
-// sessions routed at that missing backend fail at newAgentSession.
-func buildAgents(profiles config.Profiles) (map[string]agent.Agent, error) {
-	def := defaultBackendName()
-	agents := map[string]agent.Agent{}
-
-	needed := requiredBackends(def, profiles)
-	if _, ok := needed[def]; ok {
-		ag, err := startAdapter(def)
-		if err != nil {
-			return nil, err
-		}
-		agents[def] = ag
-		agents[""] = ag // default alias, matches engine.agentFor's fallback
-		delete(needed, def)
-	}
-
-	// start the remaining required backends
-	for name := range needed {
-		a, err := startAdapter(name)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "gummi: skipping backend %q: %v\n", name, err)
-			continue
-		}
-		agents[name] = a
-	}
-	return agents, nil
+	return defaultBackendName(), os.Getenv("GUMMI_MODEL")
 }
 
 // newPool builds the per-repository manager pool from the workspace root,
@@ -484,16 +385,11 @@ func buildAgents(profiles config.Profiles) (map[string]agent.Agent, error) {
 // A workspace with no default repository has its named set rescanned
 // (worktree.Pool.SetDiscover): a `discover:` checkout cloned, or a `repos:`
 // entry added, after launch is reachable without a restart.
-//
-// Every pool resolves a card's base from the store (engine.BaseLookup), the
-// ones no engine is built over included, so a card cut from another branch
-// is read against that branch everywhere.
-func newPool(ctx context.Context, ws, defaultRoot string, named []worktree.NamedRepo, store *state.Store, exclude bool) (*worktree.Pool, error) {
-	pool, err := worktree.NewPool(ctx, ws, defaultRoot, named, store, exclude)
+func newPool(ctx context.Context, ws, defaultRoot string, named []worktree.NamedRepo, exclude bool) (*worktree.Pool, error) {
+	pool, err := worktree.NewPool(ctx, ws, defaultRoot, named, exclude)
 	if err != nil {
 		return pool, err
 	}
-	pool.SetBaseLookup(engine.BaseLookup(store, pool))
 	if defaultRoot != "" {
 		return pool, nil
 	}
@@ -541,31 +437,21 @@ func ensureWorkspace(ws, repo string) (state.Workspace, error) {
 }
 
 // seedWorkspace is ensureWorkspace that also says whether this call wrote
-// profiles.yaml — the start the first-run wizard shows on.
-func seedWorkspace(ws, repo string) (_ state.Workspace, freshProfiles bool, _ error) {
+// config.yaml — the start the first-run wizard shows on.
+func seedWorkspace(ws, repo string) (_ state.Workspace, fresh bool, _ error) {
 	w, err := state.Init(ws, repo)
 	if err != nil {
 		return state.Workspace{}, false, err
 	}
-	for _, f := range []struct{ path, body string }{
-		{w.ConfigFile(), config.Template},
-		{w.ProfilesFile(), config.ProfilesTemplateFor(defaultBackendName())},
-	} {
-		if _, err := os.Stat(f.path); os.IsNotExist(err) {
-			if err := os.WriteFile(f.path, []byte(f.body), 0o600); err != nil {
-				return state.Workspace{}, false, fmt.Errorf("writing %s: %w", filepath.Base(f.path), err)
-			}
-			if f.path == w.ProfilesFile() {
-				freshProfiles = true
-			}
+	if _, err := os.Stat(w.ConfigFile()); os.IsNotExist(err) {
+		if err := os.WriteFile(w.ConfigFile(), []byte(config.Template), 0o600); err != nil {
+			return state.Workspace{}, false, fmt.Errorf("writing %s: %w", filepath.Base(w.ConfigFile()), err)
 		}
+		fresh = true
 	}
-	// what a person stored in the web page's settings is read by every
-	// command's own gh calls and by publishing (DESIGN §22.2)
-	credentials.Use(credentials.Store{Dir: w.CredentialsDir()})
 	worktree.UseCoAuthorHooks(w.HooksDir(), w.Root)
 	useCoAuthors(w)
-	return w, freshProfiles, nil
+	return w, fresh, nil
 }
 
 // useCoAuthors names the workspace's configured co-authors for every

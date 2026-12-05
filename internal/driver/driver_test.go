@@ -2,13 +2,8 @@ package driver
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // A run mints a session, sends the prompt as its first turn, and is done
@@ -26,9 +21,6 @@ func TestRunIsDoneWhenTheSessionIsIdle(t *testing.T) {
 	}
 	if created := h.last("created"); created == nil || created["ref"] != "eval-7" || created["branch"] == "" {
 		t.Fatalf("created event %v", created)
-	}
-	if always, _ := h.store.WorkflowAlwaysAllow(context.Background(), f.ID); !always {
-		t.Fatal("the session's workflow runs are not always allowed")
 	}
 	if r := h.last("reply"); r == nil || r["text"] != "done: tidy the README" {
 		t.Fatalf("reply event %v; stream %v", r, h.eventKinds())
@@ -64,64 +56,6 @@ func TestASessionsQuestionIsAnsweredAndTheRunCarriesOn(t *testing.T) {
 	}
 	if h.last("question") != nil {
 		t.Fatalf("a question reached the stream unanswered: %s", h.buf.String())
-	}
-}
-
-// A session that spends its workflow run always allowed: the run goes on
-// to its report, the session answers the report, and the drive is done.
-func TestAnAlwaysAllowedRunRunsToItsReport(t *testing.T) {
-	h := newHarness(t, newSessionFake("workflow"))
-	out, f := h.run(Options{Envelope: 2000}, "make the file")
-	if out.Status != StatusDone {
-		t.Fatalf("outcome %+v, want done; stream %v", out, h.eventKinds())
-	}
-	if states := strings.Join(h.runStates(), " "); !strings.Contains(states, "running") || !strings.HasSuffix(states, "done") {
-		t.Fatalf("workflow states %q", states)
-	}
-	ev := h.last("workflow")
-	if ev["run"] != float64(1) || ev["recipe"] != "make-file" || ev["spent"] == nil || ev["report"] == "" {
-		t.Fatalf("the ended run's event %v", ev)
-	}
-	if r := h.last("reply"); r == nil || !strings.HasPrefix(r["text"].(string), "ok: Workflow run 1 has reported") {
-		t.Fatalf("the last reply is not the session's answer to the report: %v\n%s", r, h.buf.String())
-	}
-	run, _ := h.store.Run(context.Background(), f.ID, 1)
-	if run == nil || run.State != domain.RunDone || !domain.ResultsMet(run.Results) {
-		t.Fatalf("run %+v", run)
-	}
-	if _, err := os.Stat(filepath.Join(h.root, ".gummi", "worktrees", string(f.ID), "out.txt")); err != nil {
-		t.Fatalf("the run's change is not in the session's tree: %v", err)
-	}
-	// the done line's spend is the session's pool: its turns and its steps'
-	ctx := context.Background()
-	steps, _ := h.store.RunSteps(ctx, f.ID, 1)
-	want := f.Spend.Credits
-	for _, s := range steps {
-		if card, err := h.store.GetFeature(ctx, s.Card); s.Card != "" && err == nil {
-			want += card.Spend.Credits
-		}
-	}
-	if done := h.last("done"); done == nil || done["spent_credits"] != want || want <= f.Spend.Credits {
-		t.Fatalf("done event %v, want spent_credits %v", done, want)
-	}
-}
-
-// A step's own question is answered too, on the step's card, and the run
-// goes on to its report.
-func TestAStepsQuestionIsAnswered(t *testing.T) {
-	sf := newSessionFake("workflow")
-	sf.stepAsks = true
-	h := newHarness(t, sf)
-	out, f := h.run(Options{Envelope: 2000}, "make the file")
-	if out.Status != StatusDone {
-		t.Fatalf("outcome %+v, want done; stream %s", out, h.buf.String())
-	}
-	a := h.last("answered")
-	if a == nil || a["kind"] != "workflow_ask" || a["step"] != "make" || a["run"] != float64(1) || a["answer"] != "plain" {
-		t.Fatalf("answered event %v", a)
-	}
-	if run, _ := h.store.Run(context.Background(), f.ID, 1); run == nil || run.State != domain.RunDone {
-		t.Fatalf("run %+v", run)
 	}
 }
 

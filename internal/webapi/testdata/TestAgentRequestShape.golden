@@ -1,0 +1,4 @@
+{
+  "backend": "claude",
+  "model": "sonnet"
+}

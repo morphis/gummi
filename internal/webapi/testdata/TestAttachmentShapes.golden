@@ -19,13 +19,6 @@
       "ab12ef34"
     ]
   },
-  "SpecNote": {
-    "line": 3,
-    "text": "see the mock",
-    "attachments": [
-      "ab12ef34"
-    ]
-  },
   "Composer": {
     "says": "steers the implementer mid-turn",
     "route": "steer",

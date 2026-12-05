@@ -6,12 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/webapi"
 )
 
 // TestAProjectCommandOnAFreeformCardIsATurn: "/review" names one of the
@@ -69,58 +65,6 @@ func TestAProjectCommandOnAFreeformCardIsATurn(t *testing.T) {
 	}
 	if got := m.webComposer(r, "/review the parser").Completions; len(got) != 0 {
 		t.Errorf("a line already past its command word still offers completions: %+v", got)
-	}
-}
-
-// TestTheCardOffersItsOwnSlashWords: gummi's own vocabulary completes
-// beside a project's command files — the words the TUI's "/" menu offers
-// on a card page, each named for the action it runs or the menu row it
-// lands on, and only while the word is still being typed.
-func TestTheCardOffersItsOwnSlashWords(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0-test")
-	m.now = func() time.Time { return fixedTime }
-	r := row(42, "dark mode", domain.StageImplement, "thrifty", true)
-	v := row(44, "search", domain.StageVerify, "thrifty", true)
-	m.rows = []featureRow{r, v}
-	m.sel = 0
-	m.cardOpen = true
-
-	names := func(cs []webapi.Completion) []string {
-		out := make([]string, len(cs))
-		for i, c := range cs {
-			out[i] = c.Text
-		}
-		return out
-	}
-	has := func(cs []webapi.Completion, text, detail string) bool {
-		for _, c := range cs {
-			if c.Text == text && strings.Contains(c.Detail, detail) {
-				return true
-			}
-		}
-		return false
-	}
-
-	// a partly typed word narrows to the words it could become
-	if got := m.webComposer(r, "/re").Completions; !has(got, "/rebase ", "rebase branch onto") {
-		t.Errorf("/re offers %v, want /rebase with what it does", names(got))
-	}
-	// a verb's word is claimed by the action the verb fires: /land is the
-	// merge's word
-	if got := m.webComposer(v, "/la").Completions; !has(got, "/land ", "merge") {
-		t.Errorf("/la offers %v, want /land named for the merge", names(got))
-	}
-	// the bare slash offers the vocabulary itself
-	if got := m.webComposer(r, "/").Completions; len(got) < 2 {
-		t.Errorf("/ offers %v, want the card's own words", names(got))
-	}
-	// a word naming nothing offers nothing
-	if got := m.webComposer(r, "/zzz").Completions; len(got) != 0 {
-		t.Errorf("/zzz offers %v, want none", names(got))
-	}
-	// a completed word is a line, not a picker
-	if got := m.webComposer(r, "/rebase ").Completions; len(got) != 0 {
-		t.Errorf("/rebase␠ offers %v, want none", names(got))
 	}
 }
 

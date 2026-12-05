@@ -66,3 +66,9 @@ func TestPasteIntoComposer(t *testing.T) {
 		t.Fatalf("thread input = %q", got)
 	}
 }
+
+func openSessionForm(t *testing.T, m *Shell) *Shell {
+	t.Helper()
+	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	return m
+}

@@ -438,7 +438,7 @@ func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
 // beside the stage pair, exactly as the watch pair does.
 func TestAFreeformMCPEndpointAdvertisesMemory(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
-	f := domain.Feature{ID: "FF-001", Stage: domain.StageOpen, Profile: "default"}
+	f := domain.Feature{ID: "FF-001", Stage: domain.StageOpen}
 	path, teardown, err := e.startMCPEndpoint(context.Background(), f, memoryReadTool(), memoryWriteTool())
 	if err != nil {
 		t.Fatal(err)
@@ -457,7 +457,7 @@ func TestAFreeformMCPEndpointAdvertisesMemory(t *testing.T) {
 		names = append(names, td.(map[string]any)["name"].(string))
 	}
 	joined := strings.Join(names, ",")
-	for _, want := range []string{memoryReadToolName, memoryWriteToolName, "ask_user", "resolve_annotation"} {
+	for _, want := range []string{memoryReadToolName, memoryWriteToolName, "ask_user"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("tools listed = %s, want %s too", joined, want)
 		}

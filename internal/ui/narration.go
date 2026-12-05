@@ -51,23 +51,18 @@ func endingSentence(in nextInput) string {
 		if in.commit != "" {
 			s += " as " + shortSHA(in.commit)
 		}
-		if in.hasWorktree {
-			return s + ". Its branch and worktree are still here — clean up removes both."
-		}
-		return s + ". Its branch and worktree are gone."
+		return s + "."
 	case domain.EndingHandedOff:
-		if in.continuedAs != "" {
-			return "Continued as the spec " + in.name(in.continuedAs) + when + " — its work lands from there; " +
-				in.keptBranch() + " is kept as it was."
-		}
-		return "Handed off" + when + " — nothing landed, and " + in.keptBranch() +
-			" is yours. Landing it after all is still available while the branch exists."
+		return "Handed off" + when + " — nothing landed, and " + in.keptBranch() + " is yours."
 	}
 	// Done, with no ending any record can name: a card closed before the
 	// stamps existed, or a research card, which never had a branch to end
 	// one way or the other.
 	if in.kind == domain.KindResearch {
 		return "Closed" + when + ". A research card delivers its document, not a branch."
+	}
+	if in.kind == domain.KindFreeform && !in.mainCheckout && !in.home {
+		return "Closed" + when + " — its worktree is gone and " + in.keptBranch() + " is kept."
 	}
 	return "Closed" + when + "."
 }
@@ -98,12 +93,6 @@ func whyItStopped(in nextInput) string {
 	case attnQuestion:
 		return "The agent asked a question and is blocked on your reply."
 	case attnFailure:
-		if in.drifted {
-			// Not the backend and not the card's work: the branch its
-			// base was cut from is gone from under it, and every turn is
-			// refused until the rebase replays the card onto it again.
-			return "The " + string(in.stage) + " session never started: " + in.landBase() + " no longer carries the commit this card forked from, so every turn is refused until the card's own commits are rebased onto it."
-		}
 		return "The " + string(in.stage) + " session errored before it finished."
 	case attnBudget:
 		// No stage to name, and nothing to pick back up: what a reader

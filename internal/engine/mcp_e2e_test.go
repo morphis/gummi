@@ -10,12 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/spec"
 )
 
 // gummiBin is the real binary built once by TestMain; the e2e tests exec
@@ -153,7 +151,7 @@ func mcpE2ESetup(t *testing.T) (*Engine, string, *Session) {
 	ag.Caps.MCPTools = true
 	e := newEngine(t, ag)
 	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
+	seedCard(t, e, f)
 	s := attach(t, e, f)
 	// the kickoff turn ending after a test's ask is open would release the
 	// ask as outliving its call
@@ -161,52 +159,6 @@ func mcpE2ESetup(t *testing.T) (*Engine, string, *Session) {
 	socket := mcpSockPath(e.cfg.Workspace, f.ID)
 	t.Cleanup(func() { s.stop() })
 	return e, socket, s
-}
-
-// initialize over MCP stdio succeeds; tools/list leads with the session's
-// own tools and carries its spec tools.
-func TestMCPEndToEndListAndSpecView(t *testing.T) {
-	_, socket, _ := mcpE2ESetup(t)
-	child := startChild(t, socket)
-
-	id := child.nextID()
-	child.send(`{"jsonrpc":"2.0","id":` + id + `,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`)
-	resp := child.receive(id)
-	si := resp["result"].(map[string]any)["serverInfo"].(map[string]any)
-	if si["name"] != "gummi" {
-		t.Fatalf("serverInfo.name = %v, want gummi", si["name"])
-	}
-
-	id = child.nextID()
-	child.send(`{"jsonrpc":"2.0","id":` + id + `,"method":"tools/list"}`)
-	resp = child.receive(id)
-	tools := resp["result"].(map[string]any)["tools"].([]any)
-	var names []string
-	for _, tl := range tools {
-		names = append(names, tl.(map[string]any)["name"].(string))
-	}
-	if len(names) < 2 || names[0] != "ask_user" || names[1] != "resolve_annotation" {
-		t.Fatalf("tools = %v, want ask_user and resolve_annotation first", names)
-	}
-	for _, w := range []string{"spec_annotate", "spec_view", "spec_replace_section"} {
-		if !slices.Contains(names, w) {
-			t.Fatalf("tools = %v, want %s among them", names, w)
-		}
-	}
-	if tools[0].(map[string]any)["inputSchema"] == nil {
-		t.Fatalf("tool[0] missing inputSchema")
-	}
-
-	// spec_view round-trips the section bytes, byte-identical to the
-	// engine's in-process handler.
-	text, isErr := child.call("spec_view", `{"section":"Problem"}`)
-	if isErr {
-		t.Fatalf("spec_view isError: %s", text)
-	}
-	wantBody, _ := spec.ViewSection(engineSpecFixture, "Problem")
-	if text != wantBody {
-		t.Fatalf("spec_view text = %q, want %q", text, wantBody)
-	}
 }
 
 // ask_user blocks until the engine's operator-answer path resolves it,

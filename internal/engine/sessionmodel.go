@@ -11,17 +11,15 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/agentcli"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// A session — a freeform card — runs on the agent and model the person
-// chose for it, not on a profile role (DESIGN §19.8). Everything here is
-// the engine's half of that: which role a session resolves to, starting a
-// backend the board did not launch, and switching a live session to
-// another model with its conversation intact. A card in the workflow never
-// reaches any of it: its stages take their agents from its profile, and
-// domain.Feature.Validate refuses a stage card that names a session model.
+// A session — a freeform card — runs on the agent and model chosen for it
+// (DESIGN §19.8): by the person, by the agent that started it, or else the
+// workspace default. Everything here is the engine's half of that: which
+// agent a session resolves to, starting a backend the board did not
+// launch, and switching a live session to another model with its
+// conversation intact.
 
 // SessionBackends is every backend name a session may be pointed at. It is
 // the adapters startAdapter in cmd/gummi knows how to build; whether one is
@@ -34,20 +32,15 @@ var SessionBackends = []string{"claude", "copilot", "opencode", "headless"}
 // its backend under it would lose the reply.
 var ErrSessionBusy = errors.New("the session is mid-turn; stop the turn or wait for it before switching models")
 
-// sessionRole is a freeform card's role config and backend: the agent and
-// model its person chose when it names them, else the profile's session
-// slot — a stronger model to write the specs and plan the runs whose
-// steps run cheaper — else its implementer, as every freeform card
-// resolved before either.
-func (e *Engine) sessionRole(f domain.Feature) (config.RoleConfig, string) {
+// sessionRole is a freeform card's agent and backend: the agent and model
+// chosen for it when it names them, else the workspace default.
+func (e *Engine) sessionRole(f domain.Feature) (agentChoice, string) {
 	if f.SessionBackend != "" || f.SessionModel != "" {
-		return config.RoleConfig{Model: f.SessionModel, Backend: f.SessionBackend}, f.SessionBackend
+		return agentChoice{Model: f.SessionModel, Backend: f.SessionBackend}, f.SessionBackend
 	}
-	return e.resolveRoleWithFallback(f.Profile, roleSession, agent.RoleImplementer)
+	d := e.defaultChoice()
+	return d, d.Backend
 }
-
-// roleSession is the profile slot a session's own model is read from.
-const roleSession agent.Role = "session"
 
 // SessionModel reports the backend and model a freeform card's session
 // runs on, resolved the way its next spawn will resolve them. An empty
@@ -64,9 +57,9 @@ func (e *Engine) SessionModel(f domain.Feature) (backend, model string) {
 }
 
 // sessionAgent returns the agent a session runs on, starting it when the
-// board did not. The profiles decide which backends a board starts, and a
-// session that asks for one no profile names (a person picking opencode
-// on a board whose profiles only use claude) is what StartAgent exists for.
+// board did not: a session that asks for a backend the board was not
+// launched with (a person picking opencode on a claude board) is what
+// StartAgent exists for.
 // Unlike agentFor it never falls back to the default for a name it does
 // not know: a session that asked for opencode and silently got claude would
 // be running on a model nobody chose.
@@ -236,45 +229,24 @@ func modelLabel(model string) string {
 	return model
 }
 
-// SessionSuggestions is the model ids the workspace's profiles run on each
-// backend, sorted. It is the picker's suggestion half, merged with the
+// SessionSuggestions is the model the workspace's sessions start on,
+// under its backend. It is the picker's suggestion half, merged with the
 // backend's own answer about itself (SessionModelCatalog) into what a
-// session's picker offers (SessionModelChoices). There is still no
-// registry of every model an agent can run baked into gummi: model ids
-// are opaque strings the adapters forward verbatim, and a baked-in list
-// would go stale the week a provider ships something — so the list is
-// what the backend itself reports, plus what the workspace already runs,
-// plus anything else typed in. A role that names no backend runs on the
-// default agent and is filed under its name.
+// session's picker offers (SessionModelChoices). There is no registry of
+// every model an agent can run baked into gummi: model ids are opaque
+// strings the adapters forward verbatim.
 func (e *Engine) SessionSuggestions() map[string][]string {
-	def := ""
-	if a := e.agentFor(""); a != nil {
-		def = a.Name()
-	}
-	seen := map[string]map[string]bool{}
-	for _, prof := range e.currentProfiles().Profiles {
-		for _, rc := range prof {
-			b := rc.Backend
-			if b == "" {
-				b = def
-			}
-			if b == "" || rc.Model == "" {
-				continue
-			}
-			if seen[b] == nil {
-				seen[b] = map[string]bool{}
-			}
-			seen[b][rc.Model] = true
+	d := e.defaultChoice()
+	b := d.Backend
+	if b == "" {
+		if a := e.agentFor(""); a != nil {
+			b = a.Name()
 		}
 	}
-	out := make(map[string][]string, len(seen))
-	for b, ms := range seen {
-		for m := range ms {
-			out[b] = append(out[b], m)
-		}
-		sort.Strings(out[b])
+	if b == "" || d.Model == "" {
+		return map[string][]string{}
 	}
-	return out
+	return map[string][]string{b: {d.Model}}
 }
 
 // HasAgent reports whether this engine already holds a backend named name,

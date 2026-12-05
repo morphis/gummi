@@ -90,7 +90,7 @@ func TestRepoPickerSingleRepoNeedsNoChoice(t *testing.T) {
 func TestCardFormRefusesUnchosenRepo(t *testing.T) {
 	var got formResult
 	var created bool
-	f := newCardForm(nil, []string{"a", "b"}, false, "", 0, func(res formResult) tea.Cmd {
+	f := newCardForm([]string{"a", "b"}, false, "", 0, func(res formResult) tea.Cmd {
 		got, created = res, true
 		return nil
 	})
@@ -118,7 +118,7 @@ func TestCardFormRefusesUnchosenRepo(t *testing.T) {
 func TestAnAgentNeedsNoRepositoryChosen(t *testing.T) {
 	var got formResult
 	var created bool
-	f := newCardForm(nil, []string{"a", "b"}, false, "", 0, func(res formResult) tea.Cmd {
+	f := newCardForm([]string{"a", "b"}, false, "", 0, func(res formResult) tea.Cmd {
 		got, created = res, true
 		return nil
 	})
@@ -135,11 +135,11 @@ func TestAnAgentNeedsNoRepositoryChosen(t *testing.T) {
 // TestCardFormPreselectsTheLastRepo: the last repo chosen this session
 // is the preselect, and one no longer configured is not.
 func TestCardFormPreselectsTheLastRepo(t *testing.T) {
-	sticky := newCardForm(nil, []string{"a", "b", "c"}, false, "b", 0, nil)
+	sticky := newCardForm([]string{"a", "b", "c"}, false, "b", 0, nil)
 	if sticky.repo.name() != "b" || sticky.focus != cardStopText {
 		t.Errorf("last repo preselect: repo=%q focus=%d", sticky.repo.name(), sticky.focus)
 	}
-	if bogus := newCardForm(nil, []string{"a", "b"}, false, "zzz", 0, nil); bogus.repo.chosen() {
+	if bogus := newCardForm([]string{"a", "b"}, false, "zzz", 0, nil); bogus.repo.chosen() {
 		t.Error("an unconfigured last repo should not preselect")
 	}
 }
@@ -149,7 +149,7 @@ func TestCardFormPreselectsTheLastRepo(t *testing.T) {
 // enter still creates a card on the first press.
 func TestSingleRepoFormsSubmitUnprompted(t *testing.T) {
 	var created bool
-	f := newCardForm(nil, nil, true, "", 0, func(formResult) tea.Cmd {
+	f := newCardForm(nil, true, "", 0, func(formResult) tea.Cmd {
 		created = true
 		return nil
 	})
@@ -172,7 +172,7 @@ func draftStripFor(f *cardForm) string {
 // Silent, it would read as "repos: was ignored" rather than "there is
 // only one".
 func TestSingleNamedRepoStillRenders(t *testing.T) {
-	strip := draftStripFor(newCardForm(nil, []string{"lxd"}, false, "", 0, nil))
+	strip := draftStripFor(newCardForm([]string{"lxd"}, false, "", 0, nil))
 	if !strings.Contains(strip, "repo lxd") {
 		t.Errorf("the draft does not name its sole repository:\n%s", strip)
 	}
@@ -182,7 +182,7 @@ func TestSingleNamedRepoStillRenders(t *testing.T) {
 // workspace has no repository name to report — "default" is not one — so
 // the strip says nothing about one.
 func TestLoneWorkspaceDefaultRendersNoRepoRow(t *testing.T) {
-	if strip := draftStripFor(newCardForm(nil, nil, true, "", 0, nil)); strings.Contains(strip, "repo") {
+	if strip := draftStripFor(newCardForm(nil, true, "", 0, nil)); strings.Contains(strip, "repo") {
 		t.Errorf("the draft names a repository for the anonymous default:\n%s", strip)
 	}
 }
@@ -192,7 +192,7 @@ func TestLoneWorkspaceDefaultRendersNoRepoRow(t *testing.T) {
 func TestSingleNamedRepoIsNotATabStop(t *testing.T) {
 	m := populatedShell(100, 30)
 	m.draft = m.newSessionDraft()
-	m.draft.form = newCardForm(nil, []string{"lxd"}, false, "", 0, nil)
+	m.draft.form = newCardForm([]string{"lxd"}, false, "", 0, nil)
 	for _, c := range m.draft.chipList() {
 		if c == chipRepo {
 			t.Error("the read-only repository is a setting the cursor can reach")

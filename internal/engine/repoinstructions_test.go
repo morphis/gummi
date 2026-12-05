@@ -89,21 +89,6 @@ func TestRepoInstructionsCardTruncatesAtALineBoundary(t *testing.T) {
 	}
 }
 
-// The commit scribe is the pass most often judged against a written
-// convention, so it gets the card and an explicit no-trailers rule.
-func TestCommitScribeHintsCarryTheCard(t *testing.T) {
-	if got := commitScribeRepoHints(""); got != nil {
-		t.Errorf("a repo that states no conventions still added hints: %v", got)
-	}
-	got := commitScribeRepoHints("--- AGENTS.md ---\nprefix table: api:")
-	if len(got) != 2 || !strings.Contains(got[0], "prefix table") {
-		t.Fatalf("the card did not reach the commit scribe: %v", got)
-	}
-	if !strings.Contains(got[1], "Signed-off-by") {
-		t.Errorf("the scribe is not told to leave sign-off to the human: %s", got[1])
-	}
-}
-
 func write(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {

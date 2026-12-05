@@ -9,7 +9,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
@@ -69,24 +68,11 @@ func (b *Bridge) Answer(ctx context.Context, id string, req webapi.AnswerRequest
 	if req.Ref == "" {
 		return webapi.Card{}, refuse(WebBadRequest, "an answer names the decision it answers")
 	}
-	method, merr := domain.ParseLandMethod(req.Method)
-	if merr != nil {
-		return webapi.Card{}, refuse(WebBadRequest, merr.Error())
-	}
 	if cur.Decision == nil || cur.Decision.Ref != req.Ref || req.Against != cur.Decision.Against.Token {
 		return webapi.Card{}, b.answeredOrMoved(ctx, id, req.Ref, req.Against, cur)
 	}
-	in := webInput{actor: state.PersonActor(person), confirm: req.Confirm, method: method, keepBranch: req.KeepBranch}
+	in := webInput{actor: state.PersonActor(person), confirm: req.Confirm}
 	wait := webWait
-	if (req.Option == "advance" && cur.Stage == string(domain.StageVerify)) || req.Option == "merge" {
-		// landing from the verify gate opens the landing message, which
-		// may be waiting on its draft — and only this answer may give it.
-		// The words are the message the person read and approved; with
-		// none, the landing stops to have its draft read (webdialogs.go).
-		in.land = true
-		in.message, req.Words = req.Words, ""
-		wait = webWaitDraft
-	}
 	var label string
 	out, werr := b.intent(ctx, webID(id), in, wait, func(m *Shell, r featureRow) (tea.Cmd, error) {
 		// read again on the loop: the card may have moved between the
@@ -429,19 +415,9 @@ func (b *Bridge) Unqueue(ctx context.Context, id string, n int) (webapi.Unqueued
 // action removed the card (delete).
 func (b *Bridge) Action(ctx context.Context, id, action string, req webapi.ActionRequest, person string) (*webapi.Card, error) {
 	id = string(webID(id))
-	method, merr := domain.ParseLandMethod(req.Method)
-	if merr != nil {
-		return nil, refuse(WebBadRequest, merr.Error())
-	}
 	in := webInput{
 		actor: state.PersonActor(person), message: req.Message, number: req.Number,
-		profile: req.Profile, repo: req.Repo, confirm: req.Confirm,
-		land:   action == "merge" || action == "squash" || strings.HasPrefix(action, landRepoID),
-		method: method, keepBranch: req.KeepBranch,
-	}
-	if action == "repo" {
-		// the repository the action offers may be a clone made since launch
-		b.refreshReposFor(ctx, domain.FeatureID(id))
+		confirm: req.Confirm,
 	}
 	release, err := b.answerTurn(ctx, id)
 	if err != nil {
@@ -452,9 +428,6 @@ func (b *Bridge) Action(ctx context.Context, id, action string, req webapi.Actio
 		return nil, err
 	}
 	wait := webWait
-	if (action == "merge" || action == "squash" || action == "advance" || strings.HasPrefix(action, landRepoID)) && strings.TrimSpace(req.Message) == "" {
-		wait = webWaitDraft
-	}
 	var answered string
 	out, werr := b.intent(ctx, webID(id), in, wait, func(m *Shell, r featureRow) (tea.Cmd, error) {
 		if err := m.checkAgainstOnLoop(r, action, req.Against); err != nil {
@@ -467,12 +440,6 @@ func (b *Bridge) Action(ctx context.Context, id, action string, req webapi.Actio
 				// took it (answeredOrMoved)
 				answered = od.api.Options[i].Label
 			}
-		}
-		if action == "advance" && r.F.Stage == domain.StageVerify {
-			// the menu's next stage at verify is the landing (the TUI's
-			// g there opens the landing message): it answers that dialog
-			// as a landing does, and stops to have the draft read
-			m.intent.in.land = true
 		}
 		return m.webAction(r, action, req)
 	})
@@ -598,20 +565,6 @@ func (m *Shell) webAction(r featureRow, id string, req webapi.ActionRequest) (te
 			return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: engine.ErrSessionBusy.Error()}
 		}
 		return m.switchSessionModel(r.F.ID, req.Backend, strings.TrimSpace(req.Model)), nil
-	case repoAttachID, repoDetachID:
-		if m.engine == nil {
-			return nil, webErr(WebUnavailable, "%s", m.noAgent(""))
-		}
-		if req.Repo == "" {
-			return nil, refuse(WebBadRequest, "choose a repository")
-		}
-		if ff := m.engine.Freeform(r.F.ID); ff != nil && ff.Busy() && id == repoDetachID {
-			return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: "the session is mid-turn; detach once this turn ends"}
-		}
-		if id == repoAttachID {
-			return m.attachRepoCmd(r.F.ID, req.Repo, msg), nil
-		}
-		return m.detachRepoCmd(r.F.ID, req.Repo), nil
 	case "objective":
 		if msg == "" {
 			return nil, refuse(WebBadRequest, "say what done looks like, or pause, resume, stop or clear")
@@ -625,21 +578,6 @@ func (m *Shell) webAction(r featureRow, id string, req webapi.ActionRequest) (te
 			return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: "the session is mid-turn; rename it once this turn ends"}
 		}
 		return m.renameSession(r.F.ID, msg), nil
-	case "prlink":
-		// the text box answers the dialog: a URL, a number, or nothing for
-		// the one open pull request of the card's branch
-		return m.submitPRLink(r.F, msg), nil
-	case "commit":
-		if msg == "" {
-			// the menu entry already asks for the message (webActionNeeds),
-			// so an empty one is a box sent empty: refused in words, not
-			// asked again as if nothing had been sent
-			return nil, refuse(WebBadRequest, "a commit needs a message — write what the commit is; your words are its message")
-		}
-		if ff := m.engine.Freeform(r.F.ID); ff != nil && ff.Busy() {
-			return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: "the session is mid-turn; commit once this turn ends"}
-		}
-		return m.commitSession(r.F.ID, msg), nil
 	case "newbug":
 		if msg == "" {
 			return nil, &WebError{
@@ -648,9 +586,6 @@ func (m *Shell) webAction(r featureRow, id string, req webapi.ActionRequest) (te
 			}
 		}
 		return m.deliverWords(r, id, msg), nil
-	case "merge", "squash":
-		// the message answers the landing dialog; the menu's own route
-		// runs every pre-check the dialog's opening runs
 	}
 	return m.runCardAction(cardAction{id: entry.ID, key: entry.Key, label: entry.Label, why: entry.Detail, danger: entry.Danger}), nil
 }

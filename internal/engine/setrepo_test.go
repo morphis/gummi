@@ -61,7 +61,7 @@ func twoRepoEngine(t *testing.T) *Engine {
 	}
 	t.Cleanup(func() { store.Close() })
 	pool, err := worktree.NewPool(context.Background(), ws.Root, "",
-		[]worktree.NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, store, false)
+		[]worktree.NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

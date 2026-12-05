@@ -7,8 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,25 +21,17 @@ import (
 // harness is one throwaway repository with a gummi workspace, and the
 // engine a `gummi run` process would build over it.
 type harness struct {
-	workflows bool // the workspace setting the engine is built with
-	t         *testing.T
-	root      string
-	ws        state.Workspace
-	store     *state.Store
-	wt        *worktree.Manager
-	fake      *sessionFake
-	eng       *engine.Engine
-	buf       *bytes.Buffer
+	t     *testing.T
+	root  string
+	ws    state.Workspace
+	store *state.Store
+	wt    *worktree.Manager
+	fake  *sessionFake
+	eng   *engine.Engine
+	buf   *bytes.Buffer
 }
 
 func newHarness(t *testing.T, fake *sessionFake) *harness {
-	t.Helper()
-	return newHarnessWorkflows(t, fake, true)
-}
-
-// newHarnessWorkflows is newHarness with the workspace's workflows setting
-// as asked.
-func newHarnessWorkflows(t *testing.T, fake *sessionFake, workflows bool) *harness {
 	t.Helper()
 	root := gitRepo(t)
 	ws, err := state.Init(root, root)
@@ -53,11 +43,11 @@ func newHarnessWorkflows(t *testing.T, fake *sessionFake, workflows bool) *harne
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root, store)
+	wt, err := worktree.NewManager(context.Background(), root, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{workflows: workflows, t: t, root: root, ws: ws, store: store, wt: wt, fake: fake, buf: &bytes.Buffer{}}
+	h := &harness{t: t, root: root, ws: ws, store: store, wt: wt, fake: fake, buf: &bytes.Buffer{}}
 	fake.h = h
 	h.newEngine()
 	t.Cleanup(func() { fake.Close() })
@@ -69,7 +59,7 @@ func (h *harness) newEngine() {
 	h.eng = engine.New(engine.Config{
 		Agents: map[string]agent.Agent{"": h.fake, h.fake.Name(): h.fake},
 		Store:  h.store, Worktrees: h.wt, Workspace: h.ws,
-		Persist: true, Model: "test-model", Workflows: h.workflows,
+		Persist: true, Model: "test-model",
 	})
 	eng := h.eng
 	h.t.Cleanup(func() { eng.Close() })
@@ -79,9 +69,7 @@ func (h *harness) driver(opts Options) *Driver {
 	if opts.Timeout == 0 {
 		opts.Timeout = 30 * time.Second
 	}
-	d := New(h.eng, h.store, h.ws, h.buf, opts)
-	d.poll = 50 * time.Millisecond
-	return d
+	return New(h.eng, h.store, h.ws, h.buf, opts)
 }
 
 // run is `gummi run`.
@@ -134,18 +122,6 @@ func (h *harness) last(kind string) map[string]any {
 	return nil
 }
 
-// runStates lists the states the stream's workflow events reported, in
-// order.
-func (h *harness) runStates() []string {
-	var out []string
-	for _, e := range h.events() {
-		if e["event"] == "workflow" {
-			out = append(out, e["state"].(string))
-		}
-	}
-	return out
-}
-
 func gitRepo(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -173,53 +149,23 @@ func gitRepo(t *testing.T) string {
 
 // --- the fake agent -----------------------------------------------------
 
-const wfSpec = "# Workflow test\n\n## Problem\n\nA file is missing.\n\n## Approach\n\nWrite it.\n\n" +
-	"## Done when\n\n```gummi-done-when\n- id: DW-1\n  says: out.txt exists\n  check: test -f out.txt\n```\n\n" +
-	"## Limits\n\nNothing else.\n\n## Notes\n\nnone\n"
-
-// wfRecipe is the recipe the session proposes: an implementer writes
-// out.txt, and a reviewer validates it.
-const wfRecipe = `name: make-file
-description: write the file and validate it
-steps:
-  - id: make
-    role: implementer
-    prompt: |
-      Write out.txt for the spec below.
-
-      {{spec}}
-  - id: validate
-    role: reviewer
-    prompt: |
-      Read {{run.diff}} against the spec. End with MET: DW-1 or UNMET: DW-1.
-
-      {{spec}}
-`
-
-var stepRe = regexp.MustCompile(`You are step (\S+) of workflow run`)
-
-// sessionFake answers a session and its workflow run's steps. The
-// session's turns are scripted by first: what the first turn does (reply,
-// ask, propose a run, spend); later session turns just acknowledge. A
-// step is told apart by its brief: make writes out.txt — asking the
-// person first when stepAsks is set — and validate says MET.
+// sessionFake answers a session. Its turns are scripted by first: what
+// the first turn does (reply, ask, spend); later turns just acknowledge.
 type sessionFake struct {
 	*agent.Fake
 	h *harness
 
-	mu       sync.Mutex
-	first    string // "reply" | "ask" | "workflow" | "spend"
-	stepAsks bool
-	cardStep map[string]string
-	session  []string
-	steps    []string
-	briefs   map[string]string // each step's first brief, whole
+	mu      sync.Mutex
+	first   string // "reply" | "ask" | "spend"
+	session []string
 }
 
 func newSessionFake(first string) *sessionFake {
-	sf := &sessionFake{Fake: agent.NewFake(""), first: first, cardStep: map[string]string{}, briefs: map[string]string{}}
+	sf := &sessionFake{Fake: agent.NewFake(""), first: first}
 	sf.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
 	sf.Responder = sf.respond
+	// an answered ask_user carries its turn on, as a real backend's does
+	sf.OnResolve = func(_, result string) []agent.Event { return say("ok: " + firstLine(result)) }
 	return sf
 }
 
@@ -236,23 +182,8 @@ func say(text string) []agent.Event {
 	return []agent.Event{usage(), {Kind: agent.EventMessage, Text: text}, {Kind: agent.EventIdle}}
 }
 
-func (sf *sessionFake) respond(opts agent.SessionOpts, msg string) []agent.Event {
+func (sf *sessionFake) respond(_ agent.SessionOpts, msg string) []agent.Event {
 	sf.mu.Lock()
-	step := ""
-	if m := stepRe.FindStringSubmatch(msg); m != nil {
-		step = m[1][strings.LastIndex(m[1], "/")+1:]
-		sf.cardStep[opts.FeatureID] = step
-	} else if s, ok := sf.cardStep[opts.FeatureID]; ok {
-		step = s + "#"
-	}
-	if step != "" {
-		sf.steps = append(sf.steps, step+": "+firstLine(msg))
-		if _, ok := sf.briefs[step]; !ok {
-			sf.briefs[step] = msg
-		}
-		sf.mu.Unlock()
-		return sf.respondStep(opts, step, msg)
-	}
 	sf.session = append(sf.session, msg)
 	turn := len(sf.session)
 	sf.mu.Unlock()
@@ -276,65 +207,7 @@ func (sf *sessionFake) respond(opts agent.SessionOpts, msg string) []agent.Event
 				"question": "Which format?",
 				"options":  []map[string]any{{"label": "json"}, {"label": "yaml"}},
 			}),
-			{Kind: agent.EventIdle},
-		}
-	case "workflow":
-		sess := sf.sessionCard()
-		ctx := context.Background()
-		if _, _, err := sf.h.eng.StartSessionSpec(ctx, sess, "Workflow test", "agent"); err != nil {
-			return say("spec_start failed: " + err.Error())
-		}
-		if _, err := sf.h.eng.WriteSessionSpec(ctx, sess, 1, wfSpec, "agent"); err != nil {
-			return say("spec write failed: " + err.Error())
-		}
-		return []agent.Event{
-			usage(),
-			toolCall("w1", "workflow_run", map[string]any{"recipe_yaml": wfRecipe}),
-			{Kind: agent.EventMessage, Text: "a workflow is on it"},
-			{Kind: agent.EventIdle},
 		}
 	}
 	return say("done: " + firstLine(msg))
-}
-
-// respondStep answers a step's turn: its brief, or (step ends in #) a
-// later turn on its card, such as the person's answer to its question.
-func (sf *sessionFake) respondStep(opts agent.SessionOpts, step, msg string) []agent.Event {
-	switch step {
-	case "make":
-		if sf.stepAsks {
-			return []agent.Event{
-				usage(),
-				toolCall("s1", "ask_user", map[string]any{
-					"question": "Plain text or markdown?",
-					"options":  []map[string]any{{"label": "plain"}, {"label": "markdown"}},
-				}),
-				{Kind: agent.EventIdle},
-			}
-		}
-		fallthrough
-	case "make#":
-		_ = os.WriteFile(filepath.Join(opts.WorkDir, "out.txt"), []byte("made by the run\n"), 0o600)
-		return say("Wrote it.\nDECISION: plain text")
-	case "validate":
-		return say("It is there.\nMET: DW-1")
-	case "reproduce":
-		return say("Reproduced it in parser.go.\nOPEN: whether 1.3 has it too")
-	case "assess":
-		return say("```markdown\nVerdict: a real bug, severity high.\n```\nDECISION: severity high")
-	}
-	return say("ok")
-}
-
-// sessionCard is the run's session: the one freeform card that is no
-// session's child.
-func (sf *sessionFake) sessionCard() domain.Feature {
-	all, _ := sf.h.store.ListFeatures(context.Background())
-	for _, f := range all {
-		if f.IsFreeform() && !f.IsChild() {
-			return f
-		}
-	}
-	sf.h.t.Error("no session card")
-	return domain.Feature{}
 }

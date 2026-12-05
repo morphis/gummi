@@ -572,14 +572,6 @@ func OpenStore(dbPath string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating state db: %w", err)
 	}
-	if err := rebuildSpecRevisions(db); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("migrating state db: %w", err)
-	}
-	if err := migrateToWorkflows(db, workspaceRootOf(dbPath)); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("migrating state db: %w", err)
-	}
 	return &Store{db: db}, nil
 }
 
@@ -1095,6 +1087,9 @@ var migrations = []string{
 	// A person's per-session switch for workflows and specs: '' follows the
 	// workspace setting, 'on' or 'off' overrides it. '' on every row from before.
 	`ALTER TABLE features ADD COLUMN session_workflows TEXT NOT NULL DEFAULT ''`,
+	// A person's standing allowance for an agent to start sessions in
+	// their repositories (DESIGN §29). 0 on every row from before.
+	`ALTER TABLE features ADD COLUMN may_start_sessions INTEGER NOT NULL DEFAULT 0`,
 }
 
 // Close releases the database.
@@ -1169,18 +1164,19 @@ func (s *Store) insertFeature(ctx context.Context, db execer, f *domain.Feature)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		string(f.ID), f.Num, f.Title, f.OneLiner, f.Slug, string(f.Stage),
 		// the two false values are skip_brainstorm/skip_plan: vestigial
-		false, false, f.Profile,
+		false, false, "",
 		f.Budget.Envelope,
 		f.CreatedAt.UTC().Format(timeFmt), f.UpdatedAt.UTC().Format(timeFmt),
 		// the three false values are skip_triage/skip_diagnose/quick, and
 		// the empty gate_approval, are vestigial
 		string(kind), f.ExternalRef, false, false, false, "",
-		string(f.Severity), f.ForkPoint, f.LandedSHA, f.CommitDraftFail, f.CommitDraft, f.CommitDraftSHA, f.Repo,
-		f.PullRequest.Repo, f.PullRequest.Number, f.PullRequest.URL, f.PullRequest.HeadSHA,
+		string(f.Severity), f.ForkPoint, f.LandedSHA, "", "", "", f.Repo,
+		// the pr_* columns are vestigial: gummi no longer links pull requests
+		"", 0, "", "",
 		// the goal_* columns are vestigial: goals are gone
 		string(f.FoundBy),
 		string(f.Mode),
-		f.Base, f.BranchScheme, f.Branch, string(f.StackID), f.StackPos,
+		f.Base, f.BranchScheme, f.Branch, "", 0, // stack_id/stack_pos are vestigial
 		f.SessionBackend, f.SessionModel, f.MainCheckout, f.Home,
 		// delegate_budget/delegate_all are vestigial: delegation is gone
 		string(f.ParentID),
@@ -1239,7 +1235,7 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 	var f domain.Feature
 	var id, stage, created, updated, kind, verified, handedOff, severity string
 	var foundBy, mode string
-	var stackID, continuedAs, parentID, crewOf string
+	var continuedAs, parentID, crewOf string
 	// The five skip_* columns are vestigial: SkipFlags went with the
 	// three-graph era (there is one graph and nothing left to skip), but
 	// the columns stay so an older gummi can still read the database and
@@ -1248,24 +1244,28 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 	// gate_approval is vestigial too: it was a workflow card's autopilot
 	// mode.
 	var vestigialGate string
+	// profile, the commit draft, the linked pull request and the stack
+	// position are vestigial: profiles, landing, publishing and stacks are
+	// gone.
+	var vestigialProfile, draftFail, draft, draftSHA, prRepo, prURL, prHead, stackID string
+	var prNumber, stackPos int
 	err := r.Scan(&id, &f.Num, &f.Title, &f.OneLiner, &f.Slug, &stage,
-		&vestigialSkips[0], &vestigialSkips[1], &f.Profile,
+		&vestigialSkips[0], &vestigialSkips[1], &vestigialProfile,
 		&f.Budget.Envelope,
 		&f.Spend.Credits, &f.Spend.EstimatedCredits, &f.Spend.InputTokens, &f.Spend.OutputTokens,
 		&f.Spend.DecomposeCredits, &f.Spend.DecomposeInputTokens, &f.Spend.DecomposeOutputTokens,
 		&created, &updated,
-		&kind, &f.ExternalRef, &vestigialSkips[2], &vestigialSkips[3], &vestigialSkips[4], &verified, &handedOff, &vestigialGate, &severity, &f.ForkPoint, &f.LandedSHA, &f.CommitDraftFail, &f.CommitDraft, &f.CommitDraftSHA, &f.Repo,
-		&f.PullRequest.Repo, &f.PullRequest.Number, &f.PullRequest.URL, &f.PullRequest.HeadSHA,
+		&kind, &f.ExternalRef, &vestigialSkips[2], &vestigialSkips[3], &vestigialSkips[4], &verified, &handedOff, &vestigialGate, &severity, &f.ForkPoint, &f.LandedSHA, &draftFail, &draft, &draftSHA, &f.Repo,
+		&prRepo, &prNumber, &prURL, &prHead,
 		&foundBy,
 		&mode,
-		&f.Base, &f.BranchScheme, &f.Branch, &stackID, &f.StackPos,
+		&f.Base, &f.BranchScheme, &f.Branch, &stackID, &stackPos,
 		&f.SessionBackend, &f.SessionModel, &f.MainCheckout, &f.Home, &f.VerifiedRev, &continuedAs,
 		&parentID,
 		&crewOf, &f.Child.Seq, &f.Child.Node)
 	if err != nil {
 		return f, err
 	}
-	f.StackID = domain.StackID(stackID)
 	f.ContinuedAs = domain.FeatureID(continuedAs)
 	f.ParentID = domain.FeatureID(parentID)
 	f.Child.Of = domain.FeatureID(crewOf)
@@ -1365,208 +1365,6 @@ func (s *Store) ClearHandedOffAt(ctx context.Context, id domain.FeatureID) error
 		`UPDATE features SET handed_off_at = '' WHERE id = ?`, string(id))
 	if err != nil {
 		return fmt.Errorf("clearing the hand-off stamp on %s: %w", id, err)
-	}
-	return nil
-}
-
-// SetCommitDraftFail durably records why a squash-merge scribe pass last
-// failed to produce a draft (a backend/config fault, a guard rejection, or
-// a timeout). It is a side-channel write (it neither touches updated_at nor
-// moves the stage), so the merge dialog can persist the reason without
-// disturbing the row's audit trail; a successful draft clears it with the
-// empty string.
-func (s *Store) SetCommitDraftFail(ctx context.Context, id domain.FeatureID, reason string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE features SET commit_draft_fail = ? WHERE id = ?`, reason, string(id))
-	if err != nil {
-		return fmt.Errorf("setting commit-draft failure for %s: %w", id, err)
-	}
-	return nil
-}
-
-// SetCommitDraft stores a landing commit message composed ahead of the
-// landing, stamped with the branch tip it was composed against. Like
-// SetCommitDraftFail it is a side-channel write (it neither touches
-// updated_at nor moves the stage): a draft is something gummi noticed
-// about the card, not a step the card took, and it must not show up in
-// the audit trail as one.
-//
-// The two values are written together, always. They are one fact — "this
-// message describes that tree" — and a draft whose SHA did not come from
-// the same pass is worse than no draft at all: it would read as fresh
-// against a branch it never saw. Passing an empty draft clears both,
-// which is how a stale draft is dropped rather than left to be re-checked
-// on every dialog.
-func (s *Store) SetCommitDraft(ctx context.Context, id domain.FeatureID, draft, sha string) error {
-	if draft == "" {
-		sha = ""
-	}
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE features SET commit_draft = ?, commit_draft_sha = ? WHERE id = ?`,
-		draft, sha, string(id))
-	if err != nil {
-		return fmt.Errorf("setting commit draft for %s: %w", id, err)
-	}
-	return nil
-}
-
-// SetForkPoint stamps a feature's recorded fork-point SHA. It is a
-// side-channel write (it neither touches updated_at nor moves the stage) —
-// the worktree manager records it at worktree-creation time so diff-based
-// stages can detect later fork drift. It is stamped exactly once: the empty
-// string is the sentinel for "recorded at creation or lazily backfilled",
-// so an UPDATE is refused unless the row currently holds the "" sentinel,
-// guaranteeing Create and the lazy backfill can never race a stored SHA
-// into being overwritten. sha must be non-empty and not already recorded.
-func (s *Store) SetForkPoint(ctx context.Context, id domain.FeatureID, sha string) error {
-	if sha == "" {
-		return fmt.Errorf("setting fork-point for %s: refusing an empty SHA", id)
-	}
-	var res sql.Result
-	var err error
-	if card, repo, ok := splitAttachKey(id); ok {
-		res, err = s.db.ExecContext(ctx,
-			`UPDATE attachments SET fork_point = ? WHERE card = ? AND repo = ? AND fork_point = ''`, sha, card, repo)
-	} else {
-		res, err = s.db.ExecContext(ctx,
-			`UPDATE features SET fork_point = ? WHERE id = ? AND fork_point = ''`, sha, string(id))
-	}
-	if err != nil {
-		return fmt.Errorf("setting fork-point for %s: %w", id, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("setting fork-point for %s: %w", id, err)
-	}
-	if n == 0 {
-		return fmt.Errorf("setting fork-point for %s: %w", id, ErrForkPointStamped)
-	}
-	return nil
-}
-
-// ForkPoint reads a feature's recorded fork-point SHA — the empty string
-// when the worktree predates drift detection (the lazy-backfill sentinel).
-// A feature without a row reads the same way: it has no fork to guard
-// against, so the guard treats it as needing an initial anchor rather than
-// hard-failing.
-func (s *Store) ForkPoint(ctx context.Context, id domain.FeatureID) (string, error) {
-	var sha string
-	var err error
-	if card, repo, ok := splitAttachKey(id); ok {
-		err = s.db.QueryRowContext(ctx, `SELECT fork_point FROM attachments WHERE card = ? AND repo = ?`, card, repo).Scan(&sha)
-	} else {
-		err = s.db.QueryRowContext(ctx, `SELECT fork_point FROM features WHERE id = ?`, string(id)).Scan(&sha)
-	}
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil
-		}
-		return "", fmt.Errorf("reading fork-point for %s: %w", id, err)
-	}
-	return sha, nil
-}
-
-// ReanchorForkPoint overwrites a feature's recorded fork-point SHA
-// unconditionally — the one explicit, auditable exception to SetForkPoint's
-// stamped-once rule. It is only reachable through the worktree manager's
-// re-anchor operation, which has already verified the new SHA is sound
-// (main's HEAD is an ancestor of the branch). SetForkPoint and the lazy
-// backfill keep their protection: Create still cannot clobber a recorded
-// fork. sha must be non-empty.
-func (s *Store) ReanchorForkPoint(ctx context.Context, id domain.FeatureID, sha string) error {
-	if sha == "" {
-		return fmt.Errorf("re-anchoring fork-point for %s: refusing an empty SHA", id)
-	}
-	var err error
-	if card, repo, ok := splitAttachKey(id); ok {
-		_, err = s.db.ExecContext(ctx, `UPDATE attachments SET fork_point = ? WHERE card = ? AND repo = ?`, sha, card, repo)
-	} else {
-		_, err = s.db.ExecContext(ctx, `UPDATE features SET fork_point = ? WHERE id = ?`, sha, string(id))
-	}
-	if err != nil {
-		return fmt.Errorf("re-anchoring fork-point for %s: %w", id, err)
-	}
-	return nil
-}
-
-// ClearForkPoint resets a feature's recorded fork-point SHA to the empty
-// backfill sentinel. It is called when a feature's worktree is removed or
-// its branch deleted, so a later recreate re-anchors the fork to main as it
-// reads then instead of keeping a now-stale SHA. It never fails when the
-// row exists, regardless of whether a fork was previously recorded.
-func (s *Store) ClearForkPoint(ctx context.Context, id domain.FeatureID) error {
-	var err error
-	if card, repo, ok := splitAttachKey(id); ok {
-		_, err = s.db.ExecContext(ctx, `UPDATE attachments SET fork_point = '' WHERE card = ? AND repo = ?`, card, repo)
-	} else {
-		_, err = s.db.ExecContext(ctx, `UPDATE features SET fork_point = '' WHERE id = ?`, string(id))
-	}
-	if err != nil {
-		return fmt.Errorf("clearing fork-point for %s: %w", id, err)
-	}
-	return nil
-}
-
-// SetLandedSHA stamps the commit SquashMerge created when a feature's
-// branch actually landed on main — the lineage record the worktree
-// manager's squash-landed test checks ancestry against, instead of the
-// tree-content-equality guess it used before. SquashMerge calls this
-// itself right after creating the commit, so every caller gets the
-// record for free rather than having to remember to persist the sha it
-// returns. Like SetCommitDraftFail it is a side-channel write: no
-// updated_at touch, no stage move.
-func (s *Store) SetLandedSHA(ctx context.Context, id domain.FeatureID, sha string) error {
-	if sha == "" {
-		return fmt.Errorf("setting landed sha for %s: refusing an empty SHA", id)
-	}
-	var err error
-	if card, repo, ok := splitAttachKey(id); ok {
-		_, err = s.db.ExecContext(ctx, `UPDATE attachments SET landed_sha = ? WHERE card = ? AND repo = ?`, sha, card, repo)
-	} else {
-		_, err = s.db.ExecContext(ctx, `UPDATE features SET landed_sha = ? WHERE id = ?`, sha, string(id))
-	}
-	if err != nil {
-		return fmt.Errorf("setting landed sha for %s: %w", id, err)
-	}
-	return nil
-}
-
-// LandedSHA reads a feature's recorded landed-commit SHA — the empty
-// string when gummi has never squash-merged this feature's branch. A
-// feature without a row reads the same way.
-func (s *Store) LandedSHA(ctx context.Context, id domain.FeatureID) (string, error) {
-	var sha string
-	var err error
-	if card, repo, ok := splitAttachKey(id); ok {
-		err = s.db.QueryRowContext(ctx, `SELECT landed_sha FROM attachments WHERE card = ? AND repo = ?`, card, repo).Scan(&sha)
-	} else {
-		err = s.db.QueryRowContext(ctx, `SELECT landed_sha FROM features WHERE id = ?`, string(id)).Scan(&sha)
-	}
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil
-		}
-		return "", fmt.Errorf("reading landed sha for %s: %w", id, err)
-	}
-	return sha, nil
-}
-
-// SetPullRequest persists a feature's linked outbound PR (or clears it, when
-// ref is Empty()) — the side-channel `gummi pr link`/`unlink` write onto the
-// four pr_* columns. Like SetCommitDraftFail it neither touches updated_at
-// nor moves the stage: linking is metadata about how the card will land, not
-// a stage transition. ref must be Empty() or pass Validate().
-func (s *Store) SetPullRequest(ctx context.Context, id domain.FeatureID, ref domain.PullRequestRef) error {
-	if !ref.Empty() {
-		if err := ref.Validate(); err != nil {
-			return fmt.Errorf("setting pull request for %s: %w", id, err)
-		}
-	}
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE features SET pr_repo = ?, pr_number = ?, pr_url = ?, pr_head_sha = ? WHERE id = ?`,
-		ref.Repo, ref.Number, ref.URL, ref.HeadSHA, string(id))
-	if err != nil {
-		return fmt.Errorf("setting pull request for %s: %w", id, err)
 	}
 	return nil
 }
@@ -1931,10 +1729,10 @@ func (s *Store) UpdateFeature(ctx context.Context, f *domain.Feature) error {
 	}
 	now := time.Now().UTC()
 	_, err = s.db.ExecContext(ctx, `
-		UPDATE features SET title=?, one_liner=?, slug=?, profile=?,
+		UPDATE features SET title=?, one_liner=?, slug=?,
 			budget_envelope=?, repo=?, session_backend=?, session_model=?, updated_at=?
 		WHERE id=?`,
-		f.Title, f.OneLiner, f.Slug, f.Profile,
+		f.Title, f.OneLiner, f.Slug,
 		f.Budget.Envelope, f.Repo, f.SessionBackend, f.SessionModel,
 		now.Format(timeFmt), string(f.ID))
 	if err != nil {
@@ -1947,12 +1745,6 @@ func (s *Store) UpdateFeature(ctx context.Context, f *domain.Feature) error {
 // dependency edge onto it, which no cascade covers, goes first.
 func (s *Store) DeleteFeature(ctx context.Context, id domain.FeatureID) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM feature_deps WHERE depends_on_id=?`, string(id)); err != nil {
-		return fmt.Errorf("deleting %s: %w", id, err)
-	}
-	// A card leaves its stack the way `stack rm` takes it out — the gap
-	// closed, the cards above moved down — or the stack is left with a hole
-	// ("stack 3 of 2") that nothing renumbers.
-	if err := s.RemoveFromStack(ctx, id); err != nil && !errors.Is(err, ErrNotFound) {
 		return fmt.Errorf("deleting %s: %w", id, err)
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM features WHERE id=?`, string(id))

@@ -37,7 +37,7 @@ func researchFeature() Feature {
 	return Feature{
 		ID: "RS-007", Num: 7, Kind: KindResearch, Title: "Widget perf",
 		OneLiner: "study", Slug: "my-topic", Stage: StagePlan,
-		Profile: "thrifty", CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	}
 }
 

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -179,33 +178,6 @@ func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 	}
 }
 
-// TestTheFreeformContractPromisesNoCeremony pins what the card's own hint
-// says, and mostly what it does not: a session told to emit a verdict, fill
-// a section or wait at a gate would invent the ceremony this kind exists to
-// do without.
-func TestTheFreeformContractPromisesNoCeremony(t *testing.T) {
-	f := freeformCard(11, "no ceremony")
-	hint := freeformContractHint(f, "/tmp/wt", true)
-	// The ceremony is named only to be denied — an agent that has run
-	// gummi's stages before will assume a document and a verdict unless it
-	// is told otherwise, so silence is not the same as absence here.
-	for _, want := range []string{"no design document", "no plan to write", "no verdict to emit"} {
-		if !strings.Contains(hint, want) {
-			t.Errorf("the freeform contract never says %q:\n%s", want, hint)
-		}
-	}
-	// What it must never carry is the verdict grammar itself: a session
-	// shown "VERDICT: pass" will emit one, and nothing here parses it.
-	if strings.Contains(hint, "VERDICT:") {
-		t.Errorf("the freeform contract shows the verdict grammar:\n%s", hint)
-	}
-	for _, want := range []string{string(f.ID), f.BranchName(), "/tmp/wt", "committed"} {
-		if !strings.Contains(hint, want) {
-			t.Errorf("the freeform contract never names %q — the session has no other way to learn it:\n%s", want, hint)
-		}
-	}
-}
-
 // TestOpenFreeformIsIdempotentPerCard: one session per card, so a second
 // caller (the diff surface sending comments while the card page is open)
 // reaches the session that holds the worktree rather than spawning a
@@ -340,107 +312,17 @@ func TestAFreeformCardHoldsItsCardLock(t *testing.T) {
 	release()
 }
 
-// TestAFreeformCardsToolSurfaceIsAskAndResolveOnly pins what a freeform
-// session may reach for: ask_user (a plain coding-agent session's way of
-// stopping for a decision) and the review loop's resolve tool. No spec
-// tools, since there is no artifact for either to read or write.
-func TestAFreeformCardsToolSurfaceIsAskAndResolveOnly(t *testing.T) {
+// TestAFreeformCardsToolSurfaceIsAskOnly pins what a freeform session may
+// reach for by default: ask_user, a plain coding-agent session's way of
+// stopping for a decision. No spec tools, since there is no artifact.
+func TestAFreeformCardsToolSurfaceIsAskOnly(t *testing.T) {
 	tools := freeformTools()
-	if len(tools) != 2 || tools[0].Name != askToolName || tools[1].Name != resolveToolName {
+	if len(tools) != 1 || tools[0].Name != askToolName {
 		var names []string
 		for _, td := range tools {
 			names = append(names, td.Name)
 		}
-		t.Fatalf("freeform tools = %v, want [%s %s]", names, askToolName, resolveToolName)
-	}
-}
-
-// TestAFreeformCardResolvesItsDiffComments is the review loop the whole
-// kind leans on: the reader's comments arrive as a turn, the agent marks
-// each addressed through the same resolve_annotation tool a stage uses, and
-// the open count burns down live. A freeform card is the simplest consumer
-// of that machinery — one session, always the writer — and this asserts it
-// is genuinely the same machinery rather than a second copy.
-func TestAFreeformCardResolvesItsDiffComments(t *testing.T) {
-	var resolved atomic.Int64
-	ag := &agent.Fake{Responder: func(_ agent.SessionOpts, msg string) []agent.Event {
-		// the compiled turn carries each comment's [id]; answer the first
-		if id := resolved.Add(1); id == 1 {
-			return []agent.Event{{Kind: agent.EventClientToolCall, ToolCall: &agent.ToolCall{
-				ID: "call-1", Name: resolveToolName, Args: json.RawMessage(`{"id": 1}`),
-			}}, {Kind: agent.EventMessage, Text: "fixed the error path"}, {Kind: agent.EventIdle}}
-		}
-		return []agent.Event{{Kind: agent.EventMessage, Text: "nothing else"}, {Kind: agent.EventIdle}}
-	}}
-	ag.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-	t.Cleanup(func() { e.Close() })
-	ctx := context.Background()
-
-	f := freeformCard(6, "review me")
-	createFeature(t, store, f)
-	annID, err := store.AddDiffAnnotation(ctx, domain.DiffAnnotation{
-		Feature: f.ID, File: "sketch.txt", Anchor: "a1",
-		Excerpt: "hand-rolled", Comment: "this leaks on the error path too",
-	}, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ff, err := e.OpenFreeform(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	anns, err := store.ListDiffAnnotations(ctx, f.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	turn := CompileDiffComments(anns, true)
-	if !strings.Contains(turn, "this leaks on the error path too") {
-		t.Fatalf("the compiled turn does not carry the comment:\n%s", turn)
-	}
-	if err := ff.Send(ctx, turn); err != nil {
-		t.Fatal(err)
-	}
-	waitFreeformIdle(t, ff)
-
-	got, err := store.ListDiffAnnotations(ctx, f.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range got {
-		if a.ID == annID && !a.Resolved {
-			t.Errorf("comment [%d] is still open after the agent resolved it", a.ID)
-		}
-	}
-}
-
-// TestAFreeformSessionInheritsOpenComments: a conversation that idled out
-// between "request changes" and the fix must not lose the request. The
-// comments are in the store, so every backend this card spawns reads them
-// in its opening hints — the same path a cold stage takes.
-func TestAFreeformSessionInheritsOpenComments(t *testing.T) {
-	r := recordingAgent()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-	t.Cleanup(func() { e.Close() })
-	ctx := context.Background()
-
-	f := freeformCard(7, "inherit my comments")
-	createFeature(t, store, f)
-	if _, err := store.AddDiffAnnotation(ctx, domain.DiffAnnotation{
-		Feature: f.ID, File: "sketch.txt", Anchor: "a1",
-		Excerpt: "hand-rolled", Comment: "name this something else",
-	}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.OpenFreeform(ctx, f); err != nil {
-		t.Fatal(err)
-	}
-	hints := strings.Join(r.opts().SystemHints, "\n")
-	if !strings.Contains(hints, "name this something else") {
-		t.Errorf("a fresh freeform backend did not inherit the open comment:\n%s", hints)
+		t.Fatalf("freeform tools = %v, want [%s]", names, askToolName)
 	}
 }
 
@@ -549,7 +431,7 @@ func TestAFreeformSessionIsNotToldTheWorkflowGovernsIt(t *testing.T) {
 			t.Errorf("a freeform session is told %q, which is not true of it:\n%s", forbidden, hints)
 		}
 	}
-	for _, want := range []string{"never merge or land this branch yourself", "never run another\ngummi"} {
+	for _, want := range []string{"never merge this branch into its base unless the person asks you to", "never run another gummi"} {
 		if !strings.Contains(hints, want) {
 			t.Errorf("the freeform precedence hint drops %q, which holds on every card", want)
 		}
@@ -1223,41 +1105,6 @@ func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 	}
 }
 
-// TestARewrittenMainDoesNotLockAFreeformCardOut: the rebase hand-off for a
-// freeform card is a turn in its own session, and a card whose base was
-// rewritten is the very card that needs it — neither opening the session
-// nor the turn may be refused for the drift.
-func TestARewrittenMainDoesNotLockAFreeformCardOut(t *testing.T) {
-	ag := &agent.Fake{Responder: func(agent.SessionOpts, string) []agent.Event {
-		return []agent.Event{{Kind: agent.EventMessage, Text: "on it"}, {Kind: agent.EventIdle}}
-	}}
-	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-	t.Cleanup(func() { e.Close() })
-	ctx := context.Background()
-
-	f := freeformCard(1, "rebase me")
-	createFeature(t, store, f)
-	withWorktree(t, wt, f)
-	rewindMain(t, ws.Root)
-
-	if err := e.RunRebaseStopped(ctx, f, nil, ""); err != nil {
-		t.Fatalf("the rebase hand-off was refused: %v", err)
-	}
-	ff := e.Freeform(f.ID)
-	if ff == nil {
-		t.Fatal("no freeform session after the hand-off")
-	}
-	waitFreeformIdle(t, ff)
-	if got := transcriptText(ff.Snapshot()); !strings.Contains(got, "Rebase this branch onto") {
-		t.Errorf("the agent was not asked to rebase:\n%s", got)
-	}
-	if err := ff.Send(ctx, "and then?"); err != nil {
-		t.Fatalf("a prompt after the rewrite was refused: %v", err)
-	}
-}
-
 // rewindMain rewinds the main checkout to an unrelated lineage that does not
 // descend from a feature's recorded fork — the FD-002 drift shape.
 func rewindMain(t *testing.T, root string) {
@@ -1276,4 +1123,27 @@ func rewindMain(t *testing.T, root string) {
 	git("checkout", "-q", "--orphan", "tmp-rewound")
 	git("commit", "-q", "-m", "rewound main")
 	git("branch", "-M", "tmp-rewound", "main")
+}
+
+// TestTheFreeformContractPromisesNoCeremony pins what the card's own hint
+// says, and mostly what it does not: a session told to emit a verdict, fill
+// a section or wait at a gate would invent the ceremony this kind exists to
+// do without.
+func TestTheFreeformContractPromisesNoCeremony(t *testing.T) {
+	f := freeformCard(11, "no ceremony")
+	hint := freeformContractHint(f, "/tmp/wt")
+	// The conversation is the record: no document to write besides it.
+	if !strings.Contains(hint, "the conversation you\nare in is the whole of its record") {
+		t.Errorf("the freeform contract never says the conversation is the record:\n%s", hint)
+	}
+	// What it must never carry is the verdict grammar itself: a session
+	// shown "VERDICT: pass" will emit one, and nothing here parses it.
+	if strings.Contains(hint, "VERDICT:") {
+		t.Errorf("the freeform contract shows the verdict grammar:\n%s", hint)
+	}
+	for _, want := range []string{string(f.ID), f.BranchName(), "/tmp/wt", "committed"} {
+		if !strings.Contains(hint, want) {
+			t.Errorf("the freeform contract never names %q — the session has no other way to learn it:\n%s", want, hint)
+		}
+	}
 }

@@ -14,48 +14,6 @@ import (
 // can see, a narration generated for a card nobody is waiting on. They
 // are cheap to state here and expensive to find on a board.
 
-// surfaceInputs is a broad sweep of the states a card can stop in: a
-// session in every state it holds, and every retired workflow kind at
-// every stage. The invariants below hold over the whole sweep, not over
-// the handful of shapes that were convenient to write down.
-func surfaceInputs() []nextInput {
-	var out []nextInput
-	attns := []attnKind{"", attnFailure, attnBudget, attnQuestion}
-	for _, stage := range []domain.Stage{domain.StageOpen, domain.StageDone} {
-		for _, attn := range attns {
-			for _, landed := range []bool{false, true} {
-				for _, wt := range []bool{false, true} {
-					for _, busy := range []bool{false, true} {
-						for _, drifted := range []bool{false, true} {
-							out = append(out, nextInput{
-								stage: stage, kind: domain.KindFreeform, attn: attn,
-								landed: landed, hasWorktree: wt, freeformBusy: busy, drifted: drifted,
-							})
-						}
-					}
-				}
-			}
-		}
-	}
-	for _, kind := range []domain.Kind{domain.KindFeature, domain.KindBug, domain.KindResearch} {
-		for _, stage := range domain.Stages {
-			for _, attn := range attns {
-				for _, landed := range []bool{false, true} {
-					for _, wt := range []bool{false, true} {
-						out = append(out, nextInput{stage: stage, kind: kind, attn: attn, landed: landed, hasWorktree: wt})
-					}
-				}
-			}
-		}
-	}
-	return append(out, []nextInput{
-		{stage: domain.StageOpen, kind: domain.KindFreeform, home: true, mainCheckout: true},
-		{stage: domain.StageOpen, kind: domain.KindFreeform, mainCheckout: true},
-		{stage: domain.StageDone, kind: domain.KindFreeform, ending: domain.EndingHandedOff, hasWorktree: true},
-		{stage: domain.StageDone, kind: domain.KindFreeform, ending: domain.EndingHandedOff, continuedAs: "FD-009"},
-	}...)
-}
-
 // runnableIDs are the ids runCardAction can actually perform without a
 // key: its own switch. Everything else has to carry an accelerator
 // boardVerb answers, which is what runCardAction does with a keyed
@@ -65,43 +23,6 @@ var runnableIDs = map[string]bool{
 	"newbug": true, "model": true, "objective": true, "heartbeat": true, "ask": true,
 	"prlink": true, "prcreate": true, "push": true, "prready": true, "prdraft": true,
 	"prunlink": true, "prpull": true, "prchecks": true,
-}
-
-// TestInvariantCompleteness — invariant 1. Every id the answer set can
-// return is something the reader can reach and enter can run: either it
-// carries a key boardVerb answers, or runCardAction has a case for it.
-// No workflow answer may live only in "/".
-//
-// The failure this prevents is a row on screen, highlighted, named, that
-// enter silently does nothing with.
-func TestInvariantCompleteness(t *testing.T) {
-	seen := map[string]bool{}
-	for _, in := range surfaceInputs() {
-		for _, a := range stageActions(in) {
-			if seen[a.id+"/"+a.key] {
-				continue
-			}
-			seen[a.id+"/"+a.key] = true
-			if a.key != "" {
-				// keyed: runCardAction hands it to boardVerb, which must
-				// have a case for the letter. The board's own table is the
-				// list of letters it answers.
-				var known bool
-				for _, b := range boardKeyTable() {
-					if b == a.key {
-						known = true
-					}
-				}
-				if !known {
-					t.Errorf("answer %q wears key %q, which the board does not answer", a.id, a.key)
-				}
-				continue
-			}
-			if !runnableIDs[a.id] {
-				t.Errorf("answer %q has no key and no runCardAction case — enter would do nothing with it", a.id)
-			}
-		}
-	}
 }
 
 // boardKeyTable is the set of accelerators boardVerb answers, taken from
@@ -152,6 +73,77 @@ func TestInvariantLockstep(t *testing.T) {
 					t.Errorf("%s/%s: /%s degrades to a menu with no rows — a dead end",
 						kind, stage, verb)
 				}
+			}
+		}
+	}
+}
+
+// surfaceInputs is a broad sweep of the states a card can stop in: a
+// session in every state it holds, and every retired workflow kind at
+// every stage. The invariants below hold over the whole sweep, not over
+// the handful of shapes that were convenient to write down.
+func surfaceInputs() []nextInput {
+	var out []nextInput
+	attns := []attnKind{"", attnFailure, attnBudget, attnQuestion}
+	for _, stage := range []domain.Stage{domain.StageOpen, domain.StageDone} {
+		for _, attn := range attns {
+			for _, wt := range []bool{false, true} {
+				for _, busy := range []bool{false, true} {
+					out = append(out, nextInput{
+						stage: stage, kind: domain.KindFreeform, attn: attn,
+						hasWorktree: wt, freeformBusy: busy,
+					})
+				}
+			}
+		}
+	}
+	for _, kind := range []domain.Kind{domain.KindFeature, domain.KindBug, domain.KindResearch} {
+		for _, stage := range domain.Stages {
+			for _, attn := range attns {
+				for _, wt := range []bool{false, true} {
+					out = append(out, nextInput{stage: stage, kind: kind, attn: attn, hasWorktree: wt})
+				}
+			}
+		}
+	}
+	return append(out, []nextInput{
+		{stage: domain.StageOpen, kind: domain.KindFreeform, home: true, mainCheckout: true},
+		{stage: domain.StageOpen, kind: domain.KindFreeform, mainCheckout: true},
+	}...)
+}
+
+// TestInvariantCompleteness — invariant 1. Every id the answer set can
+// return is something the reader can reach and enter can run: either it
+// carries a key boardVerb answers, or runCardAction has a case for it.
+// No workflow answer may live only in "/".
+//
+// The failure this prevents is a row on screen, highlighted, named, that
+// enter silently does nothing with.
+func TestInvariantCompleteness(t *testing.T) {
+	seen := map[string]bool{}
+	for _, in := range surfaceInputs() {
+		for _, a := range stageActions(in) {
+			if seen[a.id+"/"+a.key] {
+				continue
+			}
+			seen[a.id+"/"+a.key] = true
+			if a.key != "" {
+				// keyed: runCardAction hands it to boardVerb, which must
+				// have a case for the letter. The board's own table is the
+				// list of letters it answers.
+				var known bool
+				for _, b := range boardKeyTable() {
+					if b == a.key {
+						known = true
+					}
+				}
+				if !known {
+					t.Errorf("answer %q wears key %q, which the board does not answer", a.id, a.key)
+				}
+				continue
+			}
+			if !runnableIDs[a.id] {
+				t.Errorf("answer %q has no key and no runCardAction case — enter would do nothing with it", a.id)
 			}
 		}
 	}

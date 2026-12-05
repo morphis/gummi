@@ -3,7 +3,6 @@ package driver
 import (
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 	"time"
 )
@@ -58,20 +57,8 @@ func (t *textSink) write(v any) {
 		if t.verbose {
 			t.line(w, "·", e.Text)
 		}
-	case workflowStartedEvent:
-		t.line(w, "workflow", fmt.Sprintf("run %d  %s  spec %d  started", e.Run, e.Recipe, e.Spec))
-	case workflowEvent:
-		head := fmt.Sprintf("run %d  %s  %s", e.Run, e.Recipe, e.State)
-		if e.Steps > 0 {
-			head += fmt.Sprintf("  %d steps", e.Steps)
-		}
-		t.line(w, "workflow", head+"  "+credits(e.Spent), e.Report)
-	case workflowEndedEvent:
-		t.line(w, "workflow", fmt.Sprintf("run %d  %s  ended %s", e.Run, e.Recipe, e.State), endBody(e)...)
 	case answeredEvent:
 		t.line(w, "answer", fmt.Sprintf("%s → %s", firstLine(e.Q), e.Answer))
-	case pausedEvent:
-		t.line(w, "paused", fmt.Sprintf("run %d  %s", e.Run, e.Reason))
 	case doneEvent:
 		head := "status " + e.Status + "  " + credits(e.Spent)
 		if e.Branch != "" {
@@ -87,27 +74,4 @@ func (t *textSink) write(v any) {
 	default:
 		t.line(w, "event", fmt.Sprintf("%v", v))
 	}
-}
-
-func endBody(e workflowEndedEvent) []string {
-	var b []string
-	if e.Reason != "" {
-		b = append(b, "reason: "+e.Reason)
-	}
-	b = append(b, e.Report)
-	names := make([]string, 0, len(e.Artifacts))
-	for n := range e.Artifacts {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		b = append(b, "artifact "+n+": "+e.Artifacts[n].Path)
-	}
-	for _, d := range e.Decisions {
-		b = append(b, "decision: "+d)
-	}
-	for _, o := range e.Open {
-		b = append(b, "open: "+o)
-	}
-	return b
 }

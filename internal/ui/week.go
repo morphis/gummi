@@ -155,7 +155,7 @@ func (m *Shell) measureWeek() tea.Cmd {
 				continue
 			}
 			c := weekCard{
-				ID: r.F.ID, Title: r.F.Title, Ending: r.F.Ending(r.Landed),
+				ID: r.F.ID, Title: r.F.Title, Ending: r.F.Ending(false),
 				Commit: r.F.LandedSHA, Spend: r.F.Spend.Credits, At: at,
 			}
 			if store != nil {

@@ -18,7 +18,6 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/webapi"
 	"github.com/morphis/gummi/internal/worktree"
 )
 
@@ -59,7 +58,7 @@ func discoveringShell(t *testing.T) (m *Shell, root string, calls *int) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	pool, err := worktree.NewPool(context.Background(), root, root, nil, store, false)
+	pool, err := worktree.NewPool(context.Background(), root, root, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +96,7 @@ func discoveringShell(t *testing.T) (m *Shell, root string, calls *int) {
 	m = model.(*Shell)
 	f := domain.Feature{
 		ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode",
-		Stage: domain.StageTodo, Profile: "thrifty",
+		Stage:     domain.StageTodo,
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
 	if err := store.CreateFeature(context.Background(), &f); err != nil {
@@ -105,49 +104,6 @@ func discoveringShell(t *testing.T) (m *Shell, root string, calls *int) {
 	}
 	m = pump(t, m, m.loadRows)
 	return m, root, calls
-}
-
-// pickerCandidates is the repository names the open picker offers.
-func pickerCandidates(t *testing.T, m *Shell) []string {
-	t.Helper()
-	d, ok := m.Overlay.Top().(*repoPickerDialog)
-	if !ok {
-		t.Fatalf("top overlay = %T, want the repository picker", m.Overlay.Top())
-	}
-	return d.candidates
-}
-
-func TestRepoPickerOffersACloneWithReposKnown(t *testing.T) {
-	m, root, _ := discoveringShell(t)
-	initTestRepo(t, filepath.Join(root, "git", "a"))
-	m = pump(t, m, m.rescanRepos(""))
-	if len(m.repoNames) != 1 || m.repoNames[0] != "a" {
-		t.Fatalf("precondition: repoNames = %v, want [a]", m.repoNames)
-	}
-
-	initTestRepo(t, filepath.Join(root, "git", "b"))
-	// the press opens the picker on [a] and returns a rescan; press pumps
-	// that rescan and feeds its result back, so the picker is re-offered
-	m = press(t, m, tea.KeyPressMsg{Code: 'o', Text: "o"})
-	if got := pickerCandidates(t, m); len(got) != 2 || got[0] != "a" || got[1] != "b" {
-		t.Errorf("picker candidates after the rescan = %v, want [a b]", got)
-	}
-	if m.Overlay.Len() != 1 {
-		t.Errorf("overlay has %d dialogs, want the one picker", m.Overlay.Len())
-	}
-}
-
-func TestRepoPickerAfterRescanFindsAClone(t *testing.T) {
-	m, root, _ := discoveringShell(t)
-	if len(m.repoNames) != 0 {
-		t.Fatalf("precondition: repoNames = %v, want none", m.repoNames)
-	}
-	initTestRepo(t, filepath.Join(root, "git", "a"))
-
-	m = press(t, m, tea.KeyPressMsg{Code: 'o', Text: "o"})
-	if got := pickerCandidates(t, m); len(got) != 1 || got[0] != "a" {
-		t.Errorf("picker candidates = %v, want [a]", got)
-	}
 }
 
 func TestAnOlderRepoSnapshotIsDropped(t *testing.T) {
@@ -173,65 +129,6 @@ func TestAFixedRepoSetSendsNoRescan(t *testing.T) {
 	m := repoWorkspace(t)
 	if cmd := m.rescanRepos("FD-001"); cmd != nil {
 		t.Errorf("rescanRepos on a fixed set returned a command; want nil")
-	}
-}
-
-func TestDialogOpenRescanOffTheLoop(t *testing.T) {
-	m, root, calls := discoveringShell(t)
-	initTestRepo(t, filepath.Join(root, "git", "a"))
-	m = pump(t, m, m.rescanRepos(""))
-	before := *calls
-
-	model, cmd := m.Update(tea.KeyPressMsg{Code: 'o', Text: "o"})
-	m = model.(*Shell)
-	if *calls != before {
-		t.Fatalf("rescans ran on the loop: %d → %d", before, *calls)
-	}
-	if cmd == nil {
-		t.Fatal("o on a discovered set returned no rescan command")
-	}
-	pump(t, m, cmd)
-	if *calls != before+1 {
-		t.Errorf("rescans after the command ran = %d, want %d", *calls, before+1)
-	}
-}
-
-// TestWebRepoActionOffersARepoClonedSinceLaunch: a board that started with no
-// repositories still offers a card's repository action once a clone exists,
-// and running the action sets the card's repository to that clone.
-func TestWebRepoActionOffersARepoClonedSinceLaunch(t *testing.T) {
-	m, root, _ := discoveringShell(t)
-	b := NewHeadless(m, tea.WithOutput(io.Discard))
-	go func() { _ = b.Run() }()
-	t.Cleanup(b.Stop)
-	ctx := context.Background()
-
-	initTestRepo(t, filepath.Join(root, "git", "a"))
-	card, err := b.Card(ctx, "FD-001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var choices []string
-	for _, a := range card.Actions {
-		if a.ID == "repo" {
-			for _, c := range a.Choices {
-				choices = append(choices, c.Value)
-			}
-		}
-	}
-	if len(choices) != 1 || choices[0] != "a" {
-		t.Fatalf("repo action choices = %v, want [a]", choices)
-	}
-
-	if _, err := b.Action(ctx, "FD-001", "repo", webapi.ActionRequest{Repo: "a"}, "tester"); err != nil {
-		t.Fatal(err)
-	}
-	var repo string
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { repo = m.rows[0].F.Repo; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if repo != "a" {
-		t.Errorf("card repo after the action = %q, want %q", repo, "a")
 	}
 }
 

@@ -25,29 +25,26 @@ func idsOf(acts []cardAction) string {
 
 // cardRow builds a minimal featureRow for a given kind/stage/landed/
 // worktree combination — the bits cardActionsFor actually reads.
-func cardRow(kind domain.Kind, stage domain.Stage, landed, hasWorktree bool) featureRow {
+func cardRow(kind domain.Kind, stage domain.Stage, _, hasWorktree bool) featureRow {
 	return featureRow{
 		F:           domain.Feature{Kind: kind, Stage: stage},
-		Landed:      landed,
 		HasWorktree: hasWorktree,
 	}
 }
 
 func TestCardActionsForOrdering(t *testing.T) {
-	// A session with work on its branch: the answer set ranks diff, merge
-	// and hand-off, which the action list promotes in that order ahead of
-	// its folded tail.
+	// A session with work on its branch: the answer set ranks close, which
+	// the action list promotes ahead of its folded tail.
 	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true}
 	r := freeformRow(12, "drop the leaked pty fd", true)
 
 	acts := cardActionsFor(in, r)
-	if got, want := idsOf(foldedOnly(acts, false)), "diff merge handoff"; got != want {
+	if got, want := idsOf(foldedOnly(acts, false)), "close"; got != want {
 		t.Fatalf("promoted tier:\n got  %q\n want %q", got, want)
 	}
 	// the fold holds the rest, and none of the promoted rows twice
 	for _, a := range foldedOnly(acts, true) {
-		switch a.id {
-		case "diff", "merge", "handoff":
+		if a.id == "close" {
 			t.Errorf("%q is both promoted and folded", a.id)
 		}
 	}
@@ -74,7 +71,7 @@ func TestCardActionsForFoldsTheTail(t *testing.T) {
 
 	acts := cardActionsFor(in, r)
 	promoted := foldedOnly(acts, false)
-	if got, want := idsOf(promoted), "diff merge handoff"; got != want {
+	if got, want := idsOf(promoted), "close"; got != want {
 		t.Fatalf("promoted tier:\n got  %q\n want %q", got, want)
 	}
 	if n := len(foldedOnly(acts, true)); n < foldMin {
@@ -106,98 +103,6 @@ func TestCardActionsForShortTailStaysUnfolded(t *testing.T) {
 	l := newCardActionList(acts)
 	if len(foldedOnly(acts, true)) == 0 && l.Len() != len(acts) {
 		t.Fatalf("unfolded list grew a fold row: %d rows for %d actions", l.Len(), len(acts))
-	}
-}
-
-func TestCardActionsForDangerLast(t *testing.T) {
-	// A landed feature: nextActions recommends exactly "clean up" (key
-	// c), which is danger:true — it must still sort after every
-	// non-danger action, not jump to the front on its recommendation.
-	in := nextInput{stage: domain.StageVerify, kind: domain.KindFeature, landed: true}
-	r := cardRow(domain.KindFeature, domain.StageVerify, true, true)
-
-	acts := cardActionsFor(in, r)
-	if len(acts) == 0 {
-		t.Fatal("expected at least one action on a landed card")
-	}
-	last := acts[len(acts)-1]
-	if last.id != "delete" && last.id != "clean" {
-		t.Fatalf("expected a danger action last, got %q", last.id)
-	}
-	// danger-last is an invariant of each tier, not of the concatenation:
-	// "clean up" is the recommendation here, so it is promoted and sorts
-	// after the promoted non-danger rows but before the whole folded tail.
-	dangerSeen := false
-	for _, tier := range [][]cardAction{foldedOnly(acts, false), foldedOnly(acts, true)} {
-		tierDanger := false
-		for _, a := range tier {
-			if a.danger {
-				dangerSeen, tierDanger = true, true
-				continue
-			}
-			if tierDanger {
-				t.Fatalf("non-danger action %q sorted after a danger action in its tier", a.id)
-			}
-		}
-	}
-	if !dangerSeen {
-		t.Fatal("expected at least one danger action on a landed card (clean, delete)")
-	}
-	if a := foldedOnly(acts, false)[len(foldedOnly(acts, false))-1]; a.id != "clean" {
-		t.Fatalf("expected the recommended clean-up promoted and last in its tier, got %q", a.id)
-	}
-}
-
-func TestCardActionsForResearchExclusions(t *testing.T) {
-	// Research cards carry no branch: diff/rebase/merge/clean must never
-	// appear, matching keymap.go's status-bar/help filter — "not shown"
-	// and "not available" are the same fact here.
-	stages := []domain.Stage{
-		domain.StageTodo, domain.StagePlan, domain.StagePlan,
-		domain.StageVerify, domain.StageDone,
-	}
-	excluded := []string{"diff", "rebase", "merge", "clean"}
-	for _, stage := range stages {
-		for _, landed := range []bool{false, true} {
-			in := nextInput{stage: stage, kind: domain.KindResearch, landed: landed}
-			// HasWorktree deliberately set true to prove the exclusion
-			// comes from the kind (a research card carries no branch), not from
-			// an incidentally-false worktree flag.
-			r := cardRow(domain.KindResearch, stage, landed, true)
-			acts := cardActionsFor(in, r)
-			for _, id := range excluded {
-				for _, a := range acts {
-					if a.id == id {
-						t.Fatalf("research card in %s (landed=%v) offered %q, want it excluded", stage, landed, id)
-					}
-				}
-			}
-		}
-	}
-}
-
-func TestCardActionsForLandedOffersCleanup(t *testing.T) {
-	in := nextInput{stage: domain.StageVerify, kind: domain.KindFeature, landed: true}
-	r := cardRow(domain.KindFeature, domain.StageVerify, true, true)
-	acts := cardActionsFor(in, r)
-
-	var clean, merge *cardAction
-	for i := range acts {
-		switch acts[i].id {
-		case "clean":
-			clean = &acts[i]
-		case "merge":
-			merge = &acts[i]
-		}
-	}
-	if clean == nil {
-		t.Fatal("expected a clean action on a landed feature card")
-	}
-	if !clean.danger {
-		t.Error("clean should be marked danger")
-	}
-	if merge != nil {
-		t.Error("merge should not be offered once a card has landed")
 	}
 }
 
@@ -446,99 +351,24 @@ func TestCardActionsForSessionState(t *testing.T) {
 	}
 }
 
-// TestCardActionsForPRLinkUnlinkPullGating spans DrivenAbroad, Landed,
-// HasWorktree, and PullRequest.Empty() combinations on a retired card:
-// prunlink and prpull only once linked (prpull only with a branch), no
-// prlink from the menu, and none of the three on a card another gummi
-// process is driving.
-func TestCardActionsForPRLinkUnlinkPullGating(t *testing.T) {
-	linked := domain.PullRequestRef{Repo: "o/r", Number: 1, URL: "https://github.com/o/r/pull/1"}
-
-	has := func(acts []cardAction, id string) bool {
-		for _, a := range acts {
-			if a.id == id {
-				return true
+func TestCardActionsForDangerLast(t *testing.T) {
+	// delete is danger:true: it sorts after every non-danger action of
+	// its tier.
+	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true}
+	acts := cardActionsFor(in, freeformRow(12, "drop the leaked pty fd", true))
+	if len(acts) == 0 || acts[len(acts)-1].id != "delete" {
+		t.Fatalf("expected delete last, got %q", idsOf(acts))
+	}
+	for _, tier := range [][]cardAction{foldedOnly(acts, false), foldedOnly(acts, true)} {
+		danger := false
+		for _, a := range tier {
+			if a.danger {
+				danger = true
+				continue
 			}
-		}
-		return false
-	}
-
-	cases := []struct {
-		name                           string
-		landed, hasWT, linked, abroad  bool
-		wantLink, wantUnlink, wantPull bool
-	}{
-		// a retired card is never linked: only a session offers it
-		{"unlinked, worktree, not landed: none", false, true, false, false, false, false, false},
-		{"linked, worktree, not landed: unlink+pull", false, true, true, false, false, true, true},
-		{"linked, landed: unlink+pull still offered (m is what refuses, not these)", true, true, true, false, false, true, true},
-		{"unlinked, landed: none", true, true, false, false, false, false, false},
-		{"unlinked, no worktree row: none", false, false, false, false, false, false, false},
-		// a retired card carries a branch only while its worktree is here,
-		// so pulling a review needs one; unlinking does not
-		{"linked, no worktree row: unlink only", false, false, true, false, false, true, false},
-		{"driven abroad, unlinked, worktree: none of the three", false, true, false, true, false, false, false},
-		{"driven abroad, linked, worktree: none of the three", false, true, true, true, false, false, false},
-	}
-	for _, c := range cases {
-		r := cardRow(domain.KindFeature, domain.StageImplement, c.landed, c.hasWT)
-		if c.linked {
-			r.F.PullRequest = linked
-		}
-		r.DrivenAbroad = c.abroad
-		in := nextInput{stage: domain.StageImplement, kind: domain.KindFeature, landed: c.landed, pullRequest: r.F.PullRequest}
-
-		acts := cardActionsFor(in, r)
-		if got := has(acts, "prlink"); got != c.wantLink {
-			t.Errorf("%s: prlink offered = %v, want %v (%s)", c.name, got, c.wantLink, idsOf(acts))
-		}
-		if got := has(acts, "prunlink"); got != c.wantUnlink {
-			t.Errorf("%s: prunlink offered = %v, want %v (%s)", c.name, got, c.wantUnlink, idsOf(acts))
-		}
-		if got := has(acts, "prpull"); got != c.wantPull {
-			t.Errorf("%s: prpull offered = %v, want %v (%s)", c.name, got, c.wantPull, idsOf(acts))
-		}
-	}
-}
-
-// TestCardActionsForPRActionsExcludedFromForeignSafe proves the omission
-// from foreignSafeActions (not a special-cased id check) is what withholds
-// all three on a driven-abroad card — each writes to the card, so a card
-// another gummi process is driving withholds them like every other write
-// verb.
-func TestCardActionsForPRActionsExcludedFromForeignSafe(t *testing.T) {
-	for _, id := range []string{"prlink", "prunlink", "prpull"} {
-		if foreignSafeActions[id] {
-			t.Errorf("%q must not be in foreignSafeActions — it writes to the card", id)
-		}
-	}
-}
-
-// A session links a pull request that already exists for its branch from
-// its own menu, on either face; once linked, or landed, it no longer does.
-func TestASessionOffersLinkPRUntilItIsLinked(t *testing.T) {
-	offers := func(r featureRow) bool {
-		in := nextInput{stage: r.F.Stage, kind: r.F.Kind, landed: r.Landed, pullRequest: r.F.PullRequest}
-		for _, a := range cardActionsFor(in, r) {
-			if a.id == "prlink" {
-				return true
+			if danger {
+				t.Fatalf("non-danger action %q sorted after a danger action in its tier", a.id)
 			}
-		}
-		return false
-	}
-	r := freeformRow(208, "rate-limit pairing", true)
-	if !offers(r) {
-		t.Fatal("an unlinked session does not offer link PR")
-	}
-	linked := r
-	linked.F.PullRequest = domain.PullRequestRef{Repo: "o/r", Number: 1}
-	landed := r
-	landed.Landed = true
-	agent := freeformRow(209, "an agent", false)
-	agent.F.Home = true
-	for name, row := range map[string]featureRow{"linked": linked, "landed": landed, "home (an agent's)": agent} {
-		if offers(row) {
-			t.Errorf("a %s session offers link PR", name)
 		}
 	}
 }

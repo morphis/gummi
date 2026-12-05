@@ -19,16 +19,14 @@ func TestFirstRunShapes(t *testing.T) {
 			Pending: true,
 			Agents: []FirstRunAgent{
 				{Name: "copilot", Status: "not installed", Hint: "install the copilot CLI — \"copilot\" is not on PATH", Models: []string{}},
-				{Name: "claude", Status: "usable", Models: []string{"haiku", "opus"}, Strong: "opus", Everyday: "haiku"},
+				{Name: "claude", Status: "usable", Models: []string{"haiku", "sonnet"}, Model: "sonnet"},
 			},
 			Agent:    "claude",
 			AskAgent: false,
-			Roles:    []FirstRunRole{{Role: "architect", Tier: "strong"}, {Role: "implementer", Tier: "everyday"}},
-			Profile:  "default",
 		},
-		Idle:    FirstRun{Agents: []FirstRunAgent{}, Roles: []FirstRunRole{}},
-		Request: FirstRunRequest{Agent: "claude", Strong: "opus", Everyday: "haiku"},
+		Idle:    FirstRun{Agents: []FirstRunAgent{}},
+		Request: FirstRunRequest{Agent: "claude", Model: "sonnet"},
 		Skip:    FirstRunRequest{Skip: true},
-		Done:    FirstRunDone{Notice: `profile "default" in use`},
+		Done:    FirstRunDone{Notice: "new sessions run on claude · sonnet"},
 	}))
 }

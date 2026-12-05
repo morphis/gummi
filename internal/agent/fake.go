@@ -27,6 +27,11 @@ type Fake struct {
 	// for (a resumed conversation id, a read-only session) when the
 	// assertion is about the session's SHAPE rather than about a turn.
 	OnNewSession func(opts SessionOpts)
+	// OnResolve, if set, is the rest of a turn whose client-tool call was
+	// just answered: what a real backend streams once the call it blocked
+	// on returns. Without it a resolved call ends nothing, so a turn that
+	// asked has to end itself.
+	OnResolve func(callID, result string) []Event
 	// Rate is the fake's reported CreditRate (0 = engine default). Tests
 	// exercising the token-priced fallback set it to price the fake's
 	// synthetic token usage into credits.
@@ -163,6 +168,9 @@ func (s *fakeSession) Resolve(_ context.Context, callID, result string) error {
 		s.resolved = map[string]string{}
 	}
 	s.resolved[callID] = result
+	if f := s.agent.OnResolve; f != nil {
+		go s.Push(f(callID, result)...)
+	}
 	return nil
 }
 

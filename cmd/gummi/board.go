@@ -11,7 +11,6 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/notify"
-	"github.com/morphis/gummi/internal/pr"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui"
 	"github.com/morphis/gummi/internal/ui/theme"
@@ -67,7 +66,7 @@ func openBoard(o boardOpts) (_ *boardHost, err error) {
 	if err != nil {
 		return nil, err
 	}
-	ws, freshProfiles, err := seedWorkspace(wsRoot, defaultRoot)
+	ws, fresh, err := seedWorkspace(wsRoot, defaultRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +92,7 @@ func openBoard(o boardOpts) (_ *boardHost, err error) {
 	}
 	h.store = store
 	h.onClose(func() { _ = store.Close() })
-	pool, err := newPool(context.Background(), wsRoot, defaultRoot, named, store, true)
+	pool, err := newPool(context.Background(), wsRoot, defaultRoot, named, true)
 	if err != nil {
 		return nil, err
 	}
@@ -113,25 +112,20 @@ func openBoard(o boardOpts) (_ *boardHost, err error) {
 	locks := state.NewCardLocks(ws)
 	shell.AttachCardLocks(locks)
 
-	// Profile names for the new-feature/bug/ingest dialogs come purely
-	// from .gummi/profiles.yaml and are available whether or not any agent
-	// backend can start — surface them unconditionally so the dialogs show
-	// the real profiles even on a static board.
-	shell.SetProfileNames(profileNames(ws))
 	// The configured managed repositories feed the new-card forms' repo
 	// selector; the default is always implicit, so only named repos here.
 	shell.SetRepoNames(pool.Names())
 	// Wire the agent engine best-effort: a missing/unstartable CLI just
 	// leaves the board static (chat reports "no agent configured").
-	if eng, _, cleanup, why := buildEngine(store, pool, ws, locks); eng != nil {
+	if eng, cleanup, why := buildEngine(store, pool, ws, locks); eng != nil {
 		h.engine = eng
 		shell.AttachEngine(eng)
 		h.onClose(cleanup)
 	} else {
 		shell.SetEngineUnavailable(why)
 	}
-	// the start that seeded profiles.yaml offers the first-run setup
-	shell.SetFirstRun(freshProfiles)
+	// the start that seeded config.yaml offers the first-run setup
+	shell.SetFirstRun(fresh)
 	shell.SetFirstRunProbe(ui.FirstRunProbe{Prefer: defaultBackendName()})
 	// layer-3 budget: new features get this envelope (dollars, held in
 	// credits), drawn on by every stage until it runs dry and a human gate
@@ -152,28 +146,6 @@ func openBoard(o boardOpts) (_ *boardHost, err error) {
 		notifyMode = notify.ParseMode(v)
 	}
 	shell.SetNotifier(notify.New(notifyMode, o.notifyOut))
-	// prlink/prpull need a real answer from GitHub, not the local
-	// approximation openReviewThreads' nil fallback uses for the
-	// warn-before-squash check — wire them to the same internal/pr
-	// functions cmd/gummi/pr.go's link/comments verbs already call.
-	shell.SetPRResolver(func(ctx context.Context, spec, repoDir, branch string) (domain.PullRequestRef, error) {
-		return pr.Resolve(ctx, pr.GHBinary(), spec, repoDir, branch)
-	})
-	shell.SetPRThreadFetcher(func(ctx context.Context, ref domain.PullRequestRef) ([]pr.ReviewThread, []pr.TopLevelComment, string, error) {
-		return pr.FetchReviewThreads(ctx, pr.GHBinary(), ref)
-	})
-	shell.SetPRChecksFetcher(func(ctx context.Context, ref domain.PullRequestRef) (pr.Checks, error) {
-		checks, err := pr.FetchChecks(ctx, pr.GHBinary(), ref)
-		if err == nil {
-			pr.FetchFailedLogs(ctx, pr.GHBinary(), &checks)
-		}
-		return checks, err
-	})
-	shell.SetPRSquashMergeChecker(func(ctx context.Context, repo string) (bool, error) {
-		return pr.RepoAllowsSquashMerge(ctx, pr.GHBinary(), repo)
-	})
-	// publishing (DESIGN §22) is offered once gh is found signed in
-	shell.EnablePublishing(pr.GHBinary())
 	// GUMMI_COPILOT_HINT=off hides the status-bar Copilot quota pill
 	// (on by default; it needs an authenticated gh CLI to show anything).
 	if strings.EqualFold(os.Getenv("GUMMI_COPILOT_HINT"), "off") {

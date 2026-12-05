@@ -30,23 +30,24 @@ type Config struct {
 	Name string `yaml:"name"`
 	// Permissions is "allow-all" (default) or "guarded" (DESIGN §4.4).
 	Permissions string `yaml:"permissions"`
-	// Sandbox is the workspace-wide default for the tool-coverage
-	// refusal: "enforce", "warn", or "off". Empty means unset — profiles
-	// that omit their own value fall back to the built-in "warn". Only
+	// Agent is the backend and model a session starts on when neither the
+	// person nor the agent that started it picked one. The first-run setup
+	// writes it; absent, the engine's default backend runs on its own
+	// default model.
+	Agent *AgentDefault `yaml:"agent"`
+	// Sandbox is the workspace-wide tool-coverage refusal: "enforce",
+	// "warn", or "off". Empty means the built-in "warn". Only
 	// "enforce" does anything; warn and off both let a run start. It does
 	// NOT confine writes: what keeps a role's writes inside its worktree
 	// is the backend's own file-tool policy (agent.WriteCage), and no
 	// backend confines the shell at all. See DESIGN §4.4 for what each
 	// layer actually guarantees.
 	Sandbox string `yaml:"sandbox"`
-	// Triage is whether a session's first request is read, before its
-	// agent hears it, for whether it is work for a workflow recipe: "on"
-	// (the default, empty) or "off". The read is one cheap call on the
-	// profile's triage, scout or scribe model, charged to the card.
+	// Triage is whether a session minted from a sentence is named by a
+	// cheap read of its first request before its agent hears it: "on" (the
+	// default, empty) or "off". The read runs on the session's own model
+	// and is charged to the card.
 	Triage string `yaml:"triage"`
-	// Workflows is whether sessions are offered specs and workflow runs:
-	// "on" or "off" (the default, empty). A session's own switch wins.
-	Workflows string `yaml:"workflows"`
 	// Repo is the git repository root gummi manages, when it is not the
 	// workspace root. Empty = the workspace root (the sibling layout, where
 	// .gummi and .git share a directory). A nested repo is named relative
@@ -274,10 +275,8 @@ func Load(path string) (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("%s: triage must be \"on\" or \"off\", got %q", path, c.Triage)
 	}
-	switch c.Workflows {
-	case "", "on", "off":
-	default:
-		return Config{}, fmt.Errorf("%s: workflows must be \"on\" or \"off\", got %q", path, c.Workflows)
+	if err := CheckAgent(c.Agent); err != nil {
+		return Config{}, fmt.Errorf("%s: agent: %w", path, err)
 	}
 	for name, p := range c.Env {
 		if err := validateEnvName(path, "env", name); err != nil {
@@ -350,11 +349,6 @@ func (c Config) Guarded() bool { return c.Permissions == "guarded" }
 // TriageOn reports whether a session's first request is triaged: unless
 // the config says "off".
 func (c Config) TriageOn() bool { return c.Triage != "off" }
-
-// WorkflowsOn reports whether sessions are offered workflows and specs when
-// they have no switch of their own: only when the config says "on" (the
-// opposite default to triage).
-func (c Config) WorkflowsOn() bool { return c.Workflows == "on" }
 
 // UserConfigPath returns the path to the user-level gummi config file:
 // $XDG_CONFIG_HOME/gummi/config.yaml when XDG_CONFIG_HOME is set and
@@ -456,14 +450,14 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["triage"] = "default"
 	}
 
-	if ws.Workflows != "" {
-		merged.Workflows = ws.Workflows
-		sources["workflows"] = workspacePath
-	} else if user.Workflows != "" {
-		merged.Workflows = user.Workflows
-		sources["workflows"] = userPath
+	if ws.Agent != nil {
+		merged.Agent = ws.Agent
+		sources["agent"] = workspacePath
+	} else if user.Agent != nil {
+		merged.Agent = user.Agent
+		sources["agent"] = userPath
 	} else {
-		sources["workflows"] = "default"
+		sources["agent"] = "default"
 	}
 
 	if ws.Repo != "" {

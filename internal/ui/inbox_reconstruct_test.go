@@ -49,7 +49,7 @@ func uiRepo(t *testing.T) (state.Workspace, *state.Store, *worktree.Pool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root, store)
+	wt, err := worktree.NewManager(context.Background(), root, root)
 	if err != nil {
 		t.Fatal(err)
 	}

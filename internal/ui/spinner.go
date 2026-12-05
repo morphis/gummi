@@ -47,17 +47,10 @@ func (m *Shell) spinnerActive() bool {
 	if !m.motionEnabled {
 		return false
 	}
-	if len(m.mergePrep) > 0 || m.squashPrep || len(m.ghWork) > 0 {
-		return true
-	}
 	// a line on its way to a consult session that has not opened yet: no
 	// session exists to report itself busy, so the only thing that knows
 	// the UI is waiting on a model is the send that is still out
 	if len(m.consultSending) > 0 {
-		return true
-	}
-	// a workflow step at work in the open session's run block
-	if m.runsWorking() {
 		return true
 	}
 	// a foreign-driven card's busy state lives only in its row snapshot —

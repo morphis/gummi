@@ -147,12 +147,12 @@ func TestConsultMCPToolsWiring(t *testing.T) {
 	}
 }
 
-// TestConsultMCPEndpointServesReadOnlyThree: a real dial against the
+// TestConsultMCPEndpointServesCardStatus: a real dial against the
 // per-open consult MCP endpoint (the same socket an MCPTools backend's
-// `gummi __mcp --feature <id>` child would dial) lists exactly the three
-// read-only tools and answers card_status for the bound card even though
+// `gummi __mcp --feature <id>` child would dial) lists exactly the
+// read-only card_status tool and answers card_status for the bound card even though
 // the zero-parameter schema gives the caller no id to pass.
-func TestConsultMCPEndpointServesReadOnlyThree(t *testing.T) {
+func TestConsultMCPEndpointServesCardStatus(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
 	ctx := context.Background()
 	f := freeformCard(9, "endpoint check")
@@ -172,7 +172,7 @@ func TestConsultMCPEndpointServesReadOnlyThree(t *testing.T) {
 	c.send(mcp.Request{JSONRPC: mcp.JSONRPC, ID: jsonRaw(id), Method: "list_tools"})
 	resp := c.read(id)
 	tools := resp["result"].(map[string]any)["tools"].([]any)
-	want := []string{"card_status", "card_spec", "card_diff"}
+	want := []string{"card_status"}
 	if len(tools) != len(want) {
 		t.Fatalf("tools length = %d, want %d", len(tools), len(want))
 	}

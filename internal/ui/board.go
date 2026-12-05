@@ -216,44 +216,14 @@ func (m *Shell) cardLine(r featureRow, shortcut int, selected, paneFocused bool,
 	if r.F.IsDiagnosis() {
 		badge += " " + s.CardIDResearch.Render("dx")
 	}
-	// A stacked card says where it sits and what it forks from. It is a
-	// map lookup, never a git call: loadRows derived it.
-	if sr, ok := m.stackRows[r.F.ID]; ok {
-		st := s.ProfileTag
-		if sr.Stale {
-			st = s.Warning
-		}
-		if selected {
-			st = faint
-		}
-		badge += " " + st.Render("⛁"+stackTag(sr))
-	}
 	title := s.CardTitle.Render(r.F.Title)
-	tag := ""
-	if r.F.Profile != "" {
-		profile := s.ProfileTag
-		if selected {
-			profile = faint
-		}
-		tag = " " + profile.Render("["+r.F.Profile+"]")
-	}
 	wtMark := ""
 	if r.HasWorktree {
 		wtMark = " " + faint.Render("⎇")
 	}
-	// r.Landed answers "is there still a worktree to clean up" — msgs.go
-	// only computes it when the worktree exists (canHaveLanded gates the
-	// walk behind wt.Exists), so it drops back to false the moment clean-up
-	// deletes the branch: a card that landed and one that was abandoned
-	// then read identically in DONE (round 2 UX drive, §8). The badge is
-	// answering a different, permanent question — "did this ever land" —
-	// which domain.Feature.LandedSHA already carries independently of the
-	// worktree: SquashMerge stamps it once, at merge time, and nothing
-	// ever clears it. Showing "landed" off either signal keeps the r.Landed
-	// fast-path (no extra work on the common case, worktree still present)
-	// while surviving clean-up.
+	// an old database's landed card keeps its mark (Feature.LandedSHA)
 	landed := ""
-	if r.Landed || r.F.LandedSHA != "" {
+	if r.F.LandedSHA != "" {
 		landed = " " + s.Success.Render("landed")
 	} else if r.F.HandedOff() {
 		// The other half of the same permanent question. Without it a
@@ -264,20 +234,13 @@ func (m *Shell) cardLine(r featureRow, shortcut int, selected, paneFocused bool,
 		// the same outcome as one that did.
 		landed = " " + s.Info.Render("handed off")
 	}
-	// a card linked to an outbound PR gets a compact badge, kept visually
-	// separate from (and never replacing) the landed marker — the read is
-	// off the already-in-memory row, never a gh call.
-	pr := ""
-	if b := r.F.PullRequest.Badge(); b != "" {
-		pr = " " + s.Info.Render(b)
-	}
 	disp := ""
 	if m.nestedRows[r.F.ID] {
 		// the row above is its agent
 	} else if r.DispatchedBy != "" {
 		disp = " " + faint.Render("from "+m.cardName(r.DispatchedBy))
 	} else if r.Dispatched > 0 {
-		disp = " " + faint.Render(fmt.Sprintf("%d dispatched", r.Dispatched))
+		disp = " " + faint.Render(fmt.Sprintf("%d started", r.Dispatched))
 	}
 	cost := ""
 	if sp, live := m.envelopeSpend(r.F); !sp.Zero() || live > 0 {
@@ -303,8 +266,8 @@ func (m *Shell) cardLine(r featureRow, shortcut int, selected, paneFocused bool,
 		nest = faint.Render("└")
 	}
 	prefix := cursor + num + nest + glyph + " " + id + repo + badge + " "
-	tail := func() string { return loop + tag + wtMark + disp + landed + pr + cost }
-	dropOrder := []*string{&cost, &tag, &wtMark, &disp, &pr, &landed}
+	tail := func() string { return loop + wtMark + disp + landed + cost }
+	dropOrder := []*string{&cost, &wtMark, &disp, &landed}
 	for i := 0; i < len(dropOrder) && ansi.StringWidth(prefix+tail()) > w-8; i++ {
 		*dropOrder[i] = ""
 	}
@@ -424,9 +387,6 @@ func (m *Shell) boardCounts() string {
 			}
 		}
 	}
-	if out := m.closeOutText(); out != "" {
-		parts = append(parts, out)
-	}
 	return strings.Join(parts, " · ")
 }
 
@@ -443,39 +403,4 @@ func formatCount(super domain.SuperState, n int) string {
 		return c + " done"
 	}
 	return ""
-}
-
-// closeOutText is the masthead's nudge: what a close-out pass would find.
-// It is how the cleanup ask becomes something noticed rather than
-// remembered — the failure it replaces is a worktree that went on holding
-// disk because the only prompt for it was a transient notice on a card
-// nobody reopened.
-//
-// It counts and never measures: the byte figure comes from the last
-// sweep or load (worktreeSizeText), so drawing the bar stays free.
-func (m *Shell) closeOutText() string {
-	var ready, holding int
-	for _, r := range m.rows {
-		if r.F.Stage == domain.StageVerify && !r.F.VerifiedAt.IsZero() {
-			ready++
-		}
-		if r.Landed {
-			holding++
-		}
-	}
-	var parts []string
-	if ready > 0 {
-		parts = append(parts, strconv.Itoa(ready)+" ready to land")
-	}
-	if holding > 0 {
-		s := strconv.Itoa(holding) + " to sweep"
-		if m.worktreeSizeText != "" {
-			s += " (" + m.worktreeSizeText + ")"
-		}
-		parts = append(parts, s)
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return strings.Join(parts, " · ") + " — C"
 }

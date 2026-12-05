@@ -39,10 +39,9 @@ func (b *Bridge) AnswerFirstRun(ctx context.Context, req webapi.FirstRunRequest)
 		pending bool
 		ops     firstRunOps
 		wiz     *firstrun.Wizard
-		def     string
 	)
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
-		pending, ops, wiz, def = m.firstRun, m.firstRunOps(), m.firstRunWiz, m.defaultProfile()
+		pending, ops, wiz = m.firstRun, m.firstRunOps(), m.firstRunWiz
 		return nil
 	}); err != nil {
 		return webapi.FirstRunDone{}, err
@@ -54,39 +53,35 @@ func (b *Bridge) AnswerFirstRun(ctx context.Context, req webapi.FirstRunRequest)
 		if err := b.Do(ctx, func(m *Shell) tea.Cmd { m.firstRun = false; return nil }); err != nil {
 			return webapi.FirstRunDone{}, err
 		}
-		return webapi.FirstRunDone{Notice: firstrun.Skipped(def, "Profiles")}, nil
+		return webapi.FirstRunDone{Notice: firstrun.Skipped()}, nil
 	}
 	if wiz == nil {
 		w := ops.load(ctx)
 		wiz = &w
 	}
-	ans := firstrun.Answer{Backend: req.Agent, Strong: req.Strong, Everyday: req.Everyday}
+	ans := firstrun.Answer{Backend: req.Agent, Model: req.Model}
 	if err := ops.save(ctx, *wiz, ans); err != nil {
-		return webapi.FirstRunDone{}, profileErr(err)
+		return webapi.FirstRunDone{}, webErr(WebBadRequest, "%s", sanitize(err.Error()))
 	}
-	names := ops.prof.names()
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { m.firstRun = false; m.SetProfileNames(names); return nil }); err != nil {
+	if err := b.Do(ctx, func(m *Shell) tea.Cmd { m.firstRun = false; return nil }); err != nil {
 		return webapi.FirstRunDone{}, err
 	}
-	return webapi.FirstRunDone{Notice: firstrun.Saved(ans, "Profiles")}, nil
+	return webapi.FirstRunDone{Notice: firstrun.Saved(ans)}, nil
 }
 
 // webFirstRun projects the wizard for the page; nil is nothing pending.
 func webFirstRun(w *firstrun.Wizard) webapi.FirstRun {
-	out := webapi.FirstRun{Agents: []webapi.FirstRunAgent{}, Roles: []webapi.FirstRunRole{}}
+	out := webapi.FirstRun{Agents: []webapi.FirstRunAgent{}}
 	if w == nil {
 		return out
 	}
-	out.Pending, out.Agent, out.AskAgent, out.Profile = true, w.Agent, w.AskAgent, firstrun.Name
+	out.Pending, out.Agent, out.AskAgent = true, w.Agent, w.AskAgent
 	for _, a := range w.Agents {
-		wa := webapi.FirstRunAgent{Name: a.Name, Status: string(a.Status), Hint: a.Hint, Models: a.Models, Strong: a.Strong, Everyday: a.Everyday}
+		wa := webapi.FirstRunAgent{Name: a.Name, Status: string(a.Status), Hint: a.Hint, Models: a.Models, Model: a.Model}
 		if wa.Models == nil {
 			wa.Models = []string{}
 		}
 		out.Agents = append(out.Agents, wa)
-	}
-	for _, r := range firstrun.Roles() {
-		out.Roles = append(out.Roles, webapi.FirstRunRole{Role: r.Role, Tier: r.Tier})
 	}
 	return out
 }

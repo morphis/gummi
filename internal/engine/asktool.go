@@ -5,17 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/atomicfile"
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/spec"
 	"github.com/morphis/gummi/internal/state"
 )
 
@@ -84,11 +80,6 @@ type Ask struct {
 	// D18) — so it carries none, and the surfaces that offer it say why
 	// rather than presenting a bare chat row as all the agent offered.
 	Restored bool `json:"-"`
-	// PublishRequest marks the session's request for the standing
-	// allowance to publish (publishrequest.go): its first option grants it,
-	// and the answer is settled there rather than handed to the agent as
-	// the result of a call.
-	PublishRequest bool `json:"-"`
 }
 
 // AskOption is one selectable answer.
@@ -149,46 +140,12 @@ const (
 	specReplaceSectionToolName = "spec_replace_section"
 )
 
-// freeformTools is the gummi tool surface of a session (a freeform card,
-// DESIGN §19): ask_user and resolve_annotation. It gets resolve_annotation
-// because the reader's diff comments are exactly how work is steered on
-// such a card, and the count has to burn down as they are addressed. It
-// gets ask_user (the no-artifact form, below) because a session that
-// needs a decision asks for one instead of guessing — the person being
-// in the thread already is not a reason to take its one way of stopping
-// and waiting away.
+// freeformTools is the gummi tool surface every session starts from
+// (DESIGN §19): ask_user, because a session that needs a decision asks for
+// one instead of guessing.
 func freeformTools() []agent.ToolDef {
-	return []agent.ToolDef{askUserToolFreeform(), resolveAnnotationTool()}
+	return []agent.ToolDef{askUserToolFreeform()}
 }
-
-// A read-only research session used to be served a STRIPPED gummi surface:
-// spec_replace_section and spec_annotate were removed from opts.Tools, from
-// MCP tools/list and from the prompt's tool hint, on the reasoning that a
-// read-only pass "must never mutate the main checkout".
-//
-// They never could. Both are gummi-mediated: they write the card's artifact
-// at its workspace home (.gummi/research/<id>.md), through the engine, and
-// have no path to the repository at all. What protects the operator's
-// checkout is the ADAPTER's read-only mode — the backend's own file and
-// shell tools, which Engine.run refuses to start a research session without
-// (Capabilities().ReadOnlyEnforce). Stripping gummi's own document tools
-// added nothing to that guarantee and took away the only way the stage
-// could do its job.
-//
-// The cost was total. A research card's build stage is the survey: its
-// entire deliverable is the Findings section, its own contract tells it to
-// "record your findings and open questions in the research document as you
-// go", and researchReadOnly covers every stage except plan — so the stage
-// was instructed to write and served nothing that writes. On the lxd
-// autopilot drive case C ran three times, spent 428.8 credits across 84
-// greps and reads, wrote nothing, and was failed by its own verify for the
-// section it had no tool to fill; the recommended recovery (--bounce, and
-// the card page's "draft the missing section") returned it to the same
-// stage each time. Its critique could not file a finding either, for the
-// same reason.
-//
-// So there is no filter. A stage's gummi surface is stageTools, read-only
-// or not, and the read-only contract means what it says: the repository.
 
 // askUserToolFreeform is ask_user stripped to what a card with no
 // artifact and no stage can use: no changes_section (there is no
@@ -230,86 +187,6 @@ func askUserToolFreeform() agent.ToolDef {
 	}
 }
 
-func specAnnotateTool() agent.ToolDef {
-	return agent.ToolDef{
-		Name: annotateToolName,
-		Description: "Attach an open question or note to a spec line as a %% marker. Use this " +
-			"instead of writing %% lines by hand: gummi places the marker with correct " +
-			"anchoring so it surfaces as its own checklist thread.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"anchor": map[string]any{
-					"type":        "string",
-					"description": "A unique snippet of the spec line to annotate.",
-				},
-				"note": map[string]any{
-					"type":        "string",
-					"description": "The question or note (one line).",
-				},
-			},
-			"required": []any{"anchor", "note"},
-		},
-	}
-}
-
-func specViewTool() agent.ToolDef {
-	return agent.ToolDef{
-		Name: specViewToolName,
-		Description: "Read a section of the current spec's artifact. Pass the section's heading " +
-			"text (case-insensitive) to return that section's body, or omit section to return the " +
-			"whole document. Read-only — never modifies the artifact.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"section": map[string]any{
-					"type":        "string",
-					"description": "Optional: the section's heading text, e.g. \"Problem\". Omit for the whole document.",
-				},
-			},
-		},
-	}
-}
-
-func specReplaceSectionTool() agent.ToolDef {
-	return agent.ToolDef{
-		Name: specReplaceSectionToolName,
-		Description: "Rewrite the body of one section of the current spec's artifact — the lines between " +
-			"its `## ` heading and the next `## ` heading (or end of file). Heading match is " +
-			"case-insensitive; the heading line itself is never touched. The write is a naive splice: " +
-			"re-emit any `%% @user:` marker lines yourself, since gummi does not preserve, diff, or merge " +
-			"them for you. The body must not contain a top-level `## ` heading.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"section": map[string]any{"type": "string", "description": "The section's heading text, case-insensitive."},
-				"body":    map[string]any{"type": "string", "description": "The new section body."},
-			},
-			"required": []any{"section", "body"},
-		},
-	}
-}
-
-func resolveAnnotationTool() agent.ToolDef {
-	return agent.ToolDef{
-		Name: resolveToolName,
-		Description: "Mark a diff review comment as addressed. Call it once per comment, " +
-			"right after you make the edit the comment asks for — the id is the [N] marker " +
-			"on the comment's line in your instructions. Unresolved comments keep the " +
-			"changes-requested gate blocked.",
-		Parameters: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"id": map[string]any{
-					"type":        "integer",
-					"description": "The comment's numeric id, from its [N] marker.",
-				},
-			},
-			"required": []any{"id"},
-		},
-	}
-}
-
 // freeformToolHint tells a session which gummi tools it has (freeformTools).
 const freeformToolHint = `You have two gummi tools. ask_user: put a decision to the user as a
 few options and get their choice back — prefer it over asking in prose
@@ -339,39 +216,16 @@ func (e *Engine) handleClientTool(s *Session, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}
-	if workflowOrSpecTool(tc.Name) && isSession(s.Feature) && !e.WorkflowsOn(context.Background(), s.Feature.ID) {
-		e.resolveNow(s, tc.ID, workflowsOffRefusal)
-		return
-	}
 	switch tc.Name {
 	case askToolName:
 		e.handleAsk(s, tc)
-	case annotateToolName:
-		e.handleAnnotate(s, tc)
-	case resolveToolName:
-		e.handleResolveAnnotation(s, tc)
-	case specViewToolName:
-		e.handleSpecView(s, tc)
-	case specReplaceSectionToolName:
-		e.handleSpecReplaceSection(s, tc)
 	case watchToolName, unwatchToolName:
 		e.handleWatchTool(s, tc)
 	case memoryReadToolName, memoryWriteToolName:
 		e.handleMemoryTool(s, tc)
-	case specStartToolName:
-		e.handleSpecStart(s, tc)
-	case specListToolName:
-		e.handleSpecList(s, tc)
-	case workflowRecipesToolName, workflowRunToolName, workflowStatusToolName, workflowSteerToolName, workflowStopToolName:
-		e.handleWorkflowTool(s, tc)
-	case scheduleProposeToolName, sessionStatusToolName, sessionSendToolName:
+	case scheduleProposeToolName, sessionStartToolName, sessionListToolName, sessionStatusToolName,
+		sessionSendToolName, sessionStopToolName, sessionCloseToolName, sessionAnswerToolName, sessionEscalateToolName:
 		e.handleAgentTool(s, tc)
-	case repoListToolName, repoAttachToolName, repoDetachToolName, repoFetchToolName, repoFFToolName:
-		e.handleRepoTool(s, tc)
-	case publishRequestToolName:
-		e.handlePublishRequest(s, tc)
-	case gitPushToolName, prCreateToolName, prUpdateToolName, prReadyToolName, prChecksToolName, "pr_push", "pr_open":
-		e.handlePRTool(s, tc)
 	case skillReadTool, skillManageTool:
 		e.handleSkillTool(s, tc)
 	default:
@@ -430,68 +284,6 @@ func (e *Engine) bounceAsk(s *Session, callID, reason string) {
 	e.resolveNow(s, callID, reason)
 }
 
-// askChangesSomething is the design stage's toll on asking a person
-// something: name the artifact section whose content the answer changes,
-// or do not ask.
-//
-// The hints have always said this in prose — "confirmations are not
-// decisions", "every question you ask a person stops the work and waits" —
-// and a model that has just written a recommendation still asks whether
-// the recommendation is acceptable. Prose cannot hold that line, because
-// the model is not disobeying: asking feels cooperative. The check makes
-// the claim checkable instead. A question whose answer changes the Chosen
-// approach, or Out of scope, or Implementation notes, names that section
-// and goes through. A question whose answer changes nothing names nothing,
-// and the model is told to write its recommendation down and continue —
-// which is what it would have done with the answer anyway.
-//
-// The section must be one the design stage DECIDES, not one a later stage
-// rewrites regardless (spec.SectionDecidesWork). Naming any section at all
-// turned out to be too low a bar: "which interfaces should the tests
-// exercise?" truthfully changes the Verification plan and changes nothing
-// about what gets built, so it passed a toll meant to stop exactly that
-// question. A testing question is the stage's own call.
-//
-// It binds only where the cost is a full process restart and only to the
-// stage that owns the artifact's sections: the design stage, and never a
-// gate ask, which IS the crossing rather than a decision inside it.
-func askChangesSomething(s *Session, ask *Ask) (string, bool) {
-	if s == nil || ask == nil || ask.Gate || s.Feature.Stage != domain.StagePlan {
-		return "", true
-	}
-	raw, err := os.ReadFile(s.SpecPath())
-	if err != nil {
-		// no artifact to point at is not the model's fault; asking is the
-		// best it can do
-		return "", true
-	}
-	headings := spec.DecidingHeadings(string(raw))
-	if len(headings) == 0 {
-		return "", true
-	}
-	named := strings.TrimSpace(ask.ChangesSection)
-	if named == "" {
-		return "this question does not say what it changes. Pass changes_section — the spec " +
-			"section whose content differs depending on the answer (one of: " +
-			strings.Join(headings, ", ") + "). If no section would differ, it is a confirmation, " +
-			"not a decision: write your recommended answer into the spec where the user can see " +
-			"and change it, and carry on without asking", false
-	}
-	if _, ok := spec.HeadingLine(string(raw), named); !ok {
-		return fmt.Sprintf("changes_section %q is not a section of this spec. Use one of: %s — "+
-			"or, if the answer would change none of them, record your recommendation in the spec "+
-			"and carry on without asking", named, strings.Join(headings, ", ")), false
-	}
-	if !spec.SectionDecidesWork(named) {
-		return fmt.Sprintf("%q is not a section this question can justify itself with: it is "+
-			"rewritten by the stage that does the work, so an answer that only changes it "+
-			"changes nothing about what gets built. Decide it yourself, write the decision "+
-			"there, and carry on. Ask only if the answer changes one of: %s",
-			named, strings.Join(headings, ", ")), false
-	}
-	return "", true
-}
-
 // handleAsk turns an ask_user call into a pending question (blocks the
 // agent's turn until Answer). One question at a time: a parallel ask_user
 // while another is pending is bounced with an immediate result — letting
@@ -512,18 +304,9 @@ func (e *Engine) handleAsk(s *Session, tc *agent.ToolCall) {
 		e.bounceAsk(s, tc.ID, "a freeform card has no gate to cross — ask again without gate")
 		return
 	}
-	if reason, ok := askChangesSomething(s, ask); !ok {
-		e.bounceAsk(s, tc.ID, reason)
-		return
-	}
-	// a workflow step's question is the person's, on the step's card, and
-	// the faces draw it under the step (DESIGN §25.7)
-	if st := e.stepOf(context.Background(), s.Feature); st != nil {
-		e.installAsk(s, tc.ID, ask)
-		e.workflowEvent(st.Session)
-		return
-	}
 	e.installAsk(s, tc.ID, ask)
+	// a session an agent started puts its question to that agent first
+	e.wakeParentOnAsk(s.Feature, ask)
 }
 
 // installAsk puts a parsed ask to the person: the pending question, its
@@ -589,215 +372,6 @@ func (e *Engine) openAskDecision(s *Session, ask *Ask) {
 // a dedupe key.
 func askDecisionID(s *Session, question string) string {
 	return "ask:" + strconv.FormatInt(s.startedAt.UnixNano(), 10) + ":" + question
-}
-
-// handleAnnotate writes a %% marker onto a spec line and resolves the
-// call immediately — a mechanical write, no human involved.
-func (e *Engine) handleAnnotate(s *Session, tc *agent.ToolCall) {
-	var a struct {
-		Anchor string `json:"anchor"`
-		Note   string `json:"note"`
-	}
-	if err := json.Unmarshal(tc.Args, &a); err != nil || strings.TrimSpace(a.Anchor) == "" || strings.TrimSpace(a.Note) == "" {
-		e.resolveNow(s, tc.ID, "spec_annotate needs an anchor and a note")
-		return
-	}
-	n, path, err := e.specToolPath(s, tc.Args)
-	if err != nil {
-		e.resolveNow(s, tc.ID, err.Error())
-		return
-	}
-	// Serialize the full read → annotate → write against the UI comment path
-	// and the answer-capture path, which touch the same file; and write
-	// atomically so a crash can't tear the artifact.
-	unlock := spec.LockFile(path)
-	defer unlock()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		e.resolveNow(s, tc.ID, "could not read the spec: "+err.Error())
-		return
-	}
-	line, ok := spec.FindAnchor(string(raw), a.Anchor)
-	if !ok {
-		e.resolveNow(s, tc.ID, fmt.Sprintf("anchor %q not found or not unique — write the %%%% marker yourself", a.Anchor))
-		return
-	}
-	out, err := spec.AddComment(string(raw), line, string(s.Role), e.now().Format("2006-01-02"), a.Note)
-	if err != nil {
-		e.resolveNow(s, tc.ID, "could not annotate: "+err.Error())
-		return
-	}
-	if err := atomicfile.Write(path, []byte(out), 0o600); err != nil {
-		e.resolveNow(s, tc.ID, "could not write the spec: "+err.Error())
-		return
-	}
-	s.appendActivity("annotated spec: " + a.Note)
-	e.persist(s)
-	e.noteSessionSpecWrite(s, n, path)
-	e.resolveNow(s, tc.ID, "annotation added to the spec")
-}
-
-// handleSpecView resolves a spec_view call with a section body (or the
-// whole document) read directly from disk. Read-only: no lock, no
-// activity, no persist — spec_view may return pre- or post-write bytes
-// during a concurrent write, never a torn mix, because the writer swaps
-// the inode atomically.
-func (e *Engine) handleSpecView(s *Session, tc *agent.ToolCall) {
-	var a struct {
-		Section string `json:"section"`
-	}
-	_ = json.Unmarshal(tc.Args, &a)
-	_, path, err := e.specToolPath(s, tc.Args)
-	if err != nil {
-		e.resolveNow(s, tc.ID, err.Error())
-		return
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		e.resolveNow(s, tc.ID, "could not read the spec: "+err.Error())
-		return
-	}
-	body, ok := spec.ViewSection(string(raw), a.Section)
-	if !ok {
-		e.resolveNow(s, tc.ID, fmt.Sprintf("spec_view: unknown section %q", a.Section))
-		return
-	}
-	e.resolveNow(s, tc.ID, body)
-}
-
-// replaceSectionArgsRefusal says why spec_replace_section's arguments are
-// refused — an argument it does not know, or no body — or "" when they
-// are not. An empty body is a body: it clears the section.
-func replaceSectionArgsRefusal(args json.RawMessage, hasBody bool) string {
-	var keys map[string]json.RawMessage
-	_ = json.Unmarshal(args, &keys)
-	var unknown []string
-	for k := range keys {
-		if k != "section" && k != "body" && k != "spec" {
-			unknown = append(unknown, k)
-		}
-	}
-	slices.Sort(unknown)
-	switch {
-	case len(unknown) > 0:
-		return "spec_replace_section has no argument " + strings.Join(unknown, ", ") +
-			"; it takes section, body (the section's new text) and spec. Nothing was written."
-	case !hasBody:
-		return "spec_replace_section needs body, the section's new text (an empty one clears it). Nothing was written."
-	}
-	return ""
-}
-
-// handleSpecReplaceSection swaps a section's body under the same
-// lock + atomic-write path as annotate, emits one activity note, and
-// resolves the call immediately. On any error the call resolves with the
-// error and the file on disk is byte-identical.
-func (e *Engine) handleSpecReplaceSection(s *Session, tc *agent.ToolCall) {
-	var a struct {
-		Section string  `json:"section"`
-		Body    *string `json:"body"`
-	}
-	if err := json.Unmarshal(tc.Args, &a); err != nil || strings.TrimSpace(a.Section) == "" {
-		e.resolveNow(s, tc.ID, "spec_replace_section needs a section name")
-		return
-	}
-	// A body under another name (claude has sent "content") would
-	// otherwise empty the section and report it updated.
-	if msg := replaceSectionArgsRefusal(tc.Args, a.Body != nil); msg != "" {
-		e.resolveNow(s, tc.ID, msg)
-		return
-	}
-	n, path, err := e.specToolPath(s, tc.Args)
-	if err != nil {
-		e.resolveNow(s, tc.ID, err.Error())
-		return
-	}
-	unlock := spec.LockFile(path)
-	defer unlock()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		e.resolveNow(s, tc.ID, "could not read the spec: "+err.Error())
-		return
-	}
-	// Heal any headings a pre-normalization splice welded mid-line before
-	// applying this write, so a corrupted artifact recovers through the same
-	// mediated path that once damaged it.
-	raw = []byte(spec.HealWeldedHeadings(string(raw)))
-	out, matchedTitle, err := spec.ReplaceSection(string(raw), a.Section, *a.Body)
-	if err != nil {
-		e.resolveNow(s, tc.ID, err.Error())
-		return
-	}
-	if strings.EqualFold(matchedTitle, spec.SessionSectionDoneWhen) {
-		if why := spec.DoneWhenRefusal(out); why != "" {
-			e.resolveNow(s, tc.ID, why+"\nNothing was written.")
-			return
-		}
-	}
-	if err := atomicfile.Write(path, []byte(out), 0o600); err != nil {
-		e.resolveNow(s, tc.ID, "could not write the spec: "+err.Error())
-		return
-	}
-	note := "updated " + matchedTitle + " section"
-	if specs, _ := e.SessionSpecs(context.Background(), s.Feature); len(specs) > 1 {
-		note = fmt.Sprintf("updated spec %d's %s section", n, matchedTitle)
-	}
-	s.appendActivity(note)
-	e.persist(s)
-	e.noteSessionSpecWrite(s, n, path)
-	e.resolveNow(s, tc.ID, note)
-}
-
-// handleResolveAnnotation flips a diff review comment to resolved and
-// resolves the call immediately — a mechanical store write, no human
-// involved. The id must belong to this feature, so an agent can never
-// resolve another feature's comments.
-func (e *Engine) handleResolveAnnotation(s *Session, tc *agent.ToolCall) {
-	var a struct {
-		ID int64 `json:"id"`
-	}
-	if err := json.Unmarshal(tc.Args, &a); err != nil || a.ID == 0 {
-		e.resolveNow(s, tc.ID, "resolve_annotation needs the comment's numeric id (its [N] marker)")
-		return
-	}
-	if e.cfg.Store == nil {
-		e.resolveNow(s, tc.ID, "no annotation store — nothing to resolve")
-		return
-	}
-	ctx := context.Background()
-	anns, err := e.cfg.Store.ListDiffAnnotations(ctx, s.Feature.ID)
-	if err != nil {
-		e.resolveNow(s, tc.ID, "could not read diff comments: "+err.Error())
-		return
-	}
-	var ann *domain.DiffAnnotation
-	open := 0
-	for i := range anns {
-		if !anns[i].Resolved {
-			open++
-		}
-		if anns[i].ID == a.ID {
-			ann = &anns[i]
-		}
-	}
-	if ann == nil {
-		e.resolveNow(s, tc.ID, fmt.Sprintf("no diff comment with id %d on this feature", a.ID))
-		return
-	}
-	if ann.Resolved {
-		e.resolveNow(s, tc.ID, fmt.Sprintf("comment [%d] was already resolved", a.ID))
-		return
-	}
-	if err := e.cfg.Store.SetDiffAnnotationResolved(ctx, a.ID, true); err != nil {
-		e.resolveNow(s, tc.ID, "could not resolve the comment: "+err.Error())
-		return
-	}
-	open--
-	s.appendActivity(fmt.Sprintf("resolved diff comment [%d]: %s", a.ID, ann.Comment))
-	e.persist(s)
-	// nudge the UI: open-count badges on the card and diff surface burn down
-	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventAnnotations})
-	e.resolveNow(s, tc.ID, fmt.Sprintf("comment [%d] resolved — %d still open", a.ID, open))
 }
 
 // resolveNow answers a tool call directly (no user involved), for calls
@@ -1093,9 +667,6 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 	if answer == "" {
 		return fmt.Errorf("empty answer")
 	}
-	if open.PublishRequest {
-		return e.answerPublishRequest(ctx, s, open, answer, by)
-	}
 	// A permission's answer is a ruling on a held tool call, not a reply
 	// the turn consumes: the call stays blocked server-side until the
 	// ruling lands through the session's own resolver, and the turn
@@ -1154,10 +725,6 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 	// before delivery, the same way the transcript line above is, once the
 	// route above has found something that can take the answer.
 	e.appendAskEvent(s, ask, answer, by)
-	// best-effort spec capture; a bad anchor never blocks the answer
-	if note := e.captureAnswer(s, ask, answer, by); note != "" {
-		s.appendActivity(note)
-	}
 	e.persist(s)
 	e.send(Event{Feature: id, Stage: s.Feature.Stage, Kind: EventUpdated})
 
@@ -1413,107 +980,7 @@ func answerAuthor(by string) string {
 	return state.ActorUser
 }
 
-// captureAnswer writes the answer into the spec under the ask's anchor,
-// returning an activity note describing what happened (empty when there
-// was no anchor to write). Failures degrade to a note, never an error:
-// the answer already reached the agent.
-//
-// A missing or no-longer-unique anchor (spec.FindAnchor fails closed on
-// either) used to drop the answer on the floor: the note said "skipped"
-// and nothing was written, so the one place the workflow promises the
-// decision lives — the artifact — never got it, and the only trace was
-// a terse technical line ("spec capture skipped: ...") landing in the
-// user's transcript looking like part of the conversation. Both halves
-// are wrong: the answer must land SOMEWHERE deterministic even when the
-// named anchor cannot be found, and whatever reaches the transcript
-// must say what happened to the user's answer in plain words, not name
-// gummi-internal machinery ("spec capture", "anchor") the user never
-// agreed to know about.
-//
-// The deterministic fallback is the end of the document: AddComment
-// only requires a line within range, and "the last line" is the one
-// position that is always valid and always the same place, so an
-// answer that cannot go where the model asked for still goes somewhere
-// a person (or the next stage) will find it on their next pass over
-// the artifact, tagged with the anchor text that missed so it can be
-// moved by hand.
-func (e *Engine) captureAnswer(s *Session, ask *Ask, answer, by string) string {
-	anchor := strings.TrimSpace(ask.SpecAnchor)
-	if anchor == "" {
-		return ""
-	}
-	path := s.SpecPath()
-	if isSession(s.Feature) {
-		// a session's answer goes into its spec when it keeps exactly one;
-		// with several, an anchor alone does not say which
-		if _, p, err := e.specTarget(s.Feature, nil); err == nil {
-			path = p
-		}
-	}
-	if path == "" {
-		return ""
-	}
-	unlock := spec.LockFile(path)
-	defer unlock()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return AnswerNotSavedPrefix + err.Error()
-	}
-	// a named person's answer (the web face) says who, as their spec
-	// notes do: the author stays the word every rule reads as a human's
-	date := spec.Stamp(e.now().Format("2006-01-02"), state.PersonName(by))
-	content := string(raw)
-	line, ok := spec.FindAnchor(content, anchor)
-	text := "resolved — " + answer
-	fallbackWhere := "at the end of the document"
-	if !ok {
-		// FindAnchor fails closed on zero matches (the line moved or was
-		// edited away since the question was asked) and on multiple
-		// matches (the snippet is no longer unique) alike — either way
-		// there is no single line left to resolve, so fail open instead:
-		// append a fresh note rather than resolving one that cannot be
-		// found.
-		lines := strings.Split(content, "\n")
-		line = len(lines)
-		// The end of the document is the fallback that is always valid;
-		// it is not the fallback that is always useful. A design-stage ask
-		// names the section its answer changes (changes_section), and that
-		// is a second, better address for an answer whose anchor has moved:
-		// the end of the right section is somewhere a reader is actually
-		// looking, while the end of the document is where notes go to be
-		// missed. The document end remains the backstop under it.
-		if sec := strings.TrimSpace(ask.ChangesSection); sec != "" {
-			if last, found := spec.SectionLastLine(content, sec); found {
-				line, fallbackWhere = last, "at the end of "+sec
-			}
-		}
-		// Still spelled as a RESOLUTION. The happy path above writes
-		// "resolved — <answer>", which spec.Parse closes; this branch used
-		// to write "answered …" instead, which Parse reads as a fresh open
-		// @user thread — and an open @user thread shuts the approval gate
-		// that only a human can reopen. So answering gummi's own question
-		// filed a blocking comment against the person who answered it, at
-		// the end of a document where they would not think to look (round 3
-		// §1.3; the plan reviewer hit it too and called it "leftover
-		// bookkeeping" it had no way to clear). The fallback POSITION is
-		// right and stays; only its wording was gating the card.
-		text = fmt.Sprintf("resolved — %s (recorded here: the line this answered, %q, is no longer in the document)", answer, anchor)
-	}
-	out, err := spec.AddComment(content, line, answerAuthor(by), date, text)
-	if err != nil {
-		return AnswerNotSavedPrefix + err.Error()
-	}
-	if err := atomicfile.Write(path, []byte(out), 0o600); err != nil {
-		return AnswerNotSavedPrefix + err.Error()
-	}
-	if !ok {
-		return fmt.Sprintf("%s%q — that text no longer matches a single line there, so it was "+
-			"appended %s instead", AnswerAppendedPrefix, anchor, fallbackWhere)
-	}
-	return AnswerCapturedNote
-}
-
-// The three notes captureAnswer can record, and the one predicate that
+// The three notes an answer's spec capture used to record, and the one predicate that
 // recognizes any of them.
 //
 // They exist as exported constants because the chat surface has to tell

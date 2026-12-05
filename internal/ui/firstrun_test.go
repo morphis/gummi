@@ -11,22 +11,21 @@ import (
 
 	"github.com/morphis/gummi/internal/agentcli"
 	"github.com/morphis/gummi/internal/config"
-	"github.com/morphis/gummi/internal/firstrun"
 	"github.com/morphis/gummi/internal/state"
 )
 
-// firstRunShell is a static board over a workspace whose profiles.yaml is
-// the seed, with a probe that finds claude usable, copilot missing and
-// opencode signed out.
+// firstRunShell is a static board over a fresh workspace whose
+// config.yaml is the seed, with a probe that finds claude usable, copilot
+// missing and opencode signed out.
 func firstRunShell(t *testing.T) (*Shell, string, []byte) {
 	t.Helper()
 	m := populatedShell(120, 40)
 	m.ws = state.Workspace{Root: t.TempDir()}
-	path := m.ws.ProfilesFile()
+	path := m.ws.ConfigFile()
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	seed := []byte(config.ProfilesTemplateFor("claude"))
+	seed := []byte(config.Template)
 	if err := os.WriteFile(path, seed, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +50,7 @@ func wizKey(t *testing.T, m *Shell, key tea.KeyPressMsg) *Shell {
 	return pump(t, m, cmd)
 }
 
-func TestFirstRunWizardSavesDefaultProfile(t *testing.T) {
+func TestFirstRunWizardSavesTheDefaultAgent(t *testing.T) {
 	m, path, _ := firstRunShell(t)
 	m = pump(t, m, m.firstRunInit())
 	d, ok := m.Overlay.Top().(*firstRunDialog)
@@ -62,29 +61,17 @@ func TestFirstRunWizardSavesDefaultProfile(t *testing.T) {
 	if d.screen != firstRunModels {
 		t.Fatalf("starts on screen %d", d.screen)
 	}
-	t.Run("models", func(t *testing.T) { golden.RequireEqual(t, []byte(m.View().Content)) })
-	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
-	m = wizKey(t, m, enter)
-	t.Run("confirm", func(t *testing.T) { golden.RequireEqual(t, []byte(m.View().Content)) })
-	m = wizKey(t, m, enter)
+	golden.RequireEqual(t, []byte(m.View().Content))
+	m = wizKey(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if _, ok := m.Overlay.Top().(*firstRunDialog); ok || m.firstRun {
 		t.Fatalf("wizard still up after save: %#v firstRun=%v", m.Overlay.Top(), m.firstRun)
 	}
-	p, err := config.LoadProfiles(path)
+	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Default != "default" || len(p.Profiles) != 1 {
-		t.Fatalf("file reads %+v", p)
-	}
-	want := firstrun.Profile("claude", "opus", "haiku")
-	for role, rc := range want {
-		if p.Profiles["default"][role] != rc {
-			t.Errorf("%s = %+v, want %+v", role, p.Profiles["default"][role], rc)
-		}
-	}
-	if len(m.profileNames) != 1 || m.profileNames[0] != "default" {
-		t.Errorf("profile names = %v", m.profileNames)
+	if cfg.Agent == nil || cfg.Agent.Backend != "claude" || cfg.Agent.Model != "sonnet" {
+		t.Fatalf("config.yaml's agent = %+v, want claude sonnet", cfg.Agent)
 	}
 }
 

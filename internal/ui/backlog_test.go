@@ -129,14 +129,14 @@ func TestThreadDraftScopedPerCard(t *testing.T) {
 // contract: one keystroke in, one keystroke out.
 func TestBacklogEnterOpensAndEscCloses(t *testing.T) {
 	m := attachedBoard(t, 120, 34)
-	sel := m.rows[m.sel].F.ID
+	sel := m.rows[m.sel].F.Title
 
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.cardOpen {
 		t.Fatal("enter on the backlog should open the card page")
 	}
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, string(sel)) {
+	if !strings.Contains(view, sel) {
 		t.Errorf("card page does not show the selected card %s:\n%s", sel, view)
 	}
 	// "esc board" — the breadcrumb and this page's own status bar used to
@@ -165,6 +165,9 @@ func TestBacklogEnterOpensAndEscCloses(t *testing.T) {
 // it without anything first having to be focused with →.
 func TestCardPageArrowsDriveTheActionList(t *testing.T) {
 	m := attachedBoard(t, 120, 34)
+	// a session with work offers its close and the folded rest
+	m.rows = append(m.rows, freeformRow(60, "a session", true))
+	m.sel = len(m.rows) - 1
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = toKeys(t, m)
 	if !m.actionsOwnArrows() {
@@ -181,7 +184,7 @@ func TestCardPageArrowsDriveTheActionList(t *testing.T) {
 	if m.actionCursor != 0 {
 		t.Fatalf("k should move it back, got %d", m.actionCursor)
 	}
-	if m.sel != 1 {
+	if m.sel != len(m.rows)-1 {
 		t.Fatalf("j/k must not move the card selection on the card page, sel=%d", m.sel)
 	}
 }
@@ -284,18 +287,15 @@ func TestBacklogBindingsMatchTheLevel(t *testing.T) {
 	assertLabel(t, bs, "enter", "open card")
 
 	// a card opens with its composer holding the keyboard, so the bar
-	// teaches the line's keys first. FD-042 (a retired card with a
-	// worktree) has an open decision, so enter names the highlighted
-	// answer rather than plain send — the bar states what enter is about to do before
-	// it does it (DESIGN §6.3).
+	// teaches the line's keys first. FD-042, a retired card, has no
+	// decision open, so enter sends the line.
 	m.openCard()
 	name, bs = m.activeSurface()
 	if name != "card" {
 		t.Fatalf("active surface = %q, want card", name)
 	}
 	assertNoKey(t, bs, "→")
-	assertLabel(t, bs, "↑↓", "choose")
-	assertLabel(t, bs, "enter", "read the diff")
+	assertLabel(t, bs, "enter", "send")
 	// esc leaves the page from the line — there is no accelerator layer
 	// between the composer and the backlog any more
 	assertLabel(t, bs, "esc", "board")

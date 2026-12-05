@@ -22,7 +22,6 @@ import (
 	"github.com/morphis/gummi/internal/schedule"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/workflowrecipe"
 )
 
 // Schedules is GET /api/schedules: every row, oldest first.
@@ -57,16 +56,6 @@ func webSchedule(sc domain.Schedule) webapi.Schedule {
 		LastStatus: string(sc.LastStatus), LastDetail: sc.LastDetail,
 		LastCard: string(sc.LastCard), OrphanCard: string(sc.OrphanCard),
 		CreatedAt: sc.CreatedAt,
-	}
-	if sc.Kind == domain.ScheduleRun {
-		out.Spec = sc.Spec
-		out.Recipe = &webapi.ScheduleRecipe{}
-		if r, err := workflowrecipe.Parse([]byte(sc.Prompt)); err != nil {
-			out.Recipe.Error = err.Error()
-		} else {
-			sum := workflowrecipe.Summarize(r)
-			out.Recipe.Steps, out.Recipe.Commands, out.Recipe.Repos = sum.Steps, sum.Commands, sum.Repos
-		}
 	}
 	return out
 }

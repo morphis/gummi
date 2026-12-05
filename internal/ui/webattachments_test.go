@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,12 +11,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/attachment"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // waitSessionIdle polls a card's live session until its kickoff turn has
@@ -252,72 +248,6 @@ func TestCreateCardUnknownAttachmentMintsNothing(t *testing.T) {
 	}
 	if len(after) != len(before) {
 		t.Errorf("minted %d card(s) despite the unknown attachment", len(after)-len(before))
-	}
-}
-
-// TestSpecNoteWithAttachmentIsOneLine asserts that a spec note posted
-// with an attachment stays one line, with the attachment's link on it.
-func TestSpecNoteWithAttachmentIsOneLine(t *testing.T) {
-	f := domain.Feature{ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StageImplement}
-	b, log, _, f, _ := headlessBoardFor(t, agent.NewFake("ack"), f)
-	log.waitFor(t, "board", func(c webapi.Change) bool { return c.Kind == webapi.ChangeBoard })
-	ctx := context.Background()
-
-	ref, err := b.PutAttachment(bytes.NewReader(testPNG), "shot.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The worktree and its commit are set up on the test's own goroutine,
-	// not inside a Do closure: t.Fatal (which commitWork and other test
-	// helpers call on failure) runs on whatever goroutine calls it, and
-	// calling it from inside a closure Do runs on its own goroutine would
-	// unwind that goroutine without ever answering Do — hanging Do, and
-	// the whole test binary, rather than failing the test.
-	var root string
-	var wt *worktree.Pool
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { root, wt = m.ws.RepoRoot, m.wt; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := wt.Create(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-	commitWork(t, root, string(f.ID))
-	path := filepath.Join(root, f.WorktreePath(), f.ArtifactPath())
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	body := "# Dark mode\n\n## Goal\n\nMake it dark.\n"
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var sp webapi.Spec
-	var addErr error
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
-		d, err := m.WebDocs(string(f.ID))
-		if err != nil {
-			addErr = err
-			return nil
-		}
-		sp, addErr = d.AddSpecNote(context.Background(), 3, "see the mock", "sam", []string{ref.ID})
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if addErr != nil {
-		t.Fatal(addErr)
-	}
-	if len(sp.Notes) != 1 {
-		t.Fatalf("notes = %+v, want 1", sp.Notes)
-	}
-	note := sp.Notes[0]
-	link := attachment.Link(attachment.Ref{ID: ref.ID, Name: "shot.png", MediaType: ref.MediaType})
-	if !strings.Contains(note.Text, link) {
-		t.Errorf("note text %q missing the attachment link %q", note.Text, link)
-	}
-	if strings.Contains(note.Text, "\n") {
-		t.Errorf("note text %q is not one line", note.Text)
 	}
 }
 

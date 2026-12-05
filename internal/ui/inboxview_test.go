@@ -169,17 +169,3 @@ func TestInboxTabBindingsAnswerHelp(t *testing.T) {
 	assertLabel(t, bs, "x", "dismiss")
 	assertLabel(t, bs, "tab", "next tab")
 }
-
-// TestInboxTabViewShowsSuggestion pins the ↳ suggestion line to the
-// selected row only — the same behaviour the old modal had, moved onto
-// the tab (inboxview.go's inboxView).
-func TestInboxTabViewShowsSuggestion(t *testing.T) {
-	m := populatedShell(100, 30)
-	m.inbox.add("FD-042", attnGate, "implement finished — review & advance")
-	m.setTab(TabInbox)
-	m.inboxSel = 0
-	view := ansi.Strip(m.inboxView(100, 30))
-	if !strings.Contains(view, "↳") {
-		t.Errorf("selected item should show its suggested next action:\n%s", view)
-	}
-}

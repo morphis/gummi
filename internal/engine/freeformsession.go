@@ -12,7 +12,6 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/attachment"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
 )
@@ -68,7 +67,7 @@ type FreeformSession struct {
 	// rc/backend are resolved at OpenFreeform and reused by every respawn.
 	// They change only through SwitchSessionModel, which swaps them under
 	// mu and stops the backend so the next turn respawns on the new pair.
-	rc      config.RoleConfig
+	rc      agentChoice
 	backend string
 
 	mu   sync.Mutex
@@ -262,20 +261,9 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		ff.dropLock()
 		return err
 	}
-	// A workflow step spends from its session's pool: with that spent, no
-	// backend of it starts (stepBudget would be no cap at all).
-	if e.stepPoolSpent(ctx, f) {
-		ff.dropLock()
-		return errStepPoolSpent
-	}
 	// The worktree, ensured here: this is what "gets its worktree/branch"
-	// means, and it is the same locate() every stage goes through, so the
-	// branch is cut the same way. A freeform card comes back with no artifact
-	// path. A rewrite of main under it is NOT refused here: the session is
-	// the way out of that state (the rebase hand-off is a turn in it), and
-	// the card has no stage a stale fork would corrupt — landing and the diff
-	// check drift on their own.
-	workDir, _, err := e.locateFor(ctx, f, true)
+	// means, and the whole of what gummi does with git for a session.
+	workDir, err := e.locate(ctx, f)
 	if err != nil {
 		ff.dropLock()
 		return err
@@ -297,8 +285,6 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		startedAt:   time.Now(),
 	}
 	sess.setSpawnInfo(ag.Name(), rc.Model, ag.Capabilities().ClientTools)
-	// a session's spec tools resolve the spec per call (specTarget): it
-	// may keep several, so no one path is the session's
 	sess.setByokRate(ag.CreditRate(rc.Model))
 	if len(seed) > 0 {
 		sess.transcript = append(sess.transcript, seed...)
@@ -312,8 +298,6 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	sess.setBudget(budget)
 	e.seedCardSpend(sess)
 
-	// a run's step cards keep the skills and their hint whatever the setting
-	wfOn := f.IsChild() || e.WorkflowsOn(ctx, f.ID)
 	hints := e.freeformHints(ctx, f, workDir, budget, ag)
 	if h := coAuthorHint(); h != "" {
 		hints = append(hints, h)
@@ -333,14 +317,10 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		hints = append(hints, replay)
 	}
 
-	// gummi's tools here are ask_user and resolve_annotation — the same
-	// pair any other coding-agent session would have for a card with no
-	// artifact and no gate, and the diff comments that steer this one
-	// (DESIGN §6.1: resolve_annotation's open count burns down live). They
-	// reach the model by whichever of the two routes the backend supports,
-	// exactly as a stage's tools do: natively, or over this card's own
-	// inbound MCP endpoint. A backend with neither falls back to the
-	// fenced-block convention for ask_user, same as a stage session's.
+	// gummi's tools reach the model by whichever of the two routes the
+	// backend supports: natively, or over this card's own inbound MCP
+	// endpoint. A backend with neither falls back to the fenced-block
+	// convention for ask_user.
 	var tools []agent.ToolDef
 	var mcpPath string
 	var mcpTeardown func()
@@ -368,49 +348,19 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		if skill := e.cardSkillToolsFor(ag); len(skill) > 0 {
 			extra = append(extra, skill...)
 			tools = append(tools, skill...)
-			hints = append(hints, skillStageHintFor(wfOn))
+			hints = append(hints, skillStageHint)
 		}
-		// A session's spec and workflow tools (DESIGN §25): every
-		// session has them; a run's own steps do not.
-		if !f.IsChild() {
-			var own []agent.ToolDef
-			if wfOn {
-				own = append(sessionSpecTools(), workflowTools()...)
-			}
-			if !f.Home && !f.MainCheckout && e.pool != nil {
-				own = append(own, repoTools()...)
-				hints = append(hints, sessionRepoHint)
-			}
-			// a person's standing allowance to publish (DESIGN §22.14)
-			if MayHavePublishAllowance(f) {
-				if e.AgentMayPublish(ctx, f.ID) {
-					own = append(own, prTools()...)
-					hints = append(hints, prPublishHint)
-				} else {
-					own = append(own, publishRequestTool())
-					hints = append(hints, publishRequestHint)
-				}
-			}
+		// an agent's sessions (DESIGN §29): the ones it starts, steers,
+		// answers and closes, and the schedule it proposes
+		if f.Home && !f.IsChild() {
+			own := agentTools()
 			extra = append(extra, own...)
 			tools = append(tools, own...)
-			if wfOn {
-				hints = append(hints, sessionSpecHint, sessionWorkflowHintFor(ag))
+			hint := agentToolHint
+			if !e.MayStartSessions(ctx, f.ID) {
+				hint += agentToolHintNoAllowance
 			}
-			// an agent's watch (DESIGN §26): the schedule it proposes and
-			// the sessions it dispatched
-			if f.Home {
-				watch := agentTools()
-				if e.pool != nil {
-					watch = append(watch, agentRepoListTool(), repoFetchTool(), repoFastForwardTool())
-				}
-				extra = append(extra, watch...)
-				tools = append(tools, watch...)
-				if wfOn {
-					hints = append(hints, agentWatchHint)
-				} else {
-					hints = append(hints, agentWatchHintOff)
-				}
-			}
+			hints = append(hints, hint)
 		}
 		path, teardown, merr := e.startMCPEndpoint(ctx, f, extra...)
 		if merr != nil {
@@ -423,28 +373,19 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	}
 
 	agentSess, err := ag.NewSession(ctx, agent.SessionOpts{
-		WorkDir:        workDir,
-		Role:           agent.RoleImplementer,
-		Model:          rc.Model,
-		SystemHints:    hints,
-		Permission:     e.cfg.Permission,
-		MaxCredits:     backendCap(f, budget),
-		Tools:          tools,
-		OutputTokenMax: rc.OutputTokenMax,
-		MCPSockPath:    mcpPath,
-		FeatureID:      string(ff.id),
+		WorkDir:     workDir,
+		Role:        agent.RoleImplementer,
+		Model:       rc.Model,
+		SystemHints: hints,
+		Permission:  e.cfg.Permission,
+		MaxCredits:  backendCap(f, budget),
+		Tools:       tools,
+		MCPSockPath: mcpPath,
+		FeatureID:   string(ff.id),
 		// The session lives past its turns, so the backend's own watch
 		// and backgrounded commands have somewhere to report back to.
 		Watch:      true,
 		ScratchDir: e.scratchFilesDirFor(ff.id),
-		// A workflow step writes its artifacts into its run's directory,
-		// outside the session's checkout: a backend with a write cage opens
-		// it (DESIGN §25.4).
-		WriteDirs: append(e.stepWriteDirs(ctx, f), e.attachedWriteDirs(ctx, f)...),
-		// A workflow step is never spawned ReadOnly, a reading role's
-		// neither: that is a research session's allowlist, which would
-		// keep a reviewer from running the tests. Its preamble tells it
-		// to change no files, and a run flags one that did (DESIGN §25.4).
 		// Image bytes a backend returns are kept in the workspace's
 		// attachment store, which the page already draws.
 		ImageSink: func(data []byte, name string) string {
@@ -538,20 +479,9 @@ func (e *Engine) freeformHints(ctx context.Context, f domain.Feature, workDir st
 			hints = append(hints, card)
 		}
 	}
-	hints = append(hints, repoInstructionsPrecedenceFreeform, freeformContractHint(f, workDir, f.IsChild() || e.WorkflowsOn(ctx, f.ID)))
-	switch {
-	case e.stepOf(ctx, f) != nil:
-		hints = append(hints, budgetHintStep)
-	case budget > 0:
+	hints = append(hints, repoInstructionsPrecedenceFreeform, freeformContractHint(f, workDir))
+	if budget > 0 {
 		hints = append(hints, budgetHintFreeform(budget))
-	}
-	// Any diff comments still open — the reader's, from before this
-	// backend existed. A respawned session must inherit them, or a
-	// conversation that idled out between "request changes" and the fix
-	// would lose the request entirely.
-	hints = append(hints, e.diffReviewHints(ctx, f.ID, ag.Capabilities().ClientTools)...)
-	if h := e.attachHintFor(ctx, f); h != "" {
-		hints = append(hints, h)
 	}
 	return hints
 }
@@ -598,9 +528,6 @@ func (ff *FreeformSession) ensureBackend(ctx context.Context) (*Session, error) 
 			return nil, ferr
 		}
 		if ff.engine.sessionBudget(f, sess.rate()) <= 0 {
-			if ff.engine.stepOf(ctx, f) != nil {
-				return nil, errStepPoolSpent
-			}
 			return nil, fmt.Errorf("%s has spent its budget of %s; raise it to carry on", ff.id, domain.FormatDollars(float64(f.Budget.Envelope)))
 		}
 	}
@@ -713,12 +640,8 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 	ff.armIdleTimer()
 	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	// the transcript keeps the line as typed; the agent hears what a
-	// "/name" in it stands for — and, while a workflow run is changing the
-	// tree, that it must not touch files (DESIGN §25.8)
+	// "/name" in it stands for
 	wire := expandProjectCommands(cmds, ff.WorkDir(), msg)
-	if note := ff.engine.workflowTurnNote(ctx, ff.id); note != "" {
-		wire = note + "\n\n" + wire
-	}
 	ff.mu.Lock()
 	compacts := ff.compacts
 	ff.mu.Unlock()
@@ -746,14 +669,6 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 		ff.mu.Lock()
 		ff.compacting = true
 		ff.mu.Unlock()
-		sendErr = a.Send(ctx, prompt)
-	} else if b, args, ok := builtinFor(cmds, msg); ok && len(images) == 0 && b.Name == workflowCommand.Name {
-		// the person asks for a run: the agent is told what that means,
-		// behind the open run's note when there is one
-		prompt := workflowAskPrompt(args)
-		if note := ff.engine.workflowTurnNote(ctx, ff.id); note != "" {
-			prompt = note + "\n\n" + prompt
-		}
 		sendErr = a.Send(ctx, prompt)
 	} else if triage {
 		// the conversation's first request is read by triage before the
@@ -858,7 +773,7 @@ func (ff *FreeformSession) enqueue(ctx context.Context, msg string, images []Att
 func (ff *FreeformSession) Commands() []ProjectCommand {
 	cmds := LoadProjectCommands(ff.WorkDir())
 	files := len(cmds)
-	for _, b := range ff.engine.SessionCommandsFor(context.Background(), ff.id) {
+	for _, b := range SessionCommands() {
 		if _, _, clash := FindProjectCommand(cmds[:files], "/"+b.Name); !clash {
 			cmds = append(cmds, b)
 		}
@@ -987,10 +902,8 @@ func (ff *FreeformSession) drainQueue(sess *Session) {
 	b, ok := ff.takeQueue(sess)
 	if !ok {
 		// nothing the person said is waiting: the objective, if one is
-		// running, decides whether gummi sends the next turn — and a
-		// workflow step hands its turn to its run
+		// running, decides whether gummi sends the next turn
 		ff.advanceObjective(sess)
-		ff.workflowStepTurnEnded(sess)
 		return
 	}
 	go func() {
@@ -1082,57 +995,6 @@ func (e *Engine) InterruptFreeform(ctx context.Context, id domain.FeatureID) err
 	e.persist(sess)
 	e.send(Event{Feature: id, Stage: domain.StageOpen, Kind: EventUpdated})
 	return nil
-}
-
-var errCommitBusy = errors.New("the session is mid-turn; commit once this turn ends")
-
-// CommitFreeform commits everything in a freeform card's worktree to its
-// branch with the person's own message: the one way a freeform card's work
-// becomes a commit without the agent making it. It reports whether there
-// was anything to commit.
-//
-// It refuses while a turn is in flight, because a commit taken then would
-// catch the turn half-written.
-func (e *Engine) CommitFreeform(ctx context.Context, id domain.FeatureID, message string) (bool, error) {
-	message = strings.TrimSpace(message)
-	if message == "" {
-		return false, errors.New("a commit needs a message")
-	}
-	ff := e.Freeform(id)
-	if ff != nil && ff.Busy() {
-		return false, errCommitBusy
-	}
-	f, err := e.feature(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	if !f.IsFreeform() {
-		return false, fmt.Errorf("%s is a %s card: its stages commit its work", id, f.Kind)
-	}
-	if f.Home {
-		return false, fmt.Errorf("%s is an agent: what it keeps in its home it commits there itself", id)
-	}
-	if f.MainCheckout {
-		return false, fmt.Errorf("%s runs in the main checkout: there is no branch to commit to — commit your work there yourself", id)
-	}
-	wt, err := e.mgr(ctx, &f)
-	if err != nil {
-		return false, err
-	}
-	committed, err := wt.CommitAll(ctx, &f, message)
-	if err != nil || !committed || ff == nil {
-		return committed, err
-	}
-	ff.mu.Lock()
-	sess := ff.sess
-	ff.mu.Unlock()
-	if sess != nil {
-		subject, _, _ := strings.Cut(message, "\n")
-		sess.appendActivity("committed by the reader: " + subject)
-		e.persist(sess)
-	}
-	e.send(Event{Feature: id, Stage: domain.StageOpen, Kind: EventUpdated})
-	return true, nil
 }
 
 // Busy reports whether the card's agent is mid-turn, without copying the
@@ -1372,7 +1234,6 @@ func (e *Engine) pumpFreeform(ff *FreeformSession, sess *Session, ag agent.Sessi
 					sess.clearResolversWaiting()
 					sess.setError(errSessionDied)
 					ff.settleObjective(domain.ObjectiveFailed, "the backend died: "+errSessionDied.Error())
-					ff.workflowStepErrored(sess, errSessionDied)
 					e.send(Event{Feature: ff.id, Kind: EventError, Err: errSessionDied})
 					sess.stop()
 				}
@@ -1429,14 +1290,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Session, ev agent.Eve
 	case agent.EventUsage:
 		sess.addSpend(ev.Usage)
 		e.recordUsage(sess, ff.id, domain.StageOpen, agent.RoleImplementer, ev.Usage)
-		if sess.Feature.IsChild() {
-			// a step spends from its session's pool, which its siblings
-			// share: the pool is held across them all, and a spent one
-			// pauses the run, which carries the step on once topped up.
-			// Its own cap, read at spawn, never stops it: exhausting it
-			// would end the step on a cut-off reply.
-			e.checkRunPool(ff.id, domain.Spend{Credits: ev.Usage.Credits, InputTokens: ev.Usage.InputTokens, OutputTokens: ev.Usage.OutputTokens}.CreditEquivalent())
-		} else if sess.overBudget() || e.sessionPoolSpentUnder(sess) {
+		if sess.overBudget() || e.sessionPoolSpentUnder(sess) {
 			e.exhaustFreeform(ff, sess)
 		}
 	case agent.EventIdle:
@@ -1484,7 +1338,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Session, ev agent.Eve
 			break
 		}
 		ff.drainQueue(sess)
-		e.dispatchTurnEnded(ff, sess)
+		e.childTurnEnded(ff, sess)
 	case agent.EventError:
 		sess.setError(ev.Err)
 		if ev.Err != nil && !sess.Feature.IsChild() && ff.resumeAfterLimit(sess, ev.Err) {
@@ -1492,7 +1346,6 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Session, ev agent.Eve
 		}
 		if ev.Err != nil {
 			ff.settleObjective(domain.ObjectiveFailed, "the backend errored: "+ev.Err.Error())
-			ff.workflowStepErrored(sess, ev.Err)
 		}
 	case agent.EventBudgetExhausted:
 		// The BACKEND's own cap, not gummi's envelope (handleBoard's
@@ -1554,9 +1407,10 @@ func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Session, 
 		return
 	}
 	sess.appendToolCall(tc.ID, "", tc.Name, tc.Name, "")
-	if isPRTool(tc.Name) {
-		// a push and the gh calls take as long as the network does: off the
-		// pump, so no other event of the session waits behind them
+	if isAgentTool(tc.Name) {
+		// starting a session spawns its backend and closing one removes
+		// its tree: off the pump, so no other event of the session waits
+		// behind them
 		e.wg.Add(1)
 		go func() {
 			defer e.wg.Done()

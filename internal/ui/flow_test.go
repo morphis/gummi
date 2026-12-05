@@ -47,7 +47,7 @@ func newWorkspace(t *testing.T) (*Shell, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root, store)
+	wt, err := worktree.NewManager(context.Background(), root, root)
 	if err != nil {
 		t.Fatal(err)
 	}

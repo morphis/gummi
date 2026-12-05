@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/webapi"
 )
 
@@ -104,80 +104,6 @@ func (h *cardBoard) sessionWithWork(title string) (webapi.Card, string) {
 	return c, wt
 }
 
-// Landing a session with a message is the landing dialog's: the branch
-// is squash-merged onto main under that message and the card is done.
-func TestActionLandsASession(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ok"))
-	c, _ := h.sessionWithWork("Dark mode")
-	c = h.action(c.ID, "merge", webapi.ActionRequest{Message: "dark mode\n\nThe board is dark at night."})
-	c = h.waitCard(c.ID, "the landing", func(c webapi.Card) bool { return c.Stage == string(domain.StageDone) && c.Landed })
-	if got := gitIn(t, h.root, "log", "-1", "--format=%s", "main"); got != "dark mode" {
-		t.Errorf("main's tip is %q", got)
-	}
-	if _, err := os.Stat(filepath.Join(h.root, "dark.go")); err != nil {
-		t.Errorf("the landed work is not on main: %v", err)
-	}
-}
-
-// The message a landing stops to have read says what sending it back
-// does: land the branch on its base, or — a squash in place — collapse it
-// to one commit and land nothing.
-func TestTheMessageQuestionSaysWhatHappens(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ok"))
-	c, _ := h.sessionWithWork("Dark mode")
-	for action, want := range map[string]string{
-		"squash": "squash ff/dark-mode to one commit in place — nothing lands on main",
-		"merge":  "land ff/dark-mode on main",
-	} {
-		st, raw := h.actionRaw(c.ID, action, webapi.ActionRequest{Against: h.against(c.ID)})
-		e := errorOf(t, raw)
-		if st != webapi.StatusQuestion || e.Needs != webapi.ActionNeedsMessage || !strings.Contains(e.Text, want) {
-			t.Errorf("%s with no message = %d %+v, want its question to say %q", action, st, e, want)
-		}
-		if action == "squash" && strings.Contains(e.Text, "landing") {
-			t.Errorf("a squash in place asks about a landing: %q", e.Text)
-		}
-	}
-}
-
-// The landing entries offer the message drafted for the branch as their
-// default — the one the landing dialog would open on — so a person reads
-// it before landing; a draft the branch has moved past is not offered.
-func TestActionLandOffersTheDraftedMessage(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ok"))
-	ctx := context.Background()
-	c, wt := h.sessionWithWork("Dark mode")
-	for _, a := range c.Actions {
-		if (a.ID == "merge" || a.ID == "squash") && a.Default != "" {
-			t.Fatalf("%s offers %q with nothing drafted", a.ID, a.Default)
-		}
-	}
-	const draft = "feat: dark mode\n\n- the board is dark at night"
-	tip := gitIn(t, wt, "rev-parse", "HEAD")
-	if err := h.store.SetCommitDraft(ctx, domain.FeatureID(c.ID), draft, tip); err != nil {
-		t.Fatal(err)
-	}
-	c = h.card(c.ID)
-	for _, id := range []string{"merge", "squash"} {
-		a := actionOf(t, c.Actions, id)
-		if a.Default != draft || a.Needs != webapi.ActionNeedsMessage {
-			t.Errorf("%s = needs %q default %q, want the drafted message", id, a.Needs, a.Default)
-		}
-		if strings.Contains(a.Detail, "leave the message empty") {
-			t.Errorf("%s offers a draft and still says to leave it empty: %q", id, a.Detail)
-		}
-	}
-	// the branch moved on: the draft describes a tip that is gone
-	if err := os.WriteFile(filepath.Join(wt, "more.go"), []byte("package dark\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, wt, "add", ".")
-	gitIn(t, wt, "commit", "-q", "-m", "more")
-	if d := actionOf(t, h.card(c.ID).Actions, "merge").Default; d != "" {
-		t.Errorf("a stale draft is still offered: %q", d)
-	}
-}
-
 func actionOf(t *testing.T, acts []webapi.Action, id string) webapi.Action {
 	t.Helper()
 	for _, a := range acts {
@@ -196,4 +122,13 @@ func (h *cardBoard) against(id string) string {
 		return d.Against.Token
 	}
 	return ""
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
 }

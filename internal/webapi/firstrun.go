@@ -12,10 +12,6 @@ type FirstRun struct {
 	// AskAgent is whether the agent screen is shown: not when exactly one
 	// agent is usable.
 	AskAgent bool `json:"askAgent"`
-	// Roles are the confirm screen's rows, in order.
-	Roles []FirstRunRole `json:"roles"`
-	// Profile is the name of the profile the setup writes.
-	Profile string `json:"profile"`
 }
 
 // FirstRunAgent is one agent CLI as the setup offers it.
@@ -25,26 +21,18 @@ type FirstRunAgent struct {
 	Status string `json:"status"`
 	// Hint says what to do about an agent that is not usable.
 	Hint string `json:"hint,omitempty"`
-	// Models are what the models screen offers; [] when not usable.
-	Models   []string `json:"models"`
-	Strong   string   `json:"strong,omitempty"`
-	Everyday string   `json:"everyday,omitempty"`
-}
-
-// FirstRunRole is one row of the confirm screen: a role and the model
-// tier it runs on.
-type FirstRunRole struct {
-	Role string `json:"role"`
-	// Tier is "strong" or "everyday".
-	Tier string `json:"tier"`
+	// Models are what the model screen offers; [] when not usable. Model
+	// is the one it preselects.
+	Models []string `json:"models"`
+	Model  string   `json:"model,omitempty"`
 }
 
 // FirstRunRequest is POST /api/firstrun: the person's answer, or a skip.
+// The answer is written as the workspace's default agent and model.
 type FirstRunRequest struct {
-	Skip     bool   `json:"skip,omitempty"`
-	Agent    string `json:"agent,omitempty"`
-	Strong   string `json:"strong,omitempty"`
-	Everyday string `json:"everyday,omitempty"`
+	Skip  bool   `json:"skip,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	Model string `json:"model,omitempty"`
 }
 
 // FirstRunDone answers a POST: the notice to show.

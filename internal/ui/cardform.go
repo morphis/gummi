@@ -2,10 +2,8 @@ package ui
 
 import (
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
@@ -31,24 +29,16 @@ type cardForm struct {
 	// card's session will run on. The form has no row for them — the web
 	// face's session draft picks them in its composer and webFill sets
 	// them — so a card made in the terminal leaves both empty and runs on
-	// its profile's implementer, as it always did.
+	// the workspace's default.
 	sessionBackend, sessionModel string
 
 	repo repoPicker
-	// origins caches each repository's parsed origin, resolved through
-	// originFor the first time its row is chosen. nil originFor (a test
-	// scaffold, or a shell with no pool) renders no readout at all.
-	origins   map[string]repoOrigin
-	originFor func(repo string) repoOrigin
 
 	// name is the session's title when the person gives it one before it
 	// starts; empty, the text's first line is the title.
 	name textinput.Model
 	text textarea.Model
 	env  textinput.Model
-
-	profiles []string
-	profile  int
 
 	// base is the branch the card's work forks from, and baseCands the
 	// branches the chosen repo actually has. An empty base means "what
@@ -61,22 +51,10 @@ type cardForm struct {
 	// (setRepoData), kept so a repo picked by hand offers its own branches.
 	checkedOut map[string]string
 	branchesOf map[string][]string
-	// stackOnto names the card this one is being stacked on top of, and
-	// stackCands the cards the draft's "from" setting can name. stackInto
-	// names an existing stack to join instead. All empty is a standalone
-	// card. T presets stackOnto; the setting can change it after.
-	stackOnto  domain.FeatureID
-	stackLabel string
-	stackInto  domain.StackID
-	stackCands []stackCand
-	// stackOffer remembers the card T named, so it stays on the row even
-	// when the candidate list would not otherwise carry it.
-	stackOffer domain.FeatureID
-
 	// mainCheckout is the freeform kind's "runs in" choice: the session
 	// works in the repository's main checkout instead of its own worktree
 	// — no branch cut, no worktree created, nothing isolated. Selecting
-	// it clears the fork-from and stack rows, which name a branch such a
+	// it clears the fork-from row, which names a branch such a
 	// session does not have; moving the kind row off freeform clears it,
 	// because the row that sets it goes with the kind.
 	mainCheckout bool
@@ -86,50 +64,13 @@ type cardForm struct {
 	// rule above about a session with no branch holds for it unasked.
 	home bool
 
-	// imported is the issue whose title and body the box currently holds,
-	// once alt+g has accepted an offer; fetching marks the round trip.
-	imported *importedIssue
-	fetching bool
-
 	// focus names the setting a refusal is about (a cardStop), so the
 	// draft can move its own cursor there (sessionDraft.syncFocus)
 	focus   int
 	errText string
 
 	onSubmit func(formResult) tea.Cmd
-	// onImport fetches ref (never bare: the caller resolved it against the
-	// chosen repo's origin) and delivers the result back through
-	// applyIssue.
-	onImport func(ref domain.IssueRef, repo string) tea.Cmd
 }
-
-// stackCand is one card the `stack` row can fork from. Touched orders
-// the row; Repo decides whether it is on offer at all, since a stack is
-// one repository (DESIGN §18.1) and the repo row can still move after a
-// card has been chosen here.
-type stackCand struct {
-	ID      domain.FeatureID
-	Title   string
-	Repo    string
-	Touched time.Time
-}
-
-// importedIssue is what alt+g brought into the box: the proposal, the
-// resolved reference, and the exact text inserted, so a refetch replaces
-// that text and nothing else.
-type importedIssue struct {
-	prop domain.BugProposal
-	ref  domain.IssueRef
-	text string
-}
-
-// repoOrigin is a repository's `origin` remote, parsed. An empty host is
-// no origin at all.
-type repoOrigin struct {
-	host, ownerRepo string
-}
-
-func (o repoOrigin) github() bool { return o.host == "github.com" }
 
 // The settings a refusal can name (cardForm.focus), so a face can move
 // its cursor to the one that needs changing.
@@ -139,7 +80,6 @@ const (
 	cardStopText
 	cardStopEnvelope
 	cardStopBase
-	cardStopStack
 )
 
 // newCardForm builds the model of a new session (an agent is the
@@ -147,10 +87,7 @@ const (
 // setting as in every other creation dialog;
 // lastRepo preselects the repo chosen last time this session (a name
 // that is not configured is ignored); defaultEnvelope prefills the budget.
-func newCardForm(profiles, repos []string, hasDefault bool, lastRepo string, defaultEnvelope int, onSubmit func(formResult) tea.Cmd) *cardForm {
-	if len(profiles) == 0 {
-		profiles = defaultProfilePresets
-	}
+func newCardForm(repos []string, hasDefault bool, lastRepo string, defaultEnvelope int, onSubmit func(formResult) tea.Cmd) *cardForm {
 	text := textarea.New()
 	text.CharLimit = threadInputCharLimit
 	text.ShowLineNumbers = false
@@ -172,8 +109,8 @@ func newCardForm(profiles, repos []string, hasDefault bool, lastRepo string, def
 		}
 	}
 	d := &cardForm{
-		repo: repo, origins: map[string]repoOrigin{},
-		name: name, text: text, env: env, profiles: profiles,
+		repo: repo,
+		name: name, text: text, env: env,
 		onSubmit: onSubmit,
 	}
 	// the repository is the one field with no default, so a form that
@@ -206,111 +143,6 @@ func (d *cardForm) formRepo() string {
 	return d.repo.name()
 }
 
-// origin resolves the chosen repo's origin, caching per name. The zero
-// origin means "unknown": no seam, or a repo with no remote.
-func (d *cardForm) origin() repoOrigin {
-	if d.originFor == nil || !d.repo.chosen() {
-		return repoOrigin{}
-	}
-	name := d.repo.name()
-	if o, ok := d.origins[name]; ok {
-		return o
-	}
-	o := d.originFor(name)
-	d.origins[name] = o
-	return o
-}
-
-// reference is the issue reference the first line of the box is, if it
-// is nothing else.
-func (d *cardForm) reference() (domain.IssueRef, bool) {
-	return domain.ParseIssueRef(domain.FirstLine(d.text.Value()))
-}
-
-// github is alt+g: refetch an import or import the offered reference,
-// whichever the form's state calls for; with no reference in the box it
-// does nothing. A bare reference with no repository chosen moves focus
-// to the repo row and says so.
-func (d *cardForm) github() tea.Cmd {
-	if d.fetching {
-		return nil
-	}
-	if d.imported != nil {
-		if d.onImport == nil {
-			return nil
-		}
-		if !strings.Contains(d.text.Value(), d.imported.text) {
-			d.errText = "the imported text was edited — clear it to fetch the issue again"
-			return nil
-		}
-		d.fetching = true
-		return d.onImport(d.imported.ref, d.repo.name())
-	}
-	ref, ok := d.reference()
-	if !ok {
-		return nil
-	}
-	if ref.Bare() {
-		if d.repo.needsChoice() {
-			d.errText = fmt.Sprintf("choose a repository to resolve %s", ref)
-			d.focus = cardStopRepo
-			return nil
-		}
-		o := d.origin()
-		if !o.github() {
-			d.errText = fmt.Sprintf("%s has no GitHub origin to resolve %s against — paste the issue's link instead", d.repo.label(), ref)
-			return nil
-		}
-		owner, repo, _ := strings.Cut(o.ownerRepo, "/")
-		ref.Owner, ref.Repo = owner, repo
-	}
-	if d.onImport == nil {
-		return nil
-	}
-	d.fetching = true
-	d.errText = ""
-	return d.onImport(ref, d.repo.name())
-}
-
-// applyIssue is the import's landing: the reference line in the box is
-// replaced by the issue's title and body — and only that line; anything
-// else the person typed stays — and the `from` line turns from offer to
-// provenance. The issue's labels are reported beside the reference. A
-// refetch replaces exactly the text the previous import inserted.
-func (d *cardForm) applyIssue(p domain.BugProposal, ref domain.IssueRef) {
-	d.fetching = false
-	d.errText = ""
-	inserted := strings.TrimSpace(p.Title)
-	if body := strings.TrimSpace(p.Body); body != "" {
-		inserted += "\n\n" + body
-	}
-	cur := d.text.Value()
-	switch {
-	case d.imported != nil && strings.Contains(cur, d.imported.text):
-		cur = strings.Replace(cur, d.imported.text, inserted, 1)
-	default:
-		first := domain.FirstLine(cur)
-		if first != "" {
-			if _, isRef := domain.ParseIssueRef(first); isRef {
-				cur = strings.Replace(cur, first, inserted, 1)
-			} else {
-				cur = inserted + "\n\n" + strings.TrimSpace(cur)
-			}
-		} else {
-			cur = inserted
-		}
-	}
-	d.text.SetValue(cur)
-	d.text.MoveToBegin()
-	d.imported = &importedIssue{prop: p, ref: ref, text: inserted}
-}
-
-// failImport is the import's other landing.
-func (d *cardForm) failImport(err error) {
-	d.fetching = false
-	d.errText = "import: " + sanitize(err.Error())
-}
-
 // submit validates and fires onSubmit.
 func (d *cardForm) submit() (bool, tea.Cmd) {
 	if d.asksRepo() && d.repo.needsChoice() {
@@ -323,27 +155,12 @@ func (d *cardForm) submit() (bool, tea.Cmd) {
 		d.errText = "description must not be empty"
 		return false, nil
 	}
-	if _, isRef := d.reference(); isRef && d.imported == nil {
-		d.errText = "that is an issue reference — alt+g imports it, or describe the card instead"
-		return false, nil
-	}
 	if _, err := domain.Slugify(d.title()); err != nil {
 		d.errText = "the first line needs a letter or digit to make a title"
 		if d.named() != "" {
 			d.errText = "the name needs a letter or digit to make a title"
 			d.focus = cardStopName
 		}
-		return false, nil
-	}
-	// A stack is one repository (DESIGN §18.1), and the repo row can move
-	// after a card has been chosen here. Refusing is the answer rather
-	// than quietly dropping the choice: the store refuses it too
-	// (ErrStackRepoMismatch), and that refusal arrives after the card has
-	// already been created, as a warning about a stack that did not
-	// happen.
-	if c, ok := d.stackCandFor(d.stackOnto); ok && c.Repo != d.formRepo() {
-		d.errText = c.ID.Ref() + " is in " + stackRepoLabel(c.Repo) + " — a stack is one repository"
-		d.focus = cardStopStack
 		return false, nil
 	}
 	var env *int
@@ -356,28 +173,12 @@ func (d *cardForm) submit() (bool, tea.Cmd) {
 		}
 		env = &n
 	}
-	if d.mainCheckout && d.stackOnto != "" {
-		// unreachable through the row itself — cycleWhere cleared it — but
-		// a preset (the T gesture) or a web fill could have set both: the
-		// refusal names the row rather than minting a card the store would
-		// reject at Validate.
-		d.errText = "a session in the main checkout has no branch to stack on — clear the stack row"
-		d.focus = cardStopStack
-		return false, nil
-	}
 	res := formResult{
-		Desc: desc, Name: d.named(), Profile: d.profiles[d.profile], Envelope: env,
-		Repo: d.formRepo(),
-		Base: d.base, StackOnto: d.stackOnto, StackInto: d.stackInto,
+		Desc: desc, Name: d.named(), Envelope: env,
+		Repo:           d.formRepo(),
+		Base:           d.base,
 		SessionBackend: d.sessionBackend, SessionModel: d.sessionModel,
 		MainCheckout: d.mainCheckout, Home: d.home,
-	}
-	if d.imported != nil {
-		res.ExternalRef = d.imported.prop.ExternalRef
-		// the issue's comments are part of what the session is asked
-		if disc := strings.TrimSpace(d.imported.prop.Report.Discussion); disc != "" {
-			res.Desc += "\n\n## Discussion\n\n" + disc
-		}
 	}
 	if d.onSubmit == nil {
 		return true, nil
@@ -608,106 +409,6 @@ func (d *cardForm) setBaseCands(branches []string, cur string) {
 	d.base = ""
 }
 
-// stackOn presets the form to stack the new card on top of onto. Called
-// by the T gesture; the label is what the row and the readouts show.
-func (d *cardForm) stackOn(onto domain.FeatureID, label string, into domain.StackID) {
-	d.stackOnto, d.stackLabel, d.stackInto = onto, label, into
-	d.stackOffer = onto
-}
-
-// setStackCands installs the cards the stack row may fork from, in the
-// order the row offers them. The sort lives here rather than at the
-// caller so the row's order is the row's own business.
-func (d *cardForm) setStackCands(c []stackCand) {
-	sortStackCands(c)
-	d.stackCands = c
-}
-
-// asksStack is whether the stack row is worth a tab stop: a session
-// running in the main checkout holds no branch to be stacked onto.
-func (d *cardForm) asksStack() bool {
-	return !d.mainCheckout
-}
-
-// stackVisible is the row's cycle: the chosen repository's cards, since
-// a stack is one repository, plus whatever the row currently holds even
-// when the repo row has since moved past it. Keeping the held card in
-// the list is what lets the reader see and undo the mismatch the submit
-// refuses, rather than being refused over a card the row stopped
-// showing.
-func (d *cardForm) stackVisible() []stackCand {
-	held := d.stackOnto
-	if held == "" {
-		held = d.stackOffer
-	}
-	out := make([]stackCand, 0, len(d.stackCands))
-	var carried bool
-	for _, c := range d.stackCands {
-		if c.ID == held {
-			carried = true
-		} else if d.repo.needsChoice() || c.Repo != d.repo.name() {
-			// Until the repo row is answered there is no repository to
-			// be one of, so the row offers nothing rather than offering
-			// the unconfigured default's cards under another name.
-			continue
-		}
-		out = append(out, c)
-	}
-	if held != "" && !carried {
-		// T named a card the board's rows no longer carry, or a test
-		// scaffold set one with no candidates at all: the offer is still
-		// the row's answer and has to be reachable.
-		out = append([]stackCand{{ID: held, Title: d.stackLabel, Repo: d.repo.name()}}, out...)
-	}
-	return out
-}
-
-// stackIdx is the selected cell of stackChoices.
-func (d *cardForm) stackIdx() int {
-	if d.stackOnto == "" {
-		return 0
-	}
-	for i, c := range d.stackVisible() {
-		if c.ID == d.stackOnto {
-			return i + 1
-		}
-	}
-	return 0
-}
-
-// stackCandFor finds a candidate by id, for the title the row and the
-// refusal show.
-func (d *cardForm) stackCandFor(id domain.FeatureID) (stackCand, bool) {
-	for _, c := range d.stackCands {
-		if c.ID == id {
-			return c, true
-		}
-	}
-	return stackCand{}, false
-}
-
-// stackRepoLabel names a repository for the row's refusal. The empty
-// name is the workspace default, which has no name to print.
-func stackRepoLabel(repo string) string {
-	if repo == "" {
-		return "the default repository"
-	}
-	return repo
-}
-
-// sortStackCands orders candidates most recently touched first, so the
-// card the reader was just looking at is the first one the row offers
-// however many the board holds. Ties fall back to the id, which only
-// matters for the rows a fresh workspace writes in one tick.
-func sortStackCands(c []stackCand) {
-	sort.Slice(c, func(i, j int) bool {
-		if !c[i].Touched.Equal(c[j].Touched) {
-			return c[i].Touched.After(c[j].Touched)
-		}
-		return c[i].ID < c[j].ID
-	})
-}
-
 // baseChoices are the row's cells: the default first, then each branch.
 func (d *cardForm) baseChoices() []string {
 	out := make([]string, 0, len(d.baseCands)+1)
@@ -740,9 +441,9 @@ func (d *cardForm) whereIdx() int {
 }
 
 // cycleWhere moves the "runs in" row. The main checkout has no branch,
-// so moving onto it clears the fork-from and stack rows — a base or a
-// card to stack on names a branch this session will never have, and the
-// readouts above stop showing them the same frame. Moving back restores
+// so moving onto it clears the fork-from row — a base names a branch
+// this session will never have, and the readout above stops showing it
+// the same frame. Moving back restores
 // nothing: the rows open on their defaults, as a fresh form would.
 func (d *cardForm) cycleWhere(dir int) {
 	n := len(d.whereChoices())
@@ -753,7 +454,6 @@ func (d *cardForm) cycleWhere(dir int) {
 	d.mainCheckout, d.home = i >= 1, i == 2
 	if d.mainCheckout {
 		d.base = ""
-		d.stackOnto, d.stackLabel, d.stackInto = "", "", ""
 	}
 }
 
@@ -833,48 +533,4 @@ func foldedRow(s *theme.Styles, prefix string, indent int, cells []string, sel, 
 // in no repository at all.
 func (d *cardForm) whereChoices() []string {
 	return []string{"its own worktree", "the main checkout", "an agent"}
-}
-
-// fromLine is the offer or the provenance, or "" when the box holds
-// neither an import nor a reference.
-func (d *cardForm) fromLine(s *theme.Styles) string {
-	if d.imported != nil {
-		p := d.imported.prop
-		parts := []string{s.Success.Render(p.Source), d.imported.ref.String()}
-		if p.State != "" {
-			parts = append(parts, p.State)
-		}
-		if len(p.Labels) > 0 {
-			parts = append(parts, s.Faint.Render("labelled "+strings.Join(p.Labels, ", ")))
-		}
-		if n := strings.Count(p.Report.Discussion, "**"); n > 0 {
-			parts = append(parts, fmt.Sprintf("%d comments", n/2))
-		}
-		parts = append(parts, fmt.Sprintf("%d lines", strings.Count(strings.TrimSpace(d.imported.text), "\n")+1))
-		tail := s.KeyHint.Render("↻ alt+g")
-		if d.fetching {
-			tail = s.Faint.Render("fetching…")
-		}
-		return cardLabel(s, "from") + strings.Join(parts, " · ") + "   " + tail
-	}
-	ref, ok := d.reference()
-	if !ok {
-		return ""
-	}
-	if d.fetching {
-		return cardLabel(s, "from") + s.Faint.Render("fetching "+ref.String()+"…")
-	}
-	if ref.Bare() {
-		if d.repo.needsChoice() {
-			return cardLabel(s, "from") + s.Faint.Render("choose a repository to resolve ") + ref.String() + s.Faint.Render(" · ") + s.KeyHint.Render("alt+g")
-		}
-		o := d.origin()
-		if !o.github() && d.originFor != nil {
-			return cardLabel(s, "from") + s.Faint.Render(d.repo.label()+": no GitHub origin to resolve ") + ref.String() + s.Faint.Render(" against")
-		}
-		if o.github() {
-			ref.Owner, ref.Repo, _ = strings.Cut(o.ownerRepo, "/")
-		}
-	}
-	return cardLabel(s, "from") + s.Faint.Render("looks like ") + ref.String() + s.Faint.Render(" · ") + s.KeyHint.Render("alt+g") + s.Faint.Render(" import it")
 }

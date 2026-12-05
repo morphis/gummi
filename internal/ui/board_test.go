@@ -17,12 +17,12 @@ import (
 // fixedTime keeps goldens deterministic.
 var fixedTime = time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 
-func row(num int, title string, stage domain.Stage, profile string, wt bool) featureRow {
+func row(num int, title string, stage domain.Stage, _ string, wt bool) featureRow {
 	id, _ := domain.NewFeatureID(num)
 	slug, _ := domain.Slugify(title)
 	f := domain.Feature{
 		ID: id, Num: num, Title: title, Slug: slug, Stage: stage,
-		Profile: profile, CreatedAt: fixedTime, UpdatedAt: fixedTime,
+		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
 	return featureRow{F: f, HasWorktree: wt}
 }
@@ -46,7 +46,6 @@ func populatedShell(w, h int) *Shell {
 		{FeatureID: "FD-042", From: domain.StagePlan, To: domain.StagePlan, Actor: "user", At: fixedTime},
 		{FeatureID: "FD-042", From: domain.StagePlan, To: domain.StageImplement, Actor: "user", At: fixedTime},
 	}
-	m.rows[1].F.PullRequest = domain.PullRequestRef{Repo: "o/r", Number: 42, URL: "https://github.com/o/r/pull/42"}
 	m.sel = 1
 	model, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return model.(*Shell)
@@ -177,44 +176,6 @@ func TestBoardRepoChipSingleRepo(t *testing.T) {
 	}
 }
 
-// cardLine renders a linked card's PR badge off the already-in-memory row —
-// never a live gh call. Pointing GUMMI_GH_CMD at a binary that always fails
-// proves the render path never shells out.
-func TestCardLineNeverShellsGH(t *testing.T) {
-	t.Setenv("GUMMI_GH_CMD", "/bin/false")
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	r := row(42, "dark mode", domain.StageImplement, "thrifty", true)
-	r.F.PullRequest = domain.PullRequestRef{Repo: "o/r", Number: 42, URL: "https://github.com/o/r/pull/42"}
-	r.Landed = true
-	line := m.cardLine(r, 1, false, true, 100)
-	if !strings.Contains(line, "PR#42") {
-		t.Errorf("card line = %q, want it to contain PR#42", line)
-	}
-	if !strings.Contains(line, "landed") {
-		t.Errorf("card line = %q, want the landed marker still present alongside the PR badge", line)
-	}
-}
-
-// TestCardLineLandedSurvivesCleanup locks in the round 2 UX drive's §8
-// finding: r.Landed is msgs.go's cheap, worktree-gated signal (it is only
-// computed while wt.Exists, so clean-up deleting the branch resets it to
-// false) — but domain.Feature.LandedSHA is the permanent record,
-// stamped once at merge time and never cleared. A card with no worktree
-// left and no fresh r.Landed, but a recorded LandedSHA, must still read
-// "landed": that is exactly the state a cleaned-up, once-landed card is
-// in, and it must not look like an abandoned one.
-func TestCardLineLandedSurvivesCleanup(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	r := row(42, "dark mode", domain.StageDone, "thrifty", false) // no worktree: cleaned up
-	r.Landed = false                                              // msgs.go: canHaveLanded needs wt.Exists
-	r.F.LandedSHA = "abc1234"                                     // SquashMerge's permanent stamp
-
-	line := m.cardLine(r, 1, false, true, 100)
-	if !strings.Contains(line, "landed") {
-		t.Errorf("card line = %q, want the landed marker to survive clean-up via LandedSHA", line)
-	}
-}
-
 // TestNeedsAttention: the board's lookup agrees with attnIcon's own
 // per-kind glyph for every attention kind, and reports ok=false for a
 // feature with no pending item.
@@ -312,25 +273,6 @@ func TestCardLineForeignRows(t *testing.T) {
 	}
 
 	golden.RequireEqual(t, []byte(m.cardLine(busy, 1, false, true, 80)+"\n"+m.cardLine(idle, 2, false, true, 80)))
-}
-
-// TestCardLineNarrowWidthGolden locks in BG-037's shed order: as the row
-// runs out of room, cost goes first, then the profile tag, then the
-// worktree mark, then the PR badge — landed survives longest because it
-// and the PR badge are what change what the user should DO with the
-// card. The title gives up columns before any badge does.
-func TestCardLineNarrowWidthGolden(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	r := row(3, "Warn when a profile is applied across projects", domain.StageImplement, "thrifty", true)
-	r.Landed = true
-	r.F.PullRequest = domain.PullRequestRef{Repo: "o/r", Number: 72, URL: "https://github.com/o/r/pull/72"}
-	r.F.Spend.Credits = 1.23
-
-	var b strings.Builder
-	for _, w := range []int{62, 50, 40} {
-		b.WriteString(m.cardLine(r, 3, false, true, w) + "\n")
-	}
-	golden.RequireEqual(t, []byte(b.String()))
 }
 
 func TestBoardCostColumnGolden(t *testing.T) {
@@ -559,4 +501,19 @@ func TestSelectionSurvivesAReload(t *testing.T) {
 	if m.sel != 0 || m.rows[m.sel].F.ID != "FD-002" {
 		t.Errorf("a deleted selection did not fall to the top: sel=%d", m.sel)
 	}
+}
+
+// TestCardLineNarrowWidthGolden locks in BG-037's shed order: as the row
+// runs out of room, cost goes first, then the worktree mark. The title
+// gives up columns before any badge does.
+func TestCardLineNarrowWidthGolden(t *testing.T) {
+	m := NewShell(theme.GummiDark(), "v0.1.0-test")
+	r := row(3, "Warn when a profile is applied across projects", domain.StageImplement, "thrifty", true)
+	r.F.Spend.Credits = 1.23
+
+	var b strings.Builder
+	for _, w := range []int{62, 50, 40} {
+		b.WriteString(m.cardLine(r, 3, false, true, w) + "\n")
+	}
+	golden.RequireEqual(t, []byte(b.String()))
 }

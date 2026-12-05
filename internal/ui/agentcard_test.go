@@ -61,16 +61,3 @@ func TestDeletingAnAgentThatNeverRanMakesNoHome(t *testing.T) {
 		t.Error("the record is still there")
 	}
 }
-
-// TestAnAgentIsOfferedNoRepository: its repository cannot move, so the
-// action is not offered.
-func TestAnAgentIsOfferedNoRepository(t *testing.T) {
-	m := agentShell(t)
-	f, err := m.store.GetFeature(context.Background(), "FF-001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.repoMovable(featureRow{F: f}) {
-		t.Error("an agent's repository is offered as movable")
-	}
-}

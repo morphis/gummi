@@ -13,43 +13,28 @@
         "status": "usable",
         "models": [
           "haiku",
-          "opus"
+          "sonnet"
         ],
-        "strong": "opus",
-        "everyday": "haiku"
+        "model": "sonnet"
       }
     ],
     "agent": "claude",
-    "askAgent": false,
-    "roles": [
-      {
-        "role": "architect",
-        "tier": "strong"
-      },
-      {
-        "role": "implementer",
-        "tier": "everyday"
-      }
-    ],
-    "profile": "default"
+    "askAgent": false
   },
   "idle": {
     "pending": false,
     "agents": [],
     "agent": "",
-    "askAgent": false,
-    "roles": [],
-    "profile": ""
+    "askAgent": false
   },
   "request": {
     "agent": "claude",
-    "strong": "opus",
-    "everyday": "haiku"
+    "model": "sonnet"
   },
   "skip": {
     "skip": true
   },
   "done": {
-    "notice": "profile \"default\" in use"
+    "notice": "new sessions run on claude · sonnet"
   }
 }

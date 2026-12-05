@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
@@ -50,12 +49,6 @@ func workspaceBranchState(ctx context.Context, pool *worktree.Pool, f *domain.Fe
 	if err != nil || !exists {
 		return "none"
 	}
-	if landed, err := pool.Landed(ctx, f); err == nil && landed {
-		return "landed"
-	}
-	if ahead, err := pool.BranchAhead(ctx, f); err == nil && ahead {
-		return "ahead"
-	}
 	return "created"
 }
 
@@ -82,8 +75,7 @@ type cardStatusItem struct {
 	// other surface uses. It replaces the `done`/`handed_off` pair, which
 	// took two booleans to name one fact.
 	// "is the card closed" is stage == "done".
-	Ending           domain.Ending `json:"ending,omitempty"`
-	OpenDiffComments int           `json:"open_diff_comments"`
+	Ending domain.Ending `json:"ending,omitempty"`
 }
 
 // cardStatus answers card_status: a JSON snapshot of the card's stage, branch,
@@ -97,10 +89,6 @@ func (e *Engine) cardStatus(ctx context.Context, args json.RawMessage) (string, 
 	if err != nil {
 		return "", err
 	}
-	diffOpen, err := e.OpenDiffComments(ctx, f.ID)
-	if err != nil {
-		return "", err
-	}
 	kind := f.Kind
 	if kind == "" {
 		kind = domain.KindFeature
@@ -110,107 +98,38 @@ func (e *Engine) cardStatus(ctx context.Context, args json.RawMessage) (string, 
 		ID: string(f.ID), Kind: string(kind), Title: f.Title, Stage: string(f.Stage),
 		Branch: f.BranchName(), BranchState: bs,
 		SpendCredits: f.Spend.Credits, Envelope: f.Budget.Envelope,
-		Verified:         !f.VerifiedAt.IsZero(),
-		Ending:           f.Ending(bs == "landed"),
-		OpenDiffComments: diffOpen,
+		Verified: !f.VerifiedAt.IsZero(),
+		Ending:   f.Ending(false),
 	}
 	b, err := json.Marshal(item)
 	return string(b), err
 }
 
-// cardSpec answers card_spec: the card's design artifact as raw markdown,
-// wherever it lives right now. Mirrors cmd/gummi/spec.go, but resolves the
-// path through the engine's own cardSpecFile instead of cmd/gummi's
-// unreachable artifactPath.
-func (e *Engine) cardSpec(ctx context.Context, args json.RawMessage) (string, error) {
-	var a cardIDArgs
-	if err := json.Unmarshal(args, &a); err != nil || a.ID == "" {
-		return "", fmt.Errorf("card_spec: id is required")
-	}
-	f, err := e.resolveFeature(ctx, a.ID)
-	if err != nil {
-		return "", err
-	}
-	path := e.cardSpecFile(&f)
-	if path == "" {
-		return "", fmt.Errorf("%s has no spec", f.ID)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
-
-// cardDiff answers card_diff: the card's worktree diff against main.
-// Mirrors cmd/gummi/diff.go.
-func (e *Engine) cardDiff(ctx context.Context, args json.RawMessage) (string, error) {
-	var a cardIDArgs
-	if err := json.Unmarshal(args, &a); err != nil || a.ID == "" {
-		return "", fmt.Errorf("card_diff: id is required")
-	}
-	f, err := e.resolveFeature(ctx, a.ID)
-	if err != nil {
-		return "", err
-	}
-	if e.pool == nil {
-		return "", fmt.Errorf("card_diff: this engine has no worktree pool configured")
-	}
-	out, err := e.pool.Diff(ctx, &f)
-	if err != nil {
-		return "", err
-	}
-	return out, nil
-}
-
 const (
 	cardStatusToolName = "card_status"
-	cardSpecToolName   = "card_spec"
-	cardDiffToolName   = "card_diff"
 )
 
 // consultTools is the fixed, read-only tool set a card's ConsultSession
-// advertises: what card_status/card_spec/card_diff answer, but with no "id"
+// advertises: what card_status answers, but with no "id"
 // parameter at all — the schema itself is what keeps a consult session from
 // ever answering about a different card than the one it is bound to (a
 // cross-card consult is out of scope), rather than a runtime check that
 // could be gotten around by an argument the model is never even offered.
 func consultTools() []agent.ToolDef {
-	return []agent.ToolDef{consultStatusTool(), consultSpecTool(), consultDiffTool()}
+	return []agent.ToolDef{consultStatusTool()}
 }
 
 func consultStatusTool() agent.ToolDef {
 	return agent.ToolDef{
 		Name: cardStatusToolName,
-		Description: "Read-only snapshot of this card: stage, branch state, spend/budget, " +
-			"verified/done flags, and open gate blockers (unanswered spec questions, " +
-			"unresolved diff comments). Returns a JSON object. Always answers for the one card " +
+		Description: "Read-only snapshot of this card: stage, branch state, spend/budget and " +
+			"verified/done flags. Returns a JSON object. Always answers for the one card " +
 			"this conversation is bound to — there is no id to name a different one.",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{}},
 	}
 }
 
-func consultSpecTool() agent.ToolDef {
-	return agent.ToolDef{
-		Name: cardSpecToolName,
-		Description: "Read-only dump of this card's current design artifact (spec or report) as " +
-			"markdown, wherever it lives right now. Always answers for the one card this " +
-			"conversation is bound to.",
-		Parameters: map[string]any{"type": "object", "properties": map[string]any{}},
-	}
-}
-
-func consultDiffTool() agent.ToolDef {
-	return agent.ToolDef{
-		Name: cardDiffToolName,
-		Description: "Read-only dump of this card's worktree diff against main. Before a " +
-			"worktree exists (a card still in a design stage), this errors clearly. Always " +
-			"answers for the one card this conversation is bound to.",
-		Parameters: map[string]any{"type": "object", "properties": map[string]any{}},
-	}
-}
-
-// dispatchConsultTool routes one of a ConsultSession's three read-only tool
+// dispatchConsultTool routes a ConsultSession's read-only tool
 // calls, forcing the bound card's id in as the argument the zero-parameter
 // schema never lets the model supply — the handlers above answer for the
 // bound card no matter what (or nothing) the model's own args carried.
@@ -222,10 +141,6 @@ func (e *Engine) dispatchConsultTool(ctx context.Context, id domain.FeatureID, n
 	switch name {
 	case cardStatusToolName:
 		return e.cardStatus(ctx, forced)
-	case cardSpecToolName:
-		return e.cardSpec(ctx, forced)
-	case cardDiffToolName:
-		return e.cardDiff(ctx, forced)
 	default:
 		return "", fmt.Errorf("unknown tool %q", name)
 	}

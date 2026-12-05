@@ -56,7 +56,7 @@ func newRepo(t *testing.T) (state.Workspace, *state.Store, *worktree.Manager) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root, store)
+	wt, err := worktree.NewManager(context.Background(), root, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func attach(t *testing.T, e *Engine, f domain.Feature) *Session {
 func newEngine(t *testing.T, ag agent.Agent) *Engine {
 	t.Helper()
 	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "fake-model", Workflows: true})
+	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "fake-model"})
 	t.Cleanup(func() { e.Close() })
 	return e
 }
@@ -355,7 +355,7 @@ func nestedRepo(t *testing.T) (ws state.Workspace, store *state.Store, wt *workt
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err = worktree.NewManager(context.Background(), wsRoot, repo, store)
+	wt, err = worktree.NewManager(context.Background(), wsRoot, repo)
 	if err != nil {
 		t.Fatal(err)
 	}

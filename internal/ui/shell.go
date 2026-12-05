@@ -20,9 +20,6 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/firstrun"
 	"github.com/morphis/gummi/internal/notify"
-	"github.com/morphis/gummi/internal/pr"
-	"github.com/morphis/gummi/internal/publish"
-	"github.com/morphis/gummi/internal/spec"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/layout"
 	"github.com/morphis/gummi/internal/ui/logo"
@@ -78,15 +75,11 @@ type Shell struct {
 	repoInstalled uint64
 
 	rows []featureRow
-	// children are the hidden child cards of the sessions on the board (a
-	// workflow step's), by id: never rows, but the web face reads a step's
-	// thread by its card (webrun.go).
+	// children are an old database's hidden child cards of the sessions on
+	// the board (a workflow step's, a crew's), by id: never rows, but their
+	// spend is their session's.
 	children map[domain.FeatureID]domain.Feature
-	// webStep is what the web last saw of each step card's session
-	// (emitStepChange), so a delta that moves nothing in its run's block
-	// does not send its session's page to read it again.
-	webStep map[domain.FeatureID]string
-	sel     int
+	sel      int
 	// tab picks which of gummi's top-level tabs owns the main pane
 	// (tabs.go): board, stats, or inbox. cardOpen is the board tab's own
 	// page-within-a-tab — the selected card opened full width — and
@@ -117,22 +110,8 @@ type Shell struct {
 	// one writer).
 	openOnLoad domain.FeatureID
 
-	// landConflicts are the files a card's last landing conflicted in
-	// (merge.go's landFeature), so its decision offers the rebase
-	// that resolves them rather than the landing that just failed. A
-	// rebase clears it (rebaseFeature).
-	landConflicts map[domain.FeatureID][]string
-
 	inboxSel int // cursor into m.inbox.list(), the inbox tab's own selection
 	notice   noticeMsg
-	spec     *specView // non-nil while the spec surface is open
-	diff     *diffView // non-nil while the diff surface is open
-
-	mergePrep map[domain.FeatureID]bool // cards whose landing preconditions are being checked (one landing per card at a time)
-	// ghWork is what the board is waiting on GitHub for, per card
-	// (markGHWork): the status bar spins on it until its ghDoneMsg
-	ghWork     map[domain.FeatureID]string
-	squashPrep bool // a squash-in-place's preconditions are being checked (one at a time)
 
 	// The dashboard's action list is the second focus region on the board:
 	// → moves into it, ← back to the cards. Only the cursor and the focus
@@ -198,41 +177,13 @@ type Shell struct {
 	// a follow-up question doesn't need retyping `ask`. Reset by blur,
 	// the same as threadFreeForm.
 	threadAsk bool
-	// stackTickQueue is the same seam for stacks (stackboard.go): a card
-	// whose branch moved wakes its stack, and the engine replays the
-	// cards above it. Coalesced per stack, drained by Update.
-	stackTickQueue map[domain.StackID]bool
 	// repoBranches is each repo's local branch list, read beside
 	// baseBranches (installRepos) and for the same reason: the creation
 	// dialog's base row is rendered, and rendering may not run git.
 	repoBranches map[string][]string
-	// stackRows is each stacked card's position and staleness, derived in
-	// loadRows (it asks git) and read by cardLine (which may not).
-	stackRows map[domain.FeatureID]stackRow
-	// workflowTicking and workflowTickAgain coalesce workflow ticks
-	// (workflowloop.go).
-	workflowTicking   bool
-	workflowTickAgain bool
-	// wf is what the terminal holds of the open session's workflow runs
-	// (runblock.go), and stepv a step opened over its thread
-	// (stepview.go), nil when none is.
-	wf runState
-	// dispatches are the open agent's dispatched sessions, as last folded
-	// (dispatchblock.go).
-	dispatches map[domain.FeatureID][]foldedDispatch
 	// nestedRows are the sessions the last board frame drew under their
 	// agent (boardnest.go).
 	nestedRows map[domain.FeatureID]bool
-	stepv      *stepView
-	// sizedFor is how many landed rows worktreeSizeText was measured
-	// against, so a reload that did not change the set does not re-walk
-	// every worktree on disk. -1 until the first measurement.
-	sizedFor int
-	// worktreeSizeText is the disk the un-cleaned landed worktrees hold,
-	// formatted, as the archive header and the close-out sweep print it.
-	// Measured on demand (a filesystem walk per frame is the wrong price
-	// for a line of text) and empty until something has measured it.
-	worktreeSizeText string
 	// archiveOpen is whether the board's folded archive — every card that
 	// settled longer ago than archiveWindow — is showing its rows. It is
 	// ephemeral, like sortMode: the board opens with history folded away,
@@ -241,9 +192,6 @@ type Shell struct {
 	// stats is the mounted stats tab (statsview.go), nil when closed:
 	// where the selected card's credits and hours went.
 	stats *statsView
-	// logv is the mounted log tab (logview.go), nil when closed: the
-	// selected card's own commits, and the draft of a rewrite of them.
-	logv *logView
 	// wsstats is the workspace stats tab (wsstats.go), nil until its
 	// first visit mounts it: where the whole board's credits and hours
 	// went, and when — the timeline. The card's own tab is stats; this
@@ -366,37 +314,6 @@ type Shell struct {
 	copilotHint   bool
 	ghCopilotUser func(context.Context) ([]byte, error)
 
-	// openReviewThreads probes a linked PR for open review threads.
-	// Tests stub it; nil uses the engine path.
-	openReviewThreads func(context.Context, domain.Feature) (int, string, error)
-
-	// resolvePR and fetchPRReviewThreads back prlink and prpull: a real gh
-	// call, unlike openReviewThreads' local-approximation default above —
-	// prlink/prpull need a real answer from GitHub or the feature does
-	// nothing new. Both are nil in a test scaffold and stubbed directly
-	// (squash_test.go's pattern for openReviewThreads); cmd/gummi/main.go
-	// wires them to pr.Resolve/pr.FetchReviewThreads alongside pr.GHBinary(),
-	// next to the other shell.Set* calls. resolvePR takes repoDir so gh can
-	// auto-detect owner/repo from the card's own configured repo, matching
-	// pr.Resolve's own contract.
-	resolvePR            func(ctx context.Context, spec, repoDir, branch string) (domain.PullRequestRef, error)
-	fetchPRReviewThreads func(ctx context.Context, ref domain.PullRequestRef) ([]pr.ReviewThread, []pr.TopLevelComment, string, error)
-	// fetchPRChecks backs prchecks: the PR's checks with the end of each
-	// failed job's log. nil leaves the action reporting it is unavailable.
-	fetchPRChecks func(ctx context.Context, ref domain.PullRequestRef) (pr.Checks, error)
-	// prSquashMergeAllowed backs prlink's non-blocking squash-method
-	// caution (the same one `gummi pr link` prints). Best-effort like
-	// prepareMerge's own provenance warn: nil or a failing lookup just
-	// skips the caution, never blocks the link.
-	prSquashMergeAllowed func(ctx context.Context, repo string) (bool, error)
-	// publishEnabled, publishGH: EnablePublishing's switch and gh binary;
-	// publishChecked and publishWhy are detection's answer (publish.go),
-	// nil Why meaning gh is there and signed in.
-	publishEnabled bool
-	publishGH      string
-	publishChecked bool
-	publishWhy     *publish.Error
-
 	// shared activity spinner (spinner.go): frame is the current cycle
 	// position; spinning guards the single live tick loop; motionEnabled
 	// gates whether the clock is allowed to run at all.
@@ -437,7 +354,6 @@ func NewShell(t theme.Theme, version string) *Shell {
 		motionEnabled:  true,
 		// -1, so the first row load always measures: a zero would read as
 		// "already measured, and the answer was nothing landed".
-		sizedFor: -1,
 		// the composer is themed from the same styles as everything else
 		// on the page; left on the widget's own defaults it renders in raw
 		// ANSI and reads as a foreign box (threadinput.go).
@@ -573,39 +489,6 @@ func (m *Shell) landRepos(msg reposReadMsg) {
 			d.form.setRepoChoices(m.repoNames, m.baseBranches, m.repoBranches)
 		}
 	}
-	if msg.reopenPicker != "" && !m.overlayHasRepoPicker(msg.reopenPicker) {
-		m.openRepoPicker(msg.reopenPicker)
-	}
-}
-
-// overlayHasRepoPicker reports whether the repository picker for card id is
-// already open.
-func (m *Shell) overlayHasRepoPicker(id domain.FeatureID) bool {
-	for i := 0; i < m.Overlay.Len(); i++ {
-		if d, ok := m.Overlay.At(i).(*repoPickerDialog); ok && d.feature.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
-// openRepoPicker opens the set-repo picker for card id on the names the board
-// now has, or shows the notice when there are none.
-func (m *Shell) openRepoPicker(id domain.FeatureID) {
-	i := m.rowIndex(id)
-	if i < 0 {
-		return
-	}
-	if r := m.rows[i]; r.F.Home || r.HasWorktree {
-		return
-	}
-	if len(m.repoNames) == 0 {
-		m.notice = noticeMsg{text: "no other repositories configured"}
-		return
-	}
-	m.Overlay.Push(newRepoPickerDialog(m.rows[i].F, m.repoNames, func(repo string) tea.Cmd {
-		return m.setRepo(id, repo)
-	}))
 }
 
 // readBranches is what installRepos installs: each repository's
@@ -639,7 +522,7 @@ func (m *Shell) baseBranch(f domain.Feature) string {
 	if name := m.parentBranchOf(f); name != "" {
 		return name
 	}
-	if f.Base != "" && (f.StackID == "" || f.StackPos == 0) {
+	if f.Base != "" {
 		return f.Base
 	}
 	return m.repoBaseBranch(f)
@@ -835,35 +718,6 @@ func (m *Shell) alert(id domain.FeatureID, text string) {
 	}
 }
 
-// SetPRResolver wires prlink's head-branch-resolution and submit path to a
-// real gh lookup. Without it (a test scaffold, or a shell nobody has wired
-// yet) prlink's probe and submit both report that linking is unavailable
-// rather than silently doing nothing.
-func (m *Shell) SetPRResolver(fn func(ctx context.Context, spec, repoDir, branch string) (domain.PullRequestRef, error)) {
-	m.resolvePR = fn
-}
-
-// SetPRThreadFetcher wires prpull's review-thread fetch to a real gh call.
-// Without it prpull reports that pulling is unavailable rather than
-// silently ingesting nothing.
-func (m *Shell) SetPRThreadFetcher(fn func(ctx context.Context, ref domain.PullRequestRef) ([]pr.ReviewThread, []pr.TopLevelComment, string, error)) {
-	m.fetchPRReviewThreads = fn
-}
-
-// SetPRChecksFetcher wires prchecks' read of a PR's checks and failed-job
-// logs to a real gh call. Without it prchecks reports that it is
-// unavailable rather than telling a session nothing is failing.
-func (m *Shell) SetPRChecksFetcher(fn func(ctx context.Context, ref domain.PullRequestRef) (pr.Checks, error)) {
-	m.fetchPRChecks = fn
-}
-
-// SetPRSquashMergeChecker wires prlink's non-blocking squash-method
-// caution to a real gh lookup. Optional: nil leaves linking silent about
-// the repo's merge-method setting.
-func (m *Shell) SetPRSquashMergeChecker(fn func(ctx context.Context, repo string) (bool, error)) {
-	m.prSquashMergeAllowed = fn
-}
-
 // SetCopilotHint toggles the status-bar Copilot quota pill (on by
 // default; it hides itself anyway when gh or a quota is absent).
 func (m *Shell) SetCopilotHint(on bool) { m.copilotHint = on }
@@ -872,46 +726,6 @@ func (m *Shell) SetCopilotHint(on bool) { m.copilotHint = on }
 // freezes every glyph in the UI to its static first frame and stops the
 // clock's tick loop from ever starting.
 func (m *Shell) SetMotion(enabled bool) { m.motionEnabled = enabled }
-
-// probeOpenReviewThreads returns the count of open review threads and the
-// PR URL for a linked PR, or (0, "", nil) when there is no linked PR. A
-// nil seam falls back to the engine path so tests can stub failures.
-func (m *Shell) probeOpenReviewThreads(ctx context.Context, f domain.Feature) (int, string, error) {
-	if m.openReviewThreads != nil {
-		return m.openReviewThreads(ctx, f)
-	}
-	if f.PullRequest.Empty() {
-		return 0, "", nil
-	}
-	if m.engine == nil {
-		return 0, f.PullRequest.URL, nil
-	}
-	diffOpen, err := m.engine.OpenDiffComments(ctx, f.ID)
-	if err != nil {
-		return 0, "", err
-	}
-	return diffOpen, f.PullRequest.URL, nil
-}
-
-// openSquashDialog opens the reused commit-message dialog for a squash
-// in place, pre-filled with the same best-effort draft the merge path uses.
-func (m *Shell) openSquashDialog(f domain.Feature) tea.Cmd {
-	d := newCommitMsgDialog(f, func(message string, _ domain.LandMethod) tea.Cmd {
-		return m.collapseFeature(f, message)
-	}, func(dctx context.Context, feature domain.Feature, fresh bool) (string, error) {
-		if m.engine == nil {
-			return "", nil
-		}
-		return m.engine.LandingMessage(dctx, feature, fresh)
-	}).squashInPlace()
-	// The dialog names the branch this lands on. It is a field rather than
-	// a constructor argument (commitMsgDialog.baseBranch has the why), and
-	// this is the wiring: without it the dialog falls back to saying "main"
-	// at a repo whose trunk is master.
-	d.baseBranch = m.baseBranch(f)
-	m.Overlay.Push(d)
-	return d.startDraft(false)
-}
 
 // raiseAttention adds a needs-attention item and, when it is a new alert
 // (not an update of an existing one), fires the notification hook and
@@ -1140,9 +954,6 @@ func (m *Shell) Init() tea.Cmd {
 		// raised it is the whole point of it, so a board with no agent
 		// wired still learns what a headless run left waiting.
 		cmds = append(cmds, m.fetchOpenDecisions)
-		if m.publishEnabled {
-			cmds = append(cmds, m.detectPublish)
-		}
 		// How far through each card the reader already got. Loaded once,
 		// in bulk, for the same reason the decision records are: the board
 		// renders every card and a per-card query here would be one round
@@ -1166,19 +977,11 @@ func (m *Shell) Init() tea.Cmd {
 		// badges them (and withholds the actions that would fight them)
 		// instead of presenting a card it cannot touch as idle.
 		cmds = append(cmds, foreignTick())
-		// tick the runs at once, not a poll later: a run left running by a
-		// gummi that is gone is parked, and asks its person, from the start
-		cmds = append(cmds, workflowPollTick(), m.workflowTickCmd())
 		// The stats tab's own slow refresh. It reads the record rather
 		// than the event stream, so nothing wakes it when a running lane
 		// grows or a wait is answered — a tick does, only while the tab
 		// is on screen (updateWsStats).
 		cmds = append(cmds, wsStatsTick())
-		// The stack loop's backstop poll. Stacks mostly wake on engine
-		// events (a session settled, a branch moved); this catches the
-		// changes gummi cannot hear — a hand-run git command, or a PR
-		// merging and main being pulled.
-		cmds = append(cmds, stackPoll())
 		// The schedules' clock. Nothing announces a cadence coming due;
 		// this is the only thing that fires one.
 		cmds = append(cmds, schedulePoll())
@@ -1253,10 +1056,6 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 			}
 		}
 		return m.loadRows
-	case engine.EventWorkflow:
-		// something a workflow run's conductor reads changed: tick the
-		// runs, and reload so the session's decisions are current
-		return tea.Batch(m.workflowTickCmd(), m.loadRows)
 	case engine.EventCardCreated:
 		// a card was minted or filed onto the open board by a caller that
 		// touches no session machinery — a goal's lead — the only
@@ -1286,20 +1085,6 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 			// a one-shot pass not bound to a feature (ingest) has no card
 			// to queue behind; the notice alone carries it
 			if ev.Feature != "" {
-				// a drifted card is only probed for its drift once it is
-				// stopped on a person (stoppedDrift). The error already
-				// says so: mark the row before the stop is raised, so the
-				// failure is never shown — and answered — with the
-				// retries the drift refuses, only to change under the
-				// reader when the rows reload.
-				var drift *worktree.ForkDriftError
-				if errors.As(ev.Err, &drift) {
-					for i := range m.rows {
-						if m.rows[i].F.ID == ev.Feature {
-							m.rows[i].Drift = drift
-						}
-					}
-				}
 				m.raiseAttention(ev.Feature, attnFailure, text)
 			}
 		}
@@ -1361,24 +1146,7 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 				}
 			}
 		}
-		if _, d := m.engine.WorkflowDecision(context.Background(), ev.Feature); d != nil {
-			q = "the workflow run asks: " + d.Question
-		}
 		m.raiseAttention(ev.Feature, attnQuestion, q)
-		if _, step := m.children[ev.Feature]; step {
-			// a run step's card is hidden: its question is its session's to
-			// show, which only a reload of the rows reads (stepAsks)
-			return m.loadRows
-		}
-	case engine.EventAnnotations:
-		// the agent resolved a diff comment — refresh an open diff surface
-		// so its open-count and gutter markers burn down live. The row's
-		// own count has to move too, and it must move whether or not the
-		// diff happens to be on screen: the gate reads the row.
-		if m.diff != nil && m.diff.f.ID == ev.Feature {
-			return m.reloadDiff()
-		}
-		return m.refreshBlockers(ev.Feature)
 	}
 	return nil
 }
@@ -1479,9 +1247,6 @@ func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
-	if tick := m.drainStackTicks(); tick != nil {
-		cmd = tea.Batch(cmd, tick)
-	}
 	if !m.spinning && m.spinnerActive() {
 		m.spinning = true
 		cmd = tea.Batch(cmd, spinnerTick())
@@ -1494,22 +1259,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if msg, ok := msg.(statsLoadedMsg); ok {
 		return m, m.statsLoaded(msg)
 	}
-	if cmd, ok := m.updateWorkflow(msg); ok {
-		return m, cmd
-	}
-	if cmd, ok := m.updateRuns(msg); ok {
-		return m, cmd
-	}
-	if m.updateDispatches(msg) {
-		return m, nil
-	}
-	if cmd, ok := m.updateStack(msg); ok {
-		return m, cmd
-	}
 	if cmd, ok := m.updateSchedule(msg); ok {
-		return m, cmd
-	}
-	if cmd, ok := m.updateProfiles(msg); ok {
 		return m, cmd
 	}
 	if cmd, ok := m.updateFirstRun(msg); ok {
@@ -1557,7 +1307,6 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		was := m.selectedID()
 		m.rows = msg.rows
 		m.children = msg.children
-		m.stackRows = msg.stacks
 		m.restoreSel(was)
 		var jump tea.Cmd
 		if id := m.openOnLoad; id != "" {
@@ -1581,23 +1330,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// and those are half the narration's cache key, so the pass is
 		// re-checked here too. The other half, and the moment a card
 		// page first has a log to key on at all, is cardEventsMsg.
-		// The archive header's disk figure is measured only when the set
-		// it describes has actually changed — a walk of every landed
-		// worktree is far too expensive to repeat on every reload, and a
-		// figure that is one landing stale is still the right order of
-		// magnitude for the decision it informs.
-		cmds := []tea.Cmd{jump}
-		if m.cardOpen {
-			// a run's decision, its state and its spend all move with the
-			// rows: its blocks are read again beside them
-			cmds = append(cmds, m.loadRuns(m.selectedID()), m.loadDispatches(m.selectedID()))
-		}
-		if n := landedRows(m.rows); n != m.sizedFor {
-			m.sizedFor = n
-			cmds = append(cmds, m.refreshWorktreeSize())
-		}
-		cmds = append(cmds, m.measureToday())
-		return m, tea.Batch(cmds...)
+		return m, tea.Batch(jump, m.measureToday())
 
 	case openDecisionsMsg:
 		// The record is the source: a failed query has nothing to seed
@@ -1607,7 +1340,6 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = noticeMsg{text: "needs-you queue: " + sanitize(msg.err.Error()), isErr: true}
 			return m, nil
 		}
-		before := m.inboxIDs()
 		switch {
 		case msg.refresh:
 			m.refreshInboxFromDecisions(msg.decisions)
@@ -1615,15 +1347,6 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.seedInboxFromDecisions(msg.decisions)
 		default:
 			m.seedInboxFromDecisions(msg.decisions)
-		}
-		// A card is probed for fork drift only once it is stopped on a
-		// person (stoppedDrift), and the rows may have loaded before this
-		// seeding put its stop back — at startup they always do. Reload
-		// when a card newly stopped here, so its answers know.
-		for _, it := range m.inbox.list() {
-			if !before[it.Feature] {
-				return m, m.loadRows
-			}
 		}
 		return m, nil
 
@@ -1674,234 +1397,9 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case copilotQuotaTickMsg:
 		return m, m.fetchCopilotQuota()
 
-	case mergeReadyMsg:
-		delete(m.mergePrep, msg.f.ID)
-		if msg.err != nil {
-			m.notice = noticeMsg{text: sanitize(msg.err.Error()), isErr: true}
-			if msg.webErr != "" {
-				m.notice.web = sanitize(msg.webErr)
-			}
-			return m, nil
-		}
-		m.notice = noticeMsg{}
-		if msg.warn != "" {
-			// non-blocking caution (provenance in branch commits): shown
-			// while the commit-message dialog collects the landing message
-			m.notice = noticeMsg{text: sanitize(msg.warn), isErr: true}
-		}
-		f := msg.f
-		var d *commitMsgDialog
-		d = newCommitMsgDialog(f, func(message string, method domain.LandMethod) tea.Cmd {
-			return m.landFeature(f, message, method, d.keepBranch)
-		}, func(dctx context.Context, feature domain.Feature, fresh bool) (string, error) {
-			// best-effort: a nil engine or any drafting failure yields an
-			// empty draft, never a hard error or a delayed dialog; dctx
-			// lets esc cancel an in-flight pass.
-			if m.engine == nil {
-				return "", nil
-			}
-			// fresh=false takes the message the verify gate pre-drafted for
-			// this branch, so the common landing opens on a filled box
-			// instead of on a ~60s pass; Redraft passes true.
-			return m.engine.LandingMessage(dctx, feature, fresh)
-		})
-		d.baseBranch = m.baseBranch(f) // see openSquashDialog's own wiring
-		// the cards a closing takes the worktree and branch of: every card
-		// a landing closes, outside a stack
-		d.closes = !f.Stacked() && !f.MainCheckout
-		m.Overlay.Push(d)
-		// start the draft pass off the render loop; the dialog is already
-		// open and editable, and the draft fills only while unmodified.
-		return m, d.startDraft(false)
-
-	case squashReadyMsg:
-		m.squashPrep = false
-		if msg.err != nil {
-			text := msg.f.Name() + " squash failed: " + msg.err.Error()
-			var ne squashNoticeErr
-			if errors.As(msg.err, &ne) {
-				// landed guard carries its own ID-prefixed notice; emit it
-				// verbatim without the generic "squash failed:" wrapper.
-				text = ne.text
-			}
-			m.notice = noticeMsg{text: text, isErr: true}
-			return m, nil
-		}
-		m.notice = noticeMsg{}
-		f := msg.f
-		if msg.openThreads > 0 {
-			detail := strconv.Itoa(msg.openThreads) + " open review thread(s) will be detached from their lines"
-			if msg.prURL != "" {
-				detail = detail + " — " + msg.prURL
-			}
-			m.Overlay.Push(&confirmDialog{
-				card:     f.ID,
-				id:       "confirm-squash",
-				question: "squash " + f.Name() + "?",
-				detail:   detail,
-				onConfirm: func() tea.Cmd {
-					return func() tea.Msg { return squashOpenDialogMsg{f: f} }
-				},
-			})
-			return m, nil
-		}
-		return m, m.openSquashDialog(f)
-
-	case squashOpenDialogMsg:
-		return m, m.openSquashDialog(msg.f)
-
-	case logLoadedMsg:
-		return m, m.logLoaded(msg)
-
-	case logPatchMsg:
-		return m, m.logPatchLoaded(msg)
-
-	case logPreparedMsg:
-		return m, m.logPrepared(msg)
-
-	case logRewrittenMsg:
-		return m, m.logRewritten(msg)
-
-	case prLinkProbeMsg:
-		m.handlePRLinkProbe(msg)
-		return m, nil
-
-	case publishDetectedMsg:
-		m.publishChecked, m.publishWhy = true, msg.err
-		return m, nil
-
-	case publishFactsMsg:
-		m.handlePublishFacts(msg)
-		return m, nil
-
-	case publishSpanFactsMsg:
-		m.handlePublishSpanFacts(msg)
-		return m, nil
-
-	case publishStepMsg:
-		return m, m.handlePublishStep(msg)
-
-	case ghDoneMsg:
-		m.endGHWork(msg.id)
-		return m.update(msg.inner)
-
 	case sessionModelsMsg:
 		m.handleSessionModelsMsg(msg)
 		return m, nil
-
-	case prChecksReadyMsg:
-		return m, m.deliverPRChecks(msg)
-
-	case prPullDoneMsg:
-		m.notice = msg.notice
-		cmds := []tea.Cmd{m.loadRows}
-		if msg.newlyWritten && !m.headless {
-			// the comments just pulled land on screen, not merely counted.
-			// A headless board has no screen: the web face's diff tab is
-			// its own, and a surface mounted here would stay mounted for
-			// the life of the process (openOnLoad's rule, the same reason).
-			cmds = append(cmds, m.openDiff(msg.f))
-		}
-		return m, tea.Batch(cmds...)
-
-	case commitDraftMsg:
-		// a late reply from a closed dialog (esc) or a stale pass (ctrl+r
-		// regenerated) is dropped; apply only while the dialog is live —
-		// wherever it stands: on a web board two landings can be drafting
-		// at once, and the one opened second is on top.
-		for i := m.Overlay.Len() - 1; i >= 0; i-- {
-			if d, ok := m.Overlay.At(i).(*commitMsgDialog); ok && d.feature == msg.f {
-				d.apply(msg)
-				break
-			}
-		}
-		// Record the outcome durably on the feature so a failed draft
-		// survives the dialog and later inspection still sees it: the
-		// reason on a failed pass, cleared on a successful draft. The write
-		// runs in a command — never in Update (see the no-IO-in-Update
-		// contract above).
-		if msg.cancelled {
-			return m, nil
-		}
-		reason := ""
-		if msg.draft == "" && msg.reason != "" {
-			reason = msg.reason
-		}
-		return m, m.recordCommitDraftFail(msg.f, reason)
-
-	case commitDraftPersistedMsg:
-		// the durable note is written; reflect it on the feature's own
-		// dashboard row in place. It is row metadata only — no git state
-		// changed, so the board list has nothing to re-walk (no reload).
-		for i := range m.rows {
-			if m.rows[i].F.ID == msg.id {
-				m.rows[i].F.CommitDraftFail = msg.reason
-				break
-			}
-		}
-		return m, nil
-
-	case landConflictMsg:
-		// the landing hit conflicts: the decision leads with the rebase
-		// that resolves them (merge.go's landConflictMsg)
-		if m.landConflicts == nil {
-			m.landConflicts = map[domain.FeatureID][]string{}
-		}
-		m.landConflicts[msg.id] = msg.files
-		return m.update(msg.notice)
-
-	case handOffReadyMsg:
-		// the preflight passed (or did not): open the confirm that names
-		// what a hand-off keeps, changes and unblocks. Nothing has been
-		// committed, stamped or transitioned yet — all three wait on the
-		// confirm, so esc here leaves the card exactly as it was.
-		if msg.err != nil {
-			m.notice = noticeMsg{text: sanitize(msg.err.Error()), isErr: true}
-			return m, nil
-		}
-		f := msg.f
-		d := &confirmDialog{
-			card:         f.ID,
-			id:           "confirm-handoff",
-			cancelLabel:  "Cancel",
-			confirmLabel: "Hand off",
-			question:     "hand off " + f.Name() + "?",
-			detail:       handOffDetail(f, m.baseBranch(f), msg.drift, msg.goes),
-		}
-		if msg.goes {
-			d.option = keepBranchOption
-		}
-		d.onConfirm = func() tea.Cmd { return m.handOffFeature(f, d.optionOn) }
-		m.Overlay.Push(d)
-		return m, nil
-
-	case mergeThenDoneMsg:
-		// the verify→done gate routes through the merge flow: collect the
-		// user's commit message, then land + transition on ctrl+s.
-		//
-		// The inbox entry is NOT dropped here. It used to be, on dispatch,
-		// which meant the gate's "review & land on main" vanished the moment
-		// the dialog opened and stayed gone if the user pressed esc — and it
-		// was also the reason the `m` key had no removal at all, since the
-		// removal lived on this path rather than on the landing. It is
-		// cleared on the merge's own success now (landFeature).
-		if m.mergePrep[msg.f.ID] {
-			m.notice = noticeMsg{text: "already preparing " + msg.f.Name() + "'s merge — wait for it", isErr: true}
-			return m, nil
-		}
-		m.markMergePrep(msg.f.ID)
-		m.notice = noticeMsg{text: msg.f.Name() + ": landing on main…"}
-		return m, m.prepareMerge(msg.f)
-
-	case rebaseConflictMsg:
-		m.offerAgentRebase(msg)
-		return m, nil
-
-	case rebasedMsg:
-		if msg.cleared {
-			m.driftCleared(msg.id)
-		}
-		return m.Update(msg.notice)
 
 	case consultSentMsg:
 		delete(m.consultSending, msg.id)
@@ -1910,124 +1408,10 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case blockersMsg:
-		// fold the recomputed counts into the row the page reads. Nothing
-		// else about the row is touched: this arrives while a session may
-		// be streaming into the same row, and a wholesale replacement
-		// would roll back whatever landed in between.
-		for i := range m.rows {
-			if m.rows[i].F.ID == msg.id {
-				m.rows[i].OpenDiffComments = msg.openDiffComments
-				break
-			}
-		}
-		return m, nil
-
-	case specStartedMsg:
-		return m, m.loadSessionSpec(msg.f, msg.n)
-
-	case specLoadedMsg:
-		if msg.err != nil {
-			m.notice = noticeMsg{text: msg.err.Error(), isErr: true}
-			return m, nil
-		}
-		sv := &specView{f: msg.f, path: msg.path, content: msg.content, doc: spec.Parse(msg.content), cursor: 1, n: msg.n, specs: msg.specs, workflowsOff: !m.workflowsOffered(msg.f)}
-		// Open where the card is. The thread pins the artifact with the
-		// section this stage is about — "⌄ spec · Implementation notes"
-		// and the key that opens it — and the decision's own rows name it
-		// too ("read the plan — it lives in the spec's Implementation
-		// notes"). Landing on line 1 after either of those made the
-		// reader hunt for the thing they were just pointed at, in a
-		// document long enough that the hunt is the work. A document
-		// without that heading (a fresh draft) keeps the top.
-		want := currentSpecSection(msg.f.Kind, msg.f.Stage)
-		if line, ok := spec.HeadingLine(msg.content, want); ok {
-			sv.cursor = line
-		}
-		// A SHUT GATE OUTRANKS THE STAGE'S OWN SECTION. When the artifact
-		// carries open @user comments, those comments are the reason the
-		// card cannot move and the reason the reader was sent here — the
-		// decision block's only row says so ("resolve open comments — N
-		// open … x resolves one"). Landing on the stage's heading instead
-		// dropped the reader mid-document with the blockers off-screen at
-		// L76 and L105, reachable only by walking n through every
-		// resolution and template placeholder between (round 3 §3.5: seven
-		// presses to reach the first one).
-		if line, ok := firstBlockingComment(sv); ok {
-			sv.cursor = line
-		}
-		if m.spec != nil && m.spec.path == msg.path {
-			// reload in place: keep the cursor, clamped in case the doc
-			// shrank. The window follows the cursor, so that is the whole
-			// of the position to carry over.
-			sv.cursor = min(m.spec.cursor, len(sv.doc.Lines))
-		}
-		m.spec = sv
-		// the artifact just changed under the gate — a comment added or
-		// resolved, or a section the stage wrote. The counts the card page
-		// reads live on the row, not here, so refresh them or the page
-		// goes on describing the document as it was (see refreshBlockers).
-		return m, m.refreshBlockers(msg.f.ID)
-
-	case diffLoadedMsg:
-		if msg.err != nil {
-			m.notice = noticeMsg{text: sanitize(msg.err.Error()), isErr: true}
-			return m, nil
-		}
-		if msg.empty {
-			text := msg.f.Name() + ": no changes in the worktree yet"
-			if msg.drift != "" {
-				text += " — " + msg.drift + " (r on the board, /rebase on the card)"
-			}
-			m.notice = noticeMsg{text: text}
-			return m, nil
-		}
-		dv := newDiffView(msg.f, msg.diff, msg.anns)
-		dv.drift = msg.drift
-		if m.diff != nil && m.diff.f.ID == msg.f.ID {
-			// reload in place: keep the cursor, clamped in case the diff
-			// shrank (e.g. after a fix-up run). The window follows the
-			// cursor, so that is the whole of the position to carry over.
-			dv.setCursor(m.diff.cursor)
-		}
-		m.diff = dv
-		// same reason as specLoadedMsg: adding or resolving a diff comment
-		// arrives here as a reload, and the gate's count lives on the row.
-		return m, m.refreshBlockers(msg.f.ID)
-
 	case weekReportMsg:
 		if d, ok := m.Overlay.Top().(*weekDialog); ok {
 			rep := msg.report
 			d.report = &rep
-		}
-		return m, nil
-
-	case sweepPlannedMsg:
-		// the measurement landed: hand it to the pass if it is still open.
-		// A pass the reader has already left simply drops it — nothing was
-		// changed by measuring.
-		if d, ok := m.Overlay.Top().(*closeOutDialog); ok {
-			plan := msg.plan
-			d.sweep = &plan
-		}
-		return m, nil
-
-	case sweptMsg:
-		m.notice = noticeMsg{
-			text:   sweptText(msg),
-			reload: true,
-		}
-		return m, m.refreshWorktreeSize()
-
-	case worktreeSizeMsg:
-		m.worktreeSizeText = msg.text
-		return m, nil
-
-	case cardIssueMsg:
-		if msg.err != nil {
-			msg.form.failImport(msg.err)
-		} else {
-			msg.form.applyIssue(msg.prop, msg.ref)
 		}
 		return m, nil
 
@@ -2067,7 +1451,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// just signal "re-render from Snapshot" — so keep listening, plus
 		// any automatic review-loop follow-up and, when the event means
 		// the open card's event log grew, a reload of it.
-		return m, tea.Batch(m.listenEngineCmd(), cmd, m.refreshOpenCardEvents(msg.ev), m.openRunsChanged(msg.ev), m.openDispatchesChanged(msg.ev), m.measureToday())
+		return m, tea.Batch(m.listenEngineCmd(), cmd, m.refreshOpenCardEvents(msg.ev), m.measureToday())
 
 	case engineClosedMsg:
 		// the agent backend shut down unexpectedly. There is no pane left
@@ -2144,14 +1528,6 @@ func (m *Shell) handlePaste(msg tea.PasteMsg) tea.Cmd {
 	if m.boardSurfacesLive() && m.draft != nil {
 		return m.draftPaste(msg)
 	}
-	if m.boardSurfacesLive() && m.cardOpen && m.stepv != nil {
-		if m.stepv.composing {
-			var cmd tea.Cmd
-			m.stepv.input, cmd = m.stepv.input.Update(msg)
-			return cmd
-		}
-		return nil
-	}
 	if m.boardSurfacesLive() && m.cardOpen && m.threadInput.Focused() {
 		return m.handleThreadPaste(msg)
 	}
@@ -2217,45 +1593,17 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		// the card page's tabs, answered before any of the three surfaces
 		// they switch between gets the key (cardtabs.go)
-		if m.cardOpen && m.stepv != nil {
-			// a step opened over the thread answers first: its own tabs,
-			// its line to the agent, and the way back (stepview.go)
-			m.clearTransientNotice()
-			return m.handleStepKey(msg)
-		}
 		if m.cardOpen {
 			if cmd, ok := m.cardTabKey(key); ok {
 				return cmd
 			}
 		}
-		// The review surfaces clear a standing notice before acting on the
-		// key. Elsewhere a notice is dropped on a view change, which is
-		// enough — but these two are surfaces a reader stays on for many
-		// keystrokes, resolving comments one after another, and a refusal
-		// raised by one of those keys used to sit under all the rest of
-		// them. "stage todo has no agent action" was still on the bar
-		// several successful resolves later, describing nothing that had
-		// happened since. A key that acts here replaces the answer to the
-		// last key; one that fails raises its own notice again anyway.
-		if m.spec != nil {
-			m.clearTransientNotice()
-			return m.handleSpecKey(key)
-		}
-		if m.diff != nil {
-			m.clearTransientNotice()
-			return m.handleDiffKey(key)
-		}
+		// The stats surface clears a standing notice before acting on the
+		// key: a reader stays on it for many keystrokes, and a refusal
+		// raised by one of them must not sit under all the rest.
 		if m.stats != nil {
 			m.clearTransientNotice()
 			return m.handleStatsKey(key)
-		}
-		if m.logv != nil {
-			m.clearTransientNotice()
-			return m.handleLogKey(key)
-		}
-		if m.cardOpen && m.wf.focus {
-			m.clearTransientNotice()
-			return m.handleRunKey(key)
 		}
 		if m.cardOpen && m.threadInput.Focused() {
 			return m.handleThreadInputKey(msg)
@@ -2289,27 +1637,6 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // discarded. A chat holds an unsent input buffer, and throwing that away
 // on a tab switch would be its own, worse bug.
 func (m *Shell) boardSurfacesLive() bool { return m.tab == TabBoard }
-
-// cleanUpNudge is the tail of every notice telling the reader a landed
-// branch is waiting to be cleaned up (merge.go, squash.go, and the
-// board's own m/z guards below). It used to read "press c to clean up",
-// which is only true on the board: c is the cleanup key there, but these
-// same notices land on the card page too — right where a user stands the
-// moment they merge — and on that surface c types the letter into the
-// thread composer, with enter ready to send it to an agent (§2.3). "clean
-// up" is also the action's own name (nextsteps.go's landed-card action
-// row, and the board's own key label in keymap.go), so naming the action
-// instead of a key is truthful on both surfaces without rebinding
-// anything — the composer keeping every printable key on the card page
-// is a deliberate design decision, not an oversight this notice should
-// paper over.
-// cleanUpDetail is what the clean-up confirm says it will remove.
-func cleanUpDetail(r featureRow) string {
-	if r.Landed {
-		return "removes the worktree (incl. untracked files) and merged branch — keeps the record"
-	}
-	return "removes the worktree, and the branch unless it is the only copy of its work — keeps the record"
-}
 
 const cleanUpNudge = "clean up removes the worktree and branch"
 
@@ -2356,13 +1683,7 @@ func (m *Shell) textEntry() bool {
 	if m.draft != nil {
 		return m.draft.typing()
 	}
-	if m.cardOpen && m.stepv != nil {
-		return m.stepv.composing
-	}
-	if m.cardOpen && m.wf.focus {
-		return false
-	}
-	return m.cardOpen && m.threadInput.Focused() && m.spec == nil && m.diff == nil
+	return m.cardOpen && m.threadInput.Focused()
 }
 
 // boardKey answers the board's keys. It is split out from handleKey so
@@ -2489,28 +1810,6 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 			m.clearTransientNotice()
 			return m.openThread(r.F)
 		}
-	case "s":
-		if r, ok := m.selected(); ok {
-			m.clearTransientNotice()
-			if !cardHasArtifact(r) {
-				// A card with no document (or no spec) to open (DESIGN §19).
-				// The key is filtered out of this card's bindings, so nothing
-				// advertises it here — but the handler still answers, the way
-				// every other withheld key on this board does.
-				m.notice = noticeMsg{text: r.F.Name() + ": " + noArtifactReason(r), id: r.F.ID}
-				return nil
-			}
-			return m.openSpec(r.F)
-		}
-	case "d":
-		if r, ok := m.selected(); ok {
-			if n := branchVerbRefusal(r, "diff"); n != nil {
-				m.notice = *n
-				return nil
-			}
-			m.clearTransientNotice()
-			return m.openDiff(r.F)
-		}
 	case "a":
 		if r, ok := m.selected(); ok {
 			// attach needs a worktree to attach into, so it takes the same
@@ -2538,14 +1837,6 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 		}
 	case "n":
 		return m.openSessionDraft(nil)
-	case "T":
-		// Stack a new card on TOP of the selected one. This is the whole
-		// of setting a stack up: the stack is created by the act of
-		// stacking a second card onto a first, so there is no "new
-		// stack" dialog to find and the common case costs one key.
-		if cmd := m.openStackForm(); cmd != nil {
-			return cmd
-		}
 	case "W":
 		// The one screen that answers "was running this worth it". It
 		// reports and never acts: every key that would change something
@@ -2556,23 +1847,12 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 		// person typing. The list is the only place the board shows them,
 		// so the key lives beside W's — another whole-board surface.
 		return m.openSchedules()
-	case "P":
-		// The profiles: which agent and model each role runs on, and a
-		// person's edits of them — the same file the web page's Profiles
-		// view writes.
-		return m.openProfiles()
 	case "E":
 		// The skill pack and its curator (DESIGN §23): the one place a
 		// person checks, pins and reverts what reaches every session
 		// without them. K would read better, but the card page steps
 		// cards with J/K and lists the board's keys beside its own.
 		return m.openCurator()
-	case "C":
-		// The board-wide counterpart of c: c tidies one landed card, C
-		// closes out the session — walk what is ready to land, then sweep
-		// what landing left behind. Uppercase for the bigger act, and the
-		// pair is the mnemonic.
-		return m.openCloseOut()
 	case "u":
 		if r, ok := m.selected(); ok {
 			if n := envelopeRefusal(r); n != nil {
@@ -2583,107 +1863,9 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 				return m.setEnvelope(r.F.ID, to)
 			}))
 		}
-	case "o":
-		if r, ok := m.selected(); ok {
-			if r.HasWorktree {
-				m.notice = noticeMsg{text: r.F.Name() + ": repo is fixed once a worktree exists", isErr: true}
-				return nil
-			}
-			if len(m.repoNames) == 0 {
-				// nothing to offer yet: a discovered set may have one now, and
-				// the picker opens when it lands (landRepos)
-				if rescan := m.rescanRepos(r.F.ID); rescan != nil {
-					return rescan
-				}
-				m.notice = noticeMsg{text: "no other repositories configured"}
-				return nil
-			}
-			// the picker opens on the set the board has; a rescan on this
-			// press (Update) re-offers a clone made since launch
-			m.Overlay.Push(newRepoPickerDialog(r.F, m.repoNames, func(repo string) tea.Cmd {
-				return m.setRepo(r.F.ID, repo)
-			}))
-		}
-	case "r":
-		if r, ok := m.selected(); ok {
-			if n := branchVerbRefusal(r, "rebase"); n != nil {
-				m.notice = *n
-				return nil
-			}
-			if n := rebaseRefusal(r); n != nil {
-				m.notice = *n
-				return nil
-			}
-			return m.rebaseFeature(r.F)
-		}
 	case "h":
 		if r, ok := m.selected(); ok {
-			if n := branchVerbRefusal(r, "hand-off"); n != nil {
-				m.notice = *n
-				return nil
-			}
-			// only the person can say when a card's work is finished, and
-			// saying so IS the ending (DESIGN §19)
-			return m.prepareHandOff(r.F)
-		}
-	case "m":
-		if r, ok := m.selected(); ok {
-			if n := branchVerbRefusal(r, "merge"); n != nil {
-				m.notice = *n
-				return nil
-			}
-			if r.Landed {
-				m.notice = noticeMsg{text: r.F.Name() + " already landed on main — " + cleanUpNudge, isErr: true}
-				return nil
-			}
-			if m.mergePrep[r.F.ID] {
-				m.notice = noticeMsg{text: "already preparing " + r.F.Name() + "'s merge — wait for it", isErr: true}
-				return nil
-			}
-			m.markMergePrep(r.F.ID)
-			m.notice = noticeMsg{text: r.F.Name() + ": preparing merge…"}
-			// a card goes to done with its landing: landing IS its
-			// ending (domain.Feature.MayLand)
-			return m.prepareMerge(r.F)
-		}
-	case "z":
-		if r, ok := m.selected(); ok {
-			if n := branchVerbRefusal(r, "squash"); n != nil {
-				m.notice = *n
-				return nil
-			}
-			if r.Landed {
-				m.notice = noticeMsg{text: r.F.Name() + " already landed on main — " + cleanUpNudge, isErr: true}
-				return nil
-			}
-			if m.squashPrep {
-				m.notice = noticeMsg{text: r.F.Name() + " already preparing a squash — wait for it", isErr: true}
-				return nil
-			}
-			m.squashPrep = true
-			m.notice = noticeMsg{text: r.F.Name() + ": preparing squash…"}
-			return m.prepareSquash(r.F)
-		}
-	case "c":
-		if r, ok := m.selected(); ok {
-			if n := branchVerbRefusal(r, "cleanup"); n != nil {
-				m.notice = *n
-				return nil
-			}
-			if !r.cleanable() {
-				m.notice = noticeMsg{text: r.F.Name() + " hasn't landed on " + r.baseBranch() + " yet", isErr: true}
-				return nil
-			}
-			f := r.F
-			m.Overlay.Push(&confirmDialog{
-				card:         f.ID,
-				id:           "confirm-cleanup",
-				cancelLabel:  "Keep",
-				confirmLabel: "Clean up",
-				question:     "clean up " + f.Name() + "?",
-				detail:       cleanUpDetail(r),
-				onConfirm:    func() tea.Cmd { return m.cleanupLanded(f) },
-			})
+			return m.confirmClose(r.F)
 		}
 	// D, not x: x is the reversible one on every other surface (resolve a
 	// comment, dismiss an inbox item, drop a proposal, remove a
@@ -2875,10 +2057,7 @@ func (m *Shell) computeLayout() layout.Layout {
 // precedence (keymap.go): whatever surface answers the keys is the one
 // that gets to look focused.
 func (m *Shell) boardPaneFocused() bool {
-	if m.actionFocused {
-		return false
-	}
-	return m.spec == nil && m.diff == nil
+	return !m.actionFocused
 }
 
 // View implements tea.Model: compute the buffer, paint the panes, the
@@ -3222,33 +2401,11 @@ func (m *Shell) mainView(w, h int) string {
 		if m.draft != nil {
 			return m.draftView(w, h)
 		}
-		if m.stepv != nil && m.cardOpen {
-			// a step opened over the thread, with its own crumb back
-			return m.stepViewRender(w, h)
-		}
-		if m.spec != nil {
-			if m.cardOpen {
-				return m.cardSurface(cardTabArtifact, w, h, m.specViewRender)
-			}
-			return m.specViewRender(w, h)
-		}
-		if m.diff != nil {
-			if m.cardOpen {
-				return m.cardSurface(cardTabDiff, w, h, m.diffViewRender)
-			}
-			return m.diffViewRender(w, h)
-		}
 		if m.stats != nil {
 			if m.cardOpen {
 				return m.cardSurface(cardTabStats, w, h, m.statsViewRender)
 			}
 			return m.statsViewRender(w, h)
-		}
-		if m.logv != nil {
-			if m.cardOpen {
-				return m.cardSurface(cardTabLog, w, h, m.logViewRender)
-			}
-			return m.logViewRender(w, h)
 		}
 	}
 	switch m.tab {
@@ -3286,15 +2443,6 @@ func (m *Shell) statusView(w int) string {
 			kind = statusbar.KindAlert
 		}
 		pills = append(pills, statusbar.Pill{Text: m.copilot.pill(), Kind: kind})
-	}
-	if len(m.mergePrep) > 0 {
-		pills = append(pills, statusbar.Pill{Text: m.spinner() + " merging", Kind: statusbar.KindNeutral})
-	}
-	if len(m.ghWork) > 0 {
-		pills = append(pills, statusbar.Pill{Text: m.ghWorkPill(), Kind: statusbar.KindNeutral})
-	}
-	if m.squashPrep {
-		pills = append(pills, statusbar.Pill{Text: m.spinner() + " squashing", Kind: statusbar.KindNeutral})
 	}
 	if n := m.inbox.len(); n > 0 {
 		// agrees with its own count: "✉ 1 need you" was on the most-read
@@ -3352,15 +2500,6 @@ func (m *Shell) runCounts() string {
 		return ""
 	}
 	return "⬤ " + strconv.Itoa(running) + " running"
-}
-
-// markMergePrep notes that a card's landing preconditions are being
-// checked, so a second press on the same card waits for the first.
-func (m *Shell) markMergePrep(id domain.FeatureID) {
-	if m.mergePrep == nil {
-		m.mergePrep = map[domain.FeatureID]bool{}
-	}
-	m.mergePrep[id] = true
 }
 
 // brand is the status bar's first pill: gummi, and the instance's name

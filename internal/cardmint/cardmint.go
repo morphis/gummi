@@ -47,9 +47,6 @@ type Input struct {
 	// takes it from Description's first line. A titled card keeps the
 	// words it was opened with as its one-liner.
 	Title string
-	// Profile is the model-role profile the card runs under (empty means
-	// the workspace default).
-	Profile string
 	// Envelope is the card's credit budget ceiling.
 	Envelope int
 	// SessionBackend and SessionModel are the agent and model a freeform
@@ -213,7 +210,7 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 	f := domain.Feature{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, OneLiner: oneLiner,
 		Slug: slug, Stage: domain.StageOpen,
-		Profile: in.Profile, Budget: domain.Budget{Envelope: in.Envelope},
+		Budget: domain.Budget{Envelope: in.Envelope},
 		SessionBackend: in.SessionBackend, SessionModel: in.SessionModel,
 		MainCheckout: in.MainCheckout, Home: in.Home,
 		ExternalRef: in.ExternalRef, Repo: in.Repo, CreatedAt: now, UpdatedAt: now,

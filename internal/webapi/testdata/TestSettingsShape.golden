@@ -2,15 +2,6 @@
   "name": "east",
   "repo": "gummi",
   "maxName": 40,
-  "credentials": {
-    "tokenSet": true,
-    "tokenHint": "9f2c",
-    "keySet": true,
-    "keyType": "ssh-ed25519",
-    "keyFingerprint": "SHA256:u1Yx0kq3",
-    "keyPublic": "ssh-ed25519 AAAAC3Nz gummi",
-    "signing": true
-  },
   "identity": {
     "name": "Ada Lovelace",
     "email": "ada@example.com"
@@ -19,5 +10,8 @@
     "Grace Hopper \u003cgrace@example.com\u003e"
   ],
   "maxCoAuthors": 10,
-  "workflows": true
+  "agent": {
+    "backend": "claude",
+    "model": "sonnet"
+  }
 }

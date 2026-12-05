@@ -24,7 +24,6 @@ import (
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // runDoctor implements `gummi doctor [--json] [--deep]` (DESIGN §5, G1): a
@@ -103,11 +102,6 @@ type doctorCheck struct {
 type doctorOpts struct {
 	Deep  bool
 	Probe ProbeFn
-	// Board is the running board's engine when this doctor is served by
-	// it (gummi web's Doctor view), nil for `gummi doctor` run on its own.
-	// It adds what only the running process knows: whether it applied
-	// the profiles the file now holds.
-	Board interface{ ProfilesState() engine.ProfilesState }
 }
 
 // ProbeFn runs one per-role reachability probe against a backend and model,
@@ -214,85 +208,49 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	checks = append(checks, envChecks(wsCfg, defaultRoot)...)
 	checks = append(checks, configLayeringChecks(wsCfg, sources, userPath, ws.ConfigFile(), ws.Root)...)
 
-	// profiles are parsed once and shared by the backend check (they decide
-	// which backends are required) and the profile cross-check below.
-	profiles, seeded, perr := effectiveProfiles(ws.ProfilesFile())
-
-	// 3. backend — one check per required backend, mirroring the set
-	// buildAgents (main.go) would start. The default backend is probed only
-	// when the profiles actually need it; a workspace whose profiles route
-	// every role elsewhere emits no line for the unused default at all. A
-	// failing check names the profile/role pairs that pull the backend in,
-	// so an operator knows which profile to re-point.
-	def := defaultBackendName()
-	rolesByBackend := requiredBackendRoles(def, profiles)
-	ordered := orderedRequiredBackends(def, requiredBackends(def, profiles))
-	for _, name := range ordered {
-		bi := backendInfoFor(name)
-		attr := roleAttribution(rolesByBackend[name])
-		switch {
-		case bi.bin == "":
-			add("backend:"+bi.name, statusFail, "headless backend required but GUMMI_AGENT_CMD is empty"+attr, "set GUMMI_AGENT_CMD to the agent command line")
-		case onPath(bi.bin):
-			add("backend:"+bi.name, statusOK, fmt.Sprintf("%s (%s found on PATH)", bi.name, bi.bin), "")
-		default:
-			add("backend:"+bi.name, statusFail, fmt.Sprintf("%s backend selected but %q is not on PATH%s", bi.name, bi.bin, attr), bi.installHint(name == def))
-		}
+	// 3. agent — the backend and model a session starts on when nobody
+	// picked one (config.yaml's agent block, or GUMMI_AGENT), the one
+	// backend the board starts up front. Any other a session picks starts
+	// when it is first asked for.
+	def, model := defaultAgent(wsCfg.Agent)
+	bi := backendInfoFor(def)
+	switch {
+	case bi.bin == "":
+		add("backend:"+bi.name, statusFail, "headless backend required but GUMMI_AGENT_CMD is empty", "set GUMMI_AGENT_CMD to the agent command line")
+	case onPath(bi.bin):
+		add("backend:"+bi.name, statusOK, fmt.Sprintf("%s (%s found on PATH)", bi.name, bi.bin), "")
+	default:
+		add("backend:"+bi.name, statusFail, fmt.Sprintf("%s backend selected but %q is not on PATH", bi.name, bi.bin), bi.installHint(true))
+	}
+	if model == "" {
+		add("agent", statusOK, "sessions start on "+def+" with its own default model", "pick a model from the board's settings to pin one")
+	} else {
+		add("agent", statusOK, "sessions start on "+def+" with "+model, "")
 	}
 
 	// consult — whether a card's consult runs read-only on the backend
 	// that answers it, or can write to the checkout.
-	checks = append(checks, consultChecks(def, profiles)...)
+	checks = append(checks, consultChecks(def)...)
 
-	// skills — the workspace skill pack, its curator, and which backends'
-	// sessions run without it (DESIGN §23.2). Read-only: doctor never
-	// makes the pack.
-	checks = append(checks, skillPackChecks(context.Background(), wsCfg, ws, ordered, rolesByBackend)...)
+	// skills — the workspace skill pack, its curator, and whether the
+	// default backend's sessions run without it (DESIGN §23.2). Read-only:
+	// doctor never makes the pack.
+	checks = append(checks, skillPackChecks(context.Background(), wsCfg, ws, []string{def})...)
 
-	// 4. profile
-	bi := backendInfoFor(def)
-	switch {
-	case perr != nil:
-		add("profile", statusWarn, "profiles.yaml did not parse: "+perr.Error(), "fix .gummi/profiles.yaml")
-	case len(profiles.Profiles) == 0:
-		add("profile", statusWarn, "no profiles configured; gummi falls back to the single GUMMI_MODEL", nestingGuidance)
-	default:
-		note := ""
-		if seeded {
-			note = " (would be seeded on first run)"
-		}
-		if bad := backendModelConflicts(bi, profiles); bad != "" {
-			add("profile", statusFail,
-				fmt.Sprintf("default profile %q has roles the %s backend cannot drive%s: %s",
-					profiles.Default, bi.name, note, bad),
-				"set these roles to a claude-* model in .gummi/profiles.yaml, or select the matching backend via GUMMI_AGENT")
-		} else {
-			add("profile", statusOK, fmt.Sprintf("profiles: %s (default %q)%s", strings.Join(profiles.Names(), ", "), profiles.Default, note), nestingGuidance)
-		}
-	}
+	// sandbox — the resolved mode, and a coverage gap on the default backend.
+	checks = append(checks, sandboxChecks(wsCfg, def)...)
 
-	// sandbox — one check per defined profile, reporting the resolved mode
-	// and flagging any enforce profile whose tool coverage is incomplete.
-	checks = append(checks, sandboxChecks(wsCfg, profiles)...)
+	// guarded — when permissions: guarded is set, whether the default
+	// backend can honor it.
+	checks = append(checks, guardedChecks(wsCfg, def)...)
 
-	// guarded — one check per defined profile when permissions: guarded is
-	// set, flagging any role whose resolved backend can't honor it.
-	checks = append(checks, guardedChecks(wsCfg, profiles)...)
+	// 5. auth (offline) — pairing with the backend check above.
+	checks = append(checks, authCheck(bi, opts))
 
-	// 5. auth (offline) — one line per required backend, pairing with the
-	// backend:* checks above.
-	for _, name := range ordered {
-		checks = append(checks, authCheck(backendInfoFor(name), opts))
-	}
-
-	// 5b. reach — one line per declared profile/role, probing the model the
-	// engine would actually run for that (profile, role). Offline (default)
-	// these are all unknown ("not probed") and never touch a backend or the
-	// cache; --deep runs a live, TTL-cached probe per effective model.
-	checks = append(checks, reachChecks(ws, profiles, opts, time.Now())...)
-	if opts.Board != nil {
-		checks = append(checks, profilesLiveCheck(opts.Board.ProfilesState()))
-	}
+	// 5b. reach — the default model on the default backend. Offline these
+	// are unknown ("not probed") and never touch a backend or the cache;
+	// --deep runs a live, TTL-cached probe.
+	checks = append(checks, reachCheck(ws, bi, model, opts, time.Now()))
 
 	// 6. budget (GUMMI_ENVELOPE)
 	checks = append(checks, envelopeCheck())
@@ -303,12 +261,6 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	} else {
 		add("lock", statusOK, "n/a — no workspace to lock yet", "")
 	}
-
-	// 8. fork-drift — read-only report of features whose recorded fork
-	// point is no longer an ancestor of main's HEAD. Advisory (warn): one
-	// recoverable, per-feature condition must not block readiness.
-	fd := forkDriftStatus(ws, defaultRoot, namedRepos)
-	add(fd.Name, fd.Status, fd.Detail, fd.Remediation)
 
 	// 9. decoy database — an empty .gummi/gummi.db beside the real one.
 	// Advisory (warn): it breaks nothing, it just lies to whoever opens it.
@@ -327,55 +279,6 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	return doctorReport{Ready: ready, Checks: checks}
 }
 
-// effectiveProfiles returns the profiles doctor should judge: the parsed
-// profiles.yaml when it exists, otherwise the ProfilesTemplate that
-// ensureWorkspace WOULD seed on the first run (seeded=true) — so a
-// backend/model conflict is caught before the run that would hit it, not
-// after. A parse error is surfaced verbatim.
-func effectiveProfiles(path string) (profiles config.Profiles, seeded bool, err error) {
-	if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
-		p, perr := config.ParseProfiles([]byte(config.ProfilesTemplateFor(defaultBackendName())), "seed template")
-		return p, true, perr
-	}
-	p, perr := config.LoadProfiles(path)
-	return p, false, perr
-}
-
-// backendModelConflicts reports the "role=model" pairs in the default
-// profile that the selected backend cannot drive, or "" when there is no
-// conflict. Only the Claude backend is Anthropic-locked today, so it is
-// the only one cross-checked (agent.ForeignModel is the shared predicate
-// the claude adapter rejects on at session start). A role that explicitly
-// picks a different `backend:` is not flagged — the default backend never
-// sees it.
-func backendModelConflicts(bi backendInfo, p config.Profiles) string {
-	if bi.name != "claude" {
-		return ""
-	}
-	prof, ok := p.Profiles[p.Default]
-	if !ok {
-		return ""
-	}
-	roles := make([]string, 0, len(prof))
-	for role := range prof {
-		roles = append(roles, role)
-	}
-	sort.Strings(roles)
-	var bad []string
-	for _, role := range roles {
-		rc := prof[role]
-		if rc.Backend != "" && rc.Backend != "claude" {
-			continue // routed at a different backend; claude never sees it
-		}
-		if foreign, _ := agent.ForeignModel(rc.Model); foreign {
-			bad = append(bad, role+"="+rc.Model)
-		}
-	}
-	return strings.Join(bad, ", ")
-}
-
-const nestingGuidance = "steer to a cost-tiered profile: frontier models for architect/reviewer, a cheaper model for implementer/scribe; avoid pointing gummi's roles at the same frontier model your own session runs on (you'd pay for it twice)"
-
 // authCheck reports auth readiness without spawning anything for most
 // backends (confirmed offline). Provider config lives in each backend's
 // native store now (Claude Code login, `opencode auth`, headless child's
@@ -391,128 +294,69 @@ func authCheck(bi backendInfo, _ doctorOpts) doctorCheck {
 	}
 }
 
-// resolveRoleModel mirrors the engine's per-role fallback (Engine.resolveRole)
-// to find the effective (model, backend) a feature using profile would run
-// role with: the declared role, then the declared default profile's role,
-// then the single engine model (GUMMI_MODEL, empty for the backend's own
-// default) on the default backend. An
-// empty backend means "use the default backend".
-func resolveRoleModel(profiles config.Profiles, profileName string, role agent.Role) (model, backend string) {
-	prof, ok := profiles.Profiles[profileName]
-	if !ok {
-		if def := profiles.Default; def != "" {
-			prof, ok = profiles.Profiles[def]
+// reachCheck is the reach check for the default backend and model.
+// Offline (no --deep) it is unknown ("not probed") and no backend is ever
+// constructed. Under --deep it probes the pair: a fresh TTL cache hit
+// reuses the recorded result (skipping the live call), otherwise
+// opts.Probe runs a real turn and the outcome is recorded. A fail flips
+// readiness; unknown never does.
+func reachCheck(ws state.Workspace, bi backendInfo, model string, opts doctorOpts, now time.Time) doctorCheck {
+	name := "reach:" + bi.name
+	shown := model
+	if shown == "" {
+		shown = "its default model"
+	}
+	// A model id the backend refuses by its spelling alone needs no live
+	// probe to call.
+	if suggest, bad := modelIDRefused(bi, model); bad {
+		return doctorCheck{
+			Name:        name,
+			Status:      statusFail,
+			Detail:      fmt.Sprintf("%s is not a model id the %s CLI accepts — it spells versions with dashes", model, bi.name),
+			Remediation: fmt.Sprintf("pick %s in the board's settings (agent.model in .gummi/config.yaml)", suggest),
 		}
 	}
-	if ok {
-		if rc, ok := prof[string(role)]; ok {
-			return rc.Model, rc.Backend
+	if !opts.Deep {
+		return doctorCheck{
+			Name:        name,
+			Status:      statusUnknown,
+			Detail:      "not probed — run gummi doctor --deep",
+			Remediation: "run `gummi doctor --deep` to probe the default model's reachability",
 		}
 	}
-	return os.Getenv("GUMMI_MODEL"), ""
-}
-
-// reachChecks emits one reach:<profile>/<role> check per declared profile
-// and each of the four roles, treating all four uniformly. Offline (no
-// --deep) every check is unknown ("not probed") and no backend is ever
-// constructed. Under --deep it resolves the effective (backend, model) for
-// each role and probes it: a fresh TTL cache hit reuses the recorded result
-// (skipping the live call), otherwise opts.Probe runs a real turn and the
-// outcome is recorded. A fail check flips readiness via the existing loop;
-// unknown never does.
-func reachChecks(ws state.Workspace, profiles config.Profiles, opts doctorOpts, now time.Time) []doctorCheck {
-	if len(profiles.Profiles) == 0 {
-		return nil
-	}
-	def := defaultBackendName()
 	probe := opts.Probe
 	if probe == nil {
 		probe = probeModel // documented default: doctorOpts.Probe
 	}
-	var cache map[string]probeCacheEntry
 	cachePath := filepath.Join(ws.GummiDir(), probeCacheFile)
-	if opts.Deep {
-		// always a non-nil map on the deep path, even when no sidecar
-		// exists yet (a fresh workspace's first --deep run), so the
-		// within-run dedupe write below applies on that run too — not
-		// just on a run that finds a pre-populated cache on disk.
-		cache = map[string]probeCacheEntry{}
-		if loaded, err := loadProbeCache(cachePath); err == nil {
-			cache = loaded
+	var res probeResult
+	key := probeCacheKey(bi.name, model)
+	if cache, err := loadProbeCache(cachePath); err == nil && now.Sub(cache[key].ProbedAt) < probeCacheTTL {
+		res = reachFail
+		if cache[key].OK {
+			res = reachOK
+		}
+	} else {
+		res = probe(bi, model, probeTimeout)
+		// Only definitive outcomes (ok/fail) are cached; an inconclusive
+		// probe (timeout, closed stream, missing binary, auth-blocked
+		// interactive backend) always re-probes and reports unknown.
+		if res == reachOK || res == reachFail {
+			_ = recordProbe(cachePath, key, res == reachOK, now)
 		}
 	}
-	var checks []doctorCheck
-	for _, pname := range profiles.Names() {
-		roles := []agent.Role{agent.RoleArchitect, agent.RoleImplementer, agent.RoleReviewer, agent.RoleScribe}
-		for _, role := range roles {
-			model, backend := resolveRoleModel(profiles, pname, role)
-			if backend == "" {
-				backend = def
-			}
-			bi := backendInfoFor(backend)
-			name := "reach:" + pname + "/" + string(role)
-			// A model id the backend refuses by its spelling alone needs
-			// no live probe to call — and "not probed" beside it sent a
-			// board whose every scribe pass was failing to Ready.
-			if suggest, bad := modelIDRefused(bi, model); bad {
-				checks = append(checks, doctorCheck{
-					Name:        name,
-					Status:      statusFail,
-					Detail:      fmt.Sprintf("%s is not a model id the %s CLI accepts — it spells versions with dashes", model, bi.name),
-					Remediation: fmt.Sprintf("set this role's model to %s in .gummi/profiles.yaml (a running board picks the edit up for its next session)", suggest),
-				})
-				continue
-			}
-			if !opts.Deep {
-				checks = append(checks, doctorCheck{
-					Name:        name,
-					Status:      statusUnknown,
-					Detail:      "not probed — run gummi doctor --deep",
-					Remediation: "run `gummi doctor --deep` to probe per-role model reachability",
-				})
-				continue
-			}
-			var res probeResult
-			key := probeCacheKey(bi.name, model)
-			if e, ok := cache[key]; ok && now.Sub(e.ProbedAt) < probeCacheTTL {
-				if e.OK {
-					res = reachOK
-				} else {
-					res = reachFail
-				}
-			} else {
-				res = probe(bi, model, probeTimeout)
-				// Only definitive outcomes (ok/fail) are cached; an
-				// inconclusive probe (timeout, closed stream, missing
-				// binary, auth-blocked interactive backend) is left
-				// uncached so it always re-probes and reports unknown —
-				// a transient hiccup must never be replayed as a hard
-				// fail on a later run. Within a run, the in-memory map
-				// is updated too, so several roles that resolve to the
-				// same (backend, model) probe once.
-				if res == reachOK || res == reachFail {
-					if cache != nil {
-						cache[key] = probeCacheEntry{OK: res == reachOK, ProbedAt: now}
-					}
-					_ = recordProbe(cachePath, key, res == reachOK, now)
-				}
-			}
-			switch res {
-			case reachOK:
-				checks = append(checks, doctorCheck{Name: name, Status: statusOK, Detail: fmt.Sprintf("%s on %s is servable", model, bi.name)})
-			case reachFail:
-				checks = append(checks, doctorCheck{
-					Name:        name,
-					Status:      statusFail,
-					Detail:      fmt.Sprintf("%s on %s is not servable", model, bi.name),
-					Remediation: "re-point this role's model in .gummi/profiles.yaml, or fix the backend's provider/auth config",
-				})
-			default:
-				checks = append(checks, doctorCheck{Name: name, Status: statusUnknown, Detail: fmt.Sprintf("could not probe %s on %s", model, bi.name)})
-			}
+	switch res {
+	case reachOK:
+		return doctorCheck{Name: name, Status: statusOK, Detail: fmt.Sprintf("%s on %s is servable", shown, bi.name)}
+	case reachFail:
+		return doctorCheck{
+			Name:        name,
+			Status:      statusFail,
+			Detail:      fmt.Sprintf("%s on %s is not servable", shown, bi.name),
+			Remediation: "pick another model in the board's settings, or fix the backend's provider/auth config",
 		}
 	}
-	return checks
+	return doctorCheck{Name: name, Status: statusUnknown, Detail: fmt.Sprintf("could not probe %s on %s", shown, bi.name)}
 }
 
 // modelIDRefused reports a model id the backend is known to refuse by its
@@ -527,86 +371,35 @@ func modelIDRefused(bi backendInfo, model string) (string, bool) {
 	return agent.ClaudeModelIDHint(model)
 }
 
-// profilesLiveCheck reports whether the running board follows
-// profiles.yaml, for a doctor served BY that board (gummi web). The file
-// is what the rest of the checklist judges; the engine resolves sessions
-// from its own copy, which it re-reads when the file changes and which
-// refuses an edit that does not validate. A refused edit is the one case
-// where the checklist and the running board disagree, so it is said here.
-func profilesLiveCheck(st engine.ProfilesState) doctorCheck {
-	if st.Refused != "" {
-		return doctorCheck{
-			Name: "profiles:live", Status: statusWarn,
-			Detail:      "the running board did not apply the latest profiles.yaml: " + st.Refused,
-			Remediation: "fix .gummi/profiles.yaml (the board keeps the profiles it had until an edit validates), or restart gummi",
-		}
+// consultChecks emits the consult:<backend> check for the backend that
+// answers a card's consult. A consult runs in the main checkout, so it is
+// read-only only where the backend can strip its own write tools
+// (engine.ConsultConfined); on any other it still runs and can write
+// there, which is worth a warning. A backend gummi has no capabilities for
+// is not reported either way.
+func consultChecks(def string) []doctorCheck {
+	caps, ok := agent.CapabilitiesFor(def)
+	if !ok {
+		return nil
 	}
-	detail := "the running board resolves new sessions from profiles.yaml as it reads now"
-	if st.Reloads > 0 {
-		detail += fmt.Sprintf(" (%d edit%s picked up since it started)", st.Reloads, plural(st.Reloads))
+	if engine.ConsultConfined(caps) {
+		return []doctorCheck{{
+			Name: "consult:" + def, Status: statusOK,
+			Detail: "consult runs read-only on " + def + ": its write tools are stripped",
+		}}
 	}
-	return doctorCheck{Name: "profiles:live", Status: statusOK, Detail: detail}
-}
-
-// consultChecks emits one consult:<backend> check per backend that answers
-// a card's consult in some profile, resolved the way the engine resolves
-// it (the consult role, else the architect, else the default backend). A
-// consult runs in the main checkout, so it is read-only only where the
-// backend can strip its own write tools (engine.ConsultConfined); on any
-// other it still runs and can write there, which is worth a warning. A
-// backend gummi has no capabilities for is not reported either way.
-func consultChecks(def string, profiles config.Profiles) []doctorCheck {
-	used := map[string][]string{}
-	if len(profiles.Profiles) == 0 {
-		used[def] = nil
-	}
-	for pname, p := range profiles.Profiles {
-		name := def
-		for _, role := range []agent.Role{agent.RoleConsult, agent.RoleArchitect} {
-			if rc, ok := p[string(role)]; ok {
-				name = cmp.Or(rc.Backend, def)
-				break
-			}
-		}
-		used[name] = append(used[name], pname)
-	}
-	names := make([]string, 0, len(used))
-	for name := range used {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	var checks []doctorCheck
-	for _, name := range names {
-		caps, ok := agent.CapabilitiesFor(name)
-		if !ok {
-			continue
-		}
-		if engine.ConsultConfined(caps) {
-			checks = append(checks, doctorCheck{
-				Name: "consult:" + name, Status: statusOK,
-				Detail: "consult runs read-only on " + name + ": its write tools are stripped",
-			})
-			continue
-		}
-		detail := engine.ConsultNotice(name)
-		if ps := used[name]; len(ps) > 0 {
-			sort.Strings(ps)
-			detail += " (profiles: " + strings.Join(ps, ", ") + ")"
-		}
-		checks = append(checks, doctorCheck{
-			Name: "consult:" + name, Status: statusWarn, Detail: detail,
-			Remediation: "route the consult role to claude or opencode in profiles.yaml to confine it, or treat a consult there as able to write",
-		})
-	}
-	return checks
+	return []doctorCheck{{
+		Name: "consult:" + def, Status: statusWarn, Detail: engine.ConsultNotice(def),
+		Remediation: "run sessions on claude or opencode to confine a consult, or treat a consult there as able to write",
+	}}
 }
 
 // skillPackChecks reports the workspace skill pack (DESIGN §23): whether it
 // exists and what sessions read from it, whether a curator is configured
 // and can run, and — once, here rather than on every session — each
-// backend the profiles route to that the pack is not delivered to, whose
+// backend sessions run on that the pack is not delivered to, whose
 // sessions run without the pack. It reads the pack and never makes it.
-func skillPackChecks(ctx context.Context, cfg config.Config, ws state.Workspace, backends []string, rolesByBackend map[string][]string) []doctorCheck {
+func skillPackChecks(ctx context.Context, cfg config.Config, ws state.Workspace, backends []string) []doctorCheck {
 	var checks []doctorCheck
 	pack := skillpack.New(ws.GummiDir(), ws.StateDir())
 	inUse := false
@@ -656,11 +449,11 @@ func skillPackChecks(ctx context.Context, cfg config.Config, ws state.Workspace,
 		if !ok || caps.SkillDirs {
 			continue
 		}
-		detail := name + " is not one of the backends gummi delivers the skill pack to, so its sessions run without it" + roleAttribution(rolesByBackend[name])
+		detail := name + " is not one of the backends gummi delivers the skill pack to, so its sessions run without it"
 		chk := doctorCheck{Name: "skills:" + name, Status: statusOK, Detail: detail}
 		if inUse {
 			chk.Status = statusWarn
-			chk.Remediation = "route those roles to claude, copilot or opencode in .gummi/profiles.yaml for them to get the pack"
+			chk.Remediation = "run sessions on claude, copilot or opencode for them to get the pack"
 		}
 		checks = append(checks, chk)
 	}
@@ -860,136 +653,6 @@ func backendInfoFor(name string) backendInfo {
 	return backendInfo{name: ""}
 }
 
-// orderedRequiredBackends returns the backends doctor must probe: the
-// default first when it is required, then the rest in lexicographic order.
-// The ordering is deterministic so two runs over the same state agree.
-func orderedRequiredBackends(def string, req map[string]struct{}) []string {
-	names := make([]string, 0, len(req))
-	for name := range req {
-		if name != def {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	if _, ok := req[def]; ok {
-		names = append([]string{def}, names...)
-	}
-	return names
-}
-
-// requiredBackendRoles mirrors requiredBackends (main.go) but keeps the
-// provenance the set discards: for each backend the loaded profiles
-// reference, the "profile/role" pairs that pull it in, in deterministic
-// order. Doctor uses it to name who needs a backend, so an operator can
-// re-point the right profile when a backend is missing. With no profiles at
-// all the default backend is required but has no profile to name.
-func requiredBackendRoles(def string, profiles config.Profiles) map[string][]string {
-	roles := map[string][]string{}
-	if len(profiles.Profiles) == 0 {
-		roles[def] = nil
-	}
-	for pname, p := range profiles.Profiles {
-		byRole := map[string][]string{}
-		for role, rc := range p {
-			name := rc.Backend
-			if name == "" {
-				name = def
-			}
-			byRole[name] = append(byRole[name], role)
-		}
-		for b, rs := range byRole {
-			sort.Strings(rs)
-			for _, r := range rs {
-				roles[b] = append(roles[b], pname+"/"+r)
-			}
-		}
-	}
-	for b := range roles {
-		sort.Strings(roles[b])
-	}
-	return roles
-}
-
-// guardedIncompatibility names one profile/role pairing whose resolved
-// backend cannot honor permissions: guarded.
-type guardedIncompatibility struct {
-	Profile, Role, Backend string
-}
-
-// guardedIncompatibilities walks every profile's resolved roles — applying
-// the same default-backend substitution and no-profiles fallback as
-// requiredBackendRoles — and reports each role whose backend is known to
-// reject guarded (agent.GuardedSupport reports known && !support). A
-// backend absent from the matrix (headless, or unrecognized) is silently
-// skipped rather than flagged: gummi cannot tell whether it honors guarded,
-// so it is never reported either way. With no profiles configured, a
-// mismatch on the default backend is reported under the synthetic profile
-// name "(default)" with no role, mirroring the "no profiles configured;
-// gummi falls back to the single GUMMI_MODEL" state doctor's own profile
-// check already treats as legitimate. The result is sorted by profile then
-// role for a deterministic report.
-func guardedIncompatibilities(def string, profiles config.Profiles) []guardedIncompatibility {
-	var issues []guardedIncompatibility
-	if len(profiles.Profiles) == 0 {
-		if support, known := agent.GuardedSupport(def); known && !support {
-			issues = append(issues, guardedIncompatibility{Profile: "(default)", Backend: def})
-		}
-		return issues
-	}
-	pnames := make([]string, 0, len(profiles.Profiles))
-	for pname := range profiles.Profiles {
-		pnames = append(pnames, pname)
-	}
-	sort.Strings(pnames)
-	for _, pname := range pnames {
-		p := profiles.Profiles[pname]
-		roles := make([]string, 0, len(p))
-		for role := range p {
-			roles = append(roles, role)
-		}
-		sort.Strings(roles)
-		for _, role := range roles {
-			name := p[role].Backend
-			if name == "" {
-				name = def
-			}
-			if support, known := agent.GuardedSupport(name); known && !support {
-				issues = append(issues, guardedIncompatibility{Profile: pname, Role: role, Backend: name})
-			}
-		}
-	}
-	return issues
-}
-
-// formatGuardedIncompatibilities renders each offending pairing as
-// `profile %q role %q -> backend %q`, joined by "; ". An issue with no role
-// (the no-profiles-configured fallback, keyed under "(default)") renders as
-// `profile %q -> backend %q` instead, omitting the empty role clause. Doctor's
-// guarded:* check detail and the startup config-validation error share this
-// verbatim so the two surfaces can't drift in wording.
-func formatGuardedIncompatibilities(issues []guardedIncompatibility) string {
-	parts := make([]string, 0, len(issues))
-	for _, i := range issues {
-		if i.Role == "" {
-			parts = append(parts, fmt.Sprintf("profile %q -> backend %q", i.Profile, i.Backend))
-			continue
-		}
-		parts = append(parts, fmt.Sprintf("profile %q role %q -> backend %q", i.Profile, i.Role, i.Backend))
-	}
-	return strings.Join(parts, "; ")
-}
-
-// roleAttribution renders the referencing-profile hint appended to a failing
-// backend check's detail — e.g. " (required by premium/architect, ...)".
-// It is empty when there is no profile provenance to name (unprofiled
-// default).
-func roleAttribution(roles []string) string {
-	if len(roles) == 0 {
-		return ""
-	}
-	return " (required by " + strings.Join(roles, ", ") + ")"
-}
-
 func firstField(s string) string {
 	if f := strings.Fields(s); len(f) > 0 {
 		return f[0]
@@ -1029,59 +692,30 @@ func envChecks(cfg config.Config, dir string) []doctorCheck {
 	return checks
 }
 
-// sandboxChecks emits one sandbox:<profile> check per defined profile. It
-// resolves each profile the same way a run would — profile mode overrides
-// the workspace default, which overrides the built-in warn — but with the
-// static agent.CapabilitiesFor view rather than live adapters, so doctor
-// never constructs an engine or backend. A profile that resolves to enforce
-// with at least one coverage gap fails, naming every (backend, role) pair;
-// everything else reports ok with the resolved mode.
-func sandboxChecks(cfg config.Config, profiles config.Profiles) []doctorCheck {
-	def := defaultBackendName()
-	var checks []doctorCheck
-	for name, prof := range profiles.Profiles {
-		// expand omitted backends to the concrete default so the resolver
-		// can look each up by name in the static capabilities view.
-		resolved := make(config.Profile, len(prof))
-		for role, rc := range prof {
-			r := rc
-			if r.Backend == "" {
-				r.Backend = def
-			}
-			resolved[role] = r
+// sandboxChecks reports the workspace's resolved sandbox mode against the
+// default backend, from the static agent.CapabilitiesFor view rather than
+// a live adapter, so doctor never constructs an engine or backend. enforce
+// with a coverage gap fails; everything else reports ok with the mode.
+func sandboxChecks(cfg config.Config, def string) []doctorCheck {
+	c, _ := agent.CapabilitiesFor(def)
+	caps := map[string]agent.Capabilities{def: c}
+	res := sandbox.Resolve(sandbox.Mode(cfg.Sandbox), []string{def}, caps)
+	detail := "mode=" + string(res.Mode)
+	sb := doctorCheck{Name: "sandbox", Status: statusOK, Detail: detail}
+	if res.Mode == sandbox.ModeEnforce && len(res.Gaps) > 0 {
+		sb = doctorCheck{
+			Name:        "sandbox",
+			Status:      statusFail,
+			Detail:      detail + " — no tool coverage on " + def,
+			Remediation: "run sessions on a backend that reaches gummi's tools (ClientTools or MCPTools), or lower sandbox to warn/off",
 		}
-		caps := map[string]agent.Capabilities{}
-		for _, rc := range resolved {
-			if _, ok := caps[rc.Backend]; ok {
-				continue
-			}
-			c, _ := agent.CapabilitiesFor(rc.Backend)
-			caps[rc.Backend] = c
-		}
-		res := sandbox.Resolve(sandbox.Mode(cfg.Sandbox), sandbox.Mode(profiles.Sandboxes[name]), resolved, caps)
-		detail := "mode=" + string(res.Mode)
-		if res.Mode == sandbox.ModeEnforce && len(res.Gaps) > 0 {
-			pairs := make([]string, 0, len(res.Gaps))
-			for _, g := range res.Gaps {
-				pairs = append(pairs, g.Backend+"/"+g.Role)
-			}
-			checks = append(checks, doctorCheck{
-				Name:        "sandbox:" + name,
-				Status:      statusFail,
-				Detail:      detail + " — no tool coverage: " + strings.Join(pairs, ", "),
-				Remediation: "route the flagged roles at a backend that reaches gummi's tools (ClientTools or MCPTools), or lower the profile's sandbox to warn/off",
-			})
-		} else {
-			checks = append(checks, doctorCheck{Name: "sandbox:" + name, Status: statusOK, Detail: detail})
-		}
-		checks = append(checks, writeCageCheck(name, resolved, caps))
 	}
-	return checks
+	return []doctorCheck{sb, writeCageCheck(def, c)}
 }
 
-// writeCageCheck reports, per profile, how far each role's backend
-// confines its own file writes — the fact an operator needs BEFORE
-// routing a role, not after a run goes wrong.
+// writeCageCheck reports how far the default backend confines its own
+// file writes — the fact an operator needs before picking it, not after a
+// run goes wrong.
 //
 // It exists because "sandbox: enforce" reads like a promise it does not
 // make. That mode refuses backends without tool coverage; it confines
@@ -1095,85 +729,42 @@ func sandboxChecks(cfg config.Config, profiles config.Profiles) []doctorCheck {
 //
 // Warn, never fail: the cwd tier is a legitimate configuration, and this
 // check's job is to make the choice visible, not to make it for the
-// operator. And the caveat rides on every profile, including a fully
+// operator. And the caveat rides on every backend, including a fully
 // caged one: NO backend confines shell commands.
-func writeCageCheck(name string, resolved config.Profile, caps map[string]agent.Capabilities) doctorCheck {
+func writeCageCheck(def string, caps agent.Capabilities) doctorCheck {
 	const shellNote = "no backend cages shell commands on any tier — nothing at all backstops a shell write outside the worktree"
-
-	roles := make([]string, 0, len(resolved))
-	for role := range resolved {
-		roles = append(roles, role)
-	}
-	sort.Strings(roles)
-
-	var uncaged []string
-	for _, role := range roles {
-		if caps[resolved[role].Backend].WriteCage != agent.WriteCagePaths {
-			uncaged = append(uncaged, role+" ("+resolved[role].Backend+")")
-		}
-	}
-	if len(uncaged) == 0 {
+	if caps.WriteCage == agent.WriteCagePaths {
 		return doctorCheck{
-			Name:   "write-cage:" + name,
+			Name:   "write-cage",
 			Status: statusOK,
-			Detail: "every role's file tools are caged to its worktree; " + shellNote,
+			Detail: def + "'s file tools are caged to the session's worktree; " + shellNote,
 		}
 	}
 	return doctorCheck{
-		Name:   "write-cage:" + name,
+		Name:   "write-cage",
 		Status: statusWarn,
-		Detail: "file tools uncaged for " + strings.Join(uncaged, ", ") + " — started in the worktree, free to write outside it; " + shellNote,
-		Remediation: "route these roles at a backend that pins its file tools to the working directory (claude, opencode) " +
+		Detail: def + "'s file tools are uncaged — started in the worktree, free to write outside it; " + shellNote,
+		Remediation: "run sessions on a backend that pins its file tools to the working directory (claude, opencode) " +
 			"if you want worktree discipline held by the harness rather than by the model",
 	}
 }
 
-// guardedChecks emits one guarded:<profile> check per defined profile, but
-// only when permissions: guarded is set — with allow-all there is nothing
-// to check and this returns nil. Each profile fails when
-// guardedIncompatibilities reports a mismatch scoped to it, naming the
-// offending profile/role/backend triples; a profile with no mismatches
-// reports ok. With no profiles configured at all, guardedIncompatibilities'
-// fallback issue is keyed under the synthetic profile "(default)" rather
-// than any name in profiles.Profiles, so the check set is built from the
-// union of both — otherwise that fallback issue would have no profile to
-// attach a check to and silently vanish from the report.
-func guardedChecks(cfg config.Config, profiles config.Profiles) []doctorCheck {
+// guardedChecks reports, when permissions: guarded is set, whether the
+// default backend can honor it; with allow-all there is nothing to check.
+// A backend absent from agent.GuardedSupport's matrix is never flagged.
+func guardedChecks(cfg config.Config, def string) []doctorCheck {
 	if !cfg.Guarded() {
 		return nil
 	}
-	issues := guardedIncompatibilities(defaultBackendName(), profiles)
-	byProfile := map[string][]guardedIncompatibility{}
-	for _, i := range issues {
-		byProfile[i.Profile] = append(byProfile[i.Profile], i)
+	if support, known := agent.GuardedSupport(def); known && !support {
+		return []doctorCheck{{
+			Name:        "guarded",
+			Status:      statusFail,
+			Detail:      fmt.Sprintf("backend %q cannot honor guarded permissions", def),
+			Remediation: "run sessions on a guarded-capable backend (copilot), or set permissions: allow-all",
+		}}
 	}
-	seen := map[string]bool{}
-	names := make([]string, 0, len(profiles.Profiles))
-	for name := range profiles.Profiles {
-		names = append(names, name)
-		seen[name] = true
-	}
-	for name := range byProfile {
-		if !seen[name] {
-			names = append(names, name)
-			seen[name] = true
-		}
-	}
-	sort.Strings(names)
-	var checks []doctorCheck
-	for _, name := range names {
-		if is := byProfile[name]; len(is) > 0 {
-			checks = append(checks, doctorCheck{
-				Name:        "guarded:" + name,
-				Status:      statusFail,
-				Detail:      formatGuardedIncompatibilities(is),
-				Remediation: "route the flagged roles at a guarded-capable backend (copilot), or set permissions: allow-all",
-			})
-		} else {
-			checks = append(checks, doctorCheck{Name: "guarded:" + name, Status: statusOK, Detail: "guarded permissions honored by every resolved backend"})
-		}
-	}
-	return checks
+	return []doctorCheck{{Name: "guarded", Status: statusOK, Detail: "guarded permissions honored by " + def}}
 }
 
 // configLayeringChecks renders one line per top-level config field showing
@@ -1412,75 +1003,6 @@ func decoyDBCheck(ws state.Workspace) doctorCheck {
 		Detail: fmt.Sprintf("%s is %s file; the real state store is %s", decoy, what, ws.DBFile()),
 		Remediation: fmt.Sprintf("a tool was pointed at the wrong path (sqlite3 creates the file it cannot find). "+
 			"Query %s instead, and `rm %s` once you have checked it holds nothing you want", ws.DBFile(), decoy),
-	}
-}
-
-// safe to run while a feature is live: it reads the store's fork points,
-// resolves each card to its repository's manager, and runs local git
-// ancestry checks against that repo only, never re-anchoring or backfilling.
-// Each drifted card is listed with its repository name. It degrades to a
-// quiet ok when the store or a main HEAD is unreadable, so doctor never
-// fails on a workspace it cannot read.
-func forkDriftStatus(ws state.Workspace, defaultRoot string, named []worktree.NamedRepo) doctorCheck {
-	detail := "no drifted work items"
-	ok := func() doctorCheck {
-		return doctorCheck{Name: "fork-drift", Status: statusOK, Detail: detail}
-	}
-	// Read-only: never create a store that isn't there, so doctor running
-	// against an un-initialized workspace writes nothing.
-	if _, err := os.Stat(ws.DBFile()); err != nil {
-		return ok()
-	}
-	st, err := state.OpenStore(ws.DBFile())
-	if err != nil {
-		return ok()
-	}
-	defer st.Close()
-	// A read-only pool (no exclusion pass): one manager per configured repo,
-	// so each card is probed against its own repository's main. The default
-	// manager is created eagerly; named repos lazily on first card access.
-	pool, err := worktree.NewPool(context.Background(), ws.Root, defaultRoot, named, st, false)
-	if err != nil {
-		return ok()
-	}
-	features, err := st.ListFeatures(context.Background())
-	if err != nil {
-		return ok()
-	}
-	var drifted []string
-	for i := range features {
-		f := &features[i]
-		if f.ForkPoint == "" {
-			continue
-		}
-		m, err := pool.ManagerFor(context.Background(), f)
-		if err != nil {
-			// a stored-but-unconfigured repository: name the card and the
-			// missing repo so the operator knows where to look.
-			drifted = append(drifted, fmt.Sprintf("%s (%s) [%s — not configured]", f.ID, f.BranchName(), repoLabel(f.Repo)))
-			continue
-		}
-		head := exec.CommandContext(context.Background(), "git", "-C", m.RepoRoot(), "merge-base", "--is-ancestor", f.ForkPoint, "HEAD") //nolint:gosec // read-only ancestry probe against a validated repo root and a stored fork SHA
-		if err := head.Run(); err != nil {
-			// HEAD is either unreadable (degrade to ok, never a false
-			// failure) or the fork is genuinely no longer an ancestor —
-			// which needs the command to have started, so treat "not an
-			// ancestor" (the process exit status path) as drift below and
-			// anything else as unreadable.
-			if isAncestorFailure(err) {
-				drifted = append(drifted, fmt.Sprintf("%s (%s) [%s]", f.ID, f.BranchName(), repoLabel(f.Repo)))
-			}
-		}
-	}
-	if len(drifted) == 0 {
-		return ok()
-	}
-	sort.Strings(drifted)
-	return doctorCheck{
-		Name:        "fork-drift",
-		Status:      statusWarn,
-		Detail:      "fork point is no longer in main's history for: " + strings.Join(drifted, ", "),
-		Remediation: worktree.ForkDriftRemedy,
 	}
 }
 

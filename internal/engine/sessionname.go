@@ -82,14 +82,6 @@ func (e *Engine) renameBranch(ctx context.Context, f *domain.Feature, slug strin
 		// no branch: the slug is only a name
 		return slug, "", nil
 	}
-	if f.StackID != "" {
-		return f.Slug, "it is in a stack, and the cards above fork from its name", nil
-	}
-	if atts, err := e.cfg.Store.ListAttachments(ctx, f.ID); err != nil {
-		return "", "", err
-	} else if len(atts) > 0 {
-		return f.Slug, "repositories are attached to it, each on a branch of that name", nil
-	}
 	free, err := e.freeBranchSlug(ctx, f, slug)
 	if err != nil || free == "" {
 		return f.Slug, "every branch its title spells is taken", err
@@ -160,11 +152,6 @@ func (ff *FreeformSession) runRenameCommand(ctx context.Context, args string) er
 	if args = strings.TrimSpace(args); args != "" {
 		if sess.Busy() {
 			return fmt.Errorf("%s is mid-turn; rename it once this turn ends: %w", f.Name(), agent.ErrBusy)
-		}
-		if r, err := e.cfg.Store.OpenRun(ctx, ff.id); err != nil {
-			return err
-		} else if r != nil {
-			return fmt.Errorf("%s has workflow run %d %s in its tree; rename it once the run ends", f.Name(), r.N, r.State)
 		}
 		n, err := e.RenameSession(ctx, ff.id, args)
 		if err != nil {

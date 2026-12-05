@@ -37,9 +37,9 @@ const (
 	// ScheduleHeartbeat sends the stored prompt as a turn into one
 	// existing freeform session, whose id is Target.
 	ScheduleHeartbeat ScheduleKind = "heartbeat"
-	// ScheduleRun starts a run of the stored recipe (Prompt holds its
-	// YAML) on one agent, Target, against its spec Spec, and sends no
-	// turn (DESIGN §26.2).
+	// ScheduleRun is an old database's run schedule: it started a workflow
+	// run, which gummi no longer does. Such a row is read and turned off
+	// at its next fire; none is written.
 	ScheduleRun ScheduleKind = "run"
 )
 

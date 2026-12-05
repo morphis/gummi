@@ -26,10 +26,6 @@ const (
 	// answers that remain — but the thing it reports has already
 	// happened, so its head is a statement rather than a question.
 	decisionClosed decisionKind = "closed"
-	// decisionWorkflow is a session's workflow run asking its person:
-	// allow it, its revised plan, a loop at its max, or the money
-	// (§25.5, §25.7).
-	decisionWorkflow decisionKind = "workflow"
 )
 
 // threadDecision is a render-time projection, not a second stored model.
@@ -43,8 +39,6 @@ type threadDecision struct {
 	question string
 	actions  []nextAction
 	ask      *engine.Ask
-	// run is set on a decisionWorkflow: the run whose decision it projects.
-	run *domain.Run
 }
 
 // liveSessionFor is the card's session, if one is open: every place that
@@ -84,9 +78,6 @@ func (m *Shell) openDecision(r featureRow) *threadDecision {
 			key := "ask|" + string(r.F.ID) + "|" + ask.CallID + "|" + ask.Question
 			return &threadDecision{card: r.F.ID, key: key, kind: decisionAsk, question: ask.Question, ask: ask}
 		}
-	}
-	if d := workflowDecision(r); d != nil {
-		return d
 	}
 	if sess != nil {
 		snap := sess.Snapshot()
@@ -243,13 +234,9 @@ func (d *threadDecision) optionCount() int {
 	return len(d.actions)
 }
 
-// askOptions is an ask-shaped decision's rows: a live question's
-// (decisions.AskOptions), or a workflow run's, whose words row is named
-// for what words do to it (decisions.RunOptions). Both faces read it.
+// askOptions is an ask-shaped decision's rows (decisions.AskOptions).
+// Both faces read it.
 func (d *threadDecision) askOptions() []decisions.Option {
-	if d.run != nil && d.run.Pending != nil {
-		return decisions.RunOptions(d.run.Pending.Kind, d.ask)
-	}
 	return decisions.AskOptions(d.ask)
 }
 
@@ -415,9 +402,6 @@ func decisionQuestion(kind decisionKind, r featureRow, in nextInput) string {
 		// person for something; this one tells them what happened and
 		// then offers whatever is still open. Phrasing it as a question
 		// ("what now?") would invite a decision the card no longer has.
-		if in.continuedAs != "" {
-			return r.F.Name() + " is closed — continued as " + in.name(in.continuedAs) + "."
-		}
 		return r.F.Name() + " is closed — " + endingWord(in.ending) + "."
 	case decisionBudget:
 		if r.F.IsFreeform() {
@@ -435,14 +419,6 @@ func decisionQuestion(kind decisionKind, r featureRow, in nextInput) string {
 		// The cause goes in the question: in the thread alone it was one
 		// scroll away from the options that answer it, and a reader who
 		// opened the card on its decision never saw why it failed.
-		if in.drifted {
-			// The drift's own sentence carries two full SHAs and both
-			// remedies; quoted here it filled the decision box and pushed
-			// the one answer that works below the fold. The thread above
-			// already prints it whole, so the question says what matters.
-			return string(r.F.Stage) + " cannot run: " + in.landBase() +
-				" no longer carries the commit this card forked from — rebase it, or choose what happens next."
-		}
 		if cause := strings.TrimSpace(in.attnText); cause != "" {
 			return string(r.F.Stage) + " failed: " + cause + " — choose what happens next."
 		}
@@ -552,13 +528,6 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r featureRow, w, maxRows int)
 	question := d.question
 	if d.ask != nil {
 		title = r.F.Name() + " asks"
-		if d.run != nil {
-			title = fmt.Sprintf("workflow run %d · %s", d.run.N, workflowDecisionWord(d.run.Pending))
-			if p := runProposal(r, d); p != nil {
-				// the proposal's card says the rest beneath it
-				question = firstParagraph(d.question)
-			}
-		}
 		if m.threadFreeForm || m.proseAnswersAsk() {
 			// armed, or simply typed into: either way the composer below
 			// is the answer channel — say so on the pinned control, the
@@ -626,11 +595,6 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r featureRow, w, maxRows int)
 // itself to itself. It is also the settled answer to whether a pending
 // ask keeps the full answer set: it replaces it, narration included.
 func (m *Shell) narrationBlock(s *theme.Styles, d *threadDecision, r featureRow, width int) []string {
-	if p := runProposal(r, d); p != nil {
-		// a run's proposal, or a revised plan: what a person reads to
-		// allow it (DESIGN §25.5)
-		return append(proposalLines(s, *p, width), "")
-	}
 	if d == nil || d.ask != nil {
 		return nil
 	}
@@ -797,11 +761,6 @@ func (m *Shell) proseAnswersAsk() bool {
 // rather than vanishing under the notice explaining why it wasn't sent.
 func (m *Shell) answerAskWith(r featureRow, text string) tea.Cmd {
 	sess := liveSessionFor(m.engine, r)
-	if d := workflowDecision(r); d != nil && (sess == nil || sess.Snapshot().PendingAsk == nil) {
-		m.threadInput.Reset()
-		m.threadFreeForm = false
-		return m.answerWorkflow(r, d, text)
-	}
 	if sess == nil {
 		m.notice = noticeMsg{text: r.F.Name() + ": no live session to answer — attach first (enter)"}
 		return nil
@@ -842,9 +801,6 @@ func (m *Shell) answerDecisionAt(r featureRow, d *threadDecision, cursor int, pi
 			return nil
 		}
 		answer := decisions.AnswerText(d.ask, cursor, picked)
-		if d.run != nil {
-			return m.answerWorkflow(r, d, answer)
-		}
 		if answer == "" {
 			// Belt to parseAsk's braces. Nothing that reaches here should
 			// be able to resolve to an empty answer, but if it ever does,

@@ -14,7 +14,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
@@ -39,9 +38,6 @@ func scheduleFormBoard(t *testing.T) *Shell {
 	named := namedBackendAgent{Fake: agent.NewFake("ok"), name: "claude"}
 	named.Models = []string{"claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-4-5"}
 	named.Rate = 2
-	profiles := config.Profiles{Default: "alpha", Profiles: map[string]config.Profile{
-		"alpha": {"implementer": {Backend: "claude", Model: "claude-sonnet-5-5"}},
-	}}
 
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -72,14 +68,14 @@ func scheduleFormBoard(t *testing.T) *Shell {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root, store)
+	wt, err := worktree.NewManager(context.Background(), root, root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pool := worktree.WrapSingle(wt)
 	eng := engine.New(engine.Config{
 		Agents: singleAgent(named), Store: store, Pool: pool,
-		Workspace: ws, Model: "claude-sonnet-5-5", Profiles: profiles,
+		Workspace: ws, Backend: "claude", Model: "claude-sonnet-5-5",
 	})
 	t.Cleanup(func() { eng.Close() })
 
@@ -87,7 +83,6 @@ func scheduleFormBoard(t *testing.T) *Shell {
 	m.now = func() time.Time { return fixedTime }
 	m.Attach(store, pool, ws)
 	m.AttachEngine(eng)
-	m.SetProfileNames([]string{"alpha"})
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
 	m = model.(*Shell)
 	// the open sessions a heartbeat may target; the dialog refuses one

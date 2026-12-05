@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -107,14 +106,7 @@ func (d *confirmDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
 		q += "\n" + detail
 	}
 	if !in.takeConfirm(webConfirmToken(d.id, in.card, q)) {
-		ask := confirmAsk(d.id, in.card, q)
-		if d.option == keepBranchOption {
-			ask.option = webapi.OptionKeepBranch
-		}
-		return ask
-	}
-	if d.option == keepBranchOption {
-		d.optionOn = in.keepBranch
+		return confirmAsk(d.id, in.card, q)
 	}
 	return webAnswer{cmd: d.onConfirm()}
 }
@@ -143,84 +135,6 @@ func (d *envelopeDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
 	return webAnswer{cmd: cmd}
 }
 
-// The landing message: the request's own words, and nothing else. A
-// landing never goes on a draft nobody has read — the TUI shows the draft
-// and waits for a second ctrl+s before an unreviewed one lands — so a
-// request with no message is told what the draft says (waiting on it
-// while it is still being written) and sends the landing again with the
-// words the person approved.
-func (d *commitMsgDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
-	if !in.land {
-		return webAnswer{dismiss: true}
-	}
-	// the method the request names, squash when it names none; a merge
-	// commit is refused where this landing does not offer one
-	method := in.method
-	if method == "" {
-		method = domain.LandSquash
-	}
-	if method == domain.LandMerge && !d.canToggle() {
-		return webAnswer{refused: "this landing cannot be a merge commit — it lands as one squash commit"}
-	}
-	d.method = method
-	d.keepBranch = in.keepBranch
-	msg := strings.TrimSpace(in.message)
-	if why := tooLong(d.input.CharLimit, "the landing message", msg); why != "" {
-		return webAnswer{refused: why}
-	}
-	if method == domain.LandMerge {
-		// A merge commit lands at once: with the words the person sent, or
-		// with git's own message when they sent none. It never waits on a
-		// draft, since no box is shown for it to fill.
-		if msg != "" {
-			d.cancelDraft()
-			return webAnswer{cmd: d.onSubmit(msg, domain.LandMerge)}
-		}
-		_, cmd := d.merge()
-		return webAnswer{cmd: cmd}
-	}
-	if msg != "" {
-		d.input.SetValue(msg)
-		d.modified = true
-		_, cmd := d.merge()
-		return webAnswer{cmd: cmd}
-	}
-	if d.drafting {
-		return webAnswer{wait: true}
-	}
-	// the question says what sending the message back will do: a landing
-	// lands the branch on its base; a squash in place collapses it to one
-	// commit and lands nothing
-	draft := strings.TrimSpace(d.input.Value())
-	noun := "landing message"
-	if d.inPlace {
-		noun = "commit message"
-	}
-	why := "read the " + noun + ", then " + d.action()
-	if draft == "" {
-		why = "no " + noun + " was drafted"
-		if d.reason != "" {
-			why += " (" + strings.TrimPrefix(d.reason, "no draft: ") + ")"
-		}
-		why += " — write one to " + d.action()
-	}
-	return webAnswer{needs: webapi.ActionNeedsMessage, question: why, draft: &draft}
-}
-
-// The repository picker takes the repo the request names, if it is one
-// the picker offers.
-func (d *repoPickerDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
-	if in.repo == "" {
-		return webAnswer{needs: webapi.ActionNeedsRepo, question: "choose a repository for " + d.feature.Name() + ": " + strings.Join(d.candidates, ", ")}
-	}
-	for i, c := range d.candidates {
-		if c == in.repo {
-			return webAnswer{cmd: d.submit(i)}
-		}
-	}
-	return webAnswer{refused: "repository " + strconv.Quote(in.repo) + " is not configured"}
-}
-
 // The new-card form a flow opens seeded with a line (the re-entry's "not
 // this card's work") goes back to the page, which has its own form.
 func (d *cardForm) webAnswer(_ *Shell, _ *webInput) webAnswer {
@@ -229,20 +143,6 @@ func (d *cardForm) webAnswer(_ *Shell, _ *webInput) webAnswer {
 		text = " "
 	}
 	return webAnswer{newCard: text}
-}
-
-// Linking a pull request takes the URL or number the request carried. With
-// none it submits what the dialog opened on — the one open pull request its
-// probe found for the branch, or nothing, which resolves the same way.
-func (d *prLinkDialog) webAnswer(_ *Shell, in *webInput) webAnswer { //nolint:unparam // the dialog interface requires webAnswer
-	if spec := strings.TrimSpace(in.message); spec != "" {
-		if why := tooLong(d.input.CharLimit, "that pull request", spec); why != "" {
-			return webAnswer{refused: why}
-		}
-		d.input.SetValue(spec)
-	}
-	_, cmd := d.submit()
-	return webAnswer{cmd: cmd}
 }
 
 // tooLong is the refusal for a value longer than the terminal's input

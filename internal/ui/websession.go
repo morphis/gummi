@@ -64,7 +64,7 @@ func (m *Shell) webSessionModels() webapi.SessionModels {
 	var suggest map[string][]string
 	if m.engine != nil {
 		suggest = m.engine.SessionSuggestions()
-		b, model := m.engine.SessionModel(domain.Feature{Kind: domain.KindFreeform, Profile: m.defaultProfile()})
+		b, model := m.engine.DefaultChoice()
 		out.Default = webapi.SessionModel{Backend: b, Model: model}
 	}
 	for _, name := range engine.SessionBackends {
@@ -199,23 +199,6 @@ func (m *Shell) switchSessionModel(id domain.FeatureID, backend, model string) t
 			label += " · " + backend
 		}
 		return sessionSwitchedMsg{id: id, text: name + " now runs on " + label}
-	}
-}
-
-// commitSession commits a session's worktree with the person's message, off
-// the loop. The rows reload so the branch's new head is what the board shows.
-func (m *Shell) commitSession(id domain.FeatureID, message string) tea.Cmd {
-	eng := m.engine
-	name := m.cardName(id)
-	return func() tea.Msg {
-		committed, err := eng.CommitFreeform(context.Background(), id, message)
-		if err != nil {
-			return noticeMsg{text: sanitize(err.Error()), isErr: true, id: id}
-		}
-		if !committed {
-			return noticeMsg{text: name + " has nothing to commit", id: id}
-		}
-		return noticeMsg{text: name + ": committed", reload: true, id: id}
 	}
 }
 

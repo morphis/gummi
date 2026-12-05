@@ -57,28 +57,28 @@ func TestParseInput(t *testing.T) {
 		// "/verb" is ALWAYS a verb.
 		{
 			name: "slash plus a verb is a command",
-			in:   "/land",
-			want: parsedInput{Kind: verbCommand, Verb: "land", Text: "/land"},
+			in:   "/close",
+			want: parsedInput{Kind: verbCommand, Verb: "close", Text: "/close"},
 		},
 		{
 			name: "leading/trailing whitespace is trimmed before matching",
-			in:   "  /land  ",
-			want: parsedInput{Kind: verbCommand, Verb: "land", Text: "/land"},
+			in:   "  /close  ",
+			want: parsedInput{Kind: verbCommand, Verb: "close", Text: "/close"},
 		},
 		{
 			name: "matching is case-insensitive: /Land",
-			in:   "/Land",
-			want: parsedInput{Kind: verbCommand, Verb: "land", Text: "/Land"},
+			in:   "/Close",
+			want: parsedInput{Kind: verbCommand, Verb: "close", Text: "/Close"},
 		},
 		{
 			name: "matching is case-insensitive: /LAND",
-			in:   "/LAND",
-			want: parsedInput{Kind: verbCommand, Verb: "land", Text: "/LAND"},
+			in:   "/CLOSE",
+			want: parsedInput{Kind: verbCommand, Verb: "close", Text: "/CLOSE"},
 		},
 		{
 			name: "a slashed verb with a remainder carries it, trimmed",
-			in:   "/rebase onto the new main",
-			want: parsedInput{Kind: verbCommand, Verb: "rebase", Remainder: "onto the new main", Text: "/rebase onto the new main"},
+			in:   "/close the session now",
+			want: parsedInput{Kind: verbCommand, Verb: "close", Remainder: "the session now", Text: "/close the session now"},
 		},
 		{
 			name: "extra internal whitespace before the remainder is trimmed",

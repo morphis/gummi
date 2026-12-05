@@ -37,9 +37,6 @@ import (
 // as it stands, and what happens next reaches the page as events.
 const (
 	webWait = 30 * time.Second
-	// webWaitDraft is for a landing with no message: the dialog waits on
-	// a drafting pass, which is a model call.
-	webWaitDraft = 150 * time.Second
 )
 
 // refuse is a board refusal (websurfaces.go's WebError) whose sentence is
@@ -60,24 +57,10 @@ type webInput struct {
 	card    domain.FeatureID
 	message string
 	number  *int
-	profile string
-	repo    string
-	// method is the landing method the request names; empty is squash.
-	method domain.LandMethod
-	// keepBranch: the request asks that the closing it makes leave the
-	// card's worktree and branch standing. It answers the landing
-	// message's and the hand-off confirm's own choice.
-	keepBranch bool
 	// confirm is the confirmation tokens the request carries
 	// (webapi.AnswerRequest.Confirm): each the yes to one question the
 	// person was shown, spent by the dialog that asked it (takeConfirm).
 	confirm string
-	// land: the request is a landing (the menu's land or squash, or the
-	// verify gate's landing answer). Only such a request answers the
-	// landing message; a landing dialog some other request's flow reached
-	// downstream — a goal that verified while an approval was being
-	// followed — is a person's to confirm, never the request's.
-	land bool
 }
 
 // webOutcome is how an intent ended, in the TUI's own words.

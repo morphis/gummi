@@ -1,8 +1,6 @@
 package web
 
 import (
-	"net/http"
-	"slices"
 	"testing"
 	"time"
 
@@ -11,53 +9,6 @@ import (
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
 )
-
-// The form offers what the TUI's card form offers, and a session created
-// from it sits on the stack it names.
-func TestCreateACardOnAStack(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ok"))
-	below := h.create(webapi.CreateCardRequest{Kind: "freeform", Title: "Row loader"})
-
-	var form webapi.Form
-	if st := h.call(http.MethodGet, "/api/form", nil, &form); st != http.StatusOK {
-		t.Fatalf("form = %d", st)
-	}
-	kinds := make([]string, 0, len(form.Kinds))
-	for _, k := range form.Kinds {
-		kinds = append(kinds, k.Value)
-	}
-	// the form makes a session, the one kind there is
-	if !slices.Equal(kinds, []string{"freeform"}) {
-		t.Errorf("kinds = %v", kinds)
-	}
-	if form.Envelope <= 0 || len(form.Profiles) == 0 {
-		t.Errorf("form = %+v", form)
-	}
-	if !slices.ContainsFunc(form.Stackable, func(c webapi.CardRef) bool { return c.ID == below.ID }) {
-		t.Errorf("the form does not offer %s to stack on: %+v", below.ID, form)
-	}
-
-	c := h.create(webapi.CreateCardRequest{
-		Kind: "freeform", Title: "Row cache", Description: "cache the rows",
-		StackOn: below.ID,
-	})
-	c = h.waitCard(c.ID, "the stack", func(c webapi.Card) bool { return c.Stack != nil })
-	if c.Stack.Pos != 1 || c.Stack.Of != 2 || c.Stack.ID == "" {
-		t.Errorf("stack = %+v, want second of two", c.Stack)
-	}
-
-	// what the form refuses, the request is refused for
-	var e webapi.Error
-	if st := h.call(http.MethodPost, "/api/cards", webapi.CreateCardRequest{Kind: "freeform", Title: "!!!"}, &e); st != http.StatusBadRequest || e.Error != "the first line needs a letter or digit to make a title" {
-		t.Errorf("a title with no word in it = %d %+v, want the form's refusal", st, e)
-	}
-	if st := h.call(http.MethodPost, "/api/cards", webapi.CreateCardRequest{Kind: "epic", Title: "x"}, &e); st != http.StatusBadRequest {
-		t.Errorf("an unknown kind = %d", st)
-	}
-	if st := h.call(http.MethodPost, "/api/cards", webapi.CreateCardRequest{Kind: "feature", Title: "x"}, &e); st != http.StatusBadRequest {
-		t.Errorf("a retired workflow kind = %d", st)
-	}
-}
 
 // A freeform card starts working the moment it exists, as it does from
 // the TUI's form: its description is its first turn.

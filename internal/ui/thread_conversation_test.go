@@ -16,7 +16,6 @@ import (
 	"github.com/charmbracelet/x/exp/golden"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
@@ -28,18 +27,14 @@ import (
 // Fake-backed engine, with one brainstorm feature created.
 func agentWorkspace(t *testing.T, ag agent.Agent) (*Shell, *engine.Engine) {
 	t.Helper()
-	return agentWorkspaceProfiles(t, ag, config.Profiles{})
+	return agentWorkspaceWith(t, ag)
 }
 
-// agentWorkspaceProfiles is agentWorkspace with profiles wired into the
-// engine, for the profile pickers: they read engine.Config.Profiles
-// directly (CardProfiles), so the fixture builds the config.Profiles
-// value in memory rather than writing and loading a profiles.yaml file
-// nothing else in this package's tests needs. opts mutates the engine
+// agentWorkspaceWith is agentWorkspace with opts mutating the engine
 // config before New — the hook a test uses to tune the engine.
-func agentWorkspaceProfiles(t *testing.T, ag agent.Agent, profiles config.Profiles, opts ...func(*engine.Config)) (*Shell, *engine.Engine) {
+func agentWorkspaceWith(t *testing.T, ag agent.Agent, opts ...func(*engine.Config)) (*Shell, *engine.Engine) {
 	t.Helper()
-	m, eng := engineWorkspace(t, ag, profiles, opts...)
+	m, eng := engineWorkspace(t, ag, opts...)
 	// a legacy workflow card at its design stage, as an older board left it
 	f := &domain.Feature{
 		ID: "FD-001", Num: 1, Kind: domain.KindFeature, Title: "Dark mode", Slug: "dark-mode",
@@ -59,7 +54,7 @@ const sessionID domain.FeatureID = "FF-001"
 // card page is open and whose opening turn (its title) has been sent.
 func sessionWorkspace(t *testing.T, ag agent.Agent) (*Shell, *engine.Engine) {
 	t.Helper()
-	m, eng := engineWorkspace(t, ag, config.Profiles{})
+	m, eng := engineWorkspace(t, ag)
 	ctx := context.Background()
 	f := &domain.Feature{
 		ID: sessionID, Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
@@ -93,7 +88,7 @@ func askWorkspace(t *testing.T) *Shell {
 
 // engineWorkspace is a board over a fresh repository with an engine
 // wired to ag, and no cards.
-func engineWorkspace(t *testing.T, ag agent.Agent, profiles config.Profiles, opts ...func(*engine.Config)) (*Shell, *engine.Engine) {
+func engineWorkspace(t *testing.T, ag agent.Agent, opts ...func(*engine.Config)) (*Shell, *engine.Engine) {
 	t.Helper()
 	root := t.TempDir()
 	root, err := filepath.EvalSymlinks(root)
@@ -125,12 +120,12 @@ func engineWorkspace(t *testing.T, ag agent.Agent, profiles config.Profiles, opt
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root, store)
+	wt, err := worktree.NewManager(context.Background(), root, root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pool := worktree.WrapSingle(wt)
-	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Pool: pool, Workspace: ws, Model: "fake-model", Profiles: profiles}
+	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Pool: pool, Workspace: ws, Model: "fake-model"}
 	for _, opt := range opts {
 		opt(&cfg)
 	}

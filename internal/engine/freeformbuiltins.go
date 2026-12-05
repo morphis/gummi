@@ -69,22 +69,6 @@ var (
 			"unless it has been pushed; alone, its name and branch",
 		builtin: true,
 	}
-	attachCommand = ProjectCommand{
-		Name:        "attach",
-		Description: "attach another repository of the workspace to this session: /attach <repo> [base] — its branch is cut there too, in a worktree beside this one",
-		builtin:     true,
-	}
-	detachCommand = ProjectCommand{
-		Name:        "detach",
-		Description: "take an attached repository off this session: /detach <repo> — refused while its branch holds commits that have not landed or its tree has changes",
-		builtin:     true,
-	}
-	workflowCommand = ProjectCommand{
-		Name: "workflow",
-		Description: "have the agent propose a workflow run instead of doing the work: /workflow [recipe] [on spec n] [what for]; " +
-			"alone, the recipe that fits the work so far",
-		builtin: true,
-	}
 	helpCommand = ProjectCommand{
 		Name:        "help",
 		Description: "list the commands this session takes — sends nothing",
@@ -93,26 +77,11 @@ var (
 )
 
 // sessionCommands is every built-in, in the order a menu offers them.
-var sessionCommands = []ProjectCommand{compactCommand, handoffCommand, workflowCommand, objectiveCommand, renameCommand, attachCommand, detachCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand}
+var sessionCommands = []ProjectCommand{compactCommand, handoffCommand, objectiveCommand, renameCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand}
 
 // SessionCommands is every session's own commands, the ones a session
 // answers before its backend has found any project file.
 func SessionCommands() []ProjectCommand { return append([]ProjectCommand(nil), sessionCommands...) }
-
-// SessionCommandsFor is the session's commands: SessionCommands less
-// /workflow while the session has workflows off.
-func (e *Engine) SessionCommandsFor(ctx context.Context, id domain.FeatureID) []ProjectCommand {
-	if e.WorkflowsOn(ctx, id) {
-		return SessionCommands()
-	}
-	var out []ProjectCommand
-	for _, c := range sessionCommands {
-		if c.Name != workflowCommand.Name {
-			out = append(out, c)
-		}
-	}
-	return out
-}
 
 // builtinFor is the built-in msg names, when cmds resolve it to one rather
 // than to a project file, and the arguments after it.
@@ -144,29 +113,6 @@ const handoffPrompt = "Write a handoff for a fresh session of yourself that will
 	"commits and documents rather than restating them, and leave out secrets. Reply with the handoff " +
 	"only: do not change any files, and do not write it to a file."
 
-// WorkflowAskLine is the /workflow line a face sends for a person asking
-// for a run on the session's spec n: what a spec's "Propose a run" does.
-func WorkflowAskLine(n int) string {
-	return fmt.Sprintf("/%s on spec %d", workflowCommand.Name, n)
-}
-
-// workflowAskPrompt is what the agent is sent for /workflow: the person
-// asks for a run, in the words after the command, and the agent writes
-// the spec and proposes it — it does not start on the work itself.
-func workflowAskPrompt(args string) string {
-	s := "The person asks for a workflow run"
-	if args = strings.TrimSpace(args); args != "" {
-		s += ": \"" + args + "\""
-	} else {
-		s += " for the work in this conversation"
-	}
-	return s + ". Do not do the work yourself in this turn. Pick the recipe — the person may have named one; " +
-		"workflow_recipes lists them — and write the spec it runs against, or bring the one named up to date " +
-		"(spec_start, spec_replace_section): the steps read only the spec, never this conversation. Run its " +
-		"done-when checks so you know which fail, then propose the run with workflow_run. If what the person " +
-		"wants is unclear, ask them with ask_user first."
-}
-
 // handoffOpening heads the turn a handoff is sent as, so the thread reads
 // it as what it is and the fresh session knows where it came from.
 const handoffOpening = "Handoff from the previous session of this conversation, which was restarted on it:\n\n"
@@ -180,8 +126,6 @@ func (ff *FreeformSession) runBuiltin(ctx context.Context, c ProjectCommand, arg
 		return true, ff.runObjectiveCommand(ctx, args)
 	case renameCommand.Name:
 		return true, ff.runRenameCommand(ctx, args)
-	case attachCommand.Name, detachCommand.Name:
-		return true, ff.runRepoCommand(ctx, c.Name, args)
 	case clearCommand.Name:
 		return true, ff.Clear()
 	case retryCommand.Name:
@@ -502,37 +446,4 @@ func objectiveReport(o *domain.Objective, auditing bool) string {
 		s += "\nAuditing the last turn now."
 	}
 	return s
-}
-
-// runRepoCommand is /attach and /detach: the person's way, from either
-// face's composer, to the engine's AttachRepo and DetachRepo. The answer
-// is a line in the thread; a refusal is the error the composer shows.
-func (ff *FreeformSession) runRepoCommand(ctx context.Context, name, args string) error {
-	fields := strings.Fields(args)
-	if len(fields) == 0 {
-		return fmt.Errorf("/%s takes the name of a repository", name)
-	}
-	var line string
-	if name == attachCommand.Name {
-		base := ""
-		if len(fields) > 1 {
-			base = fields[1]
-		}
-		att, err := ff.engine.AttachRepo(ctx, ff.id, fields[0], base)
-		if err != nil {
-			return err
-		}
-		line = "attached " + att.Repo
-	} else {
-		if err := ff.engine.DetachRepo(ctx, ff.id, fields[0]); err != nil {
-			return err
-		}
-		line = "detached " + fields[0]
-	}
-	if sess := ff.Session(); sess != nil {
-		sess.appendToolDone("gummi /"+name, true, line+". The agent opens it at its next turn.")
-		ff.engine.persist(sess)
-	}
-	ff.engine.send(Event{Feature: ff.id, Kind: EventUpdated})
-	return nil
 }

@@ -98,10 +98,6 @@ type Item struct {
 	Receipt  *Receipt   `json:"receipt,omitempty"`
 	Checks   []Check    `json:"checks,omitempty"`
 	Decision *Decision  `json:"decision,omitempty"`
-	// Run is an ItemRun's block (runs.go).
-	Run *Run `json:"run,omitempty"`
-	// Dispatch is an ItemDispatch's block (dispatches.go).
-	Dispatch *Dispatch `json:"dispatch,omitempty"`
 
 	// Supersedes names the keys of items this one takes the place of: the
 	// decisions a gate or ask receipt answered. A client that drew such a
@@ -161,23 +157,15 @@ type Decision struct {
 	Question string `json:"question"`
 }
 
+// noChecksRow heads the tool row an old verify stage left when it had no
+// gummi-checks to run.
+const noChecksRow = "no gummi-checks"
+
 // Options is what Items needs besides the log.
 type Options struct {
 	// Spend is the card's stage_spend rows (Store.StageBreakdown), the
 	// meter a stage divider's credits fall back to (ReceiptCredits).
 	Spend []state.StageSpend
-	// Runs are a session's workflow runs, read from the store by the
-	// caller: each is one item, keyed run:<n> (runs.go), placed where it
-	// was proposed.
-	Runs []RunInput
-	// Dispatches are the sessions an agent dispatched, read by the caller:
-	// each is one item, keyed dispatch:<card> (dispatches.go), placed
-	// where it was dispatched.
-	Dispatches []DispatchInput
-	// Said is when a person last said something to the session
-	// (PersonSaid): an ended run folds to its line once they have spoken
-	// after it (FoldRuns).
-	Said time.Time
 }
 
 // Items folds a card's event log into the items a page draws, oldest
@@ -246,7 +234,7 @@ func Items(events []state.CardEvent, opt Options) []Item {
 			// A verify that had no gummi-checks to run is a verify item
 			// with no checks and the reason as its text — never a group
 			// of zero failures, which a page reads as "all passed".
-			if strings.HasPrefix(p.Label, engine.NoChecksRow+" — ") {
+			if strings.HasPrefix(p.Label, noChecksRow+" — ") {
 				it := Item{Seq: ev.Seq, Key: "verify:" + seqKey(ev.Seq), T: ItemVerify, At: ev.At, Stage: ev.Stage, Text: Sanitize(p.Label)}
 				if seg.Exited {
 					it.Verdict, it.Exited = seg.Verdict, true
@@ -331,18 +319,16 @@ func Items(events []state.CardEvent, opt Options) []Item {
 			}
 		}
 	}
-	return placeRuns(placeRuns(out, runItems(opt.Runs, opt.Said)), dispatchItems(opt.Dispatches))
+	return out
 }
 
 // Since returns the items a client that has seen everything up to seq
 // after still needs: every item whose Seq is newer, including one it
-// already drew that has grown since (upsert it by Key). A run's block
-// changes without an event of its own, as does a dispatched session's, so
-// every one is delivered on every page: a client upserts it by Key and redraws it only when its Rev moved.
+// already drew that has grown since (upsert it by Key).
 func Since(items []Item, after int64) []Item {
 	var out []Item
 	for _, it := range items {
-		if it.Seq > after || it.T == ItemRun || it.T == ItemDispatch {
+		if it.Seq > after {
 			out = append(out, it)
 		}
 	}

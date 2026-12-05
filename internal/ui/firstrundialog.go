@@ -1,9 +1,9 @@
 package ui
 
 // The first-run setup as the terminal draws it: an overlay over the board
-// with at most three screens — the agent, the two models, a confirm. The
-// rules (which agents, which models are preselected, the profile written)
-// are internal/firstrun's; this file only draws them and moves a cursor.
+// with at most two screens — the agent, then its model. The rules (which
+// agents, which model is preselected) are internal/firstrun's; this file
+// only draws them and moves a cursor.
 
 import (
 	"context"
@@ -22,19 +22,16 @@ type firstRunScreen int
 const (
 	firstRunAgent firstRunScreen = iota
 	firstRunModels
-	firstRunConfirm
 )
 
 type firstRunDialog struct {
 	m      *Shell
 	w      firstrun.Wizard
 	screen firstRunScreen
-	// agent indexes w.Agents; strong and everyday index that agent's Models.
-	agent, strong, everyday int
-	// focus is the Models screen's field: 0 strong, 1 everyday.
-	focus  int
-	err    string
-	saving bool
+	// agent indexes w.Agents; model indexes that agent's Models.
+	agent, model int
+	err          string
+	saving       bool
 }
 
 func newFirstRunDialog(m *Shell, w firstrun.Wizard) *firstRunDialog {
@@ -62,16 +59,13 @@ func (d *firstRunDialog) current() firstrun.Agent {
 	return firstrun.Agent{}
 }
 
-// pick sets the two model cursors to the current agent's preselections.
+// pick sets the model cursor to the current agent's preselection.
 func (d *firstRunDialog) pick() {
 	a := d.current()
-	d.strong, d.everyday = 0, 0
+	d.model = 0
 	for i, id := range a.Models {
-		if id == a.Strong {
-			d.strong = i
-		}
-		if id == a.Everyday {
-			d.everyday = i
+		if id == a.Model {
+			d.model = i
 		}
 	}
 }
@@ -83,13 +77,11 @@ func (d *firstRunDialog) usable(i int) bool {
 // answer is what the dialog holds, as the rules take it.
 func (d *firstRunDialog) answer() firstrun.Answer {
 	a := d.current()
-	at := func(i int) string {
-		if i < len(a.Models) {
-			return a.Models[i]
-		}
-		return ""
+	model := ""
+	if d.model < len(a.Models) {
+		model = a.Models[d.model]
 	}
-	return firstrun.Answer{Backend: a.Name, Strong: at(d.strong), Everyday: at(d.everyday)}
+	return firstrun.Answer{Backend: a.Name, Model: model}
 }
 
 func (d *firstRunDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -100,10 +92,8 @@ func (d *firstRunDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "esc":
 		return true, d.m.skipFirstRun()
 	case "backspace":
-		if d.screen == firstRunConfirm {
-			d.screen, d.err = firstRunModels, ""
-		} else if d.screen == firstRunModels && d.w.AskAgent {
-			d.screen = firstRunAgent
+		if d.screen == firstRunModels && d.w.AskAgent {
+			d.screen, d.err = firstRunAgent, ""
 		}
 		return false, nil
 	}
@@ -111,12 +101,11 @@ func (d *firstRunDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	case firstRunAgent:
 		return d.keyAgent(key.String())
 	case firstRunModels:
-		d.keyModels(key.String())
-	case firstRunConfirm:
 		if key.String() == "enter" {
 			d.saving, d.err = true, ""
 			return false, d.save()
 		}
+		d.keyModels(key.String())
 	}
 	return false, nil
 }
@@ -147,43 +136,34 @@ func (d *firstRunDialog) keyAgent(k string) (bool, tea.Cmd) {
 
 func (d *firstRunDialog) keyModels(k string) {
 	n := len(d.current().Models)
-	cur := &d.strong
-	if d.focus == 1 {
-		cur = &d.everyday
+	if n == 0 {
+		return
 	}
 	switch k {
-	case "up", "k", "down", "j", "tab", "shift+tab":
-		d.focus = 1 - d.focus
-	case "left", "h":
-		if n > 0 {
-			*cur = (*cur + n - 1) % n
-		}
-	case "right", "l":
-		if n > 0 {
-			*cur = (*cur + 1) % n
-		}
-	case "enter":
-		d.screen = firstRunConfirm
+	case "up", "k", "left", "h", "shift+tab":
+		d.model = (d.model + n - 1) % n
+	case "down", "j", "right", "l", "tab":
+		d.model = (d.model + 1) % n
 	}
 }
 
-// save writes the profile off the loop.
+// save writes the default agent and model off the loop.
 func (d *firstRunDialog) save() tea.Cmd {
 	ops, w, ans := d.m.firstRunOps(), d.w, d.answer()
 	return func() tea.Msg {
 		if err := ops.save(context.Background(), w, ans); err != nil {
 			return firstRunDoneMsg{err: err}
 		}
-		return firstRunDoneMsg{notice: firstrun.Saved(ans, "P"), names: ops.prof.names()}
+		return firstRunDoneMsg{notice: firstrun.Saved(ans)}
 	}
 }
 
 func (d *firstRunDialog) View(s *theme.Styles, w, _ int) string {
 	inner := max(min(w-12, 90), 30)
 	var b strings.Builder
-	total := 3
+	total := 2
 	if !d.w.AskAgent {
-		total = 2
+		total = 1
 	}
 	step := int(d.screen) + 1
 	if !d.w.AskAgent {
@@ -206,44 +186,26 @@ func (d *firstRunDialog) View(s *theme.Styles, w, _ int) string {
 			}
 		}
 		if firstrun.Preselected(d.w.Agents, "") == "" {
-			b.WriteString("\n" + s.Base.Render("No agent is usable yet. Continue keeps the starter profiles.") + "\n")
+			b.WriteString("\n" + s.Base.Render("No agent is usable yet. Continue leaves the choice to each session.") + "\n")
 			keys = "enter continue · esc skip"
 		} else {
 			keys = "↑/↓ choose · enter continue · esc skip"
 		}
 	case firstRunModels:
 		a := d.current()
-		b.WriteString(s.Base.Render("Which models should "+a.Name+" run?") + "\n\n")
-		field := func(i int, label string, cur int) {
+		b.WriteString(s.Base.Render("Which model should new sessions run on "+a.Name+"?") + "\n\n")
+		for i, id := range a.Models {
 			mark, style := "  ", s.Base
-			if d.focus == i {
+			if i == d.model {
 				mark, style = s.BandMarker(true), s.Subtle
 			}
-			id := ""
-			if cur < len(a.Models) {
-				id = a.Models[cur]
-			}
-			b.WriteString(mark + style.Render(label) + "\n")
-			b.WriteString(ansi.Truncate("      "+s.Base.Render(id)+"  "+s.Faint.Render(fmt.Sprintf("%d/%d", cur+1, len(a.Models))), inner, "…") + "\n\n")
+			b.WriteString(ansi.Truncate(mark+style.Render(id), inner, "…") + "\n")
 		}
-		field(0, "strong (architect, planner, reviewer)", d.strong)
-		field(1, "everyday (implementer, tester, scribe, scout)", d.everyday)
-		keys = "↑/↓ field · ←/→ model · enter continue · backspace back · esc skip"
-	case firstRunConfirm:
-		ans := d.answer()
-		b.WriteString(s.Base.Render("Profile "+firstrun.Name+" will be written:") + "\n\n")
-		for _, r := range firstrun.Roles() {
-			model := ans.Strong
-			if r.Tier == "everyday" {
-				model = ans.Everyday
-			}
-			b.WriteString(ansi.Truncate("  "+s.Faint.Render(fmt.Sprintf("%-14s", r.Role))+s.Base.Render(ans.Backend+"/"+model), inner, "…") + "\n")
-		}
-		b.WriteString("\n" + s.Faint.Render("profiles.yaml keeps only this profile.") + "\n")
+		b.WriteString("\n" + s.Faint.Render("A session may pick another agent and model when it starts, or switch later.") + "\n")
 		if d.saving {
 			b.WriteString(s.Faint.Render("saving…") + "\n")
 		}
-		keys = "enter save · backspace back · esc skip"
+		keys = "↑/↓ model · enter save · backspace back · esc skip"
 	}
 	if d.err != "" {
 		b.WriteString("\n" + s.Error.Render(ansi.Wordwrap(d.err, inner, " ")) + "\n")

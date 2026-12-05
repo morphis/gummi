@@ -1,107 +1,5 @@
 [
   {
-    "card": "FD-051",
-    "kind": "idle",
-    "question": "nothing is running — choose what happens next.",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "handoff",
-        "label": "hand off",
-        "detail": "close the retired card — gummi no longer runs a workflow card",
-        "words": false
-      }
-    ]
-  },
-  {
-    "card": "FD-042",
-    "kind": "idle",
-    "question": "nothing is running — choose what happens next.",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "diff",
-        "label": "read the diff",
-        "detail": "what the card left on its branch",
-        "words": false
-      },
-      {
-        "id": "handoff",
-        "label": "hand off",
-        "detail": "close the retired card and keep gummi/FD-042-dark-mode — gummi no longer runs a workflow card",
-        "words": false
-      },
-      {
-        "id": "merge",
-        "label": "land it on main",
-        "detail": "land the branch — one squash commit, or a merge commit keeping its commits (chosen with the message) on your read of its diff",
-        "words": false,
-        "methods": [
-          "squash",
-          "merge"
-        ]
-      }
-    ]
-  },
-  {
-    "card": "FD-047",
-    "kind": "idle",
-    "question": "nothing is running — choose what happens next.",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "handoff",
-        "label": "hand off",
-        "detail": "close the retired card — gummi no longer runs a workflow card",
-        "words": false
-      }
-    ]
-  },
-  {
-    "card": "FD-049",
-    "kind": "idle",
-    "question": "nothing is running — choose what happens next.",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "handoff",
-        "label": "hand off",
-        "detail": "close the retired card — gummi no longer runs a workflow card",
-        "words": false
-      }
-    ]
-  },
-  {
-    "card": "FD-044",
-    "kind": "idle",
-    "question": "nothing is running — choose what happens next.",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "diff",
-        "label": "read the diff",
-        "detail": "what the card left on its branch",
-        "words": false
-      },
-      {
-        "id": "handoff",
-        "label": "hand off",
-        "detail": "close the retired card and keep gummi/FD-044-search — gummi no longer runs a workflow card",
-        "words": false
-      },
-      {
-        "id": "merge",
-        "label": "land it on main",
-        "detail": "land the branch — one squash commit, or a merge commit keeping its commits (chosen with the message) on your read of its diff",
-        "words": false,
-        "methods": [
-          "squash",
-          "merge"
-        ]
-      }
-    ]
-  },
-  {
     "card": "FD-039",
     "kind": "closed",
     "question": "“onboarding” is closed — nothing landed.",
@@ -113,20 +11,6 @@
         "detail": "a fresh session carrying this card's spec, branch and thread",
         "words": true,
         "relabel": "start a follow-up session with your words"
-      }
-    ]
-  },
-  {
-    "card": "FD-046",
-    "kind": "idle",
-    "question": "nothing is running — choose what happens next.",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "handoff",
-        "label": "hand off",
-        "detail": "close the retired card — gummi no longer runs a workflow card",
-        "words": false
       }
     ]
   },
@@ -159,77 +43,10 @@
     ]
   },
   {
-    "card": "FF-016",
-    "kind": "ask",
-    "question": "Run the deliver workflow on spec S1?",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "0",
-        "label": "Allow",
-        "detail": "the run starts; no agent allows its own run",
-        "words": false
-      },
-      {
-        "id": "1",
-        "label": "Always allow",
-        "detail": "allows this run and every later one of this session without asking; its budget is the only cap",
-        "words": false
-      },
-      {
-        "id": "2",
-        "label": "Deny",
-        "detail": "no run; the session carries on by itself",
-        "words": false
-      },
-      {
-        "id": "chat",
-        "label": "Feedback",
-        "detail": "type it below: the session hears it, and may propose again",
-        "words": true,
-        "chat": true
-      }
-    ]
-  },
-  {
-    "card": "FF-017",
-    "kind": "ask",
-    "question": "Run 2: build reached its max of 3.",
-    "anchor": "thread",
-    "options": [
-      {
-        "id": "0",
-        "label": "Run one more iteration",
-        "detail": "the loop runs once more",
-        "words": false
-      },
-      {
-        "id": "1",
-        "label": "Continue",
-        "detail": "the run goes on to its next step",
-        "words": false
-      },
-      {
-        "id": "2",
-        "label": "Stop the run",
-        "detail": "the run stops; its changes stay in the tree",
-        "words": false,
-        "danger": true
-      },
-      {
-        "id": "chat",
-        "label": "Talk it over",
-        "detail": "type it below: the session hears it, and the question stays open for you",
-        "words": true,
-        "chat": true
-      }
-    ]
-  },
-  {
     "card": "ask",
     "kind": "ask",
     "question": "Persist where?",
-    "anchor": "spec",
+    "anchor": "thread",
     "options": [
       {
         "id": "0",

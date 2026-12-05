@@ -12,10 +12,9 @@ func (s *Server) systemRoutes() {
 	s.api("POST /api/restart", s.handleRestart)
 	s.api("GET /api/settings", s.handleSettings)
 	s.api("PUT /api/settings", s.handleSetSettings)
-	s.api("PUT /api/settings/credentials", s.handleSetCredentials)
+	s.api("PUT /api/settings/agent", s.handleSetAgent)
 	s.api("PUT /api/settings/identity", s.handleSetIdentity)
 	s.api("PUT /api/settings/coauthors", s.handleSetCoAuthors)
-	s.api("PUT /api/settings/workflows", s.handleSetWorkflows)
 }
 
 // handleSettings is GET /api/settings: the workspace's own knobs.
@@ -45,16 +44,15 @@ func (s *Server) handleSetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleSetCredentials is PUT /api/settings/credentials: the GitHub token
-// and SSH key gummi's own gh and push commands use. The answer describes
-// what is stored and never carries it back.
-func (s *Server) handleSetCredentials(w http.ResponseWriter, r *http.Request) {
-	var req webapi.CredentialsRequest
+// handleSetAgent is PUT /api/settings/agent: the agent and model a new
+// session runs on when none is picked, written to the workspace's config.
+func (s *Server) handleSetAgent(w http.ResponseWriter, r *http.Request) {
+	var req webapi.AgentRequest
 	if err := readJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
 		return
 	}
-	out, err := s.opt.Board.SetCredentials(r.Context(), req)
+	out, err := s.opt.Board.SetAgent(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -88,22 +86,6 @@ func (s *Server) handleSetCoAuthors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.opt.Board.SetCoAuthors(r.Context(), req)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// handleSetWorkflows is PUT /api/settings/workflows: whether sessions are
-// offered workflows and specs, written to the workspace's config.
-func (s *Server) handleSetWorkflows(w http.ResponseWriter, r *http.Request) {
-	var req webapi.WorkflowsRequest
-	if err := readJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
-		return
-	}
-	out, err := s.opt.Board.SetWorkflows(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return

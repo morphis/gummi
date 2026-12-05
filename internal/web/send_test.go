@@ -53,13 +53,13 @@ func TestSendRoutesALine(t *testing.T) {
 	}
 
 	// a verb the card has, but not among its answers, is the menu's
-	if got := h.composer(c.ID, "/rebase"); got.Route != webapi.RouteMenu {
-		t.Errorf("/rebase composer = %+v, want menu", got)
+	if got := h.composer(c.ID, "/duplicate"); got.Route != webapi.RouteMenu {
+		t.Errorf("/duplicate composer = %+v, want menu", got)
 	}
-	st, raw := h.send(c.ID, "/rebase")
+	st, raw := h.send(c.ID, "/duplicate")
 	var res webapi.SendResponse
 	if st != http.StatusOK || json.Unmarshal(raw, &res) != nil || res.Route != webapi.RouteMenu {
-		t.Fatalf("send /rebase = %d %s, want route menu", st, raw)
+		t.Fatalf("send /duplicate = %d %s, want route menu", st, raw)
 	}
 	if got := h.composer(c.ID, "use the system theme"); got.Route != webapi.RouteFreeform {
 		t.Errorf("composer on a session = %+v, want freeform", got)
@@ -112,17 +112,17 @@ func TestComposerOffersTheCardsSlashWords(t *testing.T) {
 			t.Errorf("completion %q is not a /word row", o.Text)
 		}
 	}
-	if !slices.Contains(words, "/rebase ") {
+	if !slices.Contains(words, "/duplicate ") {
 		t.Errorf("the vocabulary offers %v, want what the card's menu offers", words)
 	}
-	if got := h.composer(c.ID, "/reb").Completions; len(got) == 0 || got[0].Text != "/rebase " {
-		t.Errorf("/reb offers %+v, want /rebase", got)
+	if got := h.composer(c.ID, "/dup").Completions; len(got) == 0 || got[0].Text != "/duplicate " {
+		t.Errorf("/dup offers %+v, want /duplicate", got)
 	}
 	if got := h.composer(c.ID, "/zzz").Completions; len(got) != 0 {
 		t.Errorf("/zzz offers %+v, want none", got)
 	}
 	// a completed word is a line for the server to route, not a picker
-	if got := h.composer(c.ID, "/rebase ").Completions; len(got) != 0 {
+	if got := h.composer(c.ID, "/duplicate ").Completions; len(got) != 0 {
 		t.Errorf("/rebase␠ offers %+v, want none", got)
 	}
 }

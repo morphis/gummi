@@ -20,7 +20,6 @@ func settledRow(id domain.FeatureID, ago time.Duration, landed bool) featureRow 
 		History: []state.TransitionRecord{{
 			From: domain.StageVerify, To: domain.StageDone, At: time.Now().Add(-ago),
 		}},
-		Landed:      landed,
 		HasWorktree: landed,
 	}
 }
@@ -50,9 +49,7 @@ func TestArchiveFoldsWhatSettledEarlier(t *testing.T) {
 	}
 }
 
-// The fold must never be the second way a worktree gets forgotten: the
-// cleanup ask moves to the header rather than keeping a row per card in
-// the live list.
+// The fold's header says what it holds and how to open it.
 func TestArchiveHeaderCarriesTheCleanupAsk(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.rows = []featureRow{
@@ -61,7 +58,7 @@ func TestArchiveHeaderCarriesTheCleanupAsk(t *testing.T) {
 		settledRow("FD-005", 96*time.Hour, false),
 	}
 	line := m.archiveLine()
-	for _, want := range []string{"EARLIER", "3 cards", "2 hold worktrees", "f opens"} {
+	for _, want := range []string{"EARLIER", "3 cards", "f opens"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("archive line %q is missing %q", line, want)
 		}

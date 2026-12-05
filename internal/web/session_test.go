@@ -1,11 +1,7 @@
 package web
 
 import (
-	"context"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,8 +24,8 @@ func (n namedFake) Name() string { return n.name }
 
 // TestTheFormOffersTheModelsTheAgentSaysItProvides: the picker's model
 // list is the agent's own answer about itself (asked live, merged with
-// the workspace's profile ids), not only what profiles.yaml happens to
-// run — and it is filled off the loop, so the board did not block on the
+// the workspace's default model), not only what the workspace already
+// runs — and it is filled off the loop, so the board did not block on the
 // ask.
 func TestTheFormOffersTheModelsTheAgentSaysItProvides(t *testing.T) {
 	t.Setenv("GUMMI_CLAUDE_BIN", "claude-not-in-this-test")
@@ -45,11 +41,11 @@ func TestTheFormOffersTheModelsTheAgentSaysItProvides(t *testing.T) {
 	if i < 0 {
 		t.Fatal("the picker has no opencode row")
 	}
-	if got := form.Sessions.Agents[i].Models; !slices.Equal(got, []string{"openai/a-model", "openai/z-model"}) {
+	if got := form.Sessions.Agents[i].Models; !slices.Equal(got, []string{"fake-model", "openai/a-model", "openai/z-model"}) {
 		t.Errorf("opencode's models = %v, want the agent's own catalog", got)
 	}
 	// an agent this host cannot start is not probed: its row keeps
-	// whatever the workspace's profiles run there, and nothing more
+	// whatever the workspace already runs there, and nothing more
 	if j := slices.IndexFunc(form.Sessions.Agents, func(a webapi.SessionAgent) bool { return a.Name == "claude" }); j < 0 || form.Sessions.Agents[j].Installed || len(form.Sessions.Agents[j].Models) != 0 {
 		t.Errorf("claude = %+v, want not installed and no catalog", form.Sessions.Agents)
 	}
@@ -172,53 +168,6 @@ func TestASessionSwitchesItsModelFromItsMenu(t *testing.T) {
 	}
 	if row.SessionModel != "openai/gpt-5-mini" {
 		t.Errorf("the card holds model %q after the switch", row.SessionModel)
-	}
-}
-
-// gummi never commits a session's work on its own, so the person commits
-// it from the page: the menu offers "commit" only while the worktree holds
-// something, and the commit carries the person's own message.
-func TestASessionIsCommittedFromItsMenu(t *testing.T) {
-	fake := agent.NewFake("done")
-	fake.Responder = func(opts agent.SessionOpts, _ string) []agent.Event {
-		if err := os.WriteFile(filepath.Join(opts.WorkDir, "retry.go"), []byte("package sync\n"), 0o600); err != nil {
-			t.Error(err)
-		}
-		return []agent.Event{{Kind: agent.EventMessage, Text: "done"}, {Kind: agent.EventIdle}}
-	}
-	h := newCardBoard(t, namedFake{Fake: fake, name: "opencode"})
-	s := h.create(webapi.CreateCardRequest{Kind: "freeform", Description: "Retry the sync", Backend: "opencode", Model: "openai/gpt-5"})
-	waitTranscript(t, h, s.ID, "done")
-	for deadline := time.Now().Add(10 * time.Second); h.eng.Freeform(domain.FeatureID(s.ID)).Busy(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the opening turn never ended")
-		}
-	}
-	offers := func() bool {
-		return slices.ContainsFunc(h.card(s.ID).Actions, func(a webapi.Action) bool { return a.ID == "commit" && a.Needs == webapi.ActionNeedsMessage })
-	}
-	if !offers() {
-		t.Fatalf("a session with work in its worktree offers no commit: %+v", h.card(s.ID).Actions)
-	}
-	h.action(s.ID, "commit", webapi.ActionRequest{Message: "sync: retry on timeout"})
-
-	sf := h.feature(s.ID)
-	tree := filepath.Join(h.root, sf.WorktreePath())
-	git := func(a ...string) string {
-		out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", tree}, a...)...).CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	if got := git("log", "-1", "--format=%s"); got != "sync: retry on timeout" {
-		t.Errorf("the branch's head is %q, want the person's message", got)
-	}
-	if files := git("show", "--name-only", "--format=", "HEAD"); !strings.Contains(files, "retry.go") {
-		t.Errorf("the commit does not carry the session's work:\n%s", files)
-	}
-	if offers() {
-		t.Error("a clean worktree still offers a commit")
 	}
 }
 

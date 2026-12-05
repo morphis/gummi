@@ -13,49 +13,37 @@ type CreateCardRequest struct {
 	// A named session keeps its name: triage does not retitle it.
 	Name     string `json:"name,omitempty"`
 	OneLiner string `json:"oneLiner,omitempty"`
-	Profile  string `json:"profile,omitempty"`
 	Repo     string `json:"repo,omitempty"`
 	// Base is the branch the card forks from and lands on.
 	Base string `json:"base,omitempty"`
 	// Envelope is the credit budget; nil takes the board's default.
 	Envelope *int `json:"envelope,omitempty"`
-	// StackOn places the card on top of another card's stack.
-	StackOn string `json:"stackOn,omitempty"`
 	// Backend and Model are the agent and model a session (a freeform
 	// card) runs on, picked in its draft's composer (DESIGN §19.8). Both
-	// empty runs it on its profile's implementer.
+	// empty runs it on the workspace's default.
 	Backend string `json:"backend,omitempty"`
 	Model   string `json:"model,omitempty"`
 	// MainCheckout is a freeform kind's "runs in" choice: a session that
 	// works in the repository's main checkout instead of a worktree of
 	// its own (DESIGN §19) — no branch cut, no worktree created. Refused
-	// with Base or StackOn set: a main-checkout session has no branch to
-	// fork from or stack onto.
+	// with Base set: a main-checkout session has no branch to fork from.
 	MainCheckout bool `json:"mainCheckout,omitempty"`
 	// Home is the third "runs in" choice: an agent, a session that works
 	// in a home of its own and in no repository (DESIGN §19.3d). Refused
-	// with Repo, Base or StackOn set.
+	// with Repo or Base set.
 	Home bool `json:"home,omitempty"`
 	// Attachments are the ids of images (already uploaded via POST
 	// /api/attachments) to link into the session's opening turn, stored
 	// by reference.
 	Attachments []string `json:"attachments,omitempty"`
-	// Attach names repositories of the pool to attach to the new session
-	// beside its own (DESIGN §27): its branch is cut in each. Refused with
-	// MainCheckout or Home, and for a name that is the session's own, not
-	// in the pool, or given twice.
-	Attach []string `json:"attach,omitempty"`
 }
 
 // Form is GET /api/form: the choices the new-card form offers.
 type Form struct {
-	Kinds    []Choice `json:"kinds"`
-	Profiles []string `json:"profiles"`
-	Repos    []string `json:"repos"`
+	Kinds []Choice `json:"kinds"`
+	Repos []string `json:"repos"`
 	// Branches lists the chosen repo's branches (?repo=), for Base.
 	Branches []string `json:"branches,omitempty"`
-	// Stackable are the cards a new card can be stacked on.
-	Stackable []CardRef `json:"stackable"`
 	// Envelope is the board's default envelope.
 	Envelope int `json:"envelope"`
 	// Sessions is what a session's model picker offers.
@@ -70,7 +58,7 @@ type Form struct {
 // any other typed in.
 type SessionModels struct {
 	// Default is what a new session runs on when nothing is picked: the
-	// default profile's implementer.
+	// workspace's default agent and model.
 	Default SessionModel `json:"default"`
 	// Agents is every agent a session can be pointed at, in the order the
 	// picker lists them, with whether this host can run it.
@@ -93,9 +81,9 @@ type SessionAgent struct {
 	// not on PATH (or, for headless, no command line is configured).
 	Installed bool `json:"installed"`
 	// Models are the ids this agent offers by itself (its own catalog,
-	// asked live) merged with the ids the workspace's profiles run on it;
+	// asked live) merged with the ids this workspace already runs on it;
 	// any other id may be typed. Empty for an agent that cannot
-	// enumerate — the typed entry and the profile ids are then all a
+	// enumerate — the typed entry and the workspace's ids are then all a
 	// picker has.
 	Models []string `json:"models"`
 	// NeedsModel marks an agent that refuses to start without a model id.

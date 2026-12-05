@@ -108,12 +108,12 @@ func headlessBoardWith(t *testing.T, ag agent.Agent, feats []domain.Feature, tun
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root, store)
+	wt, err := worktree.NewManager(context.Background(), root, root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pool := worktree.WrapSingle(wt)
-	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Pool: pool, Workspace: ws, Model: "fake-model", Persist: true, Workflows: true}
+	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Pool: pool, Workspace: ws, Model: "fake-model", Persist: true}
 	if tune != nil {
 		tune(&cfg)
 	}

@@ -17,15 +17,9 @@ const (
 // nothing outside it is ever recognised, and nothing inside it is ever
 // fuzzy-matched.
 var verbs = map[string]bool{
-	"diff":   true,
-	"spec":   true,
-	"park":   true,
-	"land":   true,
-	"close":  true,
-	"rebase": true,
-	"squash": true,
-	"clean":  true,
-	"ask":    true,
+	"park":  true,
+	"close": true,
+	"ask":   true,
 }
 
 // parsedInput is parseInput's result.

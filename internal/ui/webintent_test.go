@@ -8,8 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
 )
 
@@ -57,113 +55,5 @@ func TestAnIntentFollowsItsCommandsToTheEnd(t *testing.T) {
 	}
 	if e := out.err(); e == nil || e.Error() != "second went wrong" {
 		t.Errorf("err = %v", e)
-	}
-}
-
-// A web write to a card's documents is made off the loop, so nothing the
-// loop does would recount the card's gate blockers; RefreshBlockers does,
-// and tells the pages the card changed.
-func TestRefreshBlockersRecountsAWebWrite(t *testing.T) {
-	// at implement, which owns diff comments: before it they hold no gate
-	// and the row does not count them (engine.DiffCommentsHold)
-	b, log, _, f, _ := headlessBoardFor(t, agent.NewFake("ok"), domain.Feature{ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StageImplement})
-	ctx := context.Background()
-	waitBoard(t, b, func(bd webapi.Board) bool { return len(bd.Rows) == 1 })
-	var store *state.Store
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { store = m.store; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	a := domain.DiffAnnotation{Feature: f.ID, File: "a.go", Anchor: "+x", Excerpt: "+x", Comment: "name it"}
-	if _, err := store.AddDiffAnnotation(ctx, a, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { return m.RefreshBlockers(string(f.ID)) }); err != nil {
-		t.Fatal(err)
-	}
-	log.waitFor(t, "a change for the card", func(c webapi.Change) bool { return c.Kind == webapi.ChangeCard && c.ID == string(f.ID) })
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		var n int
-		if err := b.Do(ctx, func(m *Shell) tea.Cmd {
-			if r, ok := m.rowByID(f.ID); ok {
-				n = r.OpenDiffComments
-			}
-			return nil
-		}); err != nil {
-			t.Fatal(err)
-		}
-		if n == 1 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the row counts %d open diff comments, want 1", n)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-// A landing dialog opened downstream of a request that was not a landing
-// — a goal that verified while an approval of its plan was being followed
-// — is a person's to confirm. The request closes it unanswered, the draft
-// in it notwithstanding; a landing request answers the same dialog.
-func TestOnlyALandingRequestAnswersTheLandingDialog(t *testing.T) {
-	b, _, _, _, _ := headlessBoard(t, agent.NewFake("ok"))
-	ctx := context.Background()
-	waitBoard(t, b, func(bd webapi.Board) bool { return len(bd.Rows) == 1 })
-	for _, tc := range []struct {
-		name string
-		in   webInput
-		land bool
-	}{
-		{"an approval's flow", webInput{}, false},
-		{"a confirmed approval's flow", webInput{confirm: webConfirmToken("confirm-design-gate", "FD-001", "advance FD-001?")}, false},
-		// a landing lands the message the person read and sent back; one
-		// with no message stops to have the draft read (the TUI's second
-		// ctrl+s on an unreviewed draft)
-		{"a landing with no message", webInput{land: true}, false},
-		{"a landing", webInput{land: true, message: "feat: the drafted landing"}, true},
-	} {
-		landed := ""
-		out, err := b.intent(ctx, "FD-001", tc.in, webWait, func(m *Shell, r featureRow) (tea.Cmd, error) {
-			d := newCommitMsgDialog(r.F, func(msg string, _ domain.LandMethod) tea.Cmd { landed = msg; return nil }, nil)
-			d.input.SetValue("feat: the drafted landing")
-			m.Overlay.Push(d)
-			return nil, nil
-		})
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-		if got := landed != ""; got != tc.land {
-			t.Errorf("%s: landed = %v (%q), want %v", tc.name, got, landed, tc.land)
-		}
-		if tc.in.land && !tc.land {
-			if out.needs != webapi.ActionNeedsMessage || out.draft == nil || *out.draft != "feat: the drafted landing" {
-				t.Errorf("%s: needs %q draft %v, want the draft put back to be read", tc.name, out.needs, out.draft)
-			}
-		} else if !tc.land && out.err() != nil {
-			t.Errorf("%s: leaving the landing to a person failed the request: %v", tc.name, out.err())
-		}
-		var open int
-		if err := b.Do(ctx, func(m *Shell) tea.Cmd { open = m.Overlay.Len(); return nil }); err != nil {
-			t.Fatal(err)
-		}
-		if open != 0 {
-			t.Errorf("%s: %d dialogs left open", tc.name, open)
-		}
-	}
-}
-
-// Linking a pull request from the page answers the link dialog with the
-// URL or number it carried, or with what the dialog opened on; picking a
-// goal decision to reverse is sent to the goal's page, which lists them.
-func TestWebAnswersTheLinkAndReverseDialogs(t *testing.T) {
-	f := domain.Feature{ID: "FD-007"}
-	var got []string
-	d := newPRLinkDialog(f, "12", "", func(spec string) tea.Cmd { got = append(got, spec); return nil })
-	d.webAnswer(nil, &webInput{message: " 7 "})
-	d = newPRLinkDialog(f, "12", "", func(spec string) tea.Cmd { got = append(got, spec); return nil })
-	d.webAnswer(nil, &webInput{})
-	if len(got) != 2 || got[0] != "7" || got[1] != "12" {
-		t.Fatalf("link submitted %q, want [7 12]", got)
 	}
 }

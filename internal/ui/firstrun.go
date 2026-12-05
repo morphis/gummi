@@ -1,11 +1,11 @@
 package ui
 
-// The first-run setup (internal/firstrun): the start that seeded
-// .gummi/profiles.yaml offers one short wizard — an agent, two models, a
-// confirm — that rewrites the file to a single `default` profile. The
-// Shell owns whether it is pending; the terminal draws it as an overlay
-// (firstrundialog.go) and the web page asks for it (webfirstrun.go). Both
-// read the rules from internal/firstrun and save through firstRunOps.
+// The first-run setup (internal/firstrun): a workspace whose config names
+// no default agent offers one short wizard — an agent and a model — that
+// writes the config's `agent:` block. The Shell owns whether it is
+// pending; the terminal draws it as an overlay (firstrundialog.go) and the
+// web page asks for it (webfirstrun.go). Both read the rules from
+// internal/firstrun and save through firstRunOps.
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/morphis/gummi/internal/agentcli"
 	"github.com/morphis/gummi/internal/config"
+	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/firstrun"
 )
 
@@ -31,9 +32,9 @@ type FirstRunProbe struct {
 	Prefer string
 }
 
-// SetFirstRun marks the first-run setup pending: this start created the
-// profiles file. It is never persisted — once the file exists, a later
-// start shows nothing.
+// SetFirstRun marks the first-run setup pending: the workspace's config
+// names no default agent. Once the wizard writes one, a later start shows
+// nothing.
 func (m *Shell) SetFirstRun(on bool) { m.firstRun = on }
 
 // SetFirstRunProbe replaces how the wizard looks at the machine.
@@ -42,12 +43,13 @@ func (m *Shell) SetFirstRunProbe(p FirstRunProbe) { m.firstRunProbe = p }
 // firstRunOps is a snapshot of what the wizard needs, taken on the loop,
 // whose methods run off it.
 type firstRunOps struct {
-	probe FirstRunProbe
-	prof  profileOps
+	probe  FirstRunProbe
+	config string
+	eng    *engine.Engine
 }
 
 func (m *Shell) firstRunOps() firstRunOps {
-	o := firstRunOps{probe: m.firstRunProbe, prof: m.profileOps()}
+	o := firstRunOps{probe: m.firstRunProbe, config: m.ws.ConfigFile(), eng: m.engine}
 	if o.probe.Detect == nil {
 		o.probe.Detect = agentcli.Detect
 	}
@@ -93,24 +95,29 @@ func (o firstRunOps) load(ctx context.Context) firstrun.Wizard {
 	return firstrun.Build(detected, o.probe.SignedOut, models, o.probe.Prefer)
 }
 
-// save checks the answer against what the wizard offered and writes the
-// profile as the file's only one.
-func (o firstRunOps) save(ctx context.Context, w firstrun.Wizard, a firstrun.Answer) error {
+// save checks the answer against what the wizard offered, writes it as
+// the workspace's default agent and model, and has the engine start new
+// sessions on it.
+func (o firstRunOps) save(_ context.Context, w firstrun.Wizard, a firstrun.Answer) error {
 	if err := w.Check(a); err != nil {
 		return err
 	}
-	return o.prof.replace(ctx, firstrun.Name, config.ProfileEdit{Roles: firstrun.Profile(a.Backend, a.Strong, a.Everyday)})
+	if err := config.SetAgent(o.config, a.Backend, a.Model); err != nil {
+		return err
+	}
+	if o.eng != nil {
+		o.eng.SetDefaultChoice(a.Backend, a.Model)
+	}
+	return nil
 }
 
 // firstRunLoadedMsg carries the wizard's facts to the board.
 type firstRunLoadedMsg struct{ w firstrun.Wizard }
 
-// firstRunDoneMsg is a save's outcome: the notice, and on a success the
-// names the new-card forms offer from now on.
+// firstRunDoneMsg is a save's outcome: the notice, or what went wrong.
 type firstRunDoneMsg struct {
 	notice string
 	err    error
-	names  []string
 }
 
 // firstRunInit is the command Init runs: look at the machine off the loop
@@ -123,10 +130,10 @@ func (m *Shell) firstRunInit() tea.Cmd {
 	return func() tea.Msg { return firstRunLoadedMsg{w: ops.load(context.Background())} }
 }
 
-// skipFirstRun closes the wizard without a save; the seed stays.
+// skipFirstRun closes the wizard without a save.
 func (m *Shell) skipFirstRun() tea.Cmd {
 	m.firstRun = false
-	text := firstrun.Skipped(m.defaultProfile(), "P")
+	text := firstrun.Skipped()
 	return func() tea.Msg { return noticeMsg{text: text} }
 }
 
@@ -150,7 +157,6 @@ func (m *Shell) updateFirstRun(msg tea.Msg) (tea.Cmd, bool) {
 			m.Overlay.Pop()
 		}
 		m.firstRun = false
-		m.SetProfileNames(msg.names)
 		text := msg.notice
 		return func() tea.Msg { return noticeMsg{text: sanitize(text)} }, true
 	}

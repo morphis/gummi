@@ -13,7 +13,7 @@
     "ref": "d-41",
     "kind": "gate",
     "question": "Approve the design?",
-    "anchor": "spec",
+    "anchor": "thread",
     "against": {
       "token": "d-41@3f2a1bc",
       "label": "spec 3f2a1bc"

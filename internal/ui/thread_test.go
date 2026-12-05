@@ -164,22 +164,6 @@ func TestFoldedReceiptFallsBackToEnterTime(t *testing.T) {
 	}
 }
 
-func TestPinnedSpecLineNamesTheSection(t *testing.T) {
-	r := featureRow{F: domain.Feature{Kind: domain.KindFeature, Stage: domain.StagePlan}}
-	line := ansi.Strip(pinnedSpecLine(m0Styles(), r, 80))
-	for _, want := range []string{"spec", "Chosen approach", "alt+s"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("pinned spec line %q missing %q", line, want)
-		}
-	}
-
-	// a stage with no natural section (todo) renders nothing to pin.
-	r.F.Stage = domain.StageTodo
-	if got := pinnedSpecLine(m0Styles(), r, 80); got != "" {
-		t.Errorf("pinnedSpecLine at todo = %q, want empty", got)
-	}
-}
-
 // TestAutopilotLabel: the field is already labelled "autopilot:", so its
 // value answers that question — on or off — rather than repeating the
 // mode's name back. Empty reads as attended, which is off.
@@ -223,7 +207,7 @@ func TestInputBlockAskOnlyForForeignCard(t *testing.T) {
 func TestThreadViewDegradesWithoutEvents(t *testing.T) {
 	m := populatedShell(120, 34)
 	view := ansi.Strip(m.threadView(116, 30))
-	if !strings.Contains(view, "FD-042") {
+	if !strings.Contains(view, "dark mode") {
 		t.Errorf("thread view missing the card identity:\n%s", view)
 	}
 	if strings.Contains(view, "plan ·") {
@@ -479,35 +463,6 @@ func TestThreadInputOwnsTheKeyboardOnOpen(t *testing.T) {
 	}
 }
 
-// TestThreadInputPlaceholderAdvertisesTheActions: ↑ is the only key that
-// reaches the card's actions now that esc leaves the page instead of
-// blurring, so the composer has to say so — in the placeholder, which
-// occupies exactly the state that opens them (an empty line). F11 made ↑
-// off the top of an open decision the very same route, so the placeholder
-// advertises it there too now — the two placeholders that used to exist
-// (one hedged, one did not) collapsed into one honest promise.
-func TestThreadInputPlaceholderAdvertisesTheActions(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
-	m.sel = 5 // FD-039, done — nothing to decide, so ↑ is the inventory's door
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "↑ for actions") {
-		t.Errorf("the composer does not advertise the action inventory:\n%s", v)
-	}
-
-	// FD-042 (implement, nothing running) has an open decision — ↑ still
-	// reaches the inventory from it (off the top), so the same promise
-	// holds
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	m.sel = 1
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if d := m.openDecision(m.rows[m.sel]); d == nil {
-		t.Fatal("precondition: FD-042 should have an open decision")
-	}
-	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "↑ for actions") {
-		t.Errorf("the placeholder no longer promises ↑ while a decision is open:\n%s", v)
-	}
-}
-
 // TestThreadInputUpOpensCardActions: with no decision open, ↑ on an empty
 // composer raises the action inventory. The card used here is done — a
 // stage with nothing to decide — because while a decision IS open the
@@ -539,64 +494,6 @@ func TestThreadInputUpOpensCardActions(t *testing.T) {
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
 	if m.Overlay.HasDialogs() {
 		t.Fatal("up opened actions while the composer contained text")
-	}
-}
-
-// TestThreadDecisionOwnsThePickerKeys: while a decision is open and the
-// composer is empty, ↑↓ move its cursor and enter answers the highlighted
-// option — the arrows are the decision's. Neither direction wraps any
-// more (F11): ↓ on the last option holds still, and ↑ off the top is the
-// one route into the action inventory instead — dependencies, envelope,
-// duplicate, delete, set-repo, rebase, auto-approve-gates, none of which
-// had a key on a working card before this. Keep pressing ↑ and you
-// eventually reach it, which is the whole point: there is still only ever
-// one list on screen at a time (DESIGN §6.3).
-func TestThreadDecisionOwnsThePickerKeys(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
-	m.sel = 1 // FD-042, a retired card with a worktree: its endings are open
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	d := m.openDecision(m.rows[m.sel])
-	if d == nil || len(d.actions) < 2 {
-		t.Fatalf("precondition: a retired card with a branch has a multi-option decision, got %+v", d)
-	}
-	if m.decisionCursor != 0 {
-		t.Fatalf("precondition: decision opens on the first option, got %d", m.decisionCursor)
-	}
-
-	// down moves through the options and stops dead on the last one —
-	// no wrap back to the first
-	for range len(d.actions) + 2 {
-		m = press(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
-	}
-	if _, ok := m.Overlay.Top().(*cardActionsDialog); ok {
-		t.Fatal("down opened the action pop-over — only ↑ off the top may")
-	}
-	if m.decisionCursor != len(d.actions)-1 {
-		t.Fatalf("down cursor = %d, want %d (held at the last option, no wrap)", m.decisionCursor, len(d.actions)-1)
-	}
-
-	// up steps back down through the options one at a time — still no
-	// pop-over, since the cursor has not reached the top yet
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
-	if _, ok := m.Overlay.Top().(*cardActionsDialog); ok {
-		t.Fatal("up opened the action pop-over before reaching the first option")
-	}
-	if want := len(d.actions) - 2; m.decisionCursor != want {
-		t.Fatalf("up cursor = %d, want %d", m.decisionCursor, want)
-	}
-
-	// back to the first option, then one more ↑ escapes into the
-	// inventory instead of trying (and failing) to wrap
-	for m.decisionCursor > 0 {
-		m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
-	}
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
-	top, ok := m.Overlay.Top().(*cardActionsDialog)
-	if !ok {
-		t.Fatalf("↑ on the first option opened %T, want the action inventory", m.Overlay.Top())
-	}
-	if want := m.rows[m.sel].F.Name(); top.feature != want {
-		t.Errorf("inventory opened for %q, want %q", top.feature, want)
 	}
 }
 
@@ -645,23 +542,6 @@ func TestFocusThreadInputGrantedForDrivenAbroad(t *testing.T) {
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.threadInput.Focused() {
 		t.Fatal("enter did not focus the input on a card driven by another process")
-	}
-}
-
-// TestSubmitThreadInputRoutesFreeVerbImmediately: a "/verb" line fires
-// straight away — under the sigil rule there is nothing left to confirm.
-func TestSubmitThreadInputRoutesFreeVerbImmediately(t *testing.T) {
-	m := populatedShell(120, 34)
-	m.rows[m.sel].F.Kind = domain.KindResearch // boardVerb("d")'s guard fires a synchronous, storeless notice
-	m.threadInput.SetValue("/diff")
-
-	cmd := m.submitThreadInput(m.rows[m.sel])
-	pump(t, m, cmd)
-	if m.threadInput.Value() != "" {
-		t.Fatalf("input not cleared after an immediate fire: %q", m.threadInput.Value())
-	}
-	if !strings.Contains(m.notice.text, "no diff") {
-		t.Fatalf("diff did not reach boardVerb(\"d\"): notice = %q", m.notice.text)
 	}
 }
 
@@ -1118,46 +998,6 @@ func TestParkVerbStopsTheTurn(t *testing.T) {
 		pump(t, m, m.fireVerb("park", ""))
 		if !strings.Contains(m.notice.text, "nothing running to park") {
 			t.Fatalf("notice = %q, want a true explanation", m.notice.text)
-		}
-	})
-}
-
-// TestVerbKeysLandOnMatchingHandler is the audit finding 03 asked for:
-// every entry in verbKeys (and the "park" special case beside it) has to
-// reach a boardVerb case whose action matches the word. Each scenario is
-// chosen so the RIGHT handler and every OTHER handler this suite covers
-// produce visibly different, verb-named results — a swapped or wrong key
-// mapping fails loudly here rather than only in a human's pty session.
-func TestVerbKeysLandOnMatchingHandler(t *testing.T) {
-	// diff/rebase/land/squash/clean all guard on the card carrying a branch
-	// for a research card, each with its own verb-named "no <thing>"
-	// notice — routing to the wrong key would fire a DIFFERENT one of
-	// these guards instead of the one matching the typed word.
-	guarded := []struct{ verb, want string }{
-		{"diff", "no diff"},
-		{"rebase", "no rebase"},
-		{"land", "no merge"},
-		{"squash", "no squash"},
-		{"clean", "no cleanup"},
-	}
-	for _, tc := range guarded {
-		t.Run(tc.verb, func(t *testing.T) {
-			m := populatedShell(120, 34)
-			m.rows[m.sel].F.Kind = domain.KindResearch
-			cmd := m.fireVerb(tc.verb, "")
-			pump(t, m, cmd)
-			if !strings.Contains(m.notice.text, tc.want) {
-				t.Fatalf("%s notice = %q, want it to contain %q", tc.verb, m.notice.text, tc.want)
-			}
-		})
-	}
-
-	t.Run("spec", func(t *testing.T) {
-		m := attachedBoard(t, 120, 34)
-		cmd := m.fireVerb("spec", "")
-		pump(t, m, cmd)
-		if m.spec == nil {
-			t.Fatalf("spec did not open the spec view (notice: %q)", m.notice.text)
 		}
 	})
 }

@@ -3,7 +3,6 @@ package domain
 import (
 	"crypto/sha1" // #nosec G505 -- names a slug, secures nothing
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -341,7 +340,6 @@ type Feature struct {
 	OneLiner string // short description from the creation form
 	Slug     string // allowlist-sanitized, used in branch and file names
 	Stage    Stage
-	Profile  string // profile name mapping roles to agent configs
 	// SessionBackend and SessionModel are the agent and model a freeform
 	// card's session runs on, chosen by the person rather than read from
 	// a profile (DESIGN §19.8). Both empty means the profile's
@@ -409,10 +407,6 @@ type Feature struct {
 	// value. It is metadata for routing git operations; it never feeds a
 	// branch, worktree, or spec path.
 	Repo string
-	// TreeRepo is set only on the view AttachedView builds of a card for
-	// a repository attached to it (DESIGN §27): the worktree manager names
-	// that tree <ID>@<repo>. Never stored, never serialised.
-	TreeRepo string `json:"-"`
 	// Base is the git branch this card's work forks from and lands on,
 	// chosen at creation and changeable until the card cuts a worktree.
 	//
@@ -488,153 +482,12 @@ type Feature struct {
 	// card, a cherry-pick, an independently identical fix) is never
 	// misread as landed.
 	LandedSHA string
-	// CommitDraftFail is the durable reason a squash-merge scribe pass last
-	// failed to produce a draft (a backend/config fault, a guard rejection,
-	// or a timeout), persisted so the failure survives the dialog and later
-	// inspection still sees it. Empty when the last pass drafted cleanly.
-	CommitDraftFail string
-	// CommitDraft is a landing commit message composed ahead of the
-	// landing itself — at the moment verify passed and the card parked at
-	// its landing gate, where nobody is waiting on the answer. The merge
-	// dialog opens on it instead of on an empty box behind a ~60s pass.
-	// It is a DRAFT in the same sense as the one the dialog used to make
-	// at the keypress: the human still reviews, edits and approves it, and
-	// nothing lands except on an explicit ctrl+s.
-	CommitDraft string
-	// CommitDraftSHA is the branch tip CommitDraft was composed against.
-	// It is the staleness guard, and the reason the draft can be trusted
-	// at all: a branch that moved after the draft was written (a rebase, a
-	// post-verify fix, the merge flow's own final checkpoint) describes
-	// work the draft never saw, so the dialog ignores the stored draft and
-	// runs the live pass exactly as it did before. Empty with CommitDraft.
-	CommitDraftSHA string
-	// PullRequest is the outbound PR this card is linked to — the mirror of
-	// ExternalRef (which ties a bug back to its inbound source). Set by
-	// `gummi pr link`, cleared by `gummi pr unlink`. A linked card refuses a
-	// local squash-merge (see the driver/UI landing guards): a card lands
-	// either via its PR or locally, never both. Empty() until linked.
-	PullRequest PullRequestRef
 	// FoundBy names the CARD this one was filed from — provenance, not
 	// dependency: nothing about it blocks, schedules or orders work.
 	//
 	// A finished card's follow-up is filed from it, and it means exactly
 	// that — this came out of that.
 	FoundBy FeatureID
-	// StackID is the stack this card sits in, empty for a card that is not
-	// stacked. A stack is TOPOLOGY, not scheduling: it says this card's
-	// branch forks from the branch of the card below it, and it never
-	// blocks the card from running. Every member of a stack shares one
-	// repo, because a branch cannot fork from a branch in another one.
-	//
-	// This is deliberately not a dependency edge. A dependency is met only
-	// at StageDone, so a position that implied one would stop every card
-	// above the bottom from entering its coding stage until the card below
-	// had landed — serializing exactly the parallel work a stack is for.
-	// Dependencies remain available alongside a stack for the rare card
-	// that genuinely cannot start yet.
-	StackID StackID
-	// StackPos is this card's place in its stack, 0 at the bottom.
-	// Contiguous within a stack and meaningless when StackID is empty.
-	// The card at position 0 forks from its own Base; the card at N forks
-	// from the branch of the card at N-1, so "exactly one predecessor" is
-	// structural rather than a rule that could be violated.
-	StackPos int
-}
-
-// PullRequestRef records an outbound pull request a card is linked to: a
-// point-in-time snapshot taken at link time, not a live view. Repo is the
-// PR's own repo ("owner/repo") — which, in a fork workflow, is the upstream
-// repo the PR was opened against, not necessarily the card's own configured
-// Repo. HeadSHA is the PR's head commit as of link time; nothing here is
-// refreshed automatically.
-type PullRequestRef struct {
-	Repo    string // "owner/repo"
-	Number  int
-	URL     string
-	HeadSHA string
-}
-
-// Empty reports whether the ref carries no linked PR (all four fields at
-// their zero value) — the "unlinked" state every pre-existing row reads as.
-func (r PullRequestRef) Empty() bool {
-	return r.Repo == "" && r.Number == 0 && r.URL == "" && r.HeadSHA == ""
-}
-
-var (
-	prRefRepoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	prRefSHARe  = regexp.MustCompile(`^[0-9a-f]{40}$`)
-)
-
-// Validate checks a non-empty ref's shape: Repo must be "owner/repo" (never
-// a bare name), Number must be a real PR number, URL must be a github.com
-// link, and HeadSHA, when set, must be a 40-hex-char SHA. An Empty ref is
-// always legal and is never passed here by callers that check first.
-func (r PullRequestRef) Validate() error {
-	if !prRefRepoRe.MatchString(r.Repo) {
-		return fmt.Errorf("pull request repo %q is not in owner/repo form", r.Repo)
-	}
-	if r.Number < 1 {
-		return fmt.Errorf("pull request number must be >= 1, got %d", r.Number)
-	}
-	if !strings.HasPrefix(r.URL, "https://github.com/") {
-		return fmt.Errorf("pull request URL %q does not start with https://github.com/", r.URL)
-	}
-	if r.HeadSHA != "" && !prRefSHARe.MatchString(r.HeadSHA) {
-		return fmt.Errorf("pull request head SHA %q is not a 40-hex-char SHA", r.HeadSHA)
-	}
-	return nil
-}
-
-// Badge is the compact board marker for a linked PR: "PR#42". Empty for an
-// unlinked ref, so callers can append it unconditionally.
-func (r PullRequestRef) Badge() string {
-	if r.Empty() {
-		return ""
-	}
-	return "PR#" + strconv.Itoa(r.Number)
-}
-
-// PlainLine is the "owner/repo#N" rendering used by the plain-text `gummi
-// status` line and any other owner/repo#N render — the single source for
-// that shape, so it never drifts between call sites. Empty for an unlinked
-// ref.
-func (r PullRequestRef) PlainLine() string {
-	if r.Empty() {
-		return ""
-	}
-	return r.Repo + "#" + strconv.Itoa(r.Number)
-}
-
-// NextStepsHint is the nextsteps line for a verified, linked card: "PR #42 —
-// merge on GitHub, then pull main". Empty when the ref is unlinked or the
-// card hasn't verified yet, so the caller falls back to its existing
-// wording.
-func (r PullRequestRef) NextStepsHint(verified bool) string {
-	if r.Empty() || !verified {
-		return ""
-	}
-	return "PR #" + strconv.Itoa(r.Number) + " — merge on GitHub, then pull main"
-}
-
-// pullRequestPayload mirrors PullRequestRef for the status --json and driver
-// done-event wire shapes. Field order is declaration order (encoding/json
-// serializes in that order), pinned here to repo, number, url, head_sha.
-type pullRequestPayload struct {
-	Repo    string `json:"repo"`
-	Number  int    `json:"number"`
-	URL     string `json:"url"`
-	HeadSHA string `json:"head_sha"`
-}
-
-// StatusPayload is the wire shape for a linked ref — used verbatim by both
-// `status --json`'s `pull_request` object and the driver's `done` event, so
-// the two surfaces stay identical by construction. nil for an unlinked ref,
-// so an `any`-typed `omitempty` field drops it off the wire.
-func (r PullRequestRef) StatusPayload() any {
-	if r.Empty() {
-		return nil
-	}
-	return &pullRequestPayload{Repo: r.Repo, Number: r.Number, URL: r.URL, HeadSHA: r.HeadSHA}
 }
 
 // kind returns the feature's kind, treating the empty default as a
@@ -708,33 +561,6 @@ func (f *Feature) CheckoutName() string {
 	return "the main checkout"
 }
 
-// MayLand reports whether this card may become a commit on its base,
-// and says why not when it may not.
-//
-// There is one floor, and it is not here: a card lands on a person's read
-// of its diff (DESIGN §19.1, decision 27). Unresolved diff comments hold
-// the landing, enforced by the same open-comment check every landing
-// crosses, and an open workflow run holds its session's (Engine.RunHolds). What
-// this refuses is the card that has no landing of its own: a session
-// whose work went on as a spec, which that spec lands; a legacy goal,
-// which never landed; and a legacy research card, which holds no branch.
-//
-// A handed-off card asks the same question: hand-off closes a card with
-// its branch left unlanded, and landing it after all stays available for
-// as long as the branch is there.
-func (f *Feature) MayLand() error {
-	if f.ContinuedAs != "" {
-		return fmt.Errorf("%w — its work continues as %s, which lands it", ErrContinued, f.ContinuedAs)
-	}
-	switch f.kind() {
-	case KindGoal:
-		return errors.New("a goal no longer lands")
-	case KindResearch:
-		return errors.New("a research card holds no branch to land")
-	}
-	return nil
-}
-
 // ShortRev is a commit id cut to the length a sentence quotes it at.
 func ShortRev(rev string) string {
 	if len(rev) > 7 {
@@ -748,10 +574,6 @@ func ShortRev(rev string) string {
 // surface asks (the board badge, the clean-up refusal, Advance's fourth
 // skip), phrased once so none of them tests the timestamp by hand.
 func (f *Feature) HandedOff() bool { return !f.HandedOffAt.IsZero() }
-
-// ErrContinued refuses landing a freeform card whose work went on as a
-// spec: that spec lands it (Feature.ContinuedAs).
-var ErrContinued = errors.New("continued as a spec")
 
 // Ending names how a card left gummi. It is the one word every surface
 // uses for that — the board badge, `gummi status`, `status --json`, the
@@ -903,9 +725,6 @@ func (f *Feature) Validate() error {
 	if _, err := ParseFeatureID(string(f.ID)); err != nil {
 		return err
 	}
-	if err := f.validateTreeRepo(); err != nil {
-		return err
-	}
 	if f.Kind != "" && !f.Kind.Valid() {
 		return fmt.Errorf("feature %s: unknown kind %q", f.ID, f.Kind)
 	}
@@ -957,9 +776,6 @@ func (f *Feature) Validate() error {
 		if f.Branch != "" {
 			return fmt.Errorf("feature %s: a main-checkout card holds no branch, but carries %q", f.ID, f.Branch)
 		}
-		if f.StackID != "" {
-			return fmt.Errorf("feature %s: a main-checkout card has no branch to stack", f.ID)
-		}
 	}
 	if f.Home {
 		if !f.MainCheckout {
@@ -990,11 +806,6 @@ func (f *Feature) Validate() error {
 	// (it names the workspace default).
 	if strings.TrimSpace(f.Repo) != f.Repo || strings.Contains(f.Repo, "/") || strings.Contains(f.Repo, "\\") {
 		return fmt.Errorf("feature %s: repo name %q is not a plain configured name", f.ID, f.Repo)
-	}
-	if !f.PullRequest.Empty() {
-		if err := f.PullRequest.Validate(); err != nil {
-			return fmt.Errorf("feature %s: %w", f.ID, err)
-		}
 	}
 	if err := f.validateParent(); err != nil {
 		return err
@@ -1044,24 +855,6 @@ func (f *Feature) Validate() error {
 		}
 	default:
 		return fmt.Errorf("feature %s: unknown branch scheme %q", f.ID, f.BranchScheme)
-	}
-	if f.StackID != "" {
-		if !stackIDRe.MatchString(string(f.StackID)) {
-			return fmt.Errorf("feature %s: invalid stack id %q", f.ID, f.StackID)
-		}
-		if f.kind() == KindGoal {
-			return fmt.Errorf("feature %s: a goal card is not stackable — its cards share one goal branch", f.ID)
-		}
-		// A research card never cuts a branch, so it has no base to chain
-		// and nothing for a successor to fork from.
-		if f.kind() == KindResearch {
-			return fmt.Errorf("feature %s: a research card has no branch to stack", f.ID)
-		}
-		if f.StackPos < 0 {
-			return fmt.Errorf("feature %s: negative stack position %d", f.ID, f.StackPos)
-		}
-	} else if f.StackPos != 0 {
-		return fmt.Errorf("feature %s: stack position %d without a stack", f.ID, f.StackPos)
 	}
 	return nil
 }

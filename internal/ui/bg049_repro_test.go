@@ -32,7 +32,6 @@ func TestBG049ReproMastheadDropsBudgetBeforeTitle(t *testing.T) {
 // room to spare.
 func TestBG049ReproMastheadHeightTrimDropsBudget(t *testing.T) {
 	m := askWorkspace(t)
-	m.rows[m.sel].F.Profile = "" // isolate the case from profile-tag shedding
 	out := ansi.Strip(m.threadView(61, 7))
 	if !strings.Contains(out, "$20.00") {
 		t.Fatalf("61x7 masthead with an open decision = %q, want it to still contain the budget", strings.Split(out, "\n")[0])

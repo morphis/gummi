@@ -54,7 +54,6 @@ const (
 	chipFrom
 	chipModel
 	chipBudget
-	chipProfile
 )
 
 // draftPlaceholder is the composer's line while it is empty.
@@ -73,9 +72,6 @@ func (m *Shell) openSessionDraft(preset func(*cardForm)) tea.Cmd {
 	}
 	if d == nil {
 		d = m.newSessionDraft()
-	} else {
-		// the board may have moved on while the draft was put away
-		d.form.setStackCands(m.stackCands())
 	}
 	m.draft = d
 	if preset != nil {
@@ -165,13 +161,13 @@ func (d *sessionDraft) focusChip(c draftChip) {
 	}
 }
 
-// syncFocus follows the form where its submit or import moved focus: to
-// the repository or stack it refused over, which are chips here.
+// syncFocus follows the form where its submit moved focus: to the
+// repository or base it refused over, which are chips here.
 func (d *sessionDraft) syncFocus() {
 	switch d.form.focus {
 	case cardStopRepo:
 		d.focusChip(chipRepo)
-	case cardStopStack, cardStopBase:
+	case cardStopBase:
 		d.focusChip(chipFrom)
 	case cardStopEnvelope:
 		d.focusChip(chipBudget)
@@ -196,7 +192,7 @@ func (d *sessionDraft) chipList() []draftChip {
 	if d.models {
 		out = append(out, chipModel)
 	}
-	return append(out, chipBudget, chipProfile)
+	return append(out, chipBudget)
 }
 
 // moveChip steps the strip's cursor by dir, wrapping.
@@ -211,67 +207,35 @@ func (d *sessionDraft) moveChip(dir int) {
 	d.focusChip(list[((i+dir)%len(list)+len(list))%len(list)])
 }
 
-// --- what the base and the stack offer, as one setting ---------------------
+// --- what the branch forks from ---------------------------------------------
 
-// fromChoices is the "from" chip's cycle: the branch checked out, every
-// other branch, then on top of each card it may be stacked on. Where a
-// branch forks from is one question, whether the answer is a branch or a
-// card's branch, so it is one chip.
-func (f *cardForm) fromChoices() []string {
-	out := f.baseChoices()
-	if !f.asksStack() {
-		return out
-	}
-	for _, c := range f.stackVisible() {
-		out = append(out, "on "+c.ID.Ref())
-	}
-	return out
-}
+// fromChoices is the "from" chip's cycle: the branch checked out, then
+// every other branch.
+func (f *cardForm) fromChoices() []string { return f.baseChoices() }
 
 // fromIdx is the selected cell of fromChoices.
-func (f *cardForm) fromIdx() int {
-	if f.stackOnto != "" {
-		return len(f.baseChoices()) + f.stackIdx() - 1
-	}
-	return f.baseIdx()
-}
+func (f *cardForm) fromIdx() int { return f.baseIdx() }
 
-// cycleFrom moves the "from" chip by dir. Joining a whole stack is not in
-// the cycle (cycleStack's comment says why), so a draft holding one steps
-// off it to the checked-out branch.
+// cycleFrom moves the "from" chip by dir.
 func (f *cardForm) cycleFrom(dir int) {
-	if f.stackInto != "" {
-		f.stackOnto, f.stackInto, f.stackLabel = "", "", ""
-		f.base = ""
-		return
-	}
 	n := len(f.fromChoices())
 	f.setFrom(((f.fromIdx()+dir)%n + n) % n)
 }
 
 // setFrom selects cell i of fromChoices.
 func (f *cardForm) setFrom(i int) {
-	bases := len(f.baseChoices())
-	if i < bases {
-		f.stackOnto, f.stackLabel = "", ""
-		f.base = ""
-		if i > 0 {
-			f.base = f.baseCands[i-1]
-		}
-		return
-	}
-	c := f.stackVisible()[i-bases]
 	f.base = ""
-	f.stackOnto, f.stackLabel = c.ID, c.Title
+	if i > 0 {
+		f.base = f.baseCands[i-1]
+	}
 }
 
 // setWhere selects cell i of whereChoices, with cycleWhere's rule: a
-// session with no branch keeps no base and no card below it.
+// session with no branch keeps no base.
 func (f *cardForm) setWhere(i int) {
 	f.mainCheckout, f.home = i >= 1, i == 2
 	if f.mainCheckout {
 		f.base = ""
-		f.stackOnto, f.stackLabel, f.stackInto = "", "", ""
 	}
 }
 
@@ -293,10 +257,6 @@ func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 		return nil
-	case "alt+g":
-		cmd := f.github()
-		d.syncFocus()
-		return cmd
 	}
 	if d.chips {
 		return m.draftChipKey(msg)
@@ -393,9 +353,6 @@ func (d *sessionDraft) cycleChip(dir int) {
 		f.cycleWhere(dir)
 	case chipFrom:
 		f.cycleFrom(dir)
-	case chipProfile:
-		n := len(f.profiles)
-		f.profile = ((f.profile+dir)%n + n) % n
 	}
 	if !d.has(d.chip) {
 		// the main checkout took the "from" chip with it
@@ -448,13 +405,12 @@ type draftCommand struct {
 
 var draftCommands = []draftCommand{
 	{"repo", "[name]", "the repository it works in"},
-	{"from", "[branch | #n]", "the branch it forks from, or the card it stacks on"},
+	{"from", "[branch]", "the branch it forks from"},
 	{"worktree", "", "work on a branch and worktree of its own (the default)"},
 	{"main", "", "work in the main checkout: no branch, no worktree"},
 	{"agent", "", "an agent: a home of its own, in no repository"},
 	{"model", "", "the agent and model it runs on"},
 	{"budget", "<dollars>", "what it may spend — 0 is uncapped"},
-	{"profile", "[name]", "the profile its workflow steps run on"},
 }
 
 func draftCommandNamed(name string) (draftCommand, bool) {
@@ -520,7 +476,7 @@ func (m *Shell) runDraftCommand(c draftCommand, arg string) (tea.Cmd, string) {
 		}
 		i, ok := f.fromChoiceFor(arg)
 		if !ok {
-			return nil, fmt.Sprintf("%s is neither a branch here nor a card to stack on", arg)
+			return nil, fmt.Sprintf("%s is not a branch here", arg)
 		}
 		f.setFrom(i)
 	case "budget":
@@ -532,35 +488,15 @@ func (m *Shell) runDraftCommand(c draftCommand, arg string) (tea.Cmd, string) {
 			return nil, "budget must be a dollar amount, like 5 or 12.50 (0 = uncapped)"
 		}
 		f.env.SetValue(strings.TrimPrefix(arg, "$"))
-	case "profile":
-		if arg == "" {
-			d.focusChip(chipProfile)
-			return nil, ""
-		}
-		for i, p := range f.profiles {
-			if p == arg {
-				f.profile = i
-				return nil, ""
-			}
-		}
-		return nil, fmt.Sprintf("no profile %q — there are %s", arg, strings.Join(f.profiles, ", "))
 	}
 	return nil, ""
 }
 
-// fromChoiceFor finds what /from named: a branch, or a card by its
-// number, #number or id.
+// fromChoiceFor finds the branch /from named.
 func (f *cardForm) fromChoiceFor(arg string) (int, bool) {
 	for i, b := range f.baseCands {
 		if b == arg {
 			return i + 1, true
-		}
-	}
-	num := strings.TrimPrefix(arg, "#")
-	bases := len(f.baseChoices())
-	for i, c := range f.stackVisible() {
-		if string(c.ID) == arg || strings.TrimPrefix(c.ID.Ref(), "#") == num {
-			return bases + i, true
 		}
 	}
 	return 0, false
@@ -668,9 +604,6 @@ func (m *Shell) draftView(w, h int) string {
 	}
 
 	var foot []string
-	if from := f.fromLine(s); from != "" {
-		foot = append(foot, foldReadout(from, w)...)
-	}
 	if f.errText != "" {
 		for _, row := range strings.Split(ansi.Wrap(f.errText, max(w-2, 1), " -"), "\n") {
 			foot = append(foot, "  "+s.Error.Render(row))
@@ -689,9 +622,9 @@ func (m *Shell) draftView(w, h int) string {
 	foot = append(foot, strings.Split(f.text.View(), "\n")...)
 	foot = append(foot, "")
 	// the status bar names the message's keys; the row here says only
-	// what it does not: a setting's keys, or that alt+g would import
-	if hint := d.hint(); d.chips || strings.Contains(hint, "alt+g") {
-		foot = append(foot, s.Faint.Render(ansi.Truncate(hint, max(w, 0), "…")))
+	// what it does not: a setting's keys
+	if d.chips {
+		foot = append(foot, s.Faint.Render(ansi.Truncate(d.hint(), max(w, 0), "…")))
 	}
 
 	room := h - len(head) - len(foot)
@@ -808,12 +741,7 @@ func (d *sessionDraft) chipText(c draftChip) (string, string) {
 	case chipWhere:
 		return "in", []string{"its own worktree", "the main checkout", "an agent's home"}[f.whereIdx()]
 	case chipFrom:
-		switch {
-		case f.stackOnto != "":
-			return "from", "on " + f.stackOnto.Ref()
-		case f.stackInto != "":
-			return "from", "the top of " + string(f.stackInto)
-		case f.base != "":
+		if f.base != "" {
 			return "from", f.base
 		}
 		if cur := f.checkedOut[f.repo.name()]; cur != "" {
@@ -823,7 +751,7 @@ func (d *sessionDraft) chipText(c draftChip) (string, string) {
 	case chipModel:
 		switch {
 		case f.sessionBackend == "":
-			return "model", "the profile's"
+			return "model", "the default"
 		case f.sessionModel == "":
 			return "model", f.sessionBackend
 		}
@@ -837,8 +765,6 @@ func (d *sessionDraft) chipText(c draftChip) (string, string) {
 			return "budget", "uncapped"
 		}
 		return "budget", "$" + strings.TrimPrefix(env, "$")
-	case chipProfile:
-		return "profile", f.profiles[f.profile]
 	}
 	return "", ""
 }
@@ -853,20 +779,10 @@ func (d *sessionDraft) hint() string {
 			return "space choose the model · ←/→ setting · enter back to the message · esc back"
 		case chipRepo:
 			return "↑/↓ or 1–9 choose · ←/→ setting · enter back to the message · esc back"
-		case chipFrom:
-			if l := d.form.stackLabel; d.form.stackOnto != "" && l != "" {
-				return "on top of " + l + " · ↑/↓ choose · ←/→ setting · esc back"
-			}
 		}
 		return "↑/↓ choose · ←/→ setting · enter back to the message · esc back"
 	}
-	g := ""
-	if d.form.imported != nil {
-		g = "alt+g refetch · "
-	} else if _, ok := d.form.reference(); ok {
-		g = "alt+g import · "
-	}
-	return "enter start · " + g + "alt+enter newline · shift+tab settings · / commands · esc leave"
+	return "enter start · alt+enter newline · shift+tab settings · / commands · esc leave"
 }
 
 // draftBindings is the draft's key table, for help and the status bar.

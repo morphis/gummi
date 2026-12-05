@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
 )
@@ -53,7 +52,7 @@ const consultIdleTimeout = 20 * time.Minute
 // stage sessions: an engine.Session wrapped the same way as every other,
 // with its own absences — no lockCard, no attention-pool slot, no
 // live-file binding, no checkpoint, no store row, no MaxCredits. Its tool
-// surface is the read-only three (card_status, card_spec, card_diff),
+// surface is the read-only card_status (card_status),
 // each call implicitly scoped to its own bound card.
 //
 // One ConsultSession exists per card for this engine's whole lifetime
@@ -73,7 +72,7 @@ type ConsultSession struct {
 	// rc/backend are resolved once, at OpenConsult, and reused by every
 	// respawn — a card's profile does not change mid-conversation, so
 	// there is nothing to re-resolve.
-	rc      config.RoleConfig
+	rc      agentChoice
 	backend string
 
 	mu   sync.Mutex
@@ -119,7 +118,8 @@ func (e *Engine) OpenConsult(ctx context.Context, f domain.Feature) (*ConsultSes
 	}
 	e.mu.Unlock()
 
-	rc, backend := e.resolveConsultRole(f.Profile)
+	rc := e.defaultChoice()
+	backend := rc.Backend
 	c := &ConsultSession{engine: e, id: f.ID, stage: f.Stage, rc: rc, backend: backend}
 	if err := c.spawn(ctx, nil); err != nil {
 		return nil, err
@@ -171,7 +171,7 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 	// dispatchConsultClientTool) for a ClientTools backend, or a dedicated
 	// per-open MCP endpoint (startConsultMCPEndpoint — never a stage
 	// session's own mcpSockPath, to keep this session's tool surface
-	// pinned to the read-only three and this one card) for an MCPTools
+	// pinned to the read-only card_status and this one card) for an MCPTools
 	// backend. A backend with neither capability gets no tools at all: it
 	// can still converse, just without reading the card.
 	var tools []agent.ToolDef
@@ -215,12 +215,11 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 		// Read-only wherever the backend can enforce it: a consult runs in
 		// the main checkout with no worktree and no cage of its own, so
 		// only the stripped tool surface keeps it from writing there.
-		ReadOnly:       readOnly,
-		Tools:          tools,
-		OutputTokenMax: c.rc.OutputTokenMax,
-		FeatureID:      string(c.id),
-		MCPSockPath:    mcpPath,
-		ScratchDir:     e.scratchFilesDirFor(c.id),
+		ReadOnly:    readOnly,
+		Tools:       tools,
+		FeatureID:   string(c.id),
+		MCPSockPath: mcpPath,
+		ScratchDir:  e.scratchFilesDirFor(c.id),
 		// No ArtifactPath, no MaxCredits: a consult session has no spec
 		// prompt to seed (card_spec answers that on demand instead) and no
 		// budget to enforce. An MCP-reaching backend here always dials in

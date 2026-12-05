@@ -3,17 +3,12 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/spec"
-	"github.com/morphis/gummi/internal/state"
 )
 
 // fixedNow is a deterministic clock for spec-capture marker dates.
@@ -170,192 +165,6 @@ func TestParallelAsksBounceExtras(t *testing.T) {
 	}
 }
 
-func TestAskUserCapturesToSpec(t *testing.T) {
-	args := askArgs(t, Ask{
-		ChangesSection: "Problem",
-		Question:       "Persist where?",
-		Options:        []AskOption{{Label: "per-device"}, {Label: "synced"}},
-		SpecAnchor:     "## Chosen approach",
-	})
-	ag := clientToolFake(args)
-	e := newEngine(t, ag)
-	e.now = fixedNow // deterministic marker date
-	ctx := context.Background()
-
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	waitFor(t, e, EventQuestion)
-	if err := e.Answer(ctx, "FF-001", "per-device"); err != nil {
-		t.Fatal(err)
-	}
-
-	draft := specDraftPath(e, f)
-	raw, err := os.ReadFile(draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "%% @user(2026-07-04): resolved — per-device") {
-		t.Errorf("answer not captured into spec:\n%s", raw)
-	}
-	_ = s
-}
-
-// TestAskUserBadAnchorStillAnswers covers a missing anchor: the answer
-// must still land in the spec — appended at the end, deterministically —
-// rather than being silently dropped, and the activity note that reaches
-// the transcript must say so in plain words rather than gummi-internal
-// jargon ("spec capture skipped").
-func TestAskUserBadAnchorStillAnswers(t *testing.T) {
-	f := freeformCard(1, "Dark mode")
-	args := askArgs(t, Ask{
-		ChangesSection: "Problem",
-		Question:       "Persist where?",
-		Options:        []AskOption{{Label: "per-device"}},
-		SpecAnchor:     "no such line anywhere",
-	})
-	e := newEngine(t, clientToolFake(args))
-	e.now = fixedNow
-	ctx := context.Background()
-	seedDraft(t, e, f)
-	attach(t, e, f)
-	waitFor(t, e, EventQuestion)
-	// a bad anchor must not block the answer
-	if err := e.Answer(ctx, "FF-001", "per-device"); err != nil {
-		t.Fatalf("answer with bad anchor failed: %v", err)
-	}
-
-	// the answer is not dropped: it lands at the end of the section the
-	// ask said it changes, which is where a reader is looking for it.
-	draft := specDraftPath(e, f)
-	raw, err := os.ReadFile(draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The appended note is spelled as a RESOLUTION. It used to read
-	// `answered "<anchor>" — <answer>`, which spec.Parse does not recognise
-	// as closing anything, so gummi's own record of the user's answer
-	// opened a @user thread — and an open @user thread shuts the approval
-	// gate only a human can reopen (round 3 §1.3). The position is
-	// unchanged; only the wording was gating the card.
-	if !strings.Contains(string(raw), `%% @user(2026-07-04): resolved — per-device (recorded here: the line this answered, "no such line anywhere", is no longer in the document)`) {
-		t.Errorf("answer not appended to spec on a bad anchor:\n%s", raw)
-	}
-	if open := countOpenUserThreads(t, string(raw)); open != 0 {
-		t.Errorf("the appended answer left %d open user thread(s) — it must not block the gate:\n%s", open, raw)
-	}
-
-	// the note in plain words — no "spec capture" jargon — explains where
-	// the answer actually landed.
-	var note string
-	for _, a := range liveSession(e, "FF-001").Snapshot().Activity {
-		if strings.Contains(a, "per-device") || strings.Contains(a, "no such line anywhere") {
-			note = a
-		}
-	}
-	if note == "" {
-		t.Fatal("bad-anchor answer not noted in activity")
-	}
-	if strings.Contains(note, "spec capture") {
-		t.Errorf("activity note still uses gummi-internal jargon: %q", note)
-	}
-	if !strings.Contains(note, "saved") || !strings.Contains(note, "end of Problem") {
-		t.Errorf("activity note does not say in plain words where the answer landed: %q", note)
-	}
-}
-
-// With no section named — a gate ask carries none, and none is required
-// of it — the end of the document is still the backstop: always a valid
-// position, always the same one.
-func TestBadAnchorWithNoSectionFallsBackToTheDocumentEnd(t *testing.T) {
-	f := freeformCard(1, "Dark mode")
-	e := newEngine(t, agent.NewFake("ack"))
-	e.now = fixedNow
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	note := e.captureAnswer(s, &Ask{
-		Question:   "ready?",
-		SpecAnchor: "no such line anywhere",
-		Gate:       true,
-	}, "move on", state.ActorUser)
-	if !strings.Contains(note, "end of the document") {
-		t.Errorf("note = %q, want the document-end backstop", note)
-	}
-	raw, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "resolved — move on") {
-		t.Errorf("answer not appended anywhere:\n%s", raw)
-	}
-}
-
-// TestAskUserAnchorNotUniqueStillAnswers covers FindAnchor's OTHER
-// failure mode — the snippet matches more than one content line — which
-// must degrade exactly like a missing anchor: appended, never dropped.
-// The draft is rewritten with a deliberately duplicated line between
-// Attach and Answer so the anchor is ambiguous at capture time, exactly
-// as spec.FindAnchor's own doc comment describes ("zero or multiple
-// matches return ok=false").
-func TestAskUserAnchorNotUniqueStillAnswers(t *testing.T) {
-	f := freeformCard(1, "Dark mode")
-	const anchor = "duplicated on purpose"
-	args := askArgs(t, Ask{
-		ChangesSection: "Problem",
-		Question:       "Persist where?",
-		Options:        []AskOption{{Label: "per-device"}},
-		SpecAnchor:     anchor,
-	})
-	e := newEngine(t, clientToolFake(args))
-	e.now = fixedNow
-	ctx := context.Background()
-	seedDraft(t, e, f)
-	attach(t, e, f)
-	waitFor(t, e, EventQuestion)
-
-	draft := specDraftPath(e, f)
-	raw, err := os.ReadFile(draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dup := string(raw) + "\nline one, " + anchor + "\nline two, " + anchor + "\n"
-	if err := os.WriteFile(draft, []byte(dup), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := e.Answer(ctx, "FF-001", "per-device"); err != nil {
-		t.Fatalf("answer with ambiguous anchor failed: %v", err)
-	}
-
-	raw, err = os.ReadFile(draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), fmt.Sprintf("resolved — per-device (recorded here: the line this answered, %q, is no longer in the document)", anchor)) {
-		t.Errorf("answer not appended to spec on an ambiguous anchor:\n%s", raw)
-	}
-	if open := countOpenUserThreads(t, string(raw)); open != 0 {
-		t.Errorf("the appended answer left %d open user thread(s) — it must not block the gate:\n%s", open, raw)
-	}
-}
-
-// countOpenUserThreads is the gate's own arithmetic: unresolved @user
-// threads are what engine.Advance refuses on, so a note gummi writes on
-// the user's behalf has to leave the count where it found it.
-func countOpenUserThreads(t *testing.T, content string) int {
-	t.Helper()
-	n := 0
-	for _, th := range spec.Parse(content).OpenQuestions() {
-		for _, mk := range th.Markers {
-			if mk.Author == "user" {
-				n++
-				break
-			}
-		}
-	}
-	return n
-}
-
 func TestConventionAskPath(t *testing.T) {
 	// a backend WITHOUT client tools emits a gummi-ask fenced block
 	block := "Here's my question.\n```gummi-ask\n" +
@@ -403,172 +212,6 @@ func toolCallFake(name string, args json.RawMessage) *agent.Fake {
 	return f
 }
 
-func TestSpecAnnotateWritesMarker(t *testing.T) {
-	args := json.RawMessage(`{"anchor":"## Chosen approach","note":"per-device or synced?"}`)
-	e := newEngine(t, toolCallFake("spec_annotate", args))
-	e.now = fixedNow
-
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	attach(t, e, f)
-	waitTurn(t, e)
-
-	draft := specDraftPath(e, f)
-	raw, err := os.ReadFile(draft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "%% @implementer(2026-07-04): per-device or synced?") {
-		t.Errorf("annotation not written:\n%s", raw)
-	}
-	// the marker is placed under the anchor line, not elsewhere
-	if !strings.Contains(string(raw), "## Chosen approach\n%% @implementer(2026-07-04): per-device or synced?") {
-		t.Errorf("annotation not anchored correctly:\n%s", raw)
-	}
-}
-
-func TestResolveAnnotationMarksResolved(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	f := freeformCard(1, "impl")
-	withWorktree(t, wt, f)
-	ctx := context.Background()
-	if err := store.CreateFeature(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-	annID, err := store.AddDiffAnnotation(ctx, domain.DiffAnnotation{
-		Feature: f.ID, File: "main.go", Excerpt: "x := 1", Comment: "name this better",
-	}, fixedNow())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ag := toolCallFake("resolve_annotation", json.RawMessage(fmt.Sprintf(`{"id":%d}`, annID)))
-	var hints []string
-	inner := ag.Responder
-	ag.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
-		hints = opts.SystemHints
-		return inner(opts, msg)
-	}
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-	t.Cleanup(func() { e.Close() })
-
-	attach(t, e, f)
-	waitIdle(t, e, "FF-001")
-
-	// the run's hints carried the comment with its [id] and the resolve
-	// instruction (the client-tool form of diffReviewHints)
-	joined := strings.Join(hints, "\n")
-	if !strings.Contains(joined, fmt.Sprintf("- [%d] main.go — x := 1: name this better", annID)) {
-		t.Errorf("hints missing the [id]-tagged comment:\n%s", joined)
-	}
-	if !strings.Contains(joined, "resolve_annotation") {
-		t.Errorf("hints missing the resolve_annotation instruction:\n%s", joined)
-	}
-
-	// the store now shows the comment resolved
-	anns, err := store.ListDiffAnnotations(ctx, f.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(anns) != 1 || !anns[0].Resolved {
-		t.Errorf("annotation not resolved in store: %+v", anns)
-	}
-
-	// the tool call was answered with the burn-down count
-	type resolver interface {
-		Resolved(string) (string, bool)
-	}
-	r, ok := liveSession(e, "FF-001").agent().(resolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	if got, done := r.Resolved("c1"); !done || !strings.Contains(got, "0 still open") {
-		t.Errorf("tool resolved with %q done=%v, want a burn-down confirmation", got, done)
-	}
-
-	// and the resolution is in the activity feed
-	var noted bool
-	for _, a := range liveSession(e, "FF-001").Snapshot().Activity {
-		if strings.Contains(a, "resolved diff comment") && strings.Contains(a, "name this better") {
-			noted = true
-		}
-	}
-	if !noted {
-		t.Error("resolution not noted in activity")
-	}
-}
-
-func TestResolveAnnotationRejectsForeignID(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	f := freeformCard(1, "impl")
-	withWorktree(t, wt, f)
-	ctx := context.Background()
-	// the only annotation belongs to a different feature — the agent must
-	// not be able to resolve it from FD-001's session
-	other := freeformCard(2, "other")
-	if err := store.CreateFeature(ctx, &other); err != nil {
-		t.Fatal(err)
-	}
-	annID, err := store.AddDiffAnnotation(ctx, domain.DiffAnnotation{
-		Feature: other.ID, File: "a.go", Comment: "not yours",
-	}, fixedNow())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	ag := toolCallFake("resolve_annotation", json.RawMessage(fmt.Sprintf(`{"id":%d}`, annID)))
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-	t.Cleanup(func() { e.Close() })
-
-	attach(t, e, f)
-	waitIdle(t, e, "FF-001")
-
-	type resolver interface {
-		Resolved(string) (string, bool)
-	}
-	r, ok := liveSession(e, "FF-001").agent().(resolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	if got, done := r.Resolved("c1"); !done || !strings.Contains(got, "no diff comment") {
-		t.Errorf("foreign id bounced with %q done=%v, want a not-found result", got, done)
-	}
-	anns, err := store.ListDiffAnnotations(ctx, other.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(anns) != 1 || anns[0].Resolved {
-		t.Errorf("foreign annotation must stay open: %+v", anns)
-	}
-}
-
-func TestCompileDiffComments(t *testing.T) {
-	anns := []domain.DiffAnnotation{
-		{ID: 3, File: "a.go", Excerpt: "x := 1", Comment: "rename"},
-		{ID: 4, File: "b.go", Comment: "already handled", Resolved: true},
-	}
-	withTool := CompileDiffComments(anns, true)
-	if !strings.Contains(withTool, "- [3] a.go — x := 1: rename") {
-		t.Errorf("tool form missing [id] line:\n%s", withTool)
-	}
-	if !strings.Contains(withTool, "resolve_annotation") {
-		t.Errorf("tool form missing resolve instruction:\n%s", withTool)
-	}
-	if strings.Contains(withTool, "b.go") {
-		t.Errorf("resolved comment leaked into the turn:\n%s", withTool)
-	}
-	plain := CompileDiffComments(anns, false)
-	if strings.Contains(plain, "[3]") || strings.Contains(plain, "resolve_annotation") {
-		t.Errorf("plain form must not mention ids or the tool:\n%s", plain)
-	}
-	if !strings.Contains(plain, "- a.go — x := 1: rename") {
-		t.Errorf("plain form missing the comment line:\n%s", plain)
-	}
-	if got := CompileDiffComments([]domain.DiffAnnotation{{ID: 1, Resolved: true}}, true); got != "" {
-		t.Errorf("all-resolved must compile to empty, got %q", got)
-	}
-}
-
 func TestUnknownClientToolAutoResolves(t *testing.T) {
 	ag := agent.NewFake("")
 	ag.Caps = agent.Capabilities{ClientTools: true, Interrupt: true}
@@ -613,336 +256,8 @@ scope stuff.
 A.
 `
 
-func seedDraft(t *testing.T, e *Engine, f domain.Feature) {
-	t.Helper()
-	ctx := context.Background()
-	if _, err := e.cfg.Store.GetFeature(ctx, f.ID); err != nil {
-		createFeature(t, e.cfg.Store, f)
-	}
-	sp, err := e.cfg.Store.AddSessionSpec(ctx, f.ID, f.Title, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(e.pool.Root(), sp.Path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(engineSpecFixture), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// specDraftPath is where a session's spec lives.
-func specDraftPath(e *Engine, f domain.Feature) string { return e.SessionSpecPath(f, 1) }
-
 type toolResolver interface {
 	Resolved(string) (string, bool)
-}
-
-func TestSpecViewReturnsSection(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_view", json.RawMessage(`{"section":"Problem"}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	waitTurn(t, e)
-
-	r, ok := s.agent().(toolResolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	got, done := r.Resolved("c1")
-	if !done {
-		t.Fatal("spec_view never resolved")
-	}
-	want := "\ndark problem.\n\n"
-	if got != want {
-		t.Errorf("resolved with %q, want %q", got, want)
-	}
-	if got == strings.TrimSpace(got) || strings.Contains(got, "## Problem") {
-		t.Errorf("expected verbatim section body without heading, got %q", got)
-	}
-}
-
-func TestSpecViewWholeDoc(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_view", json.RawMessage(`{}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	waitTurn(t, e)
-
-	r, ok := s.agent().(toolResolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	got, done := r.Resolved("c1")
-	if !done {
-		t.Fatal("spec_view never resolved")
-	}
-	raw, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(raw) {
-		t.Errorf("whole-doc view != on-disk bytes")
-	}
-}
-
-func TestSpecViewUnknownSection(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_view", json.RawMessage(`{"section":"Nope"}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	waitTurn(t, e)
-
-	r, ok := s.agent().(toolResolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	got, done := r.Resolved("c1")
-	if !done || got != `spec_view: unknown section "Nope"` {
-		t.Errorf("resolved with %q done=%v", got, done)
-	}
-}
-
-func TestSpecReplaceSectionWritesBody(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_replace_section", json.RawMessage(`{"section":"Problem","body":"%% @user: keep me\nnew problem body.\n"}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	waitTurn(t, e)
-
-	raw, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "%% @user: keep me\nnew problem body.\n") {
-		t.Errorf("replacement body not on disk:\n%s", raw)
-	}
-
-	r, ok := s.agent().(toolResolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	if got, done := r.Resolved("c1"); !done || got != "updated Problem section" {
-		t.Errorf("resolved with %q done=%v, want updated Problem section", got, done)
-	}
-	var noted bool
-	for _, a := range s.Snapshot().Activity {
-		if a == "updated Problem section" {
-			noted = true
-		}
-	}
-	if !noted {
-		t.Errorf("activity lacks note: %v", s.Snapshot().Activity)
-	}
-}
-
-func TestSpecReplaceSectionOtherSectionsUntouched(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_replace_section", json.RawMessage(`{"section":"Problem","body":"changed.\n"}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	attach(t, e, f)
-	waitTurn(t, e)
-
-	raw, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := string(raw)
-	if !strings.Contains(out, "## Out of scope\n\nscope stuff.\n") {
-		t.Errorf("Out of scope section changed:\n%s", out)
-	}
-	if !strings.Contains(out, "## Chosen approach\n\nA.\n") {
-		t.Errorf("Chosen approach section changed:\n%s", out)
-	}
-}
-
-func TestSpecReplaceSectionCanonicalTitleInActivity(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_replace_section", json.RawMessage(`{"section":"problem","body":"new.\n"}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	waitTurn(t, e)
-
-	r, ok := s.agent().(toolResolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	// lowercase name "problem" still reports the on-disk "Problem" title
-	if got, done := r.Resolved("c1"); !done || got != "updated Problem section" {
-		t.Errorf("resolved with %q done=%v, want updated Problem section", got, done)
-	}
-	var noted bool
-	for _, a := range s.Snapshot().Activity {
-		if a == "updated Problem section" {
-			noted = true
-		}
-	}
-	if !noted {
-		t.Errorf("activity lacks canonical note: %v", s.Snapshot().Activity)
-	}
-}
-
-func TestSpecReplaceSectionRejectsHeadingInBody(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_replace_section", json.RawMessage(`{"section":"Problem","body":"## Injected\nboom\n"}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	before, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := attach(t, e, f)
-	waitTurn(t, e)
-
-	after, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(after) != string(before) {
-		t.Errorf("disk changed on reject:\n%s", after)
-	}
-	r, ok := s.agent().(toolResolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	got, done := r.Resolved("c1")
-	if !done || !strings.Contains(got, "top-level `## ` heading") {
-		t.Errorf("resolved with %q done=%v, want heading-in-body error", got, done)
-	}
-}
-
-func TestSpecReplaceSectionUnknownSection(t *testing.T) {
-	e := newEngine(t, toolCallFake("spec_replace_section", json.RawMessage(`{"section":"Nope","body":"x\n"}`)))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	before, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := attach(t, e, f)
-	waitTurn(t, e)
-
-	after, err := os.ReadFile(specDraftPath(e, f))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(after) != string(before) {
-		t.Errorf("disk changed on unknown-section error:\n%s", after)
-	}
-	r, ok := s.agent().(toolResolver)
-	if !ok {
-		t.Fatal("fake session is not a resolver")
-	}
-	if got, done := r.Resolved("c1"); !done || !strings.Contains(got, "unknown section") {
-		t.Errorf("resolved with %q done=%v, want unknown section error", got, done)
-	}
-}
-
-// DispatchClientTool routes a non-interactive tool through the registered
-// resolver channel, so a non-ClientTools backend bridged over MCP gets
-// the same result as a native one. spec_view resolves immediately.
-func TestDispatchClientToolSpecView(t *testing.T) {
-	e := newEngine(t, agent.NewFake("ack"))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	result, err := e.DispatchClientTool(context.Background(), s, "spec_view",
-		json.RawMessage(`{"section":"Problem"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "\ndark problem.\n\n"; result != want {
-		t.Errorf("spec_view result = %q, want %q", result, want)
-	}
-	// the call was claimed from the resolver pool, leaving no orphan
-	if got := s.resolverCount(); got != 0 {
-		t.Errorf("resolver pool not drained: %d left", got)
-	}
-}
-
-// resolveNow prefers a registered resolver over the backend's ToolResolver,
-// and DispatchClientTool's ask_user blocks until Answer delivers.
-func TestDispatchClientToolAskUserAndPrecedence(t *testing.T) {
-	e := newEngine(t, toolCallFake("", nil))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	_, isResolver := s.agent().(toolResolver)
-	if !isResolver {
-		t.Fatal("callFake session should be a resolver for the precedence test")
-	}
-	// the kickoff turn ends first, or its idle reads as a turn that ended
-	// with the ask below still open (see TestDispatchClientToolContextCancel)
-	waitTurn(t, e)
-	type dcall struct {
-		out string
-		err error
-	}
-	done := make(chan dcall, 1)
-	go func() {
-		out, derr := e.DispatchClientTool(context.Background(), s, "ask_user",
-			json.RawMessage(`{"changes_section":"Problem","question":"theme?","options":[{"label":"dark"}]}`))
-		done <- dcall{out, derr}
-	}()
-	deadline := time.After(testWaitTimeout)
-	for s.Snapshot().PendingAsk == nil {
-		select {
-		case <-deadline:
-			t.Fatal("ask never became pending")
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-	if err := e.Answer(context.Background(), f.ID, "dark"); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case r := <-done:
-		if r.err != nil || r.out != "dark" {
-			t.Fatalf("ask_user dispatch = %q, %v; want dark, nil", r.out, r.err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("ask_user dispatch never resolved")
-	}
-}
-
-// A canceled dispatch returns ctx.Err and drains its resolver entry, so a
-// late answer after the caller gave up is a no-op, not an orphaned waiter.
-func TestDispatchClientToolContextCancel(t *testing.T) {
-	e := newEngine(t, agent.NewFake("ack"))
-	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
-	s := attach(t, e, f)
-	// the kickoff turn ends first: an ask raised while it is still running
-	// would be one its idle leaves open, and the outlived path releases
-	// the dispatch with a reply instead of letting the cancel reach it
-	waitTurn(t, e)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		_, derr := e.DispatchClientTool(ctx, s, "ask_user",
-			json.RawMessage(`{"changes_section":"Problem","question":"q","options":[{"label":"a"}]}`))
-		done <- derr
-	}()
-	deadline := time.After(testWaitTimeout)
-	for s.Snapshot().PendingAsk == nil {
-		select {
-		case <-deadline:
-			t.Fatal("ask never became pending")
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if err != context.Canceled {
-			t.Fatalf("dispatch err = %v, want context.Canceled", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("canceled dispatch never returned")
-	}
-	if got := s.resolverCount(); got != 0 {
-		t.Errorf("canceled dispatch left %d resolver entries", got)
-	}
 }
 
 // TestAnswerAbandonedResolverMustNotReturnNilSilently locks the Answer
@@ -1088,5 +403,98 @@ func TestGateAskOptionsAreGummisNotTheModels(t *testing.T) {
 	}
 	if plain.Gate || len(plain.Options) != 2 || plain.Options[0].Label != "a" {
 		t.Errorf("a non-gate ask was rewritten: %+v", plain)
+	}
+}
+
+// resolveNow prefers a registered resolver over the backend's ToolResolver,
+// and DispatchClientTool's ask_user blocks until Answer delivers.
+func TestDispatchClientToolAskUserAndPrecedence(t *testing.T) {
+	e := newEngine(t, toolCallFake("", nil))
+	f := freeformCard(1, "Dark mode")
+	seedCard(t, e, f)
+	s := attach(t, e, f)
+	_, isResolver := s.agent().(toolResolver)
+	if !isResolver {
+		t.Fatal("callFake session should be a resolver for the precedence test")
+	}
+	// the kickoff turn ends first, or its idle reads as a turn that ended
+	// with the ask below still open (see TestDispatchClientToolContextCancel)
+	waitTurn(t, e)
+	type dcall struct {
+		out string
+		err error
+	}
+	done := make(chan dcall, 1)
+	go func() {
+		out, derr := e.DispatchClientTool(context.Background(), s, "ask_user",
+			json.RawMessage(`{"changes_section":"Problem","question":"theme?","options":[{"label":"dark"}]}`))
+		done <- dcall{out, derr}
+	}()
+	deadline := time.After(testWaitTimeout)
+	for s.Snapshot().PendingAsk == nil {
+		select {
+		case <-deadline:
+			t.Fatal("ask never became pending")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if err := e.Answer(context.Background(), f.ID, "dark"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-done:
+		if r.err != nil || r.out != "dark" {
+			t.Fatalf("ask_user dispatch = %q, %v; want dark, nil", r.out, r.err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("ask_user dispatch never resolved")
+	}
+}
+
+// A canceled dispatch returns ctx.Err and drains its resolver entry, so a
+// late answer after the caller gave up is a no-op, not an orphaned waiter.
+func TestDispatchClientToolContextCancel(t *testing.T) {
+	e := newEngine(t, agent.NewFake("ack"))
+	f := freeformCard(1, "Dark mode")
+	seedCard(t, e, f)
+	s := attach(t, e, f)
+	// the kickoff turn ends first: an ask raised while it is still running
+	// would be one its idle leaves open, and the outlived path releases
+	// the dispatch with a reply instead of letting the cancel reach it
+	waitTurn(t, e)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, derr := e.DispatchClientTool(ctx, s, "ask_user",
+			json.RawMessage(`{"changes_section":"Problem","question":"q","options":[{"label":"a"}]}`))
+		done <- derr
+	}()
+	deadline := time.After(testWaitTimeout)
+	for s.Snapshot().PendingAsk == nil {
+		select {
+		case <-deadline:
+			t.Fatal("ask never became pending")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatalf("dispatch err = %v, want context.Canceled", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("canceled dispatch never returned")
+	}
+	if got := s.resolverCount(); got != 0 {
+		t.Errorf("canceled dispatch left %d resolver entries", got)
+	}
+}
+
+// seedCard stores f, once, for a test whose engine has not seen it yet.
+func seedCard(t *testing.T, e *Engine, f domain.Feature) {
+	t.Helper()
+	if _, err := e.cfg.Store.GetFeature(context.Background(), f.ID); err != nil {
+		createFeature(t, e.cfg.Store, f)
 	}
 }

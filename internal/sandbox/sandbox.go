@@ -25,7 +25,6 @@ import (
 	"sort"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/config"
 )
 
 // Mode is one of the three coverage levels. The zero value ("") means
@@ -60,59 +59,43 @@ func Normalize(s string) (Mode, error) {
 	return "", fmt.Errorf("sandbox must be \"enforce\", \"warn\", or \"off\", got %q", s)
 }
 
-// Gap names one coverage failure: the backend a role is routed at does
-// not advertise any path to gummi's tools.
+// Gap names one coverage failure: a backend a session runs on does not
+// advertise any path to gummi's tools.
 type Gap struct {
 	Backend string
-	Role    string
 }
 
-// Resolution is the outcome of resolving a profile's sandbox mode.
+// Resolution is the outcome of resolving the workspace's sandbox mode.
 type Resolution struct {
 	Mode Mode
-	Gaps []Gap // sorted by (Role, Backend); empty when coverage is complete
+	Gaps []Gap // sorted by Backend; empty when coverage is complete
 }
 
-// Resolve computes the effective sandbox mode and the coverage gaps for a
-// profile. Precedence: the profile's own mode wins when set, otherwise the
-// workspace mode, otherwise the built-in default (warn). Set means a
-// non-empty Mode; the zero value "" means that layer declared nothing.
+// Resolve computes the effective sandbox mode and the coverage gaps for
+// the backends sessions run on. The workspace mode wins when set,
+// otherwise the built-in default (warn); the zero value "" means the
+// workspace declared nothing.
 //
-// A gap exists for every role whose backend advertises neither ClientTools
-// nor MCPTools — the same tool-availability predicate the engine uses when
+// A gap exists for every backend that advertises neither ClientTools nor
+// MCPTools — the same tool-availability predicate the engine uses when
 // deciding how a session reaches gummi's tools.
-func Resolve(workspaceMode, profileMode Mode, profile config.Profile, caps map[string]agent.Capabilities) Resolution {
+func Resolve(workspaceMode Mode, backends []string, caps map[string]agent.Capabilities) Resolution {
 	effective := workspaceMode
-	if profileMode != "" {
-		effective = profileMode
-	}
 	if effective == "" {
 		effective = ModeWarn
 	}
-
-	roles := make([]string, 0, len(profile))
-	for role := range profile {
-		roles = append(roles, role)
-	}
-	sort.Strings(roles)
-
+	seen := map[string]bool{}
 	var gaps []Gap
-	for _, role := range roles {
-		backend := profile[role].Backend
+	for _, backend := range backends {
+		if seen[backend] {
+			continue
+		}
+		seen[backend] = true
 		c, ok := caps[backend]
 		if !ok || (!c.ClientTools && !c.MCPTools) {
-			gaps = append(gaps, Gap{Backend: backend, Role: role})
+			gaps = append(gaps, Gap{Backend: backend})
 		}
 	}
-	// Deterministic independent of map iteration: sorted by role first
-	// (they already are), then backend, so two calls over the same inputs
-	// render identically.
-	sort.SliceStable(gaps, func(i, j int) bool {
-		if gaps[i].Role != gaps[j].Role {
-			return gaps[i].Role < gaps[j].Role
-		}
-		return gaps[i].Backend < gaps[j].Backend
-	})
-
+	sort.Slice(gaps, func(i, j int) bool { return gaps[i].Backend < gaps[j].Backend })
 	return Resolution{Mode: effective, Gaps: gaps}
 }

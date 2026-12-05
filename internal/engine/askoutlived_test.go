@@ -126,7 +126,7 @@ func TestABridgedQuestionOutlivesItsCall(t *testing.T) {
 	}
 	e := newEngine(t, ag)
 	f := freeformCard(1, "Dark mode")
-	seedDraft(t, e, f)
+	seedCard(t, e, f)
 	s := attach(t, e, f)
 	waitTurn(t, e) // the kickoff turn
 	done := make(chan string, 1)

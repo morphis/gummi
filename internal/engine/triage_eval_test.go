@@ -23,7 +23,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/workflowrecipe"
 )
 
 type triageCase struct {

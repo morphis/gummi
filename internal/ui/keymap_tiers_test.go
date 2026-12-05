@@ -4,81 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
-
-	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/spec"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
-
-// openSurfaces builds one shell per surface that used to swallow the
-// whole keyboard, keyed by the name the ? overlay gives it. The tier-1
-// and tier-2 tests below run over all of them, so a seventh surface
-// added later is one line here rather than a test nobody writes.
-//
-// The card page is not listed: it lives on the board tab as the board's
-// own shape (the backlog opens into it), and it claims the keyboard only
-// while its composer is focused — the tiers it answers to are covered by
-// the board's own tables. The chat pane it replaced is gone (DESIGN
-// §10.5).
-func openSurfaces(t *testing.T) map[string]*Shell {
-	t.Helper()
-	content := "## Problem\n\nA line to sit on.\n%% @user(2026-07-14): really?\n"
-	id, _ := domain.NewFeatureID(1)
-	f := domain.Feature{ID: id, Num: 1, Title: "x", Slug: "x", Stage: domain.StagePlan}
-
-	withSpec := populatedShell(100, 30)
-	withSpec.spec = &specView{f: f, path: "p.md", content: content, doc: spec.Parse(content), cursor: 1}
-
-	withDiff := populatedShell(100, 30)
-	withDiff.diff = newDiffView(f, "diff --git a/x b/x\n@@ -1 +1 @@\n+x\n", nil)
-
-	return map[string]*Shell{
-		"spec": withSpec,
-		"diff": withDiff,
-	}
-}
-
-// TestAltTabSwitchReachesEveryOpenSurface is the regression for the
-// severity-2 conflict: handleKey used to hand the keyboard to chat,
-// spec, diff, ingest, bugIngest or deps before any tab key was
-// considered, so the alt chords did nothing at all from inside a view —
-// you had to esc out first, which meant discarding whatever you were
-// doing just to look at the inbox.
-func TestAltTabSwitchReachesEveryOpenSurface(t *testing.T) {
-	for name, m := range openSurfaces(t) {
-		t.Run(name, func(t *testing.T) {
-			if m.tab != TabBoard {
-				t.Fatalf("precondition: tab = %v, want TabBoard", m.tab)
-			}
-			m.handleKey(tea.KeyPressMsg{Code: '2', Mod: tea.ModAlt})
-			if m.tab != TabStats {
-				t.Fatalf("alt+2 from an open %s: tab = %v, want TabStats", name, m.tab)
-			}
-			m.handleKey(tea.KeyPressMsg{Code: '3', Mod: tea.ModAlt})
-			if m.tab != TabInbox {
-				t.Fatalf("alt+3 from an open %s: tab = %v, want TabInbox", name, m.tab)
-			}
-		})
-	}
-}
-
-// TestHelpReachesEveryOpenSurfaceThatIsNotTyping is the other half of
-// severity 2: ? was unreachable from the same six surfaces. It is
-// global now — except where the user is typing prose, since a question
-// mark is ordinary punctuation and eating it would be the worse bug.
-func TestHelpReachesEveryOpenSurfaceThatIsNotTyping(t *testing.T) {
-	typing := map[string]bool{}
-	for name, m := range openSurfaces(t) {
-		t.Run(name, func(t *testing.T) {
-			m.handleKey(tea.KeyPressMsg{Code: '?', Text: "?"})
-			opened := m.Overlay.Contains("help")
-			if opened == typing[name] {
-				t.Fatalf("? on %s: help overlay open = %v, want %v", name, opened, !typing[name])
-			}
-		})
-	}
-}
 
 // TestBoardDeleteIsUppercaseOnly is the regression for severity 1. x is
 // the reversible key on every other surface — resolve a comment, dismiss
@@ -121,79 +48,6 @@ func TestReversibleXNeverDestroys(t *testing.T) {
 	}
 }
 
-// TestTabCycleReachesEveryOpenSurface is severity 3: tab meant five
-// things, and the two that had to give were spec/diff's mode toggle
-// (gone with the modes) and the bug import's filter focus (now /). It
-// cycles tabs from every surface, exactly like alt+N.
-func TestTabCycleReachesEveryOpenSurface(t *testing.T) {
-	for name, m := range openSurfaces(t) {
-		t.Run(name, func(t *testing.T) {
-			m.handleKey(tea.KeyPressMsg{Code: tea.KeyTab})
-			if m.tab != TabStats {
-				t.Fatalf("tab from an open %s: tab = %v, want TabStats", name, m.tab)
-			}
-		})
-	}
-}
-
-// TestNoSurfaceRebindsTab states the rule rather than one instance: tab
-// is a tier-2 grammar key, so no surface's table may claim it. The
-// hosted CLI is the deliberate exception and declares as much in prose
-// (agentBindings), which is why it is checked by name here.
-func TestNoSurfaceRebindsTab(t *testing.T) {
-	m := populatedShell(100, 30)
-	id, _ := domain.NewFeatureID(1)
-	f := domain.Feature{ID: id, Num: 1, Title: "x", Slug: "x", Stage: domain.StagePlan}
-	content := "## Problem\n\nA line.\n"
-	tables := map[string][]binding{
-		"board": m.boardBindings(),
-		"inbox": m.inboxBindings(),
-		"stats": m.wsStatsBindings(),
-		"spec":  (&specView{f: f, content: content, doc: spec.Parse(content), cursor: 1}).bindings(),
-		"diff":  newDiffView(f, "diff --git a/x b/x\n@@ -1 +1 @@\n+x\n", nil).bindings(),
-	}
-	for name, bs := range tables {
-		for _, b := range bs {
-			if b.key == "tab" && name != "board" && name != "inbox" && name != "stats" {
-				t.Errorf("%s binds tab to %q — tab cycles the tabs", name, b.label)
-			}
-		}
-	}
-	// board, inbox and stats may list it, but only as the cycle itself.
-	for _, name := range []string{"board", "inbox", "stats"} {
-		for _, b := range tables[name] {
-			if b.key == "tab" && !strings.Contains(b.help, "cycle") {
-				t.Errorf("%s documents tab as %q, not the tab cycle", name, b.help)
-			}
-		}
-	}
-}
-
-// TestOpenSurfacesAreScopedToTheBoardTab is severity 5. mainView and
-// handleKey tested m.chat/m.spec/m.diff before m.tab, so with a chat
-// open, switching to the inbox still rendered the chat and still fed it
-// the keyboard. It was unreachable until the tab keys went global.
-func TestOpenSurfacesAreScopedToTheBoardTab(t *testing.T) {
-	for name, m := range openSurfaces(t) {
-		t.Run(name, func(t *testing.T) {
-			onBoard := m.mainView(90, 24)
-			m.setTab(TabInbox)
-			offBoard := m.mainView(90, 24)
-			if offBoard == onBoard {
-				t.Fatalf("the %s surface still renders on the inbox tab", name)
-			}
-			if !strings.Contains(stripANSI(offBoard), "NEEDS YOU") {
-				t.Fatalf("the inbox tab did not get its own view:\n%s", offBoard)
-			}
-			// parked, not discarded: a chat holds an unsent input buffer.
-			m.setTab(TabBoard)
-			if got := m.mainView(90, 24); got != onBoard {
-				t.Fatalf("the %s surface was not restored on return to the board", name)
-			}
-		})
-	}
-}
-
 // TestTabCycleCoversEveryTab: the cycle visits every tab and returns.
 func TestTabCycleCoversEveryTab(t *testing.T) {
 	m := populatedShell(100, 30)
@@ -208,21 +62,3 @@ func TestTabCycleCoversEveryTab(t *testing.T) {
 
 // TestLockIsInertWithoutAHostedChild: a lock left set over a dead child
 // would swallow every key with nothing to receive them — unrecoverable
-
-// TestAltSlashOpensHelpWhereQuestionMarkCannot: ? is the convenient help
-// key, but it is also ordinary punctuation, so it has to yield wherever
-// the user types prose — the chat box, the bug-import filter. Those are
-// the surfaces whose key rules are least guessable, which left help
-// unreachable in the places it was most wanted.
-func TestAltSlashOpensHelpWhereQuestionMarkCannot(t *testing.T) {
-	altSlash := tea.KeyPressMsg{Code: '/', Mod: tea.ModAlt}
-
-	for name, m := range openSurfaces(t) {
-		t.Run(name, func(t *testing.T) {
-			m.handleKey(altSlash)
-			if !m.Overlay.Contains("help") {
-				t.Errorf("alt+/ did not open help over an open %s", name)
-			}
-		})
-	}
-}

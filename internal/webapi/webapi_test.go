@@ -33,8 +33,7 @@ func TestBoardShape(t *testing.T) {
 			{
 				ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "plan", Status: StatusNeeds,
 				Needs: &RowNeeds{Kind: NeedsGate, Color: "warn", Question: "Approve the design?"},
-				Spend: 12.3, Envelope: 2000, Profile: "balanced",
-				Stack: &RowStack{ID: "ST-1", Name: "theme", Pos: 0, Of: 2},
+				Spend: 12.3, Envelope: 2000,
 			},
 			{
 				ID: "BG-003", Kind: "bug", Type: "Bug", Title: "Crash on empty board", Stage: "implement", Status: StatusRunning,
@@ -42,8 +41,8 @@ func TestBoardShape(t *testing.T) {
 				Spend:   3, Envelope: 500, Severity: "high",
 				Waits: []string{"FD-010"},
 			},
-			{ID: "FD-001", Kind: "feature", Type: "Feature", Title: "Landed thing", Stage: "done", Status: StatusDone, Landed: true, PR: "#12 merged"},
-			{ID: "FF-020", Kind: "freeform", Type: "Agent", Title: "Watch the nightly CI", Stage: "open", Status: StatusIdle, Home: ".gummi/homes/FF-020"},
+			{ID: "FD-001", Kind: "feature", Type: "Feature", Title: "Landed thing", Stage: "done", Status: StatusDone},
+			{ID: "FF-020", Kind: "freeform", Type: "Agent", Title: "Watch the nightly CI", Stage: "open", Status: StatusIdle, Home: ".gummi/homes/FF-020", Dispatched: 2, MayStartSessions: true},
 		},
 		EventID: "1760000000000042",
 	}))
@@ -54,7 +53,7 @@ func TestCardShape(t *testing.T) {
 		Row:    Row{ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "plan", Status: StatusNeeds, Spend: 12.3, Envelope: 2000},
 		Branch: "fd-012-dark-mode", Base: "main",
 		Decision: &Decision{
-			Ref: "d-41", Kind: DecisionGate, Question: "Approve the design?", Anchor: AnchorSpec,
+			Ref: "d-41", Kind: DecisionGate, Question: "Approve the design?", Anchor: AnchorThread,
 			Against: Against{Token: "d-41@3f2a1bc", Label: "spec 3f2a1bc"},
 			Options: []Option{
 				{ID: "advance", Label: "Approve, move to implement", Words: false},
@@ -95,7 +94,6 @@ func TestAttachmentShapes(t *testing.T) {
 		Ref        AttachmentRef
 		Send       SendRequest
 		CreateCard CreateCardRequest
-		SpecNote   SpecNoteRequest
 		Composer   Composer
 		ThreadItem Item
 	}{
@@ -107,7 +105,6 @@ func TestAttachmentShapes(t *testing.T) {
 			// branch or worktree (DESIGN §19)
 			MainCheckout: true,
 		},
-		SpecNote: SpecNoteRequest{Line: 3, Text: "see the mock", Attachments: []string{"ab12ef34"}},
 		Composer: Composer{Says: "steers the implementer mid-turn", Route: RouteSteer, Images: true},
 		ThreadItem: Item{
 			Key: "you-7", Seq: 7, T: ItemYou, Time: at, Author: "you", Text: "look at this",
@@ -209,23 +206,18 @@ func TestMemoryShape(t *testing.T) {
 // TestFormShape: the new-card form's choices.
 func TestFormShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Form{
-		Kinds:     []Choice{{Value: "freeform", Label: "Session"}},
-		Profiles:  []string{"balanced"},
-		Repos:     []string{},
-		Branches:  []string{"main", "feat/dark", "fd-001-wave", "stale"},
-		Stackable: []CardRef{},
-		Envelope:  2000,
-		Sessions:  SessionModels{Default: SessionModel{Backend: "copilot", Model: "gpt-5"}, Agents: []SessionAgent{}, Recent: []SessionModel{}},
+		Kinds:    []Choice{{Value: "freeform", Label: "Session"}},
+		Repos:    []string{},
+		Branches: []string{"main", "feat/dark", "fd-001-wave", "stale"},
+		Envelope: 2000,
+		Sessions: SessionModels{Default: SessionModel{Backend: "copilot", Model: "gpt-5"}, Agents: []SessionAgent{}, Recent: []SessionModel{}},
 	}))
 }
 
 func TestSettingsShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Settings{
-		Name: "east", Repo: "gummi", MaxName: 40, Credentials: Credentials{
-			TokenSet: true, TokenHint: "9f2c",
-			KeySet: true, KeyType: "ssh-ed25519", KeyFingerprint: "SHA256:u1Yx0kq3", KeyPublic: "ssh-ed25519 AAAAC3Nz gummi", Signing: true,
-		}, Identity: Identity{Name: "Ada Lovelace", Email: "ada@example.com"},
-		CoAuthors: []string{"Grace Hopper <grace@example.com>"}, MaxCoAuthors: 10, Workflows: true,
+		Name: "east", Repo: "gummi", MaxName: 40, Identity: Identity{Name: "Ada Lovelace", Email: "ada@example.com"},
+		CoAuthors: []string{"Grace Hopper <grace@example.com>"}, MaxCoAuthors: 10, Agent: SessionModel{Backend: "claude", Model: "sonnet"},
 	}))
 }
 
@@ -233,41 +225,10 @@ func TestCoAuthorsRequestShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, CoAuthorsRequest{CoAuthors: []string{"Grace Hopper <grace@example.com>"}}))
 }
 
-func TestWorkflowsRequestShape(t *testing.T) {
-	golden.RequireEqual(t, marshal(t, WorkflowsRequest{On: true}))
-}
-
-func TestSessionWorkflowsShape(t *testing.T) {
-	off := false
-	golden.RequireEqual(t, marshal(t, struct {
-		Card    SessionWorkflows        `json:"card"`
-		Follows SessionWorkflows        `json:"follows"`
-		Request SessionWorkflowsRequest `json:"request"`
-		Result  SessionWorkflowsResult  `json:"result"`
-		Refused SessionWorkflowsResult  `json:"refused"`
-	}{
-		Card:    SessionWorkflows{On: true, Override: "on"},
-		Follows: SessionWorkflows{},
-		Request: SessionWorkflowsRequest{On: &off},
-		Result:  SessionWorkflowsResult{Override: "off"},
-		Refused: SessionWorkflowsResult{On: true, Error: "the session is mid-turn; turn workflows on when the turn ends"},
-	}))
-}
-
-func TestCredentialsRequestShape(t *testing.T) {
-	empty := ""
-	golden.RequireEqual(t, marshal(t, CredentialsRequest{GitHubToken: &empty}))
-}
-
-func TestGenerateKeyRequestShape(t *testing.T) {
-	golden.RequireEqual(t, marshal(t, CredentialsRequest{GenerateSSHKey: true}))
-}
-
-func TestSignCommitsRequestShape(t *testing.T) {
-	on := true
-	golden.RequireEqual(t, marshal(t, CredentialsRequest{SignCommits: &on}))
-}
-
 func TestIdentityRequestShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, IdentityRequest{Name: "Ada Lovelace", Email: "ada@example.com"}))
+}
+
+func TestAgentRequestShape(t *testing.T) {
+	golden.RequireEqual(t, marshal(t, AgentRequest{Backend: "claude", Model: "sonnet"}))
 }

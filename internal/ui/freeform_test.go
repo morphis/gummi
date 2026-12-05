@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,8 +29,8 @@ func freeformRow(num int, title string, wt bool) featureRow {
 	f := domain.Feature{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug,
 		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind,
-		Budget:  domain.Budget{Envelope: 400},
-		Profile: "thrifty", CreatedAt: fixedTime, UpdatedAt: fixedTime,
+		Budget:    domain.Budget{Envelope: 400},
+		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
 	return featureRow{F: f, HasWorktree: wt}
 }
@@ -96,84 +95,6 @@ func TestAStartedFreeformCardPointsAtItsDiff(t *testing.T) {
 	}
 }
 
-// TestAFreeformCardOffersNoWorkflowActions: "not shown" and "not
-// available" must not diverge, so every workflow-shaped row is withheld
-// from a card that has no workflow — and the endings it does have are
-// offered.
-func TestAFreeformCardOffersNoWorkflowActions(t *testing.T) {
-	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true}
-	r := freeformRow(12, "drop the leaked pty fd", true)
-	acts := cardActionsFor(in, r)
-
-	ids := map[string]bool{}
-	for _, a := range acts {
-		ids[a.id] = true
-	}
-	for _, withheld := range []string{"advance", "spec", "verify", "bounce", "gate", "ask"} {
-		if ids[withheld] {
-			t.Errorf("a freeform card offers %q, which it has no workflow for", withheld)
-		}
-	}
-	for _, want := range []string{"diff", "merge", "handoff"} {
-		if !ids[want] {
-			t.Errorf("a freeform card does not offer %q", want)
-		}
-	}
-}
-
-// TestAFreeformCardsNextStepsAreItsReviewLoop: it has no gate to teach a
-// reader what comes next, so the answer set has to say it — read the
-// diff, land it, or keep the branch and close.
-func TestAFreeformCardsNextStepsAreItsReviewLoop(t *testing.T) {
-	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true}
-	var ids []string
-	for _, a := range nextActions(in) {
-		ids = append(ids, a.id)
-	}
-	want := []string{"diff", "merge", "handoff"}
-	if strings.Join(ids, ",") != strings.Join(want, ",") {
-		t.Errorf("next steps = %v, want %v", ids, want)
-	}
-
-	// a board with an engine offers the same two endings
-	in.agentWired = true
-	ids = nil
-	for _, a := range nextActions(in) {
-		ids = append(ids, a.id)
-	}
-	if strings.Join(ids, ",") != strings.Join(want, ",") {
-		t.Errorf("next steps with an engine = %v, want %v", ids, want)
-	}
-
-	// Before anything has run there is nothing to read and nothing to
-	// land: a row offering either would be a row that refuses.
-	if acts := nextActions(nextInput{stage: domain.StageOpen, kind: domain.KindFreeform}); len(acts) != 0 {
-		t.Errorf("an unstarted freeform card recommends %v, want nothing", acts)
-	}
-}
-
-// TestAFreeformCardsKeysDropTheWorkflowOnes: the status bar and the ?
-// overlay render from one slice, so a key that refuses on this card must
-// not appear in it.
-func TestAFreeformCardsKeysDropTheWorkflowOnes(t *testing.T) {
-	m := freeformShell(t, 120, 34, true)
-	keys := map[string]bool{}
-	for _, b := range m.boardBindings() {
-		keys[b.key] = true
-	}
-	for _, withheld := range []string{"g", "s", "b", "v", "A"} {
-		if keys[withheld] {
-			t.Errorf("the key list offers %q on a freeform card", withheld)
-		}
-	}
-	// What it keeps: the diff, the branch verbs and its endings.
-	for _, want := range []string{"d", "m", "h", "r", "c"} {
-		if !keys[want] {
-			t.Errorf("the key list drops %q, which works on a freeform card", want)
-		}
-	}
-}
-
 // TestTheComposerOnAFreeformCardNamesWhatItCanDo: the placeholder must not
 // advertise approve/send-back/gate, which is what this surface is built
 // around and exactly what such a card does not have.
@@ -223,60 +144,6 @@ func TestCreatingAFreeformCardMintsItOutsideTheGraph(t *testing.T) {
 	}
 }
 
-// TestLandingAFreeformCardFromTheBoard is the ending, driven the way a
-// person drives it: m on the card, then the commit message. It has no
-// verify stamp and no stage to be at, and it still reaches main and closes
-// — through the one store method that may take it out of StageOpen.
-func TestLandingAFreeformCardFromTheBoard(t *testing.T) {
-	m, root := newWorkspace(t)
-	m.SetCopilotHint(false)
-	m = pump(t, m, m.Init())
-	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
-	m = typeString(t, m, "Drop the leaked pty fd")
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-
-	ctx := context.Background()
-	fs, err := m.store.ListFeatures(ctx)
-	if err != nil || len(fs) != 1 {
-		t.Fatalf("features = %v, err = %v", fs, err)
-	}
-	f := fs[0]
-	// Cut the tree and leave a commit on it, the way a turn would.
-	if _, err := m.wt.Ensure(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-	commitWork(t, root, string(f.ID))
-	m = pump(t, m, m.loadRows)
-
-	before := headSHA(t, root)
-	// Creating a freeform card opens its page (work is about to happen
-	// there), and on the card page every printable key belongs to the
-	// composer — so the board is where m is a verb.
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEsc})
-	m.sel = 0
-	m = press(t, m, tea.KeyPressMsg{Code: 'm', Text: "m"})
-	if _, ok := m.Overlay.Top().(*commitMsgDialog); !ok {
-		t.Fatalf("m did not open the commit-message dialog (notice %q)", m.notice.text)
-	}
-	typeMessage(t, m, "fix(copilot): drop the pty fd leaked on idle timeout")
-	m = press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-	if m.notice.isErr || !strings.Contains(m.notice.text, "squash-merged") {
-		t.Fatalf("merge notice = %q (err=%v)", m.notice.text, m.notice.isErr)
-	}
-	m = pump(t, m, m.loadRows)
-
-	if got := headSHA(t, root); got == before {
-		t.Fatalf("main did not move: %s", got)
-	}
-	got, err := m.store.GetFeature(ctx, f.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Stage != domain.StageDone {
-		t.Errorf("stage after landing = %q, want done", got.Stage)
-	}
-}
-
 // headSHA is main's current commit in the managed checkout.
 func headSHA(t *testing.T, root string) string {
 	t.Helper()
@@ -285,27 +152,6 @@ func headSHA(t *testing.T, root string) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(out))
-}
-
-// TestTheArtifactChordAnswersOnAFreeformCard: the tab bar does not draw an
-// artifact tab for a session with no spec yet, so the chord that names it
-// owes an answer rather than mounting a view onto nothing.
-func TestTheArtifactChordAnswersOnAFreeformCard(t *testing.T) {
-	m := freeformShell(t, 120, 34, true)
-	m.cardOpen = true
-	if bar := ansi.Strip(m.cardTabBar(cardTabThread, 120)); strings.Contains(bar, "spec") {
-		t.Errorf("the tab bar offers a document on a session with no spec: %q", bar)
-	}
-	cmd, handled := m.cardTabKey("alt+s")
-	if !handled {
-		t.Fatal("alt+s was not answered on a freeform card")
-	}
-	if cmd != nil {
-		t.Error("alt+s mounted something on a session with no spec")
-	}
-	if !strings.Contains(m.notice.text, "no spec yet") {
-		t.Errorf("notice = %q, want it to say why", m.notice.text)
-	}
 }
 
 // TestHandOffIsOfferedOnAFreeformCard: hand-off is stage-gated everywhere
@@ -383,115 +229,6 @@ func TestWhileAFreeformTurnRunsTheAnswerIsToStopIt(t *testing.T) {
 	}
 	if offered["pause"] {
 		t.Error("between turns there is no turn to stop")
-	}
-}
-
-// TestDeletingAFreeformCardLeavesTheWorkspaceStanding is the regression
-// test for the worst bug this feature had: the delete path removed the
-// card's artifact with os.RemoveAll over filepath.Join(root,
-// ArtifactPath()), and a freeform card's artifact path is empty — so it
-// deleted the repository. A pty drive caught it; nothing in the unit tests
-// could have, because none of them deleted a card with no document.
-func TestDeletingAFreeformCardLeavesTheWorkspaceStanding(t *testing.T) {
-	m, root := newWorkspace(t)
-	m.SetCopilotHint(false)
-	m = pump(t, m, m.Init())
-	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
-	m = typeString(t, m, "Drop the leaked pty fd")
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-
-	ctx := context.Background()
-	fs, err := m.store.ListFeatures(ctx)
-	if err != nil || len(fs) != 1 {
-		t.Fatalf("features = %v, err = %v", fs, err)
-	}
-	f := fs[0]
-	if _, err := m.wt.Ensure(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-	m = pump(t, m, m.deleteFeature(f.ID))
-
-	// The card is gone…
-	if left, err := m.store.ListFeatures(ctx); err != nil || len(left) != 0 {
-		t.Errorf("features after the delete = %v (err %v), want none", left, err)
-	}
-	// …and everything that is not the card is still there.
-	for _, keep := range []string{"README.md", ".git", ".gummi"} {
-		if _, err := os.Stat(filepath.Join(root, keep)); err != nil {
-			t.Fatalf("deleting a freeform card removed %s from the workspace: %v", keep, err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(root, ".gummi", "worktrees", string(f.ID))); !os.IsNotExist(err) {
-		t.Errorf("the card's own worktree survived the delete (stat err = %v)", err)
-	}
-}
-
-// The stack row (and the web's stackable list, which is the same list)
-// offers a freeform session only while it holds a branch of its own: not
-// one in the main checkout, and not one that is closed.
-func TestStackCandidatesSkipBranchlessSessions(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	open := freeformRow(1, "open session", true)
-	main := freeformRow(2, "main checkout", true)
-	main.F.MainCheckout = true
-	closed := freeformRow(3, "closed session", true)
-	closed.F.Stage = domain.StageDone
-	m.rows = []featureRow{row(42, "dark mode", domain.StageImplement, "thrifty", true), open, main, closed}
-	var got []domain.FeatureID
-	for _, c := range m.stackCands() {
-		got = append(got, c.ID)
-	}
-	if len(got) != 2 || got[0] != "FD-042" || got[1] != open.F.ID {
-		t.Errorf("stack candidates = %v, want FD-042 and %s", got, open.F.ID)
-	}
-}
-
-// TestASessionContinuedAsASpecDoesNotLand: a session continued as a spec
-// hands its work to that spec's branch, which lands it verified. Its own
-// closing block offers no landing, says where the work went, and every
-// landing door refuses it — the same work reaching main a second way,
-// past the floor the person just sent it to, is the one thing it must not
-// do.
-func TestASessionContinuedAsASpecDoesNotLand(t *testing.T) {
-	r := freeformRow(31, "drop the leaked pty fd", true)
-	r.F.Stage = domain.StageDone
-	r.F.HandedOffAt = fixedTime
-	r.F.ContinuedAs = "FD-032"
-
-	in := nextInput{
-		stage: domain.StageDone, kind: domain.KindFreeform, hasWorktree: true,
-		ending: r.F.Ending(false), continuedAs: r.F.ContinuedAs,
-	}
-	for _, a := range closedActions(in) {
-		if a.id == "merge" {
-			t.Errorf("the continued session offers %q", a.label)
-		}
-		if a.id == "newbug" && strings.Contains(a.why, "spec") {
-			t.Errorf("a session has no spec to carry, but the bug row says %q", a.why)
-		}
-	}
-	if s := endingSentence(in); !strings.Contains(s, "Continued as the spec #32") || strings.Contains(s, "Landing it after all") {
-		t.Errorf("the closing sentence = %q, want it to name the spec and offer no landing", s)
-	}
-	if q := decisionQuestion(decisionClosed, r, in); q != "“drop the leaked pty fd” is closed — continued as #32." {
-		t.Errorf("the closing head = %q, want it to name the spec", q)
-	}
-	why := (&Shell{}).landingRefusalIn(r.F, r, true, &in)
-	if !strings.Contains(why, "continues as FD-032") {
-		t.Errorf("landing the continued session was not refused for its spec: %q", why)
-	}
-	// the inventory reads the same refusal, as nextInputFor hands it over
-	in.landRefused = why
-	for _, a := range cardActionsFor(in, r) {
-		if a.id == "handoff" || a.id == "merge" {
-			t.Errorf("the closed session still lists %q", a.id)
-		}
-	}
-
-	// a plain hand-off still lands after all
-	in.continuedAs, r.F.ContinuedAs = "", ""
-	if !slices.ContainsFunc(closedActions(in), func(a nextAction) bool { return a.id == "merge" }) {
-		t.Error("a plain hand-off no longer offers landing it after all")
 	}
 }
 
@@ -574,5 +311,45 @@ func TestAnInboxRowOfASessionNamesNoStage(t *testing.T) {
 	}
 	if got := inboxRowText(m.inboxStage(id), "open the PR?"); got != "open the PR?" {
 		t.Errorf("a session's question lost its first word: %q", got)
+	}
+}
+
+// TestDeletingAFreeformCardLeavesTheWorkspaceStanding is the regression
+// test for the worst bug this feature had: the delete path removed the
+// card's artifact with os.RemoveAll over filepath.Join(root,
+// ArtifactPath()), and a freeform card's artifact path is empty — so it
+// deleted the repository. A pty drive caught it; nothing in the unit tests
+// could have, because none of them deleted a card with no document.
+func TestDeletingAFreeformCardLeavesTheWorkspaceStanding(t *testing.T) {
+	m, root := newWorkspace(t)
+	m.SetCopilotHint(false)
+	m = pump(t, m, m.Init())
+	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	m = typeString(t, m, "Drop the leaked pty fd")
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	ctx := context.Background()
+	fs, err := m.store.ListFeatures(ctx)
+	if err != nil || len(fs) != 1 {
+		t.Fatalf("features = %v, err = %v", fs, err)
+	}
+	f := fs[0]
+	if _, err := m.wt.Create(ctx, &f); err != nil {
+		t.Fatal(err)
+	}
+	m = pump(t, m, m.deleteFeature(f.ID))
+
+	// The card is gone…
+	if left, err := m.store.ListFeatures(ctx); err != nil || len(left) != 0 {
+		t.Errorf("features after the delete = %v (err %v), want none", left, err)
+	}
+	// …and everything that is not the card is still there.
+	for _, keep := range []string{"README.md", ".git", ".gummi"} {
+		if _, err := os.Stat(filepath.Join(root, keep)); err != nil {
+			t.Fatalf("deleting a freeform card removed %s from the workspace: %v", keep, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, ".gummi", "worktrees", string(f.ID))); !os.IsNotExist(err) {
+		t.Errorf("the card's own worktree survived the delete (stat err = %v)", err)
 	}
 }

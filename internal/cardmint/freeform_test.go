@@ -2,13 +2,10 @@ package cardmint
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/spec"
 )
 
 // TestMintAFreeformCard: it comes out at domain.StageOpen with a branch, an
@@ -38,13 +35,10 @@ func TestMintAFreeformCard(t *testing.T) {
 	if err := f.Validate(); err != nil {
 		t.Errorf("a minted freeform card does not validate: %v", err)
 	}
-	// No draft, no artifact: the description is the opening turn of its
+	// No artifact: the description is the opening turn of its
 	// session and the thread is the record. The overflow past the title
 	// would have seeded a feature's Problem section — here there is
 	// nothing to seed it into.
-	if _, err := os.Stat(filepath.Join(ws.DraftsDir(), spec.DraftFilename(&f))); !os.IsNotExist(err) {
-		t.Errorf("a freeform card was given a draft artifact (stat err = %v)", err)
-	}
 	if f.ArtifactPath() != "" {
 		t.Errorf("artifact path = %q, want none", f.ArtifactPath())
 	}

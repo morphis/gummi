@@ -57,8 +57,12 @@ func (m *Manager) published(ctx context.Context, branch string) bool {
 	if v, err := runGit(ctx, m.repo, "config", "--get", "branch."+branch+".remote"); err == nil && strings.TrimSpace(v) != "" {
 		return true
 	}
-	for _, r := range m.Remotes(ctx) {
-		if ok, err := gitOK(ctx, m.repo, "rev-parse", "--verify", "--quiet", "refs/remotes/"+r+"/"+branch); err == nil && ok {
+	out, err := runGit(ctx, m.repo, "for-each-ref", "--format=%(refname)", "refs/remotes/")
+	if err != nil {
+		return false
+	}
+	for _, ref := range strings.Split(out, "\n") {
+		if strings.HasSuffix(strings.TrimSpace(ref), "/"+branch) {
 			return true
 		}
 	}

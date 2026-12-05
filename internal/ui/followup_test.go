@@ -19,7 +19,6 @@ func handedOffCard(t *testing.T) *Shell {
 	m, _ := chatWorkspace(t, agent.NewFake("ok"))
 	m.rows[0].F.Stage = domain.StageDone
 	m.rows[0].F.HandedOffAt = time.Date(2026, 9, 11, 10, 0, 0, 0, time.UTC)
-	m.rows[0].Landed = false
 	// back to the board and into the card's own page, where the closing
 	// block's picker and the composer share the keyboard
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})

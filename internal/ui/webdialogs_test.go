@@ -21,29 +21,6 @@ func TestAWebBudgetTooLongIsRefusedNotTruncated(t *testing.T) {
 	}
 }
 
-// A landing message longer than the dialog's textarea holds is refused,
-// never landed cut short.
-func TestAWebLandingMessageTooLongIsRefused(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		msg  string
-	}{
-		{"long", "feat: x\n\n" + repeatStr("word ", 1000)},
-		{"many lines", "feat: x\n\n" + repeatStr("- item\n", 150)},
-	} {
-		landed := ""
-		d := newCommitMsgDialog(domain.Feature{ID: "FD-001"}, func(m string, _ domain.LandMethod) tea.Cmd { landed = m; return nil }, nil)
-		res := d.webAnswer(nil, &webInput{land: true, message: tc.msg})
-		if want := trimSpace(tc.msg); len([]rune(want)) > d.input.CharLimit {
-			if landed != "" || res.refused == "" {
-				t.Errorf("%s: %d characters landed %d, refused %q — want it refused", tc.name, len(want), len(landed), res.refused)
-			}
-		} else if landed != "" && landed != want {
-			t.Errorf("%s: sent %d bytes, landed %d bytes", tc.name, len(want), len(landed))
-		}
-	}
-}
-
 func repeatStr(s string, n int) string {
 	out := ""
 	for range n {

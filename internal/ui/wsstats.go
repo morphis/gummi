@@ -228,7 +228,7 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []featureRow
 		}
 		cards = append(cards, fleetrun.Card{
 			Feature:  r.F,
-			Landed:   r.Landed,
+			Landed:   r.F.LandedSHA != "",
 			LandedAt: doneAt(r.History),
 			Run:      cardrun.Report(cardrun.Input{Feature: r.F, Events: log, Spend: spend}),
 			Events:   log,
@@ -238,7 +238,7 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []featureRow
 	all := make([]fleetrun.AllTimeRow, 0, len(rows))
 	for i := range rows {
 		r := rows[i]
-		all = append(all, fleetrun.AllTimeRow{Feature: r.F, Landed: r.Landed, StageSpend: r.StageSpend})
+		all = append(all, fleetrun.AllTimeRow{Feature: r.F, Landed: r.F.LandedSHA != "", StageSpend: r.StageSpend})
 	}
 	rep := fleetrun.Fold(fleetrun.Input{Now: now, Window: w, Cards: cards, Rows: all, Busy: busy, Curator: curator})
 	return &rep, nil

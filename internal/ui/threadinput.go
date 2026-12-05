@@ -78,7 +78,7 @@ import (
 // while the decision is open, but off the top of it the very same key
 // escapes into the inventory — one route, reachable everywhere the
 // composer is empty — so the two placeholders collapsed back into one.
-const placeholderText = "ask about this retired card, /diff /land…, or ↑ for actions"
+const placeholderText = "ask about this retired card, or ↑ for actions"
 
 // researchPlaceholderText is the same promise for a card with no branch.
 // The verb vocabulary is shared across kinds (verbs.go), but `diff` is
@@ -285,10 +285,6 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "alt+z":
 		m.rewindFreeform(r)
-		return nil
-	case "alt+w":
-		// the run blocks take the keyboard (runkeys.go)
-		m.focusRuns(r)
 		return nil
 	case "pgup", "pgdown":
 		// scrolling the conversation is never text, so it works mid-draft
@@ -821,9 +817,6 @@ func (m *Shell) verbOnScreen(r featureRow, verb string) bool {
 	if !ok {
 		return false
 	}
-	if id == "spec" || (id == "diff" && cardHasDiff(r)) {
-		return true
-	}
 	for _, a := range stageActions(m.nextInputFor(r)) {
 		if a.id == id {
 			return true
@@ -877,13 +870,7 @@ func (m *Shell) routeVerb(f domain.Feature, verb, remainder string) tea.Cmd {
 // "park" below to reach exactly that action and nothing else (parkVerb,
 // shell.go), rather than routing through the ambiguous key.
 var verbKeys = map[string]string{
-	"diff":   "d",
-	"spec":   "s",
-	"land":   "m",
-	"close":  "h",
-	"rebase": "r",
-	"clean":  "c",
-	"squash": "z",
+	"close": "h",
 }
 
 // fireVerb performs a parsed verb's action: routes to the same key
@@ -1035,9 +1022,9 @@ func (m *Shell) isProjectCommand(r featureRow, text string) bool {
 	if m.engine == nil || parseInput(text).Kind != verbMenu {
 		return false
 	}
-	// a session not open yet still answers its own commands (/workflow
-	// from a spec's "Propose a run", say): sending opens it
-	cmds := m.engine.SessionCommandsFor(context.Background(), r.F.ID)
+	// a session not open yet still answers its own commands: sending
+	// opens it
+	cmds := engine.SessionCommands()
 	if ff := m.engine.Freeform(r.F.ID); ff != nil {
 		cmds = ff.Commands()
 	}
@@ -1297,17 +1284,13 @@ func (m *Shell) threadInputBindings() []binding {
 			}
 			bs = append(bs, m.threadOutputsBinding(),
 				binding{key: "alt+j/k", label: "prev/next", help: "next / previous card without leaving the page"})
-			bs = append(bs, m.runKeyBindings(r)...)
 			// esc stays last: the status bar drops hints from the
 			// second-to-last backwards precisely so the surface's escape
 			// hatch outlives every other row (statusbar.Render).
 			return m.withCardTabs(append(bs, binding{key: "esc", label: "board", help: "back to the board (the draft is kept)", bar: true}))
 		}
 	}
-	var unqueue, runs []binding
-	if r, ok := m.selected(); ok {
-		runs = m.runKeyBindings(r)
-	}
+	var unqueue []binding
 	if r, ok := m.selected(); ok && r.F.IsFreeform() && m.engine != nil {
 		if ff := m.engine.Freeform(r.F.ID); ff != nil && len(ff.Queued()) > 0 {
 			unqueue = []binding{{key: "alt+u", label: "unqueue", help: "take the newest queued line back into the empty composer, before the agent hears it", bar: true}}
@@ -1322,7 +1305,6 @@ func (m *Shell) threadInputBindings() []binding {
 		m.threadOutputsBinding(),
 		{key: "alt+j/k", label: "prev/next", help: "next / previous card without leaving the page"},
 	}...)
-	bs = append(bs, runs...)
 	// esc last, for the reason the decision table gives above: the bar
 	// sheds the second-to-last hint first, so the way out is the last
 	// thing to go.

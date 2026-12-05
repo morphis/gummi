@@ -2,10 +2,7 @@ package web
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,11 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/config"
-	"github.com/morphis/gummi/internal/credentials"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
@@ -85,7 +78,7 @@ func newBoardHarness(t *testing.T) *boardHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	pool, err := worktree.NewPool(context.Background(), root, root, nil, store, false)
+	pool, err := worktree.NewPool(context.Background(), root, root, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,22 +98,15 @@ func newBoardHarness(t *testing.T) *boardHarness {
 			}
 		},
 	}
-	roles := config.Profile{}
-	for _, role := range []string{"architect", "implementer", "reviewer", "scribe"} {
-		roles[role] = config.RoleConfig{Backend: "fake", Model: "fake-model"}
-	}
 	eng := engine.New(engine.Config{
-		Agents: map[string]agent.Agent{"": ag, "fake": ag, "claude": ag}, Store: store, Pool: pool, Workspace: ws, Model: "fake-model",
-		Profiles: config.Profiles{Default: "balanced", Profiles: map[string]config.Profile{"balanced": roles, "thrifty": roles}},
+		Agents: map[string]agent.Agent{"": ag, "fake": ag, "claude": ag}, Store: store, Pool: pool, Workspace: ws, Backend: "fake", Model: "fake-model",
 	})
-	pool.SetBaseLookup(eng.StackBaseFor)
 	t.Cleanup(func() { eng.Close() })
 
 	shell := ui.NewShell(theme.GummiDark(), "v0-test")
 	shell.Attach(store, pool, ws)
 	shell.AttachCardLocks(state.NewCardLocks(ws))
 	shell.AttachEngine(eng)
-	shell.SetProfileNames([]string{"balanced", "thrifty"})
 	shell.SetEnvelope(500)
 	shell.SetCopilotHint(false)
 	shell.SetMotion(false)
@@ -254,77 +240,6 @@ func hasAction(acts []webapi.Action, id string) bool {
 	return false
 }
 
-func TestStacksThroughTheBoard(t *testing.T) {
-	b := newBoardHarness(t)
-	b.card(1, "Tokens", domain.StageTodo)
-	b.card(2, "Dark mode", domain.StageTodo)
-	b.card(3, "Theme picker", domain.StageTodo)
-
-	var made webapi.Outcome
-	b.must(http.StatusOK, http.MethodPost, "/api/stacks", webapi.StackRequest{Card: "FD-001", Name: "theme"}, &made)
-	if made.ID != "theme" {
-		t.Fatalf("created = %+v", made)
-	}
-	b.must(http.StatusOK, http.MethodPost, "/api/stacks/theme/cards", webapi.StackRequest{Card: "FD-002"}, nil)
-	zero := 0
-	b.must(http.StatusOK, http.MethodPost, "/api/stacks/theme/cards", webapi.StackRequest{Card: "fd-003", Pos: &zero}, nil)
-
-	order := func() []string {
-		var st webapi.Stack
-		b.must(http.StatusOK, http.MethodGet, "/api/stacks/theme", nil, &st)
-		ids := []string{}
-		for _, m := range st.Members {
-			ids = append(ids, m.ID)
-		}
-		return ids
-	}
-	if got := strings.Join(order(), ","); got != "FD-003,FD-001,FD-002" {
-		t.Fatalf("order = %s", got)
-	}
-	two := 2
-	b.must(http.StatusOK, http.MethodPost, "/api/stacks/theme/move", webapi.StackRequest{Card: "FD-003", Pos: &two}, nil)
-	var st webapi.Stack
-	b.must(http.StatusOK, http.MethodGet, "/api/stacks/theme", nil, &st)
-	if got := strings.Join(order(), ","); got != "FD-001,FD-002,FD-003" {
-		t.Fatalf("order after the move = %s", got)
-	}
-	top := st.Members[2]
-	if top.Below != "FD-002" || top.Blocker != "FD-001" || top.Title != "Theme picker" || top.Branch == "" {
-		t.Fatalf("top member = %+v", top)
-	}
-
-	b.must(http.StatusOK, http.MethodDelete, "/api/stacks/theme/cards/FD-002", nil, nil)
-	if got := strings.Join(order(), ","); got != "FD-001,FD-003" {
-		t.Fatalf("order after the removal = %s", got)
-	}
-	if got := b.call(http.MethodDelete, "/api/stacks/theme/cards/FD-002", nil, nil); got != http.StatusNotFound {
-		t.Fatalf("removing a card that left = %d, want 404", got)
-	}
-	if got := b.call(http.MethodPost, "/api/stacks", webapi.StackRequest{Card: "FD-001"}, nil); got != http.StatusConflict {
-		t.Fatalf("a second stack on a stacked card = %d, want 409", got)
-	}
-
-	var res webapi.Restack
-	b.must(http.StatusOK, http.MethodPost, "/api/stacks/theme/restack", nil, &res)
-	if len(res.Replayed) != 0 || res.Stack.ID != "theme" || len(res.Stack.Members) != 2 {
-		t.Fatalf("restack of a stack with no branches cut = %+v", res)
-	}
-
-	b.must(http.StatusOK, http.MethodPost, "/api/stacks/theme/rename", webapi.StackRequest{Name: "theming"}, nil)
-	var all webapi.Stacks
-	b.must(http.StatusOK, http.MethodGet, "/api/stacks", nil, &all)
-	if len(all.Stacks) != 1 || all.Stacks[0].Name != "theming" {
-		t.Fatalf("stacks = %+v", all)
-	}
-	if got := b.call(http.MethodDelete, "/api/stacks/theme", nil, nil); got != http.StatusConflict {
-		t.Fatalf("deleting a stack with cards = %d, want 409", got)
-	}
-	b.eventually("the rail to know the stack", func() bool {
-		f, err := b.store.GetFeature(context.Background(), "FD-003")
-		return err == nil && f.StackID == "theme" && f.StackPos == 1
-	})
-}
-
 func TestSettingsNameThroughTheBoard(t *testing.T) {
 	b := newBoardHarness(t)
 	var got webapi.Settings
@@ -339,73 +254,6 @@ func TestSettingsNameThroughTheBoard(t *testing.T) {
 	}
 	if code := b.call(http.MethodPut, "/api/settings", webapi.SettingsRequest{Name: strings.Repeat("x", 99)}, nil); code != http.StatusBadRequest {
 		t.Fatalf("a too long name = %d, want 400", code)
-	}
-}
-
-// A credential stored from the page is kept on the host and described back,
-// never returned; a field left out is left alone, an empty one forgets.
-func TestCredentialsThroughTheBoard(t *testing.T) {
-	b := newBoardHarness(t)
-	t.Cleanup(func() { credentials.Use(credentials.Store{}) })
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	block, err := ssh.MarshalPrivateKey(priv, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, token := string(pem.EncodeToMemory(block)), "ghp_abcdefghijklmnop1234"
-
-	var raw json.RawMessage
-	b.must(http.StatusOK, http.MethodPut, "/api/settings/credentials", webapi.CredentialsRequest{GitHubToken: &token, SSHKey: &key}, &raw)
-	if strings.Contains(string(raw), token) || strings.Contains(string(raw), "PRIVATE KEY") {
-		t.Fatalf("the answer carries a secret back: %s", raw)
-	}
-	var got webapi.Settings
-	b.must(http.StatusOK, http.MethodGet, "/api/settings", nil, &raw)
-	if strings.Contains(string(raw), token) || strings.Contains(string(raw), "PRIVATE KEY") {
-		t.Fatalf("the settings carry a secret back: %s", raw)
-	}
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if c := got.Credentials; !c.TokenSet || c.TokenHint != "1234" || !c.KeySet || c.KeyType != "ssh-ed25519" || c.KeyFingerprint == "" {
-		t.Fatalf("credentials = %+v", c)
-	}
-	if credentials.Current().Token() != token {
-		t.Fatal("the board's own gh calls do not read the stored token")
-	}
-
-	empty := ""
-	b.must(http.StatusOK, http.MethodPut, "/api/settings/credentials", webapi.CredentialsRequest{GitHubToken: &empty}, &got)
-	if c := got.Credentials; c.TokenSet || !c.KeySet {
-		t.Fatalf("after forgetting the token alone = %+v", c)
-	}
-	bad := "-----BEGIN OPENSSH PRIVATE KEY-----\nnope\n-----END OPENSSH PRIVATE KEY-----"
-	if code := b.call(http.MethodPut, "/api/settings/credentials", webapi.CredentialsRequest{SSHKey: &bad}, nil); code != http.StatusBadRequest {
-		t.Fatalf("a key that does not parse = %d, want 400", code)
-	}
-	b.must(http.StatusOK, http.MethodGet, "/api/settings", nil, &got)
-	if !got.Credentials.KeySet {
-		t.Fatal("a refused key replaced the stored one")
-	}
-
-	// a key made on the host replaces the one held, and only its public
-	// half is ever said
-	held := got.Credentials.KeyFingerprint
-	b.must(http.StatusOK, http.MethodPut, "/api/settings/credentials", webapi.CredentialsRequest{GenerateSSHKey: true}, &raw)
-	if strings.Contains(string(raw), "PRIVATE KEY") {
-		t.Fatalf("generating carries the private key back: %s", raw)
-	}
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if c := got.Credentials; !c.KeySet || c.KeyFingerprint == held || !strings.HasPrefix(c.KeyPublic, "ssh-ed25519 ") {
-		t.Fatalf("after generating = %+v", c)
-	}
-	if code := b.call(http.MethodPut, "/api/settings/credentials", webapi.CredentialsRequest{GenerateSSHKey: true, SSHKey: &key}, nil); code != http.StatusBadRequest {
-		t.Fatalf("generate and store together = %d, want 400", code)
 	}
 }
 
@@ -507,54 +355,4 @@ func httptestServer(t *testing.T, srv *Server) *httptest.Server {
 		s.Close()
 	})
 	return s
-}
-
-// The workflows setting and a session's own switch go through the board:
-// the workspace's lands in its config and the live engine, the session's
-// wins over it and reads back on the card.
-func TestWorkflowsSettingRoutes(t *testing.T) {
-	b := newBoardHarness(t)
-	var got webapi.Settings
-	b.must(http.StatusOK, http.MethodGet, "/api/settings", nil, &got)
-	if got.Workflows {
-		t.Fatal("workflows are on in a fresh workspace")
-	}
-	b.must(http.StatusOK, http.MethodPut, "/api/settings/workflows", webapi.WorkflowsRequest{On: true}, &got)
-	if !got.Workflows || !b.eng.WorkflowsDefault() {
-		t.Fatalf("settings after on = %+v, engine %v", got, b.eng.WorkflowsDefault())
-	}
-	raw, err := os.ReadFile(filepath.Join(b.root, ".gummi", "config.yaml"))
-	if err != nil || !strings.Contains(string(raw), "workflows: on") {
-		t.Fatalf("config = %q, %v", raw, err)
-	}
-
-	f := domain.Feature{
-		ID: "FF-001", Num: 1, Title: "Dark mode", Slug: "dark-mode", Kind: domain.KindFreeform,
-		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind, CreatedAt: time.Now(), UpdatedAt: time.Now(),
-	}
-	if err := b.store.CreateFeature(context.Background(), &f); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.eng.OpenFreeform(context.Background(), f); err != nil {
-		t.Fatal(err)
-	}
-	b.eventually("the board to load the session", func() bool {
-		return b.call(http.MethodGet, "/api/cards/FF-001", nil, nil) == http.StatusOK
-	})
-	off := false
-	var res webapi.SessionWorkflowsResult
-	b.must(http.StatusOK, http.MethodPut, "/api/cards/FF-001/workflows", webapi.SessionWorkflowsRequest{On: &off}, &res)
-	if res.Error != "" || res.On || res.Override != "off" {
-		t.Fatalf("result = %+v", res)
-	}
-	var card webapi.Card
-	b.must(http.StatusOK, http.MethodGet, "/api/cards/FF-001", nil, &card)
-	if card.Workflows == nil || card.Workflows.On || card.Workflows.Override != "off" {
-		t.Fatalf("card workflows = %+v", card.Workflows)
-	}
-	res = webapi.SessionWorkflowsResult{}
-	b.must(http.StatusOK, http.MethodPut, "/api/cards/FF-001/workflows", webapi.SessionWorkflowsRequest{}, &res)
-	if res.Error != "" || !res.On || res.Override != "" {
-		t.Fatalf("cleared result = %+v", res)
-	}
 }

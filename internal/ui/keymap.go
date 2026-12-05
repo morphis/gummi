@@ -5,7 +5,6 @@ import (
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/ui/statusbar"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // binding is one key → action pair. Each surface declares its keys as a
@@ -63,26 +62,12 @@ func (m *Shell) activeSurface() (string, []binding) {
 	switch {
 	case live && m.draft != nil:
 		return "new session", m.draftBindings()
-	case live && m.cardOpen && m.stepv != nil:
-		return "step", m.stepBindings()
-	case live && m.spec != nil:
-		// with a card page underneath, the artifact is one of that page's
-		// tabs (cardtabs.go) and its table has to name the way to the
-		// other two. Opened from the backlog list there is no page and no
-		// bar, so the table stays the surface's own.
-		return "spec", m.withCardTabsIf(m.cardOpen, m.spec.bindings())
-	case live && m.diff != nil:
-		return "diff", m.withCardTabsIf(m.cardOpen, m.diff.bindings())
-	case live && m.logv != nil:
-		return "log", m.withCardTabsIf(m.cardOpen, m.logv.bindings())
 	// the inbox owns the main pane whenever it's active. It has its own
 	// table now (inboxview.go), not a placeholder.
 	case m.tab == TabStats:
 		return "stats", m.wsStatsBindings()
 	case m.tab == TabInbox:
 		return "inbox", m.inboxBindings()
-	case m.tab == TabBoard && len(m.rows) > 0 && m.cardOpen && m.wf.focus:
-		return "runs", m.runBindings()
 	case m.tab == TabBoard && len(m.rows) > 0 && m.cardOpen:
 		return "card", m.cardPageBindings()
 	case m.tab == TabBoard && len(m.rows) > 0:
@@ -235,17 +220,7 @@ func boardHelpRows(bs []binding) [][2]string {
 // boardBindings is the board's key table. The bar subset adapts to the
 // selected card: a card another process drives reads "watch" on enter.
 func (m *Shell) boardBindings() []binding {
-	// base is the branch f actually lands on — resolved from the selected
-	// row when there is one, worktree.DefaultBaseBranchName otherwise
-	// (featureRow.baseBranch's own fallback), so the rebase/merge/advance
-	// rows below say the trunk's real name instead of asserting "main" on
-	// a repo checked out on something else (REVIEW-ux-drive-2026-09-10-
-	// round2.md §3.4).
-	base := worktree.DefaultBaseBranchName
-	if r, ok := m.selected(); ok {
-		base = r.baseBranch()
-	}
-	enter := binding{key: "enter", label: "open", help: "open the card's page — its thread, diff and decisions", bar: true}
+	enter := binding{key: "enter", label: "open", help: "open the card's page — its thread and decisions", bar: true}
 	pause := binding{key: "p", label: "stop", help: "stop the session's turn in flight"}
 	peek := binding{key: "t", label: "open", help: "open its thread without starting or attaching anything"}
 	bs := []binding{
@@ -256,33 +231,17 @@ func (m *Shell) boardBindings() []binding {
 		enter,
 		pause,
 		peek,
-		// s and d are off the bar: the action list reaches both without a
-		// key, so the bar can spend its width on the two ways in instead.
-		{key: "s", label: "spec", help: "its spec — comment and resolve in place"},
-		{key: "d", label: "diff", help: "its diff — comment on lines and send them to the session"},
-		// the second ending, beside the landing — it reads next to the
-		// diff it ends on rather than down among the git plumbing.
-		{key: "h", label: "hand off", help: handOffHelp},
+		{key: "h", label: "close", help: closeHelp},
 		{key: "u", label: "budget", help: "set its budget (dollars; 0 = uncapped)"},
-		{key: "o", label: "repo", help: "change its repository, before it has a worktree"},
 		{key: "a", label: "attach", help: "open a terminal agent in its worktree"},
 		{key: "tab", label: "next tab", help: "cycle the tabs (board, stats, inbox, agent)"},
 		{key: tabChords, label: "tab", help: "jump straight to board / stats / inbox / agent"},
 		{key: "i", label: "inbox", help: "open the needs-you inbox"},
-		{key: "r", label: "rebase", help: "rebase the branch onto " + base + " (conflicts go to an agent)"},
-		{key: "m", label: "merge", help: "land the branch on " + base + " as one commit — you read the message"},
-		{key: "z", label: "squash", help: "collapse the branch to one commit — you read the message"},
-		{key: "c", label: "clean up", help: "clean up a landed branch"},
-		// C beside c on purpose: c tidies THIS card, C closes out the
-		// session — land what is ready, then sweep what landing left.
-		{key: "C", label: "close out", help: "land what is ready, then sweep the worktrees landing left behind"},
 		{key: "W", label: "this week", help: "what the last seven days produced: endings, cost, rework"},
 		{key: "L", label: "schedules", help: "schedules and heartbeats — what comes back on a clock without a person typing"},
 		{key: "E", label: "skills", help: "the skill pack and its curator — pin, revert, run now"},
-		{key: "P", label: "profiles", help: "profiles — the agent and model each role runs on; add, edit, delete, make default"},
 		{key: "n", label: "new", help: "new session — say what you want done, or paste an issue link to import one", bar: true},
 		{key: "f", label: "fold archive", help: "fold or unfold the archive of cards that settled a while ago"},
-		{key: "T", label: "stack on top", help: "new session whose branch forks from this one's — gummi replays it whenever this one changes"},
 		{key: "D", label: "delete", help: "delete it (uppercase: it destroys work)"},
 		{key: "?", label: "help", bar: true},
 		{key: "q", label: "quit"},
@@ -305,18 +264,6 @@ func (m *Shell) boardBindings() []binding {
 			filtered = append(filtered, b)
 		}
 		return filtered
-	}
-	if r, ok := m.selected(); ok && r.F.IsFreeform() {
-		// A session has no artifact to open (DESIGN §19): s refuses on
-		// one, so the bar and the ? help overlay must not offer it.
-		filtered := bs[:0:0]
-		for _, b := range bs {
-			if b.key == "s" {
-				continue
-			}
-			filtered = append(filtered, b)
-		}
-		bs = filtered
 	}
 	if r, ok := m.selected(); ok && r.F.Kind == domain.KindResearch {
 		// research cards carry no branch and never get a worktree: every

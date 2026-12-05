@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
-	"github.com/morphis/gummi/internal/spec"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/threadfold"
 	"github.com/morphis/gummi/internal/webapi"
@@ -59,12 +56,7 @@ func (m *Shell) webOpenDecision(r featureRow) *webOpenDecision {
 		return nil
 	}
 	if d.ask != nil {
-		od := m.worded(m.webAskDecision(r, d))
-		if d.run != nil {
-			od.api.Word, od.api.Tone = workflowDecisionWord(d.run.Pending), "info"
-			od.api.RunKind = string(d.run.Pending.Kind)
-		}
-		return od
+		return m.worded(m.webAskDecision(r, d))
 	}
 	return m.worded(m.webWorkflowDecision(r, d))
 }
@@ -86,10 +78,7 @@ func (m *Shell) webAskDecision(r featureRow, d *threadDecision) *webOpenDecision
 		id = ask.CallID
 	}
 	ref := "ask:" + id
-	anchor := webapi.AnchorSpec
-	if !cardHasArtifact(r) {
-		anchor = webapi.AnchorThread
-	}
+	anchor := webapi.AnchorThread
 	od := &webOpenDecision{
 		d:     d,
 		index: map[string]int{},
@@ -101,12 +90,6 @@ func (m *Shell) webAskDecision(r featureRow, d *threadDecision) *webOpenDecision
 			Options: []webapi.Option{},
 			Multi:   ask.MultiPick,
 		},
-	}
-	if d.run != nil {
-		// a run's decision is the run's: the thread is where it stands
-		// (§25.5)
-		od.api.Anchor = webapi.AnchorThread
-		od.api.Against.Label = "workflow run " + strconv.Itoa(d.run.N) + "'s " + workflowDecisionWord(d.run.Pending)
 	}
 	for i, o := range d.askOptions() {
 		oid := strconv.Itoa(i)
@@ -146,10 +129,6 @@ func (m *Shell) webWorkflowDecision(r featureRow, d *threadDecision) *webOpenDec
 		od.index[oid] = i
 		ids = append(ids, oid)
 		opt := webapi.Option{ID: oid, Label: a.label, Detail: a.webDetail(), Danger: a.danger}
-		if a.id == "merge" {
-			// a landing answer offers the method choice the menu's does
-			opt.Methods = webLandMethods(r.F)
-		}
 		if i == consumer {
 			opt.Words = true
 			opt.Relabel = a.label + " with your words"
@@ -228,7 +207,6 @@ func (m *Shell) webCard(id domain.FeatureID) (webCardState, bool) {
 	defer leave()
 	// a page has this card open: watch its branch and artifact for the
 	// writes the store never hears of (freshness.go)
-	m.watchCard(r.F)
 	st := webCardState{f: r.F, card: webapi.Card{
 		Row:      m.webRow(r),
 		Branch:   r.F.BranchName(),
@@ -252,37 +230,9 @@ func (m *Shell) webCard(id domain.FeatureID) (webCardState, bool) {
 		st.card.Decision, st.rev = &dec, od.rev
 	}
 	st.card.Actions = m.webActions(r)
-	st.card.LandHeld, st.card.LandHeldBy = m.webLandHeld(r, st.card.Actions)
 	st.card.Composer = m.webComposer(r, "")
 	st.card.Session = m.webSessionOf(r.F)
-	st.card.Workflows = m.webWorkflowsOf(r.F)
-	st.card.Repos = webRepos(r.Repos)
 	return st, true
-}
-
-// webLandHeld is why an open session that would otherwise offer a landing
-// does not right now: its open diff comments, its open workflow run, or
-// the card below it in its stack. Each is a hold a person clears, which
-// the head shows in place of the landing. A turn in flight is not one:
-// the head offers stopping it instead, and it clears by itself.
-func (m *Shell) webLandHeld(r featureRow, acts []webapi.Action) (why, by string) {
-	if !r.F.IsFreeform() || r.F.Stage != domain.StageOpen || r.F.MainCheckout || !r.HasWorktree || r.Landed || !r.F.PullRequest.Empty() || r.watchOnly() {
-		return "", ""
-	}
-	if slices.ContainsFunc(acts, func(a webapi.Action) bool { return a.ID == "merge" }) {
-		return "", ""
-	}
-	switch {
-	case r.OpenDiffComments > 0:
-		n := r.OpenDiffComments
-		return fmt.Sprintf("%d open comment%s", n, plural(n)), "comments"
-	case r.OpenRun != nil:
-		return fmt.Sprintf("run %d is %s", r.OpenRun.N, r.OpenRun.State), "run"
-	}
-	if b := m.stackLandBlocker(r.F.ID); b != "" {
-		return "lands after " + m.cardName(b), "stack"
-	}
-	return "", ""
 }
 
 // WebCard is one card's head as the loop knows it. ok is false for a
@@ -302,9 +252,6 @@ func (b *Bridge) Card(ctx context.Context, id string) (webapi.Card, error) {
 		ok bool
 		m  *Shell
 	)
-	// a card whose repository can still move is offered the clones made since
-	// launch; the set is read off the loop before the card's actions are built
-	b.refreshReposFor(ctx, webID(id))
 	if err := b.Do(ctx, func(s *Shell) tea.Cmd { st, ok = s.webCard(webID(id)); m = s; return nil }); err != nil {
 		return webapi.Card{}, err
 	}
@@ -320,12 +267,6 @@ func (b *Bridge) Card(ctx context.Context, id string) (webapi.Card, error) {
 		c.Decision.Against.Label = "the card at " + c.Stage
 	}
 	c.DecisionsMore = m.webDecisionsMore(ctx, st.f.ID, c.Decision)
-	m.webActionDefaults(ctx, st.f, c.Actions)
-	m.webClosePush(ctx, st.f, &c)
-	c.Actions = m.webDropCleanCommit(ctx, st.f, c.Actions)
-	if c.Decision != nil {
-		c.Decision.Proposal = m.webProposal(ctx, st.f)
-	}
 	if dir, ok := filesDir(ctx, m.wt, st.f); ok {
 		// the server, which holds the key, fills in the URL
 		c.Files = &webapi.Files{Dir: dir}
@@ -335,110 +276,20 @@ func (b *Bridge) Card(ctx context.Context, id string) (webapi.Card, error) {
 	return c, nil
 }
 
-// webClosePush names, on the card's landings, the remote its repository
-// closes cards on by push: the page then offers the base push as the
-// landing's second half. It reads the repository's config, so it runs off
-// the loop.
-func (m *Shell) webClosePush(ctx context.Context, f domain.Feature, c *webapi.Card) {
-	if m.wt == nil || f.Kind == domain.KindGoal {
-		return
-	}
-	mgr, err := m.wt.ManagerFor(ctx, &f)
-	if err != nil {
-		return
-	}
-	remote := mgr.ClosePushRemote(ctx)
-	if remote == "" {
-		return
-	}
-	landing := func(id string) bool {
-		return id == "merge" || (id == "advance" && f.Stage == domain.StageVerify)
-	}
-	for i := range c.Actions {
-		if landing(c.Actions[i].ID) {
-			c.Actions[i].PushTo = remote
-		}
-	}
-	if c.Decision != nil {
-		for i := range c.Decision.Options {
-			if landing(c.Decision.Options[i].ID) {
-				c.Decision.Options[i].PushTo = remote
-			}
-		}
-	}
-}
-
-// webDropCleanCommit leaves a session's "commit" out of its menu while the
-// worktree holds nothing to commit. Asking git is IO, so it is decided here,
-// off the loop, rather than when the menu is built.
-func (m *Shell) webDropCleanCommit(ctx context.Context, f domain.Feature, acts []webapi.Action) []webapi.Action {
-	i := slices.IndexFunc(acts, func(a webapi.Action) bool { return a.ID == "commit" })
-	if i < 0 {
-		return acts
-	}
-	if m.wt != nil {
-		if dirty, err := m.wt.Dirty(ctx, &f); err == nil && dirty {
-			return acts
-		}
-	}
-	return slices.Delete(acts, i, i+1)
-}
-
-// webLandingEmpty is what a landing entry says when no message has been
-// drafted for it yet: there is no drafted one to use, so an empty message
-// has gummi draft one, which the dialog then stops to have read.
-const webLandingEmpty = " — leave the message empty and gummi drafts one for you to read first"
-
-// webActionDefaults fills the inputs whose suggested value is a read of
-// the store or the repository, which the loop must not make: the landing
-// message the merge dialog would open on. Off the loop.
-func (m *Shell) webActionDefaults(ctx context.Context, f domain.Feature, acts []webapi.Action) {
-	for i := range acts {
-		a := &acts[i]
-		switch a.ID {
-		case "merge", "squash":
-			if msg := m.webLandingDraft(ctx, f); msg != "" {
-				// the draft is in the box, so there is nothing to leave empty
-				a.Default = msg
-				a.Detail = strings.TrimSuffix(a.Detail, webLandingEmpty)
-			}
-		}
-	}
-}
-
-// webLandingDraft is the message the landing dialog opens on without
-// drafting: a goal's merge message, or the landing message the verify
-// gate pre-drafted for the branch as it stands (engine.PendingCommitDraft,
-// the store half of engine.LandingMessage). "" when there is none, and
-// the dialog would draft at the keypress. Off the loop.
-func (m *Shell) webLandingDraft(ctx context.Context, f domain.Feature) string {
-	if m.engine == nil {
-		return ""
-	}
-	return m.engine.PendingCommitDraft(ctx, f)
-}
-
 // webRevision reads what a decision was raised on: the artifact's content
 // or the branch head. It does IO and runs off the loop; it touches only
 // the Shell's fixed wiring (store, pool, workspace).
 func (m *Shell) webRevision(ctx context.Context, f domain.Feature, rev string) (token, label string) {
 	switch rev {
-	case "spec":
-		path := m.artifactFile(&f)
-		if path == "" {
-			return "none", "no " + artifactNoun(f.Kind) + " yet"
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			return "unreadable", artifactNoun(f.Kind) + " unreadable"
-		}
-		rev := spec.Rev(b)
-		return rev, artifactNoun(f.Kind) + " " + rev[:7]
 	case "branch":
 		if m.wt == nil {
 			return "none", "no branch"
 		}
-		head, err := m.wt.Head(ctx, &f)
+		var head string
+		mgr, err := m.wt.ManagerFor(ctx, &f)
+		if err == nil {
+			head, err = mgr.Head(ctx, &f)
+		}
 		if err != nil || head == "" {
 			return "none", "no branch yet"
 		}
@@ -492,24 +343,6 @@ var webActionHidden = map[string]bool{
 func (m *Shell) webActions(r featureRow) []webapi.Action {
 	in := m.nextInputFor(r)
 	list := cardActionsFor(in, r)
-	if r.F.IsFreeform() {
-		// the rows are cardActionsFor's own (one inventory for both
-		// faces, the model switch included); the commit is the one
-		// web-only append here, listed only while the worktree holds
-		// something to commit, which Bridge.Card drops off the loop when
-		// it does not. A main-checkout session has no branch to commit
-		// to, and sweeping the checkout's loose work into one is not
-		// this card's to do.
-		if r.F.Stage == domain.StageOpen && !r.watchOnly() && m.engine != nil {
-			if !r.F.MainCheckout {
-				list = append(list,
-					cardAction{id: "commit", label: "commit", why: "commit everything in the worktree to " + r.F.BranchName() + " — the message starts as the session's title; until you commit, Land commits whatever is left as a final checkpoint"})
-			}
-		}
-	}
-	if m.repoPickable(r) {
-		list = append(list, cardAction{id: "repo", key: "o", label: "repository", why: "choose the repository this card works in"})
-	}
 	out := make([]webapi.Action, 0, len(list))
 	for _, a := range list {
 		if webActionHidden[a.id] {
@@ -521,80 +354,21 @@ func (m *Shell) webActions(r featureRow) []webapi.Action {
 			continue
 		}
 		act := webapi.Action{ID: a.id, Label: strings.TrimSuffix(a.label, "…"), Key: a.key, Danger: a.danger, Detail: a.why}
-		if a.id == "merge" {
-			// the page calls it what its head's button does — Land — so the
-			// menu row, the dialog and its confirm read as one act; the id
-			// and the terminal's m key stay merge
-			act.Label = "land"
-		}
 		m.webActionInput(r, &act)
 		out = append(out, act)
 	}
 	return out
 }
 
-// webLandMethods names the landing methods a card's landing offers on the
-// page: squash and merge commit for a card that may keep its commits, nil
-// otherwise (a goal's card, or one in a goal, lands as a squash only, and a
-// squash in place is not a landing). nil is what leaves the page its one
-// squash field.
-func webLandMethods(f domain.Feature) []string {
-	if !f.Offers(domain.LandMerge) {
-		return nil
-	}
-	return []string{string(domain.LandSquash), string(domain.LandMerge)}
-}
-
 // webActionInput says what an action's flow will ask for, so the page
 // collects it first: the dialog the TUI opens on the way, as a field.
 func (m *Shell) webActionInput(r featureRow, a *webapi.Action) {
-	if strings.HasPrefix(a.ID, landRepoID) {
-		a.Needs = webapi.ActionNeedsMessage
-		a.Methods = webLandMethods(r.F)
-		return
-	}
 	switch a.ID {
-	case "merge", "squash":
-		// the drafted message, when there is one, is the input's default
-		// (Bridge.Card fills it off the loop)
-		a.Needs = webapi.ActionNeedsMessage
-		a.Detail += webLandingEmpty
-		if a.ID == "merge" {
-			a.Methods = webLandMethods(r.F)
-		}
 	case "newbug":
 		a.Needs = webapi.ActionNeedsMessage
-	case "commit":
-		// a commit's message opens on the session's title, to be read and
-		// edited, rather than as an empty box the dialog then refuses
-		a.Needs = webapi.ActionNeedsMessage
-		a.Default = r.F.Title
 	case "envelope":
 		a.Needs = webapi.ActionNeedsNumber
 		a.Default = strconv.Itoa(r.F.Budget.Envelope)
-	case "prlink":
-		// the dialog's field: a URL or a number, or nothing, which finds
-		// the one open pull request for the card's branch
-		a.Needs = webapi.ActionNeedsText
-		a.Detail = "link " + r.F.Name() + " to a GitHub pull request by its URL or number — leave it empty to find the open one for " + r.F.BranchName()
-	case repoAttachID:
-		a.Needs = webapi.ActionNeedsRepo
-		for _, n := range m.repoChoices(r) {
-			a.Choices = append(a.Choices, webapi.Choice{Value: n, Label: n})
-		}
-	case repoDetachID:
-		a.Needs = webapi.ActionNeedsRepo
-		for _, v := range r.Repos {
-			if !v.Primary {
-				a.Choices = append(a.Choices, webapi.Choice{Value: v.Repo, Label: v.Repo})
-			}
-		}
-	case "repo":
-		a.Needs = webapi.ActionNeedsRepo
-		a.Default = r.F.Repo
-		for _, n := range m.repoNames {
-			a.Choices = append(a.Choices, webapi.Choice{Value: n, Label: n})
-		}
 	case "objective":
 		// the text, or one of the verbs the page's strip sends as it
 		a.Needs = webapi.ActionNeedsText
@@ -617,53 +391,9 @@ func (m *Shell) webActionInput(r featureRow, a *webapi.Action) {
 		if s := m.webSessionOf(r.F); s != nil {
 			a.Default = s.Backend + " " + s.Model
 		}
-	case "prcreate", "push", "prready", "prdraft":
-		// the page's publish dialog reads the facts itself and confirms
-		// through POST /api/cards/{id}/publish, never through this action
-		a.Needs = webapi.ActionNeedsPublish
-		a.Default = string(publishActs[a.ID])
-	case publishSpanID:
-		// the page's span dialog reads every repository's facts and
-		// confirms through POST /api/cards/{id}/publish/span
-		a.Needs = webapi.ActionNeedsPublish
-		a.Default = publishSpanAct
-	case "delete", "clean", "duplicate", "handoff", "adopt", "prunlink", "goalstop":
+	case "delete", "clean", "duplicate", "close":
 		a.Needs = webapi.ActionNeedsConfirm
-	case "prchecks":
-		// from verify the card goes back to implement: a stage move is
-		// confirmed, a message to a session is not
-		if r.F.Stage == domain.StageVerify {
-			a.Needs = webapi.ActionNeedsConfirm
-		}
 	}
-}
-
-// repoPickable mirrors boardVerb's o: a card whose repository can still
-// move, and somewhere else to move it to.
-func (m *Shell) repoPickable(r featureRow) bool {
-	return m.repoMovable(r) && len(m.repoNames) > 0
-}
-
-// repoMovable is repoPickable without the names: a card whose repository can
-// still move — no worktree yet, not watch-only.
-func (m *Shell) repoMovable(r featureRow) bool {
-	return !r.F.Home && !r.HasWorktree && !r.watchOnly()
-}
-
-// refreshReposFor reads the repositories off the loop before the card id's
-// repository action is offered or run, when the set is discovered and the
-// card's repository can still move. A fixed set, a card past that point, and a
-// card not on the board pay nothing.
-func (b *Bridge) refreshReposFor(ctx context.Context, id domain.FeatureID) {
-	var refresh bool
-	if err := b.Do(ctx, func(s *Shell) tea.Cmd {
-		i := s.rowIndex(id)
-		refresh = s.wt != nil && s.wt.Discovering() && i >= 0 && s.repoMovable(s.rows[i])
-		return nil
-	}); err != nil || !refresh {
-		return
-	}
-	b.RefreshRepos(ctx)
 }
 
 // webComposer says what the composer would do with text — an empty line
@@ -901,19 +631,3 @@ func (m *Shell) answerTo(ctx context.Context, id domain.FeatureID, ref string) (
 
 // jsonInto decodes a payload, reporting whether it could.
 func jsonInto(payload string, v any) bool { return json.Unmarshal([]byte(payload), v) == nil }
-
-// webRepos is a session's repositories as the page is told them.
-func webRepos(in []engine.RepoView) []webapi.CardRepo {
-	var out []webapi.CardRepo
-	for _, v := range in {
-		label := v.Repo
-		if label == "" {
-			label = "workspace"
-		}
-		out = append(out, webapi.CardRepo{
-			Repo: v.Repo, Label: label, Primary: v.Primary, Branch: v.Branch, Base: v.Base,
-			Ahead: v.Ahead, Dirty: v.Dirty, Landed: v.Landed,
-		})
-	}
-	return out
-}

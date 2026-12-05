@@ -212,9 +212,6 @@ type foreignMsg struct {
 	// changes is the store's own-write counter at the probe (0 when it
 	// could not be read): a change means this process wrote.
 	changes int64
-	// revs is what each card a page has open stands at: its branch head
-	// and its artifact's revision (freshness.go).
-	revs map[domain.FeatureID]watchRev
 }
 
 func foreignTick() tea.Cmd {
@@ -245,7 +242,7 @@ func (m *Shell) probeForeign() tea.Cmd {
 			version, _ = m.store.DataVersion(context.Background())
 			changes, _ = m.store.Changes(context.Background())
 		}
-		return foreignMsg{drives: drives, reload: due && len(drives) > 0, storeVersion: version, changes: changes, revs: m.watchedRevs(context.Background())}
+		return foreignMsg{drives: drives, reload: due && len(drives) > 0, storeVersion: version, changes: changes}
 	}
 }
 

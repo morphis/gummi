@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/config"
-	"github.com/morphis/gummi/internal/credentials"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
@@ -62,14 +60,12 @@ func (m *Shell) webRow(r featureRow) webapi.Row {
 		Title:     f.Title,
 		Stage:     string(f.Stage),
 		Envelope:  f.Budget.Envelope,
-		Profile:   f.Profile,
 		Repo:      f.Repo,
 		Home:      webHome(m.ws, f),
 		Elsewhere: r.DrivenAbroad,
 		Severity:  string(f.Severity),
-		Landed:    r.Landed || f.LandedSHA != "",
-		PR:        f.PullRequest.Badge(),
 	}
+	row.MayStartSessions = r.MayStartSessions
 	row.Dispatched = r.Dispatched
 	if r.DispatchedBy != "" {
 		row.DispatchedBy = string(r.DispatchedBy)
@@ -83,11 +79,6 @@ func (m *Shell) webRow(r featureRow) webapi.Row {
 	if c := m.liveCardContext(f.ID); c.Tokens > 0 {
 		row.Context = &webapi.AgentContext{Tokens: c.Tokens, Limit: c.Limit}
 	}
-	if st, ok := m.stackRows[f.ID]; ok {
-		// the board counts from 1 at the bottom ("2/4"); the contract
-		// counts from 0, so the page can index with it.
-		row.Stack = &webapi.RowStack{ID: string(st.ID), Name: st.Name, Pos: st.Pos - 1, Of: st.Of, Stale: st.Stale}
-	}
 	if o := m.freeformObjective(r); o != nil {
 		row.Objective = string(o.State)
 	}
@@ -98,24 +89,11 @@ func (m *Shell) webRow(r featureRow) webapi.Row {
 		// can act on a raised gate, not on a check still running under it.
 		row.Status = webapi.StatusNeeds
 		row.Needs = webNeeds(it)
-	case r.StepAsks != "":
-		// a step of its run waits on the person: the run is not working
-		// for them, it is waiting on them
-		row.Status = webapi.StatusNeeds
-		row.Needs = &webapi.RowNeeds{Kind: webapi.NeedsQuestion, Color: "info", Question: "workflow step: " + r.StepAsks, Word: "step asks"}
 	case m.cardBusy(r):
 		row.Status = webapi.StatusRunning
 		row.Running = &webapi.RowRunning{Verb: m.cardBusyWord(r)}
-	case r.OpenRun != nil && r.OpenRun.State == domain.RunRunning && r.DecidingRun == nil:
-		// its own turn is over, but its run's steps are working in its tree
-		row.Status = webapi.StatusRunning
-		row.Running = &webapi.RowRunning{Verb: fmt.Sprintf("run %d working", r.OpenRun.N)}
 	case m.freeformWatching(r):
 		row.Status = webapi.StatusWatching
-	case r.DecidingRun != nil:
-		// a run's decision is the session's, whether or not the inbox
-		// heard of it (a restart re-reads the run, not the queue)
-		row.Status = webapi.StatusNeeds
 	default:
 		switch f.Stage.SuperState() {
 		case domain.SuperTodo:
@@ -125,14 +103,6 @@ func (m *Shell) webRow(r featureRow) webapi.Row {
 		default:
 			row.Status = webapi.StatusIdle
 		}
-	}
-	if row.Status == webapi.StatusIdle {
-		row.Word = m.webIdleWord(r)
-	}
-	if d := r.DecidingRun; d != nil && row.Status == webapi.StatusNeeds {
-		// worded as the run's: the inbox's generic "the agent has a
-		// question" is about a live ask the run does not have
-		row.Needs = &webapi.RowNeeds{Kind: webapi.NeedsQuestion, Color: "info", Question: "workflow: " + d.Pending.Question, Word: workflowDecisionWord(d.Pending)}
 	}
 	return row
 }
@@ -259,25 +229,12 @@ func (m *Shell) todaySpent(msg todaySpentMsg) {
 
 // WebSettings is GET /api/settings: what the settings dialog holds.
 func (m *Shell) WebSettings() webapi.Settings {
-	st := m.credentialStore().Status()
+	b, model := m.agentDefault()
 	return webapi.Settings{
 		Name: m.name, Repo: filepath.Base(m.ws.Root), MaxName: config.MaxNameLen,
 		CoAuthors: append([]string{}, worktree.CoAuthors()...), MaxCoAuthors: config.MaxCoAuthors,
-		Workflows: m.workflowsDefault(),
-		Credentials: webapi.Credentials{
-			TokenSet: st.TokenSet, TokenHint: st.TokenHint,
-			KeySet: st.KeySet, KeyType: st.KeyType, KeyFingerprint: st.KeyFingerprint, KeyPublic: st.KeyPublic, Signing: st.Signing,
-		},
+		Agent: webapi.SessionModel{Backend: b, Model: model},
 	}
-}
-
-// credentialStore is where this board's GitHub token and SSH key are kept
-// (DESIGN §22.2); the zero store for a board with no workspace attached.
-func (m *Shell) credentialStore() credentials.Store {
-	if m.ws.Root == "" {
-		return credentials.Store{}
-	}
-	return credentials.Store{Dir: m.ws.CredentialsDir()}
 }
 
 // identityRoots are the repositories a git identity is written to: the
@@ -351,12 +308,12 @@ func (b *Bridge) SetCoAuthors(ctx context.Context, req webapi.CoAuthorsRequest) 
 	return b.Settings(ctx)
 }
 
-// SetWorkflows is PUT /api/settings/workflows: the same write the settings
-// dialog's toggle makes.
-func (b *Bridge) SetWorkflows(ctx context.Context, req webapi.WorkflowsRequest) (webapi.Settings, error) {
+// SetAgent is PUT /api/settings/agent: the agent and model a new session
+// runs on when none is picked — the same write the settings dialog makes.
+func (b *Bridge) SetAgent(ctx context.Context, req webapi.AgentRequest) (webapi.Settings, error) {
 	var refused error
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
-		if err := m.setWorkflows(req.On); err != nil {
+		if err := m.setAgent(strings.TrimSpace(req.Backend), strings.TrimSpace(req.Model)); err != nil {
 			refused = webErr(WebBadRequest, "%s", err.Error())
 		}
 		return nil
@@ -385,78 +342,4 @@ func (b *Bridge) SetSettings(ctx context.Context, req webapi.SettingsRequest) (w
 		return webapi.Settings{}, refused
 	}
 	return b.Settings(ctx)
-}
-
-// SetCredentials is PUT /api/settings/credentials: store, replace or
-// forget the GitHub token and the SSH key, and switch signing commits with
-// that key on or off. The store is the one this process's gh and git calls
-// read from then on, and publishing is detected
-// again, since a token is what makes gh signed in.
-func (b *Bridge) SetCredentials(ctx context.Context, req webapi.CredentialsRequest) (webapi.Settings, error) {
-	var refused error
-	if req.GenerateSSHKey && req.SSHKey != nil {
-		return webapi.Settings{}, webErr(WebBadRequest, "generate a key or store one, not both")
-	}
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
-		store := m.credentialStore()
-		// a request refused part-way has still written what came before
-		// the refusal, and this process must read the store as it now is
-		defer credentials.Use(store)
-		if req.GenerateSSHKey {
-			if err := store.GenerateSSHKey(); err != nil {
-				refused = webErr(WebBadRequest, "%s", err.Error())
-				return nil
-			}
-		}
-		if req.GitHubToken != nil {
-			if err := store.SetToken(*req.GitHubToken); err != nil {
-				refused = webErr(WebBadRequest, "%s", err.Error())
-				return nil
-			}
-		}
-		if req.SSHKey != nil {
-			if err := store.SetSSHKey(*req.SSHKey); err != nil {
-				refused = webErr(WebBadRequest, "%s", err.Error())
-				return nil
-			}
-		}
-		if req.SignCommits != nil {
-			if err := store.SetSigning(*req.SignCommits); err != nil {
-				refused = webErr(WebBadRequest, "%s", err.Error())
-				return nil
-			}
-		}
-		if m.publishEnabled {
-			return m.detectPublish
-		}
-		return nil
-	}); err != nil {
-		return webapi.Settings{}, err
-	}
-	if refused != nil {
-		return webapi.Settings{}, refused
-	}
-	return b.Settings(ctx)
-}
-
-// webIdleWord is what an idle open session holds, in a few words, for the
-// rail to say in place of its type a second time: whether its work is
-// ready to land, what holds it, or that it has none yet. Read off the row
-// alone (no git on the render path): uncommitted work is not known here.
-func (m *Shell) webIdleWord(r featureRow) string {
-	f := r.F
-	if !f.IsFreeform() || f.Stage != domain.StageOpen || f.Home || f.MainCheckout || !r.HasWorktree {
-		return ""
-	}
-	switch {
-	case r.OpenDiffComments > 0:
-		return fmt.Sprintf("%d open comment%s", r.OpenDiffComments, plural(r.OpenDiffComments))
-	case !r.Ahead:
-		return "nothing committed yet"
-	case !f.PullRequest.Empty():
-		return "in a pull request"
-	case m.stackLandBlocker(f.ID) != "":
-		return "lands after " + m.cardName(m.stackLandBlocker(f.ID))
-	}
-	return "ready to land"
 }

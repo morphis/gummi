@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -17,8 +16,6 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
-	"github.com/morphis/gummi/internal/pr"
-	"github.com/morphis/gummi/internal/spec"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/threadfold"
 	"github.com/morphis/gummi/internal/ui"
@@ -40,31 +37,6 @@ type docsBoard struct {
 	store *state.Store
 	eng   *engine.Engine
 	rev1  string // the worktree's first commit
-}
-
-const docsSpec = `# Dark mode
-
-## Problem
-
-The board is too bright at night.
-
-## Verification
-
-` + "```gummi-checks" + `
-- name: build
-  cmd: go build ./...
-- name: test
-  cmd: go test ./...
-` + "```" + `
-`
-
-func gitIn(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -111,7 +83,7 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	mgr, err := worktree.NewManager(ctx, root, root, store)
+	mgr, err := worktree.NewManager(ctx, root, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,18 +120,11 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 	gitIn(t, wt, "commit", "-q", "-m", "work")
 	rev1 := gitIn(t, wt, "rev-parse", "HEAD")
 
-	if home, ok := f.ArtifactFile(root); ok {
-		writeFile(t, home, docsSpec)
-	}
-
 	shell := ui.NewShell(theme.GummiDark(), "v0-test")
 	shell.SetCopilotHint(false)
 	shell.SetMotion(false)
 	shell.Attach(store, pool, ws)
 	shell.AttachEngine(eng)
-	shell.SetPRThreadFetcher(func(ctx context.Context, ref domain.PullRequestRef) ([]pr.ReviewThread, []pr.TopLevelComment, string, error) {
-		return pr.FetchReviewThreads(ctx, pr.GHBinary(), ref)
-	})
 	// the server does not exist yet when the hook must be set; it is
 	// reached through this once it does
 	var publish atomic.Pointer[func(webapi.Change)]
@@ -301,9 +266,9 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 			checks = it.Checks
 		}
 	}
-	if len(checks) != 2 || checks[0].Cmd != "go build ./..." || !checks[0].OK || checks[0].Ms != 900 ||
-		checks[1].Cmd != "go test ./..." || checks[1].OK || checks[1].Status != "FAIL (exit 1)" || checks[1].Output != "FAIL x" {
-		t.Errorf("checks = %+v, want build and test with the spec's commands joined", checks)
+	if len(checks) != 2 || !checks[0].OK || checks[0].Ms != 900 ||
+		checks[1].OK || checks[1].Status != "FAIL (exit 1)" || checks[1].Output != "FAIL x" {
+		t.Errorf("checks = %+v, want build and test", checks)
 	}
 	if next.LastSeq <= first.LastSeq {
 		t.Errorf("lastSeq did not move: %d → %d", first.LastSeq, next.LastSeq)
@@ -317,12 +282,6 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 		t.Errorf("a bad after = %d", st)
 	}
 
-	// the spec's checks carry their last result from the same log
-	var sp webapi.Spec
-	b.get("/api/cards/FD-001/spec", &sp)
-	if len(sp.Checks) != 2 || sp.Checks[0].Last == nil || !sp.Checks[0].Last.OK || sp.Checks[1].Last == nil || sp.Checks[1].Last.OK {
-		t.Errorf("spec checks = %+v", sp.Checks)
-	}
 }
 
 // A running session's turn is the live conversation: what it streams, the
@@ -419,310 +378,6 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// A note written from the page is a person's note to every rule that
-// reads markers, it names who wrote it, and resolving it closes it —
-// while resolving one that moved is refused.
-func TestDocsSpecNotesRoundTrip(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
-	stream := b.events(b.c, "")
-	var sp webapi.Spec
-	if st := b.get("/api/cards/FD-001/spec", &sp); st != http.StatusOK {
-		t.Fatalf("spec = %d", st)
-	}
-	if sp.None || sp.Draft || sp.Path != ".gummi/specs/FD-001-dark-mode.md" || sp.Title != "Dark mode" || sp.Rev != spec.Rev([]byte(docsSpec)) {
-		t.Errorf("spec head = %+v", sp)
-	}
-	if len(sp.Sections) != 2 || sp.Sections[0] != (webapi.SpecSection{Name: "Problem", Line: 3}) || sp.Sections[1].Name != "Verification" {
-		t.Errorf("sections = %+v", sp.Sections)
-	}
-	if len(sp.Checks) != 2 || sp.Checks[0] != (webapi.SpecCheck{Name: "build", Cmd: "go build ./..."}) {
-		t.Errorf("checks = %+v", sp.Checks)
-	}
-
-	var after webapi.Spec
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/spec/notes", `{"line":5,"text":"only after dark?"}`, &after); st != http.StatusOK {
-		t.Fatalf("add note = %d", st)
-	}
-	if len(after.Notes) != 1 {
-		t.Fatalf("notes = %+v", after.Notes)
-	}
-	n := after.Notes[0]
-	if n.Line != 6 || n.Anchor != 5 || n.Author != "user" || n.By != "Simon" || n.Text != "only after dark?" || n.Resolved || n.Date == "" {
-		t.Errorf("note = %+v", n)
-	}
-	if after.Rev == sp.Rev {
-		t.Error("the revision did not move with the document")
-	}
-	raw, _ := os.ReadFile(filepath.Join(b.root, sp.Path))
-	if d := spec.Parse(string(raw)); len(d.UserOpenThreads()) != 1 {
-		t.Errorf("the note does not hold the gate as a person's comment:\n%s", raw)
-	}
-	if ev := stream.until("card"); !strings.Contains(ev.data, "FD-001") {
-		t.Errorf("card change = %q", ev.data)
-	}
-
-	moved := fmt.Sprintf(`{"line":%d,"author":"user","date":"1999-01-01"}`, n.Line)
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/spec/notes/resolve", moved, nil); st != http.StatusConflict {
-		t.Errorf("resolving a note that is not there = %d, want 409", st)
-	}
-	var resolved webapi.Spec
-	body := fmt.Sprintf(`{"line":%d,"author":%q,"date":%q,"reason":"yes, only then"}`, n.Line, n.Author, n.Date)
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/spec/notes/resolve", body, &resolved); st != http.StatusOK {
-		t.Fatalf("resolve = %d", st)
-	}
-	if len(resolved.Notes) != 2 || !resolved.Notes[0].Resolved || !strings.HasPrefix(resolved.Notes[1].Text, "resolved — yes, only then") || resolved.Notes[1].By != "Simon" {
-		t.Errorf("notes after resolve = %+v", resolved.Notes)
-	}
-	raw, _ = os.ReadFile(filepath.Join(b.root, sp.Path))
-	if d := spec.Parse(string(raw)); len(d.UserOpenThreads()) != 0 {
-		t.Errorf("the resolution did not close the thread:\n%s", raw)
-	}
-
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/spec/notes", `{"line":999,"text":"x"}`, nil); st != http.StatusBadRequest {
-		t.Errorf("a note past the end = %d, want 400", st)
-	}
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/spec/notes", `{"line":5,"text":"  "}`, nil); st != http.StatusBadRequest {
-		t.Errorf("an empty note = %d, want 400", st)
-	}
-}
-
-// Reading a card with no document creates nothing, unlike the TUI's
-// spec surface, which writes the draft on first open.
-func TestDocsSpecWithoutADocumentHasNoSideEffect(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
-	var sp webapi.Spec
-	if st := b.get("/api/cards/FD-002/spec", &sp); st != http.StatusOK || !sp.None || sp.Why == "" {
-		t.Fatalf("spec = %d %+v, want none with a reason", st, sp)
-	}
-	drafts, _ := os.ReadDir(filepath.Join(b.root, ".gummi", "state", "drafts"))
-	for _, d := range drafts {
-		if strings.HasPrefix(d.Name(), "FD-002") {
-			t.Errorf("reading the spec created %s", d.Name())
-		}
-	}
-	if st := b.send(http.MethodPost, "/api/cards/FD-002/spec/notes", `{"line":1,"text":"x"}`, nil); st != http.StatusNotFound {
-		t.Errorf("a note on no document = %d, want 404", st)
-	}
-	var diff webapi.Diff
-	if st := b.get("/api/cards/FD-002/diff", &diff); st != http.StatusOK || diff.Why == "" || len(diff.Files) != 0 {
-		t.Errorf("diff of a card with no worktree = %d %+v", st, diff)
-	}
-}
-
-func TestDocsDiffParsesAndAnnotates(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
-	var d webapi.Diff
-	if st := b.get("/api/cards/FD-001/diff", &d); st != http.StatusOK {
-		t.Fatalf("diff = %d", st)
-	}
-	if d.Base != "main" || d.Rev != b.rev1 || d.BaseRev == "" || d.Why != "" {
-		t.Errorf("diff head = base %q rev %q baseRev %q why %q", d.Base, d.Rev, d.BaseRev, d.Why)
-	}
-	files := map[string]webapi.DiffFile{}
-	for _, f := range d.Files {
-		files[f.Path] = f
-	}
-	if f := files["main.go"]; f.Status != "modified" || f.Add != 2 || f.Del != 1 || len(f.Hunks) != 1 {
-		t.Errorf("main.go = %+v", f)
-	}
-	if f := files["new.txt"]; f.Status != "added" || f.Add != 1 || f.Hunks[0].Lines[0] != (webapi.DiffLine{T: "+", New: 1, Text: "hello", Idx: f.Hunks[0].Lines[0].Idx}) {
-		t.Errorf("new.txt = %+v", f)
-	}
-	if f := files["gone.txt"]; f.Status != "deleted" || f.Del != 1 || f.Hunks[0].Lines[0].Old != 1 {
-		t.Errorf("gone.txt = %+v", f)
-	}
-	if f := files["renamed.md"]; f.Status != "renamed" || f.OldPath != "old.md" || f.Add != 1 || f.Del != 1 {
-		t.Errorf("renamed.md = %+v", f)
-	}
-	if f := files["logo.png"]; !f.Binary || len(f.Hunks) != 0 {
-		t.Errorf("logo.png = %+v", f)
-	}
-	var target webapi.DiffLine
-	for _, l := range files["main.go"].Hunks[0].Lines {
-		switch l.Text {
-		case "func b() {}":
-			target = l
-		case "// end":
-			if l.T != " " || l.Old != 5 || l.New != 6 {
-				t.Errorf("context line = %+v", l)
-			}
-		case "func a() {}":
-			if l.T != "-" || l.Old != 3 || l.New != 0 {
-				t.Errorf("deleted line = %+v", l)
-			}
-		}
-	}
-	if target.T != "+" || target.New != 4 {
-		t.Fatalf("added line = %+v", target)
-	}
-
-	// a comment lands on the line it was made on, under the name of who
-	// made it
-	var after webapi.Diff
-	body := fmt.Sprintf(`{"idx":%d,"comment":"why a second func?","text":"func b() {}"}`, target.Idx)
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/diff/annotations", body, &after); st != http.StatusOK {
-		t.Fatalf("annotate = %d", st)
-	}
-	if len(after.Annotations) != 1 || after.PendingComments != 1 {
-		t.Fatalf("annotations = %+v", after.Annotations)
-	}
-	a := after.Annotations[0]
-	if a.Idx != target.Idx || a.File != "main.go" || a.Excerpt != "+func b() {}" || a.Comment != "why a second func?" || a.Source != "gummi" || a.Resolved || a.By != "Simon" {
-		t.Errorf("annotation = %+v", a)
-	}
-	stale := fmt.Sprintf(`{"idx":%d,"comment":"x","text":"not this line"}`, target.Idx)
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/diff/annotations", stale, nil); st != http.StatusConflict {
-		t.Errorf("a comment on a moved line = %d, want 409", st)
-	}
-
-	var res webapi.Diff
-	b.send(http.MethodPost, fmt.Sprintf("/api/cards/FD-001/diff/annotations/%d/resolve", a.ID), "", &res)
-	if !res.Annotations[0].Resolved || res.PendingComments != 0 {
-		t.Errorf("after resolve = %+v", res.Annotations)
-	}
-	b.send(http.MethodPost, fmt.Sprintf("/api/cards/FD-001/diff/annotations/%d/resolve", a.ID), `{"resolved":false}`, &res)
-	if res.Annotations[0].Resolved || res.PendingComments != 1 {
-		t.Errorf("after reopen = %+v", res.Annotations)
-	}
-
-	// an edit changes the words and nothing else; it needs some, and a
-	// thread pulled from the pull request is the reviewer's to keep
-	var edited webapi.Diff
-	if st := b.send(http.MethodPatch, fmt.Sprintf("/api/cards/FD-001/diff/annotations/%d", a.ID), `{"comment":" why two funcs? "}`, &edited); st != http.StatusOK {
-		t.Fatalf("edit = %d", st)
-	}
-	if e := edited.Annotations[0]; e.Comment != "why two funcs?" || e.Idx != a.Idx || e.Excerpt != a.Excerpt || e.By != a.By || e.Resolved {
-		t.Errorf("after edit = %+v", e)
-	}
-	if st := b.send(http.MethodPatch, fmt.Sprintf("/api/cards/FD-001/diff/annotations/%d", a.ID), `{"comment":"  "}`, nil); st != http.StatusBadRequest {
-		t.Errorf("an empty edit = %d, want 400", st)
-	}
-	pulled, err := b.store.AddDiffAnnotation(context.Background(), domain.DiffAnnotation{Feature: b.f.ID, File: "main.go", Anchor: "x", Comment: "@octo: nit", SourceRef: "thread-1"}, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st := b.send(http.MethodPatch, fmt.Sprintf("/api/cards/FD-001/diff/annotations/%d", pulled), `{"comment":"mine now"}`, nil); st != http.StatusBadRequest {
-		t.Errorf("editing a pulled thread = %d, want 400", st)
-	}
-	if err := b.store.DeleteDiffAnnotation(context.Background(), pulled); err != nil {
-		t.Fatal(err)
-	}
-
-	// a new commit: only what it changed is marked since the first
-	writeFile(t, filepath.Join(b.wt, "main.go"), "package main\n\nfunc a() { b() }\nfunc b() {}\n\n// end\nfunc c() {}\n")
-	gitIn(t, b.wt, "commit", "-qam", "more")
-	var since webapi.Diff
-	if st := b.get("/api/cards/FD-001/diff?since="+b.rev1, &since); st != http.StatusOK {
-		t.Fatalf("diff since = %d", st)
-	}
-	if since.Since != b.rev1 || since.Rev == b.rev1 {
-		t.Errorf("since = %q rev %q", since.Since, since.Rev)
-	}
-	var marked []string
-	for _, f := range since.Files {
-		if f.Since {
-			marked = append(marked, f.Path)
-		}
-		for _, h := range f.Hunks {
-			for _, l := range h.Lines {
-				if l.Since {
-					marked = append(marked, f.Path+":"+l.Text)
-				}
-			}
-		}
-	}
-	if got := strings.Join(marked, "|"); got != "main.go|main.go:func c() {}" {
-		t.Errorf("marked since %s = %q", b.rev1[:7], got)
-	}
-	// the comment survived the commit on its content anchor
-	if len(since.Annotations) != 1 || since.Annotations[0].Idx < 0 {
-		t.Errorf("annotation after a commit = %+v", since.Annotations)
-	}
-	if st := b.get("/api/cards/FD-001/diff?since=--output=x", nil); st != http.StatusBadRequest {
-		t.Errorf("a since that is not a commit = %d", st)
-	}
-
-	var gone webapi.Diff
-	if st := b.send(http.MethodDelete, fmt.Sprintf("/api/cards/FD-001/diff/annotations/%d", a.ID), "", &gone); st != http.StatusOK || len(gone.Annotations) != 0 {
-		t.Errorf("delete = %d %+v", st, gone.Annotations)
-	}
-	if st := b.send(http.MethodDelete, fmt.Sprintf("/api/cards/FD-001/diff/annotations/%d", a.ID), "", nil); st != http.StatusNotFound {
-		t.Errorf("deleting it twice = %d, want 404", st)
-	}
-}
-
-func TestDocsPullRequestReadsThroughGH(t *testing.T) {
-	gh, err := filepath.Abs("testdata/fake-gh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GUMMI_GH_CMD", gh)
-	logf := filepath.Join(t.TempDir(), "gh.log")
-	t.Setenv("FAKE_GH_LOG", logf)
-	b := newDocsBoard(t, agent.NewFake("ok"))
-	ctx := context.Background()
-	branch := b.f.BranchName()
-
-	var p webapi.PR
-	if st := b.get("/api/cards/FD-001/pr", &p); st != http.StatusOK {
-		t.Fatalf("pr = %d", st)
-	}
-	if p.Linked || p.PushCommand != "git push -u origin "+branch || p.Error != "" {
-		t.Errorf("unlinked pr = %+v", p)
-	}
-
-	ref := domain.PullRequestRef{Repo: "octo/demo", Number: 12, URL: "https://github.com/octo/demo/pull/12"}
-	if err := b.store.SetPullRequest(ctx, b.f.ID, ref); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, b.root, "config", "branch."+branch+".remote", "origin")
-	gitIn(t, b.root, "config", "branch."+branch+".merge", "refs/heads/their-name")
-	// the unlinked answer is cached; refresh asks again
-	p = webapi.PR{}
-	if st := b.get("/api/cards/FD-001/pr?refresh=1", &p); st != http.StatusOK {
-		t.Fatalf("pr = %d", st)
-	}
-	if !p.Linked || p.Ref != "octo/demo#12" || p.State != "OPEN" || p.CommentCount != 2 || p.Error != "" {
-		t.Errorf("pr = %+v", p)
-	}
-	if p.PushCommand != "git push origin "+branch+":their-name" {
-		t.Errorf("push = %q, want the tracked upstream", p.PushCommand)
-	}
-	if len(p.Threads) != 1 || p.Threads[0].Path != "main.go" || p.Threads[0].Line != 3 || len(p.Threads[0].Notes) != 2 || p.Threads[0].Notes[0].Author != "octo" {
-		t.Errorf("threads = %+v", p.Threads)
-	}
-	if len(p.Comments) != 1 || p.Comments[0].Body != "thanks for this" {
-		t.Errorf("comments = %+v", p.Comments)
-	}
-	calls := func() int { raw, _ := os.ReadFile(logf); return strings.Count(string(raw), "\n") }
-	n := calls()
-	b.get("/api/cards/FD-001/pr", &p)
-	if calls() != n {
-		t.Errorf("a second read inside the cache window ran gh again (%d → %d calls)", n, calls())
-	}
-
-	// pulling the review writes the thread onto the diff as a comment
-	if st := b.send(http.MethodPost, "/api/cards/FD-001/pr/pull", "", nil); st != http.StatusAccepted {
-		t.Fatalf("pull = %d", st)
-	}
-	var d webapi.Diff
-	waitFor(t, "the pulled thread on the diff", func() bool {
-		d = webapi.Diff{}
-		b.get("/api/cards/FD-001/diff", &d)
-		return len(d.Annotations) == 1
-	})
-	if a := d.Annotations[0]; a.Source != "pr" || a.By != "octo" || a.Idx < 0 {
-		t.Errorf("pulled annotation = %+v", a)
-	}
-
-	// gh failing is a field, never a failed read
-	t.Setenv("FAKE_GH_FAIL", "1")
-	p = webapi.PR{}
-	if st := b.get("/api/cards/FD-001/pr?refresh=1", &p); st != http.StatusOK || !strings.Contains(p.Error, "authentication required") || !p.Linked || p.PushCommand == "" {
-		t.Errorf("pr with gh failing = %d %+v", st, p)
-	}
-}
-
 func TestDocsStatsAndFleet(t *testing.T) {
 	b := newDocsBoard(t, agent.NewFake("ok"))
 	ctx := context.Background()
@@ -763,48 +418,4 @@ func TestDocsStatsAndFleet(t *testing.T) {
 	if code := b.get("/api/fleet?from=yesterday", nil); code != http.StatusBadRequest {
 		t.Errorf("a bad from = %d", code)
 	}
-}
-
-// "Request changes" is the terminal's R on the diff surface: with nothing
-// open it refuses in the board's words, and with comments open it sends
-// them on and answers with what the board said.
-func TestDocsRequestChanges(t *testing.T) {
-	t.Run("nothing open", func(t *testing.T) {
-		b := newDocsBoard(t, agent.NewFake("ok"))
-		if st := b.send(http.MethodPost, "/api/cards/FD-001/diff/changes", "", nil); st != http.StatusConflict {
-			t.Errorf("diff changes with nothing open = %d, want 409", st)
-		}
-		if st := b.send(http.MethodPost, "/api/cards/FD-404/diff/changes", "", nil); st != http.StatusNotFound {
-			t.Errorf("diff changes on no card = %d, want 404", st)
-		}
-	})
-
-	t.Run("diff", func(t *testing.T) {
-		docsSeedSession = true
-		t.Cleanup(func() { docsSeedSession = false })
-		b := newDocsBoard(t, agent.NewFake("ok"))
-		var d webapi.Diff
-		b.get("/api/cards/FF-001/diff", &d)
-		var target webapi.DiffLine
-		for _, f := range d.Files {
-			for _, h := range f.Hunks {
-				for _, l := range h.Lines {
-					if l.Text == "func b() {}" {
-						target = l
-					}
-				}
-			}
-		}
-		body := fmt.Sprintf(`{"idx":%d,"comment":"why a second func?","text":"func b() {}"}`, target.Idx)
-		if st := b.send(http.MethodPost, "/api/cards/FF-001/diff/annotations", body, nil); st != http.StatusOK {
-			t.Fatalf("annotate = %d", st)
-		}
-		var out webapi.Outcome
-		if st := b.send(http.MethodPost, "/api/cards/FF-001/diff/changes", "", &out); st != http.StatusOK {
-			t.Fatalf("diff changes = %d", st)
-		}
-		if !out.OK || !strings.Contains(out.Text, "1 diff comment") {
-			t.Errorf("outcome = %+v", out)
-		}
-	})
 }

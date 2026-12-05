@@ -42,8 +42,7 @@ func (m *Shell) openCard() tea.Cmd {
 	m.threadScroll = 0
 	m.loadThreadDraft(r.F.ID)
 	m.focusThreadInput()
-	m.leaveRuns()
-	return tea.Batch(m.loadCardEvents(r.F.ID), m.loadRuns(r.F.ID), m.loadDispatches(r.F.ID))
+	return m.loadCardEvents(r.F.ID)
 }
 
 // closeCard returns to the backlog list, stopping a live watch tail —
@@ -57,7 +56,6 @@ func (m *Shell) closeCard() {
 		m.saveThreadDraft(r.F.ID)
 	}
 	m.cardOpen = false
-	m.leaveRuns()
 	m.blurActions()
 	m.stopFollow()
 }
@@ -161,11 +159,10 @@ func (m *Shell) arriveOnCard() tea.Cmd {
 	if ok && m.follow != nil && m.follow.feature != r.F.ID {
 		m.stopFollow()
 	}
-	m.leaveRuns()
 	if !ok {
 		return nil
 	}
-	return tea.Batch(m.loadCardEvents(r.F.ID), m.loadRuns(r.F.ID), m.loadDispatches(r.F.ID))
+	return m.loadCardEvents(r.F.ID)
 }
 
 // actionsOwnArrows reports whether the card's action list owns ↑↓ and

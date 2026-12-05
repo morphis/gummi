@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/morphis/gummi/internal/domain"
 )
@@ -27,16 +26,12 @@ const capHeadroom = 0.90
 // Exhaustion semantics are unchanged: an envelope with nothing left
 // still returns 0 and gates.
 func (e *Engine) sessionBudget(f domain.Feature, creditRate float64) float64 {
-	if e.stepOf(context.Background(), f) != nil {
-		// a step spends from its session's pool (§25.7)
-		return e.stepBudget(context.Background(), f)
-	}
 	if f.Budget.Envelope > 0 {
 		cur := e.currentFeature(f)
 		spent := cur.Spend.CreditEquivalentAt(creditRate)
-		if cur.IsFreeform() && !cur.IsChild() {
-			// a session and its workflow runs draw from one envelope (§24.7a)
-			spent += e.legacyCrewsSpent(context.Background(), cur.ID) + e.sessionRunsSpent(context.Background(), cur.ID)
+		if cur.Home {
+			// an agent's sessions hold their envelopes out of its own
+			spent += e.childrenHeld(context.Background(), cur.ID)
 		}
 		b := cur.Budget.Remaining(spent)
 		if reserve := e.turnReserve(); b > 0 && b < reserve {
@@ -76,62 +71,6 @@ func (e *Engine) currentFeature(f domain.Feature) domain.Feature {
 // the store's running total without a read of its own (Session.cardSpent).
 func (e *Engine) seedCardSpend(s *Session) {
 	s.seedCardSpent(e.currentFeature(s.Feature).Spend.CreditEquivalentAt(s.rate()))
-}
-
-// diffReviewHints turns a feature's open diff annotations into system
-// hints for an implement run (DESIGN §6.1). Empty when the store is
-// absent or there is nothing open.
-func (e *Engine) diffReviewHints(ctx context.Context, id domain.FeatureID, resolveTool bool) []string {
-	if e.cfg.Store == nil {
-		return nil
-	}
-	anns, err := e.cfg.Store.ListDiffAnnotations(ctx, id)
-	if err != nil {
-		return nil
-	}
-	turn := CompileDiffComments(anns, resolveTool)
-	if turn == "" {
-		return nil
-	}
-	return []string{turn}
-}
-
-// CompileDiffComments builds the fix-up instruction listing a feature's
-// open diff annotations — folded into a fresh implement/fix run's hints
-// (diffReviewHints) and sent by the UI as a live turn to a running
-// session. With resolveTool, each comment carries its [id] and the agent
-// is told to mark it resolved via the resolve_annotation client tool
-// (DESIGN §6.1's resolve event for diffs); without, the ids are omitted
-// and resolution stays manual. Empty when nothing is open.
-func CompileDiffComments(anns []domain.DiffAnnotation, resolveTool bool) string {
-	var lines []string
-	for _, a := range anns {
-		if a.Resolved {
-			continue
-		}
-		loc := a.File
-		if a.Repo != "" {
-			loc = a.Repo + ":" + loc
-		}
-		if a.Excerpt != "" {
-			loc += " — " + a.Excerpt
-		}
-		if resolveTool {
-			lines = append(lines, fmt.Sprintf("- [%d] %s: %s", a.ID, loc, a.Comment))
-		} else {
-			lines = append(lines, fmt.Sprintf("- %s: %s", loc, a.Comment))
-		}
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	turn := "Address these diff review comments; make the edits and keep " +
-		"the change minimal:\n" + strings.Join(lines, "\n")
-	if resolveTool {
-		turn += "\nAfter addressing each comment, call the resolve_annotation " +
-			"tool with its [id]; unresolved comments keep the gate blocked."
-	}
-	return turn
 }
 
 // backendCap is the credit cap a freeform card's backend enforces itself:

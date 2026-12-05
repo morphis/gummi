@@ -208,17 +208,3 @@ func TestWebFleetAndCardStatsReadTheStore(t *testing.T) {
 		t.Errorf("fleet on a detached board: err = %v", err)
 	}
 }
-
-func TestWebRequestChangesRefusalsAndPullPR(t *testing.T) {
-	d, m, _ := docsWorkspace(t)
-	_, err := m.WebPullPR("FD-404")
-	if !errors.Is(err, ErrNoCard) {
-		t.Errorf("pull on an unknown card: err = %v", err)
-	}
-	_, err = m.WebRequestDiffChanges("FD-404")
-	wantWebErr(t, "diff changes, unknown card", err, WebNotFound)
-	// no comments to send: the refusal is the terminal's sentence
-	if _, err = m.WebRequestDiffChanges(string(d.f.ID)); err == nil {
-		t.Fatal("sending no comments was accepted")
-	}
-}

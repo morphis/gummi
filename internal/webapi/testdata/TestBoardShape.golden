@@ -31,14 +31,7 @@
         "question": "Approve the design?"
       },
       "spend": 12.3,
-      "envelope": 2000,
-      "profile": "balanced",
-      "stack": {
-        "id": "ST-1",
-        "name": "theme",
-        "pos": 0,
-        "of": 2
-      }
+      "envelope": 2000
     },
     {
       "id": "BG-003",
@@ -65,9 +58,7 @@
       "stage": "done",
       "status": "done",
       "spend": 0,
-      "envelope": 0,
-      "landed": true,
-      "pr": "#12 merged"
+      "envelope": 0
     },
     {
       "id": "FF-020",
@@ -78,7 +69,9 @@
       "status": "idle",
       "spend": 0,
       "envelope": 0,
-      "home": ".gummi/homes/FF-020"
+      "home": ".gummi/homes/FF-020",
+      "dispatched": 2,
+      "mayStartSessions": true
     }
   ],
   "eventId": "1760000000000042"

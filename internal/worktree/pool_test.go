@@ -32,7 +32,7 @@ func twoRepoPool(t *testing.T) (*Pool, string, string, string) {
 		mustGit(t, r, "add", ".")
 		mustGit(t, r, "commit", "-q", "-m", "initial")
 	}
-	p, err := NewPool(ctx, ws, ws, []NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, &memForkStore{}, false)
+	p, err := NewPool(ctx, ws, ws, []NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestPoolReposOnlyNoDefault(t *testing.T) {
 	}
 	mustGit(t, repoA, "init", "-q", "-b", "main")
 
-	p, err := NewPool(ctx, ws, "", []NamedRepo{{Name: "a", Root: repoA}}, &memForkStore{}, false)
+	p, err := NewPool(ctx, ws, "", []NamedRepo{{Name: "a", Root: repoA}}, false)
 	if err != nil {
 		t.Fatalf("repos:-only pool with a non-git workspace root should build: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestEmptyRepoNameWithoutDefaultUnwraps(t *testing.T) {
 	}
 	mustGit(t, repoA, "init", "-q", "-b", "main")
 
-	p, err := NewPool(ctx, ws, "", []NamedRepo{{Name: "a", Root: repoA}}, &memForkStore{}, false)
+	p, err := NewPool(ctx, ws, "", []NamedRepo{{Name: "a", Root: repoA}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,39 +211,6 @@ func TestEmptyRepoNameWithoutDefaultUnwraps(t *testing.T) {
 	const want = "no default repository configured; name one with --repo (a configured `repos:` entry) or set `repo:` in .gummi/config.yaml"
 	if err.Error() != want {
 		t.Errorf("error text changed:\n got: %s\nwant: %s", err.Error(), want)
-	}
-}
-
-// TestPoolCollapseDelegates proves Pool.Collapse is a thin delegator: it
-// resolves the same manager ManagerFor would, and its effect on the branch
-// (the returned sha, the collapsed commit count) is exactly what calling
-// Manager.Collapse on that manager directly would produce — the symmetry
-// Pool.SquashMerge already promises.
-func TestPoolCollapseDelegates(t *testing.T) {
-	root := newRepo(t)
-	m, f, _, base := checkpointedFeature(t, root)
-	pool := WrapSingle(m)
-
-	resolved, err := pool.ManagerFor(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved != m {
-		t.Fatal("Pool.ManagerFor resolved a different manager than the one wrapped")
-	}
-
-	sha, err := pool.Collapse(ctx, f, "feat(x): collapsed", base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !shaRe.MatchString(sha) {
-		t.Fatalf("sha = %q, want a 40-hex sha", sha)
-	}
-	if head, err := m.Head(ctx, f); err != nil || head != sha {
-		t.Fatalf("Pool.Collapse sha %q != manager's own branch head %q (err=%v)", sha, head, err)
-	}
-	if n := mustGit(t, root, "rev-list", "--count", base+".."+f.BranchName()); n != "1" {
-		t.Errorf("commits beyond base = %s, want 1", n)
 	}
 }
 
@@ -261,7 +228,7 @@ func TestPoolDiscoverPicksUpALateClone(t *testing.T) {
 
 	named := []NamedRepo{{Name: "a", Root: repoA}}
 	ambiguous := map[string][]string{}
-	p, err := NewPool(ctx, ws, "", nil, &memForkStore{}, false)
+	p, err := NewPool(ctx, ws, "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,6 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
-	"github.com/morphis/gummi/internal/spec"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/worktree"
@@ -65,7 +64,7 @@ func reposOnlyWorkspace(t *testing.T) *Shell {
 	}
 	t.Cleanup(func() { store.Close() })
 	pool, err := worktree.NewPool(context.Background(), root, "",
-		[]worktree.NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, store, false)
+		[]worktree.NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +83,7 @@ func reposOnlyWorkspace(t *testing.T) *Shell {
 
 	f := domain.Feature{
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
-		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind, Profile: "thrifty", Repo: "a",
+		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind, Repo: "a",
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
 	if err := store.CreateFeature(context.Background(), &f); err != nil {
@@ -92,67 +91,6 @@ func reposOnlyWorkspace(t *testing.T) *Shell {
 	}
 	m = pump(t, m, m.loadRows)
 	return m
-}
-
-// TestDeletingACardWithNoRepoInAReposOnlyWorkspace: a card whose repo is
-// empty in a workspace with no default has nothing on disk left to reach —
-// it never could have cut a worktree, branch, or scratch tree. The delete
-// degrades to record-only removal (record and workspace files gone) rather
-// than refusing forever, the same way it already handles a named repo
-// dropped from `repos:`.
-func TestDeletingACardWithNoRepoInAReposOnlyWorkspace(t *testing.T) {
-	m := reposOnlyWorkspace(t)
-	ctx := context.Background()
-
-	// a card minted before its workspace grew `repos:` entries: an empty
-	// repo and no default to resolve it to.
-	now := fixedTime
-	f := domain.Feature{
-		ID: "FD-002", Num: 2, Title: "Legacy card", Slug: "legacy-card",
-		Stage: domain.StageTodo, Profile: "thrifty",
-		CreatedAt: now, UpdatedAt: now,
-	}
-	if err := m.store.CreateFeature(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-
-	// the workspace files keyed to the record exist — the card reached
-	// design before the workspace changed under it.
-	artifact, ok := f.ArtifactFile(m.wt.Root())
-	if !ok {
-		t.Fatal("a feature card has an artifact path")
-	}
-	if err := os.WriteFile(artifact, []byte("# spec\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	draft := filepath.Join(m.ws.DraftsDir(), spec.DraftFilename(&f))
-	if err := os.WriteFile(draft, []byte("# draft\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	msg, ok := m.deleteFeature(f.ID)().(noticeMsg)
-	if !ok || msg.isErr {
-		t.Fatalf("delete refused: %#v", msg)
-	}
-	if _, err := m.store.GetFeature(ctx, f.ID); err == nil {
-		t.Errorf("%s still has a record", f.ID)
-	}
-	if _, err := os.Stat(artifact); !os.IsNotExist(err) {
-		t.Errorf("artifact survived the delete: %v", err)
-	}
-	if _, err := os.Stat(draft); !os.IsNotExist(err) {
-		t.Errorf("draft survived the delete: %v", err)
-	}
-	// and nothing was ever cut for it: no branch worktree and no scratch
-	// tree anywhere in the workspace.
-	for _, p := range []string{
-		filepath.Join(m.wt.Root(), ".gummi", "worktrees", string(f.ID)),
-		filepath.Join(m.wt.Root(), ".gummi", "scratch", string(f.ID)),
-	} {
-		if _, err := os.Stat(p); !os.IsNotExist(err) {
-			t.Errorf("%s exists for a card that never cut a tree: %v", p, err)
-		}
-	}
 }
 
 // TestDuplicateThenDeleteInAReposOnlyWorkspace: the reported flow end to
@@ -192,5 +130,59 @@ func TestDuplicateThenDeleteInAReposOnlyWorkspace(t *testing.T) {
 	}
 	if src.Repo != "a" || src.Stage != domain.StageOpen {
 		t.Errorf("source changed by duplicate+delete: repo=%q stage=%q", src.Repo, src.Stage)
+	}
+}
+
+// TestDeletingACardWithNoRepoInAReposOnlyWorkspace: a card whose repo is
+// empty in a workspace with no default has nothing on disk left to reach —
+// it never could have cut a worktree, branch, or scratch tree. The delete
+// degrades to record-only removal (record and workspace files gone) rather
+// than refusing forever, the same way it already handles a named repo
+// dropped from `repos:`.
+func TestDeletingACardWithNoRepoInAReposOnlyWorkspace(t *testing.T) {
+	m := reposOnlyWorkspace(t)
+	ctx := context.Background()
+
+	// a card minted before its workspace grew `repos:` entries: an empty
+	// repo and no default to resolve it to.
+	now := fixedTime
+	f := domain.Feature{
+		ID: "FD-002", Num: 2, Title: "Legacy card", Slug: "legacy-card",
+		Stage:     domain.StageTodo,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := m.store.CreateFeature(ctx, &f); err != nil {
+		t.Fatal(err)
+	}
+
+	// the workspace files keyed to the record exist — the card reached
+	// design before the workspace changed under it.
+	artifact, ok := f.ArtifactFile(m.wt.Root())
+	if !ok {
+		t.Fatal("a feature card has an artifact path")
+	}
+	if err := os.WriteFile(artifact, []byte("# spec\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	msg, ok := m.deleteFeature(f.ID)().(noticeMsg)
+	if !ok || msg.isErr {
+		t.Fatalf("delete refused: %#v", msg)
+	}
+	if _, err := m.store.GetFeature(ctx, f.ID); err == nil {
+		t.Errorf("%s still has a record", f.ID)
+	}
+	if _, err := os.Stat(artifact); !os.IsNotExist(err) {
+		t.Errorf("artifact survived the delete: %v", err)
+	}
+	// and nothing was ever cut for it: no branch worktree and no scratch
+	// tree anywhere in the workspace.
+	for _, p := range []string{
+		filepath.Join(m.wt.Root(), ".gummi", "worktrees", string(f.ID)),
+		filepath.Join(m.wt.Root(), ".gummi", "scratch", string(f.ID)),
+	} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s exists for a card that never cut a tree: %v", p, err)
+		}
 	}
 }

@@ -77,7 +77,7 @@ func TestSessionDraftStartsOnItsFirstMessage(t *testing.T) {
 // nothing.
 func TestSessionDraftCommandsRefuseInWords(t *testing.T) {
 	m := draftWorkspace(t)
-	for _, line := range []string{"/nope", "/profile no-such", "/budget lots"} {
+	for _, line := range []string{"/nope", "/budget lots"} {
 		m = typeString(t, m, line)
 		m = press(t, m, keyEnter)
 		if m.draft == nil || len(m.rows) != 0 {

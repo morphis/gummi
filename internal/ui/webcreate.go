@@ -33,22 +33,17 @@ func (m *Shell) WebForm(repo string) (webapi.Form, error) {
 		return webapi.Form{}, refuse(WebBadRequest, problem)
 	}
 	f := webapi.Form{
-		Kinds:     make([]webapi.Choice, 0, 1),
-		Profiles:  append([]string{}, d.profiles...),
-		Repos:     []string{},
-		Branches:  append([]string{}, d.baseCands...),
-		Stackable: []webapi.CardRef{},
-		Envelope:  m.envelopePrefill(),
-		Sessions:  m.webSessionModels(),
+		Kinds:    make([]webapi.Choice, 0, 1),
+		Repos:    []string{},
+		Branches: append([]string{}, d.baseCands...),
+		Envelope: m.envelopePrefill(),
+		Sessions: m.webSessionModels(),
 	}
 	// The form makes a session, the one kind there is to make.
 	ct := domain.CardType{Kind: domain.KindFreeform}
 	f.Kinds = append(f.Kinds, webapi.Choice{Value: webKindValue(ct), Label: ct.Name(), Detail: firstLineOf(cardPlaceholder)})
 	if d.repo.shown() {
 		f.Repos = append(f.Repos, d.repo.options()...)
-	}
-	for _, c := range d.stackVisible() {
-		f.Stackable = append(f.Stackable, webapi.CardRef{ID: string(c.ID), Title: c.Title})
 	}
 	return f, nil
 }
@@ -79,8 +74,7 @@ func (m *Shell) webFormRepo(d *cardForm, repo string) string {
 
 // Form is GET /api/form: WebForm's choices, with each installed agent's
 // model list replaced by the merged view (SessionModelChoices) — the
-// agent's own catalog where it can say one, plus the workspace's
-// profile ids. The merge asks a backend and possibly runs its CLI, so it
+// agent's own catalog where it can say one,. The merge asks a backend and possibly runs its CLI, so it
 // happens here, off the loop; WebForm built the same rows inline from
 // SessionSuggestions alone.
 func (b *Bridge) Form(ctx context.Context, repo string) (webapi.Form, error) {
@@ -121,8 +115,8 @@ func (m *Shell) webFill(d *cardForm, req webapi.CreateCardRequest) string {
 		switch {
 		case req.Repo != "":
 			return "an agent is in no repository — drop repo"
-		case req.Base != "" || req.StackOn != "":
-			return "an agent holds no branch — drop base and stackOn"
+		case req.Base != "":
+			return "an agent holds no branch — drop base"
 		}
 		d.mainCheckout, d.home = true, true
 	} else if req.MainCheckout {
@@ -130,25 +124,7 @@ func (m *Shell) webFill(d *cardForm, req webapi.CreateCardRequest) string {
 		if req.Base != "" {
 			return "a session in the main checkout forks from no branch — drop base"
 		}
-		if req.StackOn != "" {
-			return "a session in the main checkout has no branch to stack on — drop stackOn"
-		}
 		d.mainCheckout = true
-	}
-	if len(req.Attach) > 0 {
-		if req.Home || req.MainCheckout {
-			return "a session in the main checkout, or an agent, has no branch to attach repositories beside"
-		}
-		seen := map[string]bool{req.Repo: true}
-		for _, n := range req.Attach {
-			switch {
-			case !slices.Contains(m.repoNames, n):
-				return "repository " + strconv.Quote(n) + " is not in the workspace's pool"
-			case seen[n]:
-				return "repository " + strconv.Quote(n) + " is named twice, or is the session's own"
-			}
-			seen[n] = true
-		}
 	}
 	text := strings.TrimSpace(req.Title)
 	var body []string
@@ -186,27 +162,11 @@ func (m *Shell) webFill(d *cardForm, req webapi.CreateCardRequest) string {
 		}
 		d.env.SetValue(domain.DollarsInput(*req.Envelope))
 	}
-	if req.Profile != "" {
-		i := slices.Index(d.profiles, req.Profile)
-		if i < 0 {
-			return "profile " + strconv.Quote(req.Profile) + " is not configured"
-		}
-		d.profile = i
-	}
 	if req.Base != "" {
 		if !slices.Contains(d.baseCands, req.Base) {
 			return "branch " + strconv.Quote(req.Base) + " is not in the repository"
 		}
 		d.base = req.Base
-	}
-	if req.StackOn != "" {
-		id := domain.FeatureID(req.StackOn)
-		i := slices.IndexFunc(d.stackVisible(), func(c stackCand) bool { return c.ID == id })
-		if !d.asksStack() || i < 0 {
-			return m.cardName(id) + " is not a card this one can stack on"
-		}
-		c := d.stackVisible()[i]
-		d.stackOnto, d.stackLabel = c.ID, c.Title
 	}
 	return ""
 }
@@ -262,13 +222,6 @@ func (b *Bridge) CreateCard(ctx context.Context, req webapi.CreateCardRequest, p
 			return webapi.Card{}, e
 		}
 		return webapi.Card{}, refuse(WebConflict, "the card was not created")
-	}
-	if len(req.Attach) > 0 && b.shell.engine != nil {
-		for _, n := range req.Attach {
-			if _, err := b.shell.engine.AttachRepo(ctx, out.created, n, ""); err != nil {
-				return webapi.Card{}, refuse(WebConflict, "the session "+string(out.created)+" was created, but attaching "+n+" failed: "+err.Error())
-			}
-		}
 	}
 	return b.Card(ctx, string(out.created))
 }

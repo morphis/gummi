@@ -1,8 +1,6 @@
 package domain
 
 import (
-	"errors"
-	"strings"
 	"testing"
 	"time"
 )
@@ -43,23 +41,6 @@ func TestAFreeformCardIsOffTheGraph(t *testing.T) {
 	// (minting one is starting it) and no gate to wait at.
 	if got := StageOpen.SuperState(); got != SuperInProgress {
 		t.Errorf("StageOpen.SuperState() = %q, want %q", got, SuperInProgress)
-	}
-}
-
-// TestAFreeformCardLandsWithoutVerifying: a session lands on a person's
-// read of its diff, with no verified branch to have earned first.
-func TestAFreeformCardLandsWithoutVerifying(t *testing.T) {
-	ff := freeformCard(t)
-	if err := ff.MayLand(); err != nil {
-		t.Errorf("a freeform card may not land: %v", err)
-	}
-
-	// A legacy card with no landing of its own still refuses.
-	for _, k := range []Kind{KindGoal, KindResearch} {
-		f := Feature{ID: FeatureID(k.prefix() + "-001"), Num: 1, Kind: k, Title: "t", Slug: "t", Stage: StageDone}
-		if err := f.MayLand(); err == nil {
-			t.Errorf("a legacy %s card may land", k)
-		}
 	}
 }
 
@@ -184,27 +165,5 @@ func TestOnlyASessionNamesItsOwnModel(t *testing.T) {
 	}
 	if err := stage.Validate(); err == nil {
 		t.Error("a feature naming a session model was accepted; its stages take their models from its profile")
-	}
-}
-
-// TestOnlyASessionIsContinuedAsASpec: ContinuedAs is a freeform card's
-// alone, and it is the one handed-off card that may not land after all.
-func TestOnlyASessionIsContinuedAsASpec(t *testing.T) {
-	ff := freeformCard(t)
-	ff.ContinuedAs = "FD-002"
-	if err := ff.Validate(); err != nil {
-		t.Errorf("a session continued as a spec does not validate: %v", err)
-	}
-	if err := ff.MayLand(); !errors.Is(err, ErrContinued) || !strings.Contains(err.Error(), "FD-002") {
-		t.Errorf("MayLand = %v, want ErrContinued naming FD-002", err)
-	}
-	ff.ContinuedAs = ""
-	if err := ff.MayLand(); err != nil {
-		t.Errorf("a plain hand-off may not land after all: %v", err)
-	}
-
-	f := Feature{ID: "FD-001", Num: 1, Kind: KindFeature, Title: "t", Slug: "t", Stage: StagePlan, ContinuedAs: "FD-002"}
-	if err := f.Validate(); err == nil {
-		t.Error("a feature card validates carrying ContinuedAs")
 	}
 }

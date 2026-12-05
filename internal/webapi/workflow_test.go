@@ -47,26 +47,26 @@ func TestCardWorkflowShapes(t *testing.T) {
 			Row: Row{ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "verify", Status: StatusNeeds},
 			Decision: &Decision{
 				Ref: "verify:FD-012:verify", Kind: DecisionVerify, Question: "verification stopped here — choose what happens next.",
-				Anchor: AnchorDiff, Against: Against{Token: "verify:FD-012:verify#1a2b3c4d@9f8e7d6", Label: "feat/dark-mode at 9f8e7d6"},
+				Anchor: AnchorThread, Against: Against{Token: "verify:FD-012:verify#1a2b3c4d@9f8e7d6", Label: "feat/dark-mode at 9f8e7d6"},
 				Options: []Option{
-					{ID: "bounce", Label: "send it back", Words: true, Relabel: "send it back with your words", CarriesComments: true},
+					{ID: "bounce", Label: "send it back", Words: true, Relabel: "send it back with your words"},
 					{ID: "advance", Label: "land anyway"},
 				},
 			},
 			Actions: []Action{
-				{ID: "profile", Label: "profile", Needs: ActionNeedsProfile, Default: "thrifty", Choices: []Choice{{Value: "premium", Label: "premium", Detail: "copilot · gpt-5"}}},
-				{ID: "repo", Label: "repository", Key: "o", Needs: ActionNeedsRepo, Choices: []Choice{{Value: "api", Label: "api"}}},
+				{ID: "model", Label: "model", Needs: ActionNeedsModel, Default: "copilot · gpt-5"},
+				{ID: "allow-sessions", Label: "allow it to start sessions"},
 			},
 			Composer: Composer{Says: "“rebase” is in the card's menu, not one of the answers above", Route: RouteMenu},
 		}},
-		Action:    ActionRequest{Number: &n, Repo: "api", Confirm: "c1a2b3c4d5e6f7a8b9c0d1e2 c9f8e7d6c5b4a3f2e1d0c9b8", Against: "verify:FD-012:verify#1a2b3c4d@9f8e7d6"},
+		Action:    ActionRequest{Number: &n, Backend: "copilot", Model: "gpt-5", Confirm: "c1a2b3c4d5e6f7a8b9c0d1e2 c9f8e7d6c5b4a3f2e1d0c9b8", Against: "verify:FD-012:verify#1a2b3c4d@9f8e7d6"},
 		Refusals:  refusals,
 		Questions: questions,
-		Create:    CreateCardRequest{Kind: "freeform", Title: "Slow board", StackOn: "FD-002"},
+		Create:    CreateCardRequest{Kind: "freeform", Title: "Slow board", Base: "main"},
 		Board: Board{Repo: "gummi", Today: Today{Spent: 41.5}, Viewers: []Viewer{}, Rows: []Row{
 			{
 				ID: "FD-013", Kind: "feature", Type: "Feature", Title: "Row cache", Stage: "plan", Status: StatusRunning,
-				Running: &RowRunning{Verb: "planning", Pausing: true}, Stack: &RowStack{ID: "ST-1", Name: "rows", Pos: 1, Of: 2}, Waits: []string{"FD-012"},
+				Running: &RowRunning{Verb: "planning", Pausing: true}, Waits: []string{"FD-012"},
 			},
 		}},
 	}))

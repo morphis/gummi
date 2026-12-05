@@ -169,9 +169,6 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 			head = append(head, clip(l))
 		}
 		head = append(head, "")
-		if sl := pinnedSpecLine(s, r, inner); sl != "" {
-			head = append(head, clip(sl), "")
-		}
 		if sep > 0 && len(head) > 0 {
 			// the leading blank separates the masthead from the page's crumb
 			// above it.
@@ -294,8 +291,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	// todo and done are the two stages currentSpecSection has no anchor
-	// for, and todo is exactly the stage where "what is this card about"
+	// todo is exactly the stage where "what is this card about"
 	// is the whole question — with nothing run yet there is no receipt,
 	// live stage or decision to fill the body either, so without this it
 	// was ~25 blank rows between the stage strip and the composer.
@@ -338,11 +334,11 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		foot = append(make([]string, sep), footMin...)
 	}
 
-	// --- the live strip: an open run's one line, directly above the
-	// composer (§25.9). It is the first of the pinned rows to yield: it
-	// takes its row from the body, and composeThread drops it before the
-	// head, the decision or the composer give up a row of theirs.
-	strip := m.liveStripRows(s, r, inner)
+	// --- the live strip: a line directly above the composer. It is the
+	// first of the pinned rows to yield: it takes its row from the body,
+	// and composeThread drops it before the head, the decision or the
+	// composer give up a row of theirs. Nothing fills it today.
+	var strip []string
 
 	// --- decision: pinned directly above the composer while open ---
 	// its row budget is everything the foot leaves: the decision may not
@@ -402,9 +398,6 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	// as "at the top", which is never what a scrolled-back reader sees.
 	if !measure {
 		bodyBudget := bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin, len(body), h)
-		if m.wf.focus {
-			m.scrollToRunCursor(body, bodyBudget)
-		}
 		if m.pendingScrollAnchor && m.pendingScrollAnchorCard == f.ID {
 			m.pendingScrollAnchor = false
 			if target := m.pendingScrollAnchorEvent; target >= 0 {
@@ -673,10 +666,6 @@ func threadHeader(s *theme.Styles, m *Shell, r featureRow, inner int) []string {
 	id := s.Title.Render(f.ID.Ref())
 	title := s.Base.Render("· " + f.Title)
 
-	profile := ""
-	if f.Profile != "" {
-		profile = headerGap + s.ProfileTag.Render("["+f.Profile+"]")
-	}
 	budget := ""
 	sp, live := m.envelopeSpend(f)
 	if f.Budget.Envelope > 0 {
@@ -686,30 +675,10 @@ func threadHeader(s *theme.Styles, m *Shell, r featureRow, inner int) []string {
 	} else if !sp.Zero() {
 		budget = headerGap + s.Faint.Render(featureSpend(sp))
 	}
-	badges := func() string { return profile + budget }
-	// budget/spend is deliberately absent from this list — it is never
-	// shed.
-	dropOrder := []*string{&profile}
+	badges := func() string { return budget }
 
-	idWidth := ansi.StringWidth(id) + 1 // +1 for the space before the title
-	// Room for the id, a minimally readable truncated title and the
-	// badge cluster together. While there isn't enough, shed badges
-	// least-important-first rather than let the title crowd them out.
-	// badgeWidth is tracked incrementally rather than re-measuring the
-	// whole concatenated cluster on every iteration.
-	badgeWidth := ansi.StringWidth(badges())
-	const minTitleCols = 4
-	for i := 0; i < len(dropOrder) && inner-idWidth-badgeWidth < minTitleCols; i++ {
-		badgeWidth -= ansi.StringWidth(*dropOrder[i])
-		*dropOrder[i] = ""
-	}
-	room := max(inner-idWidth-badgeWidth, 0)
+	room := max(inner-ansi.StringWidth(id)-1-ansi.StringWidth(badges()), 0)
 	strip := stageStrip(s, f, inner)
-	if len(r.Repos) > 1 {
-		if extra := s.Faint.Render(" · spans " + repoSummary(r.Repos)); ansi.StringWidth(strip+extra) <= inner {
-			strip += extra
-		}
-	}
 	return []string{id + " " + ansi.Truncate(title, room, "…") + badges(), strip}
 }
 
@@ -797,75 +766,6 @@ func stageStrip(s *theme.Styles, f domain.Feature, width int) string {
 	return pill
 }
 
-// currentSpecSection names the artifact section most relevant to a
-// card's current stage — the pinned spec line's anchor into the document
-// underneath it. Empty for stages with no single natural section (todo,
-// done).
-func currentSpecSection(kind domain.Kind, stage domain.Stage) string {
-	switch kind {
-	case domain.KindBug:
-		switch stage {
-		case domain.StagePlan:
-			return "Root cause"
-		case domain.StageImplement:
-			return "Fix"
-		case domain.StageVerify:
-			return "Verification"
-		}
-	case domain.KindResearch:
-		switch stage {
-		case domain.StagePlan:
-			return "Direction"
-		case domain.StageVerify:
-			return "Verification plan"
-		}
-	default:
-		switch stage {
-		case domain.StagePlan:
-			// the design stage writes Problem, Considered approaches and
-			// Chosen approach on its way here; Chosen approach is the one
-			// it ENDS at, and the section its gate is judged on.
-			return "Chosen approach"
-		case domain.StageImplement:
-			return "Implementation notes"
-		case domain.StageVerify:
-			return "Verification plan"
-		}
-	}
-	return ""
-}
-
-// pinnedSpecLine is the thread's anchor back to the design artifact: the
-// section current for this stage, how many open comment threads block
-// the gate, and the key that opens the full view.
-//
-// "open comments", not "open %%": %% is the marker the artifact's own
-// file syntax uses to spell a comment, and printing it here put the
-// file's own punctuation in front of a reader who has never opened the
-// file (2026-09-10 round-2 review, §5's word table).
-func pinnedSpecLine(s *theme.Styles, r featureRow, w int) string {
-	f := r.F
-	section := currentSpecSection(f.Kind, f.Stage)
-	if section == "" {
-		return ""
-	}
-	head := "⌄ " + artifactNoun(f.Kind) + " · " + section
-	tail := "alt+s"
-
-	// a rule carries the eye from the section name to the key that opens
-	// it, and right-aligns the hint the way a folded receipt's timestamp
-	// is aligned — without it the hint floats mid-line, at a different
-	// place on every card
-	fill := max(w-ansi.StringWidth(head)-ansi.StringWidth(tail)-2, 1)
-	out := s.Faint.Render("⌄ ") + s.Muted.Render(artifactNoun(f.Kind)) + s.Faint.Render(" · "+section) +
-		" " + s.Separator.Render(strings.Repeat("─", fill)) + " "
-	// alt+s, not s: the composer owns every printable key on this page
-	// (threadinput.go), so a bare s landed in the reader's draft instead
-	// of opening anything — the one surface that draws this line was the
-	// one surface its hint could not fire on.
-	return out + s.KeyHint.Render("alt+s")
-}
-
 // threadEmptyLine is the body's one line when nothing else fills it: a
 // card's own one-liner from the creation form, or a plain admission that
 // no session has run yet. It only ever shows up alongside an absent
@@ -887,8 +787,7 @@ func foldedReceiptLine(s *theme.Styles, seg threadfold.Segment, spend map[domain
 	// no chevron: a folded receipt used to unfold either through
 	// Shell.expandedStages or the transcript view (t), and neither exists
 	// any more — the thread is the only view there is, so the glyph would
-	// promise an expansion this line can no longer deliver. pinnedSpecLine
-	// keeps its own chevron; that one still opens something (alt+s).
+	// promise an expansion this line can no longer deliver.
 	head := string(seg.Stage)
 	if seg.Role != "" {
 		head += " · " + seg.Role
@@ -1130,39 +1029,26 @@ func (m *Shell) freeformBlock(s *theme.Styles, r featureRow, w int) []string {
 		ff = m.engine.Freeform(r.F.ID)
 	}
 	sending := m.consultSending[r.F.ID]
-	// the session's workflow runs, one block each, among its turns
-	blocks := append(m.runBlocks(s, r, w), m.dispatchBlocks(s, r, w)...)
-	withBlocks := func(lines []string) []string {
-		for _, b := range blocks {
-			if len(lines) > 0 {
-				lines = append(lines, "")
-			}
-			lines = append(lines, b.lines...)
-		}
-		return lines
-	}
 	if ff == nil {
 		if sending != "" {
 			// A line on its way to a session that does not exist yet, drawn
 			// so the composer is not seen to empty itself into nothing.
-			return withBlocks(m.askingLines(s, sending, w))
+			return m.askingLines(s, sending, w)
 		}
-		return withBlocks(m.freeformAbsentLines(s, r, w))
+		return m.freeformAbsentLines(s, r, w)
 	}
 	snap := ff.Snapshot()
 	if len(snap.Transcript) == 0 && sending == "" {
-		return withBlocks(m.freeformAbsentLines(s, r, w))
+		return m.freeformAbsentLines(s, r, w)
 	}
-	return m.conversationLines(s, snap, w, sending, blocks)
+	return m.conversationLines(s, snap, w, sending)
 }
 
 // conversationLines is a freeform session's conversation as the thread
-// draws it: its turns, with blocks placed among them, its error, the line
-// on its way to it and the working line while it works. A card's thread
-// and a workflow step's view (stepview.go) both draw a conversation with
-// it, so the two read the same.
-func (m *Shell) conversationLines(s *theme.Styles, snap engine.Snapshot, w int, sending string, blocks []timedBlock) []string {
-	lines := transcriptLinesWith(s, snap, w, m.threadOutputs, blocks)
+// draws it: its turns, its error, the line on its way to it and the
+// working line while it works.
+func (m *Shell) conversationLines(s *theme.Styles, snap engine.Snapshot, w int, sending string) []string {
+	lines := transcriptLines(s, snap, w, m.threadOutputs)
 	if snap.Err != nil {
 		for _, l := range strings.Split(wrapError(snap.Err.Error(), max(w-2, 4)), "\n") {
 			lines = append(lines, "  "+s.Error.Render(l))

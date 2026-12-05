@@ -95,8 +95,7 @@ func (m *Shell) globalCommands() []command {
 		{id: "i", name: "inbox", label: "Open the needs-you inbox", key: "i", available: attached},
 		{id: "L", name: "schedules", label: "Schedules and heartbeats", key: "L", available: attached},
 		{id: "E", name: "skills", label: "Skill pack and its curator", key: "E", available: attached},
-		{id: "P", name: "profiles", label: "Profiles — the agent and model each role runs on", key: "P", available: true},
-		{id: "settings", name: "settings", label: "Settings — name this gummi instance", key: "", available: true},
+		{id: "settings", name: "settings", label: "Settings — name this gummi instance, its default agent and model", key: "", available: true},
 		{id: "?", name: "keys", label: "Show the keys for this surface", key: helpKeyFor(m.cardOpen), available: true},
 		{id: "restart", name: "restart", label: "Restart gummi — start the same binary again", key: "", available: m.restart != nil},
 		{id: "q", name: "quit", label: "Quit gummi", key: "q", available: true},
@@ -134,21 +133,10 @@ func (m *Shell) globalCommands() []command {
 // command answers to in the command menu's own vocabulary, and a card's
 // actions must not shadow one of the board-root globals by word.
 var cardCommandNames = map[string]string{
-	"advance": "approve land",
-	"bounce":  "bounce",
-	"changes": "changes",
-	"pause":   "park pause",
-	"verify":  "verify",
-	"rebase":  "rebase",
-	"handoff": "handoff close keep hand off",
-	"merge":   "land merge",
-	"squash":  "squash",
-	"clean":   "clean",
-	"newbug":  "bug followup",
-	"adopt":   "adopt take back",
-	"spec":    "spec",
-	"diff":    "diff",
-	"ask":     "ask",
+	"pause":  "park pause stop",
+	"close":  "close end done",
+	"newbug": "bug followup",
+	"ask":    "ask",
 }
 
 func (m *Shell) cardCommands(existing []command) []command {
@@ -219,9 +207,6 @@ func (m *Shell) runCommand(id string) tea.Cmd {
 		m.threadInput.CursorEnd()
 		return nil
 	}
-	if id == repoAttachID || id == repoDetachID || strings.HasPrefix(id, landRepoID) {
-		return m.repoAction(id)
-	}
 	switch id {
 	case "q":
 		return m.quitCmd()
@@ -287,9 +272,6 @@ func (m *Shell) confirmDuplicate() tea.Cmd {
 func (m *Shell) runCardAction(a cardAction) tea.Cmd {
 	if a.key != "" {
 		return m.boardVerb(a.key)
-	}
-	if a.id == repoAttachID || a.id == repoDetachID || strings.HasPrefix(a.id, landRepoID) {
-		return m.repoAction(a.id)
 	}
 	switch a.id {
 	case expandID:
@@ -374,49 +356,9 @@ func (m *Shell) runCardAction(a cardAction) tea.Cmd {
 		m.threadAsk = true
 		m.focusThreadInput()
 		return nil
-	case "prlink":
+	case allowSessionsID:
 		if r, ok := m.selected(); ok {
-			return m.openPRLinkDialog(r.F)
-		}
-	case "prcreate", "push", "prready", "prdraft":
-		if r, ok := m.selected(); ok {
-			return m.openPublish(r, publishActs[a.id], "")
-		}
-	case agentPublishID:
-		if r, ok := m.selected(); ok {
-			return m.toggleAgentPublish(r.F)
-		}
-	case sessionWorkflowsID:
-		if r, ok := m.selected(); ok {
-			return m.toggleSessionWorkflows(r.F)
-		}
-	case sessionWorkflowsResetID:
-		if r, ok := m.selected(); ok {
-			return m.resetSessionWorkflows(r.F)
-		}
-	case publishSpanID:
-		if r, ok := m.selected(); ok {
-			return m.openPublishSpan(r)
-		}
-	case "prunlink":
-		if r, ok := m.selected(); ok {
-			return m.confirmPRUnlink(r.F)
-		}
-	case "prpull":
-		if r, ok := m.selected(); ok {
-			if r.F.PullRequest.Empty() {
-				m.notice = noticeMsg{text: r.F.Name() + " has no linked PR", isErr: true}
-				return nil
-			}
-			return m.pullPRReview(r.F)
-		}
-	case "prchecks":
-		if r, ok := m.selected(); ok {
-			if r.F.PullRequest.Empty() {
-				m.notice = noticeMsg{text: r.F.Name() + " has no linked PR", isErr: true}
-				return nil
-			}
-			return m.sendPRChecks(r.F)
+			return m.toggleSessionStarter(r.F)
 		}
 	}
 	return nil

@@ -9,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 )
@@ -40,10 +39,7 @@ func sessionPickerBoard(t *testing.T) (*Shell, featureRow) {
 	t.Cleanup(func() { agentSignedOut = oldSignedOut })
 	named := namedBackendAgent{Fake: agent.NewFake("ok"), name: "claude"}
 	named.Models = []string{"claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-4-5"}
-	profiles := config.Profiles{Default: "alpha", Profiles: map[string]config.Profile{
-		"alpha": {"implementer": {Backend: "claude", Model: "claude-sonnet-5-5"}},
-	}}
-	m, _ := agentWorkspaceProfiles(t, named, profiles)
+	m, _ := agentWorkspaceWith(t, named, func(c *engine.Config) { c.Backend, c.Model = "claude", "claude-sonnet-5-5" })
 	r := freeformRow(9, "drop the leaked pty fd", true)
 	r.F.SessionBackend, r.F.SessionModel = "claude", "claude-sonnet-5-5"
 	if err := m.store.CreateFeature(context.Background(), &r.F); err != nil {

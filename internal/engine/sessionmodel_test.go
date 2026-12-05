@@ -14,7 +14,6 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/agentcli"
 	"github.com/morphis/gummi/internal/attachment"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 )
 
@@ -39,81 +38,10 @@ func sessionModelEngine(t *testing.T) (*Engine, *recorder, *recorder, *atomic.In
 			starts.Add(1)
 			return opencode, nil
 		},
-		Store: store, Worktrees: wt, Workspace: ws, Model: "fallback",
-		Profiles: config.Profiles{Default: "alpha", Profiles: map[string]config.Profile{
-			"alpha": {"implementer": {Backend: "claude", Model: "claude-sonnet-5-5"}},
-		}},
+		Store: store, Worktrees: wt, Workspace: ws, Backend: "claude", Model: "claude-sonnet-5-5",
 	})
 	t.Cleanup(func() { e.Close() })
 	return e, claude, opencode, &starts
-}
-
-// TestASessionRunsOnTheModelItNamed: a freeform card that names its own
-// agent and model runs on them, not on its profile's implementer — and an
-// agent the board did not start is started for it, once.
-func TestASessionRunsOnTheModelItNamed(t *testing.T) {
-	e, claude, opencode, starts := sessionModelEngine(t)
-	ctx := context.Background()
-
-	f := freeformCard(1, "tidy the help text")
-	f.Profile = "alpha"
-	f.SessionBackend, f.SessionModel = "opencode", "openai/gpt-5"
-	createFeature(t, e.cfg.Store, f)
-	if _, err := e.OpenFreeform(ctx, f); err != nil {
-		t.Fatal(err)
-	}
-	if got := opencode.opts().Model; got != "openai/gpt-5" {
-		t.Errorf("the session ran on model %q, want the openai/gpt-5 it named", got)
-	}
-	if claude.count() != 0 {
-		t.Error("the profile's implementer was started for a session that named its own agent")
-	}
-
-	g := freeformCard(2, "a second opencode session")
-	g.SessionBackend, g.SessionModel = "opencode", "openai/gpt-5"
-	createFeature(t, e.cfg.Store, g)
-	if _, err := e.OpenFreeform(ctx, g); err != nil {
-		t.Fatal(err)
-	}
-	if n := starts.Load(); n != 1 {
-		t.Errorf("opencode was started %d times for two sessions, want once", n)
-	}
-	if backend, model := e.SessionModel(g); backend != "opencode" || model != "openai/gpt-5" {
-		t.Errorf("SessionModel = %s/%s, want opencode/openai/gpt-5", backend, model)
-	}
-
-	// A card that names nothing still runs on its profile's implementer.
-	h := freeformCard(3, "a profile session")
-	h.Profile = "alpha"
-	if backend, model := e.SessionModel(h); backend != "claude" || model != "claude-sonnet-5-5" {
-		t.Errorf("SessionModel for a card naming nothing = %s/%s, want the profile's claude/claude-sonnet-5-5", backend, model)
-	}
-}
-
-// TestAProfilesSessionSlotIsTheSessionsModel: a profile with a session
-// slot runs its sessions there, apart from the implementer its steps run
-// on; one without runs them on the implementer, as before.
-func TestAProfilesSessionSlotIsTheSessionsModel(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	e := New(Config{
-		Agents: map[string]agent.Agent{"": recordingAgent()}, Store: store, Worktrees: wt, Workspace: ws, Model: "fallback",
-		Profiles: config.Profiles{Default: "split", Profiles: map[string]config.Profile{
-			"split": {"session": {Model: "opus"}, "implementer": {Model: "haiku"}},
-			"plain": {"implementer": {Model: "haiku"}},
-		}},
-	})
-	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, "plan it")
-	if _, model := e.SessionModel(f); model != "opus" {
-		t.Errorf("a session under the split profile runs on %q, want its session slot's opus", model)
-	}
-	if rc, _ := e.resolveRole("split", agent.RoleImplementer); rc.Model != "haiku" {
-		t.Errorf("the split profile's implementer is %q", rc.Model)
-	}
-	f.Profile = "plain"
-	if _, model := e.SessionModel(f); model != "haiku" {
-		t.Errorf("a session under a profile with no session slot runs on %q, want its implementer's haiku", model)
-	}
 }
 
 // TestSwitchingASessionsModelCarriesTheConversation: switching mid-session
@@ -125,7 +53,6 @@ func TestSwitchingASessionsModelCarriesTheConversation(t *testing.T) {
 	ctx := context.Background()
 
 	f := freeformCard(4, "fix the flaky retry")
-	f.Profile = "alpha"
 	createFeature(t, e.cfg.Store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
@@ -330,31 +257,6 @@ func (c *catalogAgent) asked() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.calls
-}
-
-// TestSessionModelChoicesMergesTheCatalogWithTheProfiles: a picker offers
-// the agent's own answer about itself plus the ids the workspace's
-// profiles run, deduplicated and sorted — the one merged view both faces
-// show. A backend the agent cannot enumerate keeps the profile ids only.
-func TestSessionModelChoicesMergesTheCatalogWithTheProfiles(t *testing.T) {
-	e, claude, _, _ := sessionModelEngine(t)
-	claude.Models = []string{"claude-opus-5-5", "claude-sonnet-5-5"}
-	e.cfg.Profiles.Profiles["beta"] = config.Profile{
-		"reviewer": {Backend: "headless", Model: "gpt-5"},
-	}
-	ctx := context.Background()
-
-	got := e.SessionModelChoices(ctx, "claude")
-	want := []string{"claude-opus-5-5", "claude-sonnet-5-5"}
-	if !slices.Equal(got, want) {
-		t.Errorf("claude choices = %v, want %v (deduped, sorted)", got, want)
-	}
-	if got := e.SessionModelChoices(ctx, "headless"); !slices.Equal(got, []string{"gpt-5"}) {
-		t.Errorf("headless choices = %v, want the profile id only (it cannot enumerate)", got)
-	}
-	if got := e.SessionModelChoices(ctx, "copilot"); got != nil {
-		t.Errorf("copilot choices = %v, want none (no agent, no probe, no profile)", got)
-	}
 }
 
 // TestSessionModelChoicesWithoutAnAgent: nil-safe on every axis — no
@@ -652,5 +554,45 @@ func TestASessionOpeningCarriesItsAttachedImage(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != ref.ID {
 		t.Fatalf("the opening line's images = %+v, want %+v", got, ref)
+	}
+}
+
+// TestASessionRunsOnTheModelItNamed: a freeform card that names its own
+// agent and model runs on them, not on the workspace default — and an
+// agent the board did not start is started for it, once.
+func TestASessionRunsOnTheModelItNamed(t *testing.T) {
+	e, claude, opencode, starts := sessionModelEngine(t)
+	ctx := context.Background()
+
+	f := freeformCard(1, "tidy the help text")
+	f.SessionBackend, f.SessionModel = "opencode", "openai/gpt-5"
+	createFeature(t, e.cfg.Store, f)
+	if _, err := e.OpenFreeform(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if got := opencode.opts().Model; got != "openai/gpt-5" {
+		t.Errorf("the session ran on model %q, want the openai/gpt-5 it named", got)
+	}
+	if claude.count() != 0 {
+		t.Error("the default agent was started for a session that named its own agent")
+	}
+
+	g := freeformCard(2, "a second opencode session")
+	g.SessionBackend, g.SessionModel = "opencode", "openai/gpt-5"
+	createFeature(t, e.cfg.Store, g)
+	if _, err := e.OpenFreeform(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	if n := starts.Load(); n != 1 {
+		t.Errorf("opencode was started %d times for two sessions, want once", n)
+	}
+	if backend, model := e.SessionModel(g); backend != "opencode" || model != "openai/gpt-5" {
+		t.Errorf("SessionModel = %s/%s, want opencode/openai/gpt-5", backend, model)
+	}
+
+	// A card that names nothing runs on the workspace default.
+	h := freeformCard(3, "a default session")
+	if backend, model := e.SessionModel(h); backend != "claude" || model != "claude-sonnet-5-5" {
+		t.Errorf("SessionModel for a card naming nothing = %s/%s, want the default claude/claude-sonnet-5-5", backend, model)
 	}
 }

@@ -208,15 +208,11 @@ func runWeb(fl cliFlags, args []string) error {
 		Secure:     secure,
 		AdminToken: adminToken,
 		Restart:    func() { requestRestart(); stop() },
-		// ?deep=1 is `gummi doctor --deep`: the live per-role probe, opt-in
+		// ?deep=1 is `gummi doctor --deep`: the live model probe, opt-in
 		// on both surfaces because it asks every backend for a turn.
 		Doctor: func(r *http.Request) webapi.Doctor {
 			deep := r.URL.Query().Get("deep") == "1"
-			opts := doctorOpts{Deep: deep, Probe: probeModel}
-			if h.engine != nil {
-				opts.Board = h.engine
-			}
-			return doctorForWeb(buildDoctorReport(cwd, opts))
+			return doctorForWeb(buildDoctorReport(cwd, doctorOpts{Deep: deep, Probe: probeModel}))
 		},
 	})
 	if err != nil {

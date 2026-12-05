@@ -1,12 +1,10 @@
 package firstrun
 
 import (
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/morphis/gummi/internal/agentcli"
-	"github.com/morphis/gummi/internal/config"
 )
 
 func det(copilot, claude, opencode bool) []agentcli.AgentCLI {
@@ -64,63 +62,25 @@ func TestFirstRunAgents(t *testing.T) {
 
 func TestFirstRunPreselect(t *testing.T) {
 	for _, tc := range []struct {
-		backend          string
-		models           []string
-		strong, everyday string
+		backend string
+		models  []string
+		want    string
 	}{
-		{"claude", []string{"haiku", "opus", "sonnet"}, "opus", "haiku"},
-		{"claude", []string{"x-1", "x-2"}, "x-1", "x-1"},
-		{"copilot", []string{"gpt-5", "gpt-5-mini", "claude-sonnet-5"}, "claude-sonnet-5", "gpt-5-mini"},
-		{"opencode", []string{"anthropic/claude-haiku-4-5", "anthropic/claude-sonnet-4-5"}, "anthropic/claude-sonnet-4-5", "anthropic/claude-haiku-4-5"},
-		{"opencode", []string{"z/a", "z/b"}, "z/a", "z/a"},
+		{"claude", []string{"haiku", "opus", "sonnet"}, "sonnet"},
+		{"claude", []string{"x-1", "x-2"}, "x-1"},
+		{"copilot", []string{"gpt-5", "gpt-5-mini", "claude-sonnet-5"}, "claude-sonnet-5"},
+		{"opencode", []string{"z/a", "z/b"}, "z/a"},
 	} {
-		list, s, e := Preselect(tc.backend, tc.models)
-		if s != tc.strong || e != tc.everyday || !slices.Equal(list, tc.models) {
-			t.Errorf("%s %v = %v %q %q, want %q %q", tc.backend, tc.models, list, s, e, tc.strong, tc.everyday)
-		}
-		l2, s2, e2 := Preselect(tc.backend, tc.models)
-		if s != s2 || e != e2 || !slices.Equal(list, l2) {
-			t.Errorf("%s not deterministic", tc.backend)
+		list, got := Preselect(tc.backend, tc.models)
+		if got != tc.want || !slices.Equal(list, tc.models) {
+			t.Errorf("%s %v = %v %q, want %q", tc.backend, tc.models, list, got, tc.want)
 		}
 	}
-	list, s, e := Preselect("claude", nil)
-	if s != "opus" || e != "haiku" || !slices.Contains(list, "opus") || !slices.Contains(list, "haiku") {
-		t.Errorf("empty list claude = %v %q %q", list, s, e)
+	if list, got := Preselect("claude", nil); got != "sonnet" || !slices.Contains(list, "sonnet") {
+		t.Errorf("empty list claude = %v %q", list, got)
 	}
-	list, s, e = Preselect("opencode", nil)
-	if s != "anthropic/claude-sonnet-4-5" || e != "anthropic/claude-haiku-4-5" || len(list) != 2 {
-		t.Errorf("empty list opencode = %v %q %q", list, s, e)
-	}
-	if _, s, _ := Preselect("nowhere", []string{"m1", "m2"}); s != "m1" {
-		t.Errorf("unknown backend strong = %q", s)
-	}
-}
-
-func TestFirstRunProfile(t *testing.T) {
-	p := Profile("claude", "opus", "haiku")
-	if len(p) != 7 {
-		t.Fatalf("%d roles, want 7", len(p))
-	}
-	for _, r := range StrongRoles {
-		if p[r] != (config.RoleConfig{Backend: "claude", Model: "opus"}) {
-			t.Errorf("%s = %+v", r, p[r])
-		}
-	}
-	for _, r := range EverydayRoles {
-		if p[r] != (config.RoleConfig{Backend: "claude", Model: "haiku"}) {
-			t.Errorf("%s = %+v", r, p[r])
-		}
-	}
-	path := filepath.Join(t.TempDir(), "profiles.yaml")
-	if err := config.ReplaceProfiles(path, Name, config.ProfileEdit{Roles: p}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := config.LoadProfiles(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Default != Name || len(got.Profiles) != 1 || len(got.Profiles[Name]) != 7 {
-		t.Errorf("read back %+v", got)
+	if list, got := Preselect("nowhere", nil); list != nil || got != "" {
+		t.Errorf("unknown backend, no models = %v %q", list, got)
 	}
 }
 
@@ -129,20 +89,12 @@ func TestFirstRunCheck(t *testing.T) {
 	if w.Agent != "claude" || w.AskAgent {
 		t.Fatalf("wizard = %+v", w)
 	}
-	for _, a := range []Answer{
-		{Skip: true},
-		{Backend: "claude", Strong: "opus", Everyday: "haiku"},
-	} {
+	for _, a := range []Answer{{Skip: true}, {Backend: "claude", Model: "opus"}} {
 		if err := w.Check(a); err != nil {
 			t.Errorf("%+v: %v", a, err)
 		}
 	}
-	for _, a := range []Answer{
-		{Backend: "opencode", Strong: "a", Everyday: "b"},
-		{Backend: "nope"},
-		{Backend: "claude", Strong: "gpt", Everyday: "haiku"},
-		{Backend: "claude", Strong: "opus", Everyday: "gpt"},
-	} {
+	for _, a := range []Answer{{Backend: "opencode", Model: "a"}, {Backend: "nope"}, {Backend: "claude", Model: "gpt"}} {
 		if err := w.Check(a); err == nil {
 			t.Errorf("%+v passed", a)
 		}

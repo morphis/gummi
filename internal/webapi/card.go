@@ -23,27 +23,12 @@ type Card struct {
 	// Actions is the card's menu: every non-decision action the TUI offers
 	// on it right now.
 	Actions []Action `json:"actions"`
-	// LandHeld is why an open session's landing is held right now, in a
-	// few words ("1 open comment"), "" when nothing holds it or the card
-	// has no landing of its own. The menu leaves the landing out while it
-	// is held (no door offers what the board would refuse); the head
-	// shows it held instead of letting it vanish. LandHeldBy names what
-	// holds it — "comments", "run" or "stack" — for where the head sends
-	// a person to clear it.
-	LandHeld   string `json:"landHeld,omitempty"`
-	LandHeldBy string `json:"landHeldBy,omitempty"`
 	// Composer says what a line typed into the card's composer would do.
 	Composer Composer `json:"composer"`
 	// Session is the agent and model a session (a freeform card) runs on,
 	// resolved the way its next turn will resolve them; nil on a card in
 	// the workflow, whose stages take theirs from its profile.
 	Session *SessionModel `json:"session,omitempty"`
-	// Workflows is whether a session is offered specs and workflow runs
-	// and where that comes from; nil on a card that has no such switch.
-	Workflows *SessionWorkflows `json:"workflows,omitempty"`
-	// Repos are the repositories a session spans (DESIGN §27), its own
-	// first; absent for a card with nothing attached.
-	Repos []CardRepo `json:"repos,omitempty"`
 	// Files is where the page may open the card's worktree files from;
 	// nil while the card has no worktree on this machine.
 	Files *Files `json:"files,omitempty"`
@@ -90,8 +75,6 @@ type Anchor string
 
 // The anchors.
 const (
-	AnchorSpec   Anchor = "spec"
-	AnchorDiff   Anchor = "diff"
 	AnchorThread Anchor = "thread"
 )
 
@@ -100,12 +83,9 @@ const (
 type Decision struct {
 	// Ref identifies the decision: an ask's decision id, or a workflow
 	// decision's record id. An answer names it back.
-	Ref  string       `json:"ref"`
-	Kind DecisionKind `json:"kind"`
-	// RunKind is set on a workflow run's own decision: what it asks
-	// (proposal, plan, max, unjudged, budget, resume).
-	RunKind  string `json:"runKind,omitempty"`
-	Question string `json:"question"`
+	Ref      string       `json:"ref"`
+	Kind     DecisionKind `json:"kind"`
+	Question string       `json:"question"`
 	// Word is the decision's one-word name as the page heads it ("design
 	// gate", "verify passed", "working"): said by the server, which knows
 	// the outcome behind a kind, so the page never derives it.
@@ -122,9 +102,6 @@ type Decision struct {
 	// Multi marks a question that takes several of its options at once:
 	// the answer names them comma-separated ("0,2").
 	Multi bool `json:"multi,omitempty"`
-	// Proposal is a workflow run's proposal or revised plan, set on the
-	// decision that asks to allow it: the card the page draws it as.
-	Proposal *RunProposal `json:"proposal,omitempty"`
 }
 
 // Against is a decision's revision: an opaque token for the server, and a
@@ -161,9 +138,6 @@ type Option struct {
 	Chat bool `json:"chat,omitempty"`
 	// Danger marks an answer that discards or cannot be undone.
 	Danger bool `json:"danger,omitempty"`
-	// CarriesComments marks an answer that takes the card's unresolved
-	// diff comments with it (a send-back from a failed verify).
-	CarriesComments bool `json:"carriesComments,omitempty"`
 }
 
 // ActionNeeds is the input an action asks for before it runs.
@@ -174,14 +148,11 @@ type ActionNeeds string
 const (
 	ActionNeedsMessage ActionNeeds = "message"
 	ActionNeedsNumber  ActionNeeds = "number"
-	ActionNeedsProfile ActionNeeds = "profile"
 	// ActionNeedsConfirm: the action asks a yes before it acts. The page
 	// collects nothing first: it sends the action bare, shows the question
 	// the "confirm" question answers with, and sends its token back
 	// (AnswerRequest.Confirm).
 	ActionNeedsConfirm ActionNeeds = "confirm"
-	// ActionNeedsRepo: the repository picker (ActionRequest.Repo).
-	ActionNeedsRepo ActionNeeds = "repo"
 	// ActionNeedsText: one line of text (ActionRequest.Message), such as a
 	// pull request's URL or number; empty is an answer too when Detail
 	// says so.
@@ -193,12 +164,6 @@ const (
 	// schedule form aimed at the card and writes through /api/schedules;
 	// the action itself takes no request.
 	ActionNeedsSchedule ActionNeeds = "schedule"
-	// ActionNeedsPublish opens the publish dialog: the page reads the
-	// facts from GET /api/cards/{id}/publish?act= and sends the person's
-	// confirm to POST /api/cards/{id}/publish (DESIGN §22). Its Default is
-	// the act, or "span" for a session opening a PR in every repository it
-	// spans, read from and confirmed to /api/cards/{id}/publish/span.
-	ActionNeedsPublish ActionNeeds = "publish"
 )
 
 // Action is one entry in a card's menu.
@@ -402,14 +367,11 @@ type ActionRequest struct {
 	Method string `json:"method,omitempty"`
 	// KeepBranch asks that an action which closes the card (a landing, a
 	// hand-off) leave its worktree and branch standing (AnswerRequest.KeepBranch).
-	KeepBranch bool   `json:"keepBranch,omitempty"`
-	Number     *int   `json:"number,omitempty"`
-	Profile    string `json:"profile,omitempty"`
+	KeepBranch bool `json:"keepBranch,omitempty"`
+	Number     *int `json:"number,omitempty"`
 	// Confirm is the token(s) of the confirmation(s) the server asked on an
 	// earlier try ("confirm" question) and the person said yes to (AnswerRequest.Confirm).
 	Confirm string `json:"confirm,omitempty"`
-	// Repo is the repository picker's answer.
-	Repo string `json:"repo,omitempty"`
 	// Backend and Model are the model switch's answer: the agent and model
 	// a session runs on from its next turn.
 	Backend string `json:"backend,omitempty"`
@@ -423,10 +385,8 @@ type ActionRequest struct {
 
 // DecisionIndependentActions are the card actions that neither answer nor
 // move past a pinned decision, so they run without an Against: the menu
-// entries that change what the card may spend, which
-// profile or repository it runs under and which pull request it is linked
-// to (and, for a session, which model it runs on and committing its
-// worktree), and the ones that copy
+// entries that change what the card may spend, which model a session runs
+// on and whether an agent may start sessions, and the ones that copy
 // or remove it (each of those asks its own
 // question first). Every other action — a crossing, a landing, a
 // send-back, a run, a pause, a rebase, a hand-off — and every composer line (SendRequest) sent while a decision is pinned
@@ -434,45 +394,5 @@ type ActionRequest struct {
 // without one. An action that is also one of the pinned decision's
 // options is never independent.
 var DecisionIndependentActions = []string{
-	"profile", "envelope", "repo", "prlink", "prunlink", "prpull",
-	"duplicate", "delete", "clean", "model", "commit", "rename", "repo-attach", "repo-detach",
-}
-
-// CardRepo is one repository of a session that spans several: where its
-// branch is, whether it holds work, and whether it has landed. Repo is the
-// pool name an attach and a land are asked by ("" names the session's own
-// repository when it is the workspace default); Label is what to show.
-type CardRepo struct {
-	Repo    string `json:"repo"`
-	Label   string `json:"label"`
-	Primary bool   `json:"primary,omitempty"`
-	Branch  string `json:"branch"`
-	Base    string `json:"base,omitempty"`
-	// Ahead is whether the branch holds commits past its base, Dirty
-	// whether its tree holds changes, Landed whether it has landed.
-	Ahead  bool `json:"ahead,omitempty"`
-	Dirty  bool `json:"dirty,omitempty"`
-	Landed bool `json:"landed,omitempty"`
-}
-
-// SessionWorkflows is a session's workflows answer: On is the effective
-// one, Override the session's own switch ("on", "off", or empty when it
-// follows the workspace setting).
-type SessionWorkflows struct {
-	On       bool   `json:"on"`
-	Override string `json:"override,omitempty"`
-}
-
-// SessionWorkflowsRequest is PUT /api/cards/{id}/workflows' body: On true
-// or false sets the session's own switch, null clears it.
-type SessionWorkflowsRequest struct {
-	On *bool `json:"on"`
-}
-
-// SessionWorkflowsResult is the switch as it stands after the request;
-// Error says why it was not changed.
-type SessionWorkflowsResult struct {
-	On       bool   `json:"on"`
-	Override string `json:"override,omitempty"`
-	Error    string `json:"error,omitempty"`
+	"envelope", "duplicate", "delete", "clean", "model", "rename", "allow-sessions",
 }

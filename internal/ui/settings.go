@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/config"
+	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/worktree"
 )
@@ -16,8 +17,9 @@ import (
 // settingsDialog is the settings overlay: the workspace's own knobs — the
 // name this instance goes by, so boards running side by side can be told
 // apart in a status bar and a browser tab, and the co-authors named on
-// every commit. The web face's counterpart is views/settings.js, and both
-// write through Shell.setName and Shell.setCoAuthors.
+// every commit, and the agent and model a new session runs on when nobody
+// picks one. The web face's counterpart is views/settings.js, and both
+// write through Shell.setName, Shell.setCoAuthors and Shell.setAgent.
 type settingsDialog struct {
 	input     textinput.Model
 	coAuthors textarea.Model
@@ -30,21 +32,22 @@ type settingsDialog struct {
 	problem      string
 	onSubmit     func(name string) error
 	onCoAuthors  func(list []string) error
-	// workflows is the toggle as it stands; workflowsWas is how it opened,
-	// so an untouched toggle is not written.
-	workflows, workflowsWas bool
-	onWorkflows             func(on bool) error
+	// agent is "backend model" as the field stands; agentWas is how it
+	// opened, so an untouched field is not written.
+	agent    textinput.Model
+	agentWas string
+	onAgent  func(backend, model string) error
 }
 
 const (
 	settingsFieldName = iota
 	settingsFieldCoAuthors
-	settingsFieldWorkflows
+	settingsFieldAgent
 	settingsFieldButtons
 	settingsFields
 )
 
-func newSettingsDialog(current string, coAuthors []string, onSubmit func(string) error, onCoAuthors func([]string) error, workflows bool, onWorkflows func(bool) error) *settingsDialog {
+func newSettingsDialog(current string, coAuthors []string, onSubmit func(string) error, onCoAuthors func([]string) error, agent string, onAgent func(backend, model string) error) *settingsDialog {
 	in := textinput.New()
 	in.Placeholder = "e.g. staging, laptop, east"
 	in.CharLimit = config.MaxNameLen
@@ -60,10 +63,16 @@ func newSettingsDialog(current string, coAuthors []string, onSubmit func(string)
 	was := strings.Join(coAuthors, "\n")
 	ca.SetValue(was)
 	ca.Blur()
+	ag := textinput.New()
+	ag.Placeholder = "e.g. claude sonnet — empty leaves it to the agent"
+	ag.CharLimit = 200
+	ag.SetWidth(48)
+	ag.SetValue(agent)
+	ag.Blur()
 	return &settingsDialog{
 		input: in, coAuthors: ca, coAuthorsWas: was,
 		onSubmit: onSubmit, onCoAuthors: onCoAuthors,
-		workflows: workflows, workflowsWas: workflows, onWorkflows: onWorkflows,
+		agent: ag, agentWas: agent, onAgent: onAgent,
 		buttons: newButtonRow(button{label: "Cancel"}, button{label: "Save"}),
 	}
 }
@@ -83,10 +92,11 @@ func (d *settingsDialog) submit() (bool, tea.Cmd) {
 			return false, nil
 		}
 	}
-	if d.workflows != d.workflowsWas {
-		if err := d.onWorkflows(d.workflows); err != nil {
-			d.problem = "workflows: " + err.Error()
-			d.setFocus(settingsFieldWorkflows)
+	if text := strings.TrimSpace(d.agent.Value()); text != d.agentWas {
+		backend, model, _ := strings.Cut(text, " ")
+		if err := d.onAgent(backend, strings.TrimSpace(model)); err != nil {
+			d.problem = "agent: " + err.Error()
+			d.setFocus(settingsFieldAgent)
 			return false, nil
 		}
 	}
@@ -97,11 +107,14 @@ func (d *settingsDialog) setFocus(f int) {
 	d.focus = f
 	d.input.Blur()
 	d.coAuthors.Blur()
+	d.agent.Blur()
 	switch f {
 	case settingsFieldName:
 		d.input.Focus()
 	case settingsFieldCoAuthors:
 		d.coAuthors.Focus()
+	case settingsFieldAgent:
+		d.agent.Focus()
 	}
 }
 
@@ -138,12 +151,12 @@ func (d *settingsDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		d.problem = ""
 		d.coAuthors, _ = d.coAuthors.Update(key)
 		return false, nil
-	case settingsFieldWorkflows:
-		switch key.String() {
-		case " ", "space", "enter", "x":
-			d.workflows = !d.workflows
-			d.problem = ""
+	case settingsFieldAgent:
+		if key.String() == "enter" {
+			return d.submit()
 		}
+		d.problem = ""
+		d.agent, _ = d.agent.Update(key)
 		return false, nil
 	}
 	if key.String() == "enter" {
@@ -163,6 +176,9 @@ func (d *settingsDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	case settingsFieldCoAuthors:
 		d.problem = ""
 		d.coAuthors, _ = d.coAuthors.Update(msg)
+	case settingsFieldAgent:
+		d.problem = ""
+		d.agent, _ = d.agent.Update(msg)
 	}
 	return nil
 }
@@ -176,17 +192,8 @@ func (d *settingsDialog) View(s *theme.Styles, w, h int) string {
 	b.WriteString(s.Faint.Render("co-authors — one \"Name <email>\" per line, named in a Co-authored-by") + "\n")
 	b.WriteString(s.Faint.Render(fmt.Sprintf("trailer on every commit (at most %d; empty turns it off)", config.MaxCoAuthors)) + "\n\n")
 	b.WriteString(d.coAuthors.View() + "\n\n")
-	box := "[ ]"
-	if d.workflows {
-		box = "[x]"
-	}
-	label := box + " workflows — sessions are offered specs and workflow runs"
-	if d.focus == settingsFieldWorkflows {
-		label = s.DialogTitle.Render(label)
-	}
-	b.WriteString(label + "\n")
-	b.WriteString(s.Faint.Render("off by default; a session's own switch wins. A session already running") + "\n")
-	b.WriteString(s.Faint.Render("picks a change up when it next starts (space toggles)") + "\n")
+	b.WriteString(s.Faint.Render("agent — \"backend model\" a new session runs on when nobody picks one") + "\n\n")
+	b.WriteString(d.agent.View() + "\n")
 	if d.problem != "" {
 		b.WriteString(s.Error.Render(d.problem) + "\n")
 	}
@@ -197,7 +204,7 @@ func (d *settingsDialog) View(s *theme.Styles, w, h int) string {
 
 // openSettings pushes the settings dialog.
 func (m *Shell) openSettings() {
-	m.Overlay.Push(newSettingsDialog(m.name, worktree.CoAuthors(), m.setName, m.setCoAuthors, m.workflowsDefault(), m.setWorkflows))
+	m.Overlay.Push(newSettingsDialog(m.name, worktree.CoAuthors(), m.setName, m.setCoAuthors, m.agentDefaultText(), m.setAgent))
 }
 
 // setName stores the instance name in the workspace config and shows it
@@ -236,14 +243,22 @@ func (m *Shell) setCoAuthors(list []string) error {
 	return worktree.UseCoAuthors(list)
 }
 
-// workflowsDefault is the workspace's workflows setting: the live engine's,
-// else the config's.
-func (m *Shell) workflowsDefault() bool {
+// agentDefault is the workspace's default agent and model: the live
+// engine's, else the config's.
+func (m *Shell) agentDefault() (backend, model string) {
 	if m.engine != nil {
-		return m.engine.WorkflowsDefault()
+		return m.engine.DefaultChoice()
 	}
-	c, _, err := m.layeredConfig()
-	return err == nil && c.WorkflowsOn()
+	if c, _, err := m.layeredConfig(); err == nil && c.Agent != nil {
+		return c.Agent.Backend, c.Agent.Model
+	}
+	return "", ""
+}
+
+// agentDefaultText is agentDefault as the settings field shows it.
+func (m *Shell) agentDefaultText() string {
+	b, mo := m.agentDefault()
+	return strings.TrimSpace(b + " " + mo)
 }
 
 func (m *Shell) layeredConfig() (config.Config, map[string]string, error) {
@@ -254,17 +269,23 @@ func (m *Shell) layeredConfig() (config.Config, map[string]string, error) {
 	return config.LoadLayered(userPath, m.ws.ConfigFile())
 }
 
-// setWorkflows stores the workspace's workflows setting in its config and
-// makes it the live engine's. It is the one write both faces make.
-func (m *Shell) setWorkflows(on bool) error {
-	if err := config.SetWorkflows(m.ws.ConfigFile(), on); err != nil {
+// setAgent stores the workspace's default agent and model in its config
+// and makes them the live engine's: new sessions start on them. It is the
+// one write both faces make.
+func (m *Shell) setAgent(backend, model string) error {
+	if backend == "" && model != "" {
+		return fmt.Errorf("name the agent the model %q is for", model)
+	}
+	if backend != "" {
+		if err := engine.CheckSessionModel(backend, model); err != nil {
+			return err
+		}
+	}
+	if err := config.SetAgent(m.ws.ConfigFile(), backend, model); err != nil {
 		return err
 	}
-	if c, _, err := m.layeredConfig(); err == nil {
-		on = c.WorkflowsOn()
-	}
 	if m.engine != nil {
-		m.engine.SetWorkflowsDefault(on)
+		m.engine.SetDefaultChoice(backend, model)
 	}
 	return nil
 }

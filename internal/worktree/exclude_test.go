@@ -55,41 +55,6 @@ func TestEnsureGummiExcludedUntracksWithoutTouchingDisk(t *testing.T) {
 	}
 }
 
-// TestLandAfterUntrack is the drive's deadlock regression: with .gummi/seq
-// tracked, every seq bump dirtied the main checkout and the merge guard
-// refused every land. After launch untracks .gummi, a land succeeds with
-// no stash.
-func TestLandAfterUntrack(t *testing.T) {
-	root := newRepo(t)
-	writeFile(t, root, ".gummi/seq", "1\n")
-	mustGit(t, root, "add", "-f", ".gummi")
-	mustGit(t, root, "commit", "-q", "-m", "poisoned")
-
-	m, f, _ := committedFeature(t, root)
-	writeFile(t, root, ".gummi/seq", "2\n") // the bump that used to deadlock
-
-	// half the fix: the merge guard no longer counts .gummi churn as
-	// dirtiness, even while seq is still tracked
-	if dirty, err := m.MainTrackedDirty(ctx); err != nil || dirty {
-		t.Fatalf("a tracked-seq bump still blocks the merge guard: dirty=%v err=%v", dirty, err)
-	}
-	if _, err := m.EnsureGummiExcluded(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if dirty, err := m.MainTrackedDirty(ctx); err != nil || dirty {
-		t.Fatalf("staged .gummi deletion must not block a land: dirty=%v err=%v", dirty, err)
-	}
-	if _, err := m.SquashMerge(ctx, f, "land feature"); err != nil {
-		t.Fatalf("land failed after untrack: %v", err)
-	}
-	if out := mustGit(t, root, "ls-files", "--", ".gummi"); out != "" {
-		t.Errorf(".gummi re-entered tracking via the land: %q", out)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".gummi", "seq")); err != nil {
-		t.Errorf("seq removed from disk: %v", err)
-	}
-}
-
 // TestCreateUntracksGummiInWorktree: when main's HEAD still carries
 // .gummi content (the launch untracking is index-only, so HEAD keeps it
 // until the user's next commit), a fresh worktree checks those files out
@@ -130,78 +95,6 @@ func TestCreateUntracksGummiInWorktree(t *testing.T) {
 	}
 }
 
-// TestLandAfterWorktreeUntrack: the untrack commit Create leaves on the
-// branch must merge cleanly against main's own staged .gummi deletion —
-// both sides agree the files stop being tracked — and main's on-disk
-// .gummi (the live workspace) must survive the land.
-func TestLandAfterWorktreeUntrack(t *testing.T) {
-	root := newRepo(t)
-	writeFile(t, root, ".gummi/seq", "1\n")
-	mustGit(t, root, "add", "-f", ".gummi")
-	mustGit(t, root, "commit", "-q", "-m", "poisoned")
-
-	m := newManager(t, root)
-	if _, err := m.EnsureGummiExcluded(ctx); err != nil {
-		t.Fatal(err)
-	}
-	f := feature(6, "Land after untrack")
-	p, err := m.Create(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, p, "work.txt", "feature work\n")
-	if made, err := m.CommitAll(ctx, f, "checkpoint"); err != nil || !made {
-		t.Fatalf("checkpoint: made=%v err=%v", made, err)
-	}
-	if _, err := m.SquashMerge(ctx, f, "land feature"); err != nil {
-		t.Fatalf("land failed: %v", err)
-	}
-	if out := mustGit(t, root, "ls-files", "--", ".gummi"); out != "" {
-		t.Errorf(".gummi still tracked in main after land: %q", out)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".gummi", "seq")); err != nil {
-		t.Errorf("live .gummi/seq removed from main by the land: %v", err)
-	}
-}
-
-// TestRebaseAfterWorktreeUntrack: once main commits its own .gummi
-// deletion and advances, the branch's untrack commit becomes empty and a
-// rebase onto main must pass through it cleanly.
-func TestRebaseAfterWorktreeUntrack(t *testing.T) {
-	root := newRepo(t)
-	writeFile(t, root, ".gummi/seq", "1\n")
-	mustGit(t, root, "add", "-f", ".gummi")
-	mustGit(t, root, "commit", "-q", "-m", "poisoned")
-
-	m := newManager(t, root)
-	if _, err := m.EnsureGummiExcluded(ctx); err != nil {
-		t.Fatal(err)
-	}
-	f := feature(7, "Rebase after untrack")
-	p, err := m.Create(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, p, "work.txt", "feature work\n")
-	if _, err := m.CommitAll(ctx, f, "checkpoint"); err != nil {
-		t.Fatal(err)
-	}
-	// main commits the staged deletion and moves on
-	mustGit(t, root, "commit", "-q", "-m", "user commit carrying the untracking")
-	writeFile(t, root, "main.txt", "main work\n")
-	mustGit(t, root, "add", "main.txt")
-	mustGit(t, root, "commit", "-q", "-m", "main advances")
-	if err := m.RebaseOnMain(ctx, f); err != nil {
-		t.Fatalf("rebase failed: %v", err)
-	}
-	if ok, err := m.RebasedOnBase(ctx, f); err != nil || !ok {
-		t.Fatalf("branch not rebased on main: ok=%v err=%v", ok, err)
-	}
-	if out := mustGit(t, p, "ls-files", "--", ".gummi"); out != "" {
-		t.Errorf(".gummi re-entered worktree tracking via the rebase: %q", out)
-	}
-}
-
 // TestEnsureGummiExcludedNestedSkipped locks in the layout-aware guard:
 // in the nested layout .gummi sits above the repo, so EnsureGummiExcluded
 // must be a no-op that writes no /.gummi/ rule into the repo's
@@ -223,7 +116,7 @@ func TestEnsureGummiExcludedNestedSkipped(t *testing.T) {
 	mustGit(t, repo, "add", ".")
 	mustGit(t, repo, "commit", "-q", "-m", "initial")
 
-	m, err := NewManager(ctx, ws, repo, &memForkStore{})
+	m, err := NewManager(ctx, ws, repo)
 	if err != nil {
 		t.Fatalf("NewManager nested: %v", err)
 	}

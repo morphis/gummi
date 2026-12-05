@@ -8,11 +8,10 @@ import (
 	"testing"
 
 	"github.com/morphis/gummi/internal/config"
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
 )
 
-func TestEnsureWorkspaceReportsFreshProfiles(t *testing.T) {
+func TestEnsureWorkspaceReportsAFreshConfig(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
 		t.Fatal(err)
@@ -21,7 +20,7 @@ func TestEnsureWorkspaceReportsFreshProfiles(t *testing.T) {
 	if err != nil || !fresh {
 		t.Fatalf("first start: fresh=%v err=%v", fresh, err)
 	}
-	seed, err := os.ReadFile(ws.ProfilesFile())
+	seed, err := os.ReadFile(ws.ConfigFile())
 	if err != nil || len(seed) == 0 {
 		t.Fatalf("seed not written: %v", err)
 	}
@@ -29,7 +28,7 @@ func TestEnsureWorkspaceReportsFreshProfiles(t *testing.T) {
 		t.Errorf("second start: fresh=%v err=%v", fresh, err)
 	}
 
-	// a profiles.yaml a person wrote before the first start is left alone
+	// a config.yaml a person wrote before the first start is left alone
 	other := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(other, ".git"), 0o750); err != nil {
 		t.Fatal(err)
@@ -38,15 +37,61 @@ func TestEnsureWorkspaceReportsFreshProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine := []byte("default: mine\nprofiles:\n  mine:\n    implementer: { model: x }\n")
-	if err := os.WriteFile(w.ProfilesFile(), mine, 0o600); err != nil {
+	mine := []byte("agent:\n  backend: claude\n  model: opus\n")
+	if err := os.WriteFile(w.ConfigFile(), mine, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, fresh, err = seedWorkspace(other, other); err != nil || fresh {
 		t.Errorf("existing file: fresh=%v err=%v", fresh, err)
 	}
-	if got, _ := os.ReadFile(w.ProfilesFile()); string(got) != string(mine) {
-		t.Errorf("existing profiles.yaml rewritten: %q", got)
+	if got, _ := os.ReadFile(w.ConfigFile()); string(got) != string(mine) {
+		t.Errorf("existing config.yaml rewritten: %q", got)
+	}
+}
+
+// TestDefaultAgent: the environment wins, then config.yaml's agent, then
+// the backend found on this host.
+func TestDefaultAgent(t *testing.T) {
+	clearDoctorEnv(t)
+	fake := t.TempDir()
+	writeFakeAgentBin(t, fake, "opencode")
+	t.Setenv("PATH", fake)
+	def := &config.AgentDefault{Backend: "copilot", Model: "gpt-5"}
+	if b, m := defaultAgent(nil); b != "opencode" || m != "" {
+		t.Errorf("no config = %q %q, want opencode on its own model", b, m)
+	}
+	if b, m := defaultAgent(def); b != "copilot" || m != "gpt-5" {
+		t.Errorf("config = %q %q, want copilot gpt-5", b, m)
+	}
+	t.Setenv("GUMMI_AGENT", "claude")
+	t.Setenv("GUMMI_MODEL", "sonnet")
+	if b, m := defaultAgent(def); b != "claude" || m != "sonnet" {
+		t.Errorf("env = %q %q, want claude sonnet", b, m)
+	}
+}
+
+// TestNewEngineFromEnvBlocksGuardedMismatch: permissions: guarded with a
+// default backend that cannot honor it refuses before any backend starts.
+func TestNewEngineFromEnvBlocksGuardedMismatch(t *testing.T) {
+	clearDoctorEnv(t)
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GUMMI_CLAUDE_BIN", bin)
+	t.Setenv("GUMMI_AGENT", "claude")
+	repo := gitRepo(t)
+	writeConfig(t, repo, "permissions: guarded\n")
+	ws, err := state.Open(repo, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, _, _, err := engineFromEnv(nil, nil, ws)
+	if eng != nil {
+		t.Fatalf("eng = %v, want nil on a guarded/claude mismatch", eng)
+	}
+	if err == nil || !strings.Contains(err.Error(), `"claude"`) {
+		t.Fatalf("err = %v, want a guarded mismatch naming claude", err)
 	}
 }
 
@@ -59,7 +104,7 @@ func TestEnsureWorkspaceLazyInit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ensureWorkspace: %v", err)
 	}
-	for _, p := range []string{ws.GummiDir(), ws.ConfigFile(), ws.ProfilesFile()} {
+	for _, p := range []string{ws.GummiDir(), ws.ConfigFile()} {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("lazy init did not create %s: %v", p, err)
 		}
@@ -208,327 +253,6 @@ func TestFallbackBackendNameGummiAgentWinsRegardlessOfPath(t *testing.T) {
 	t.Setenv("GUMMI_AGENT", "opencode")
 	if got := defaultBackendName(); got != "opencode" {
 		t.Fatalf("defaultBackendName() = %q, want opencode (GUMMI_AGENT wins even though it's not the installed/leading CLI)", got)
-	}
-}
-
-func TestRequiredBackendsSkipsUnneededDefault(t *testing.T) {
-	// BG-001: when every role in every profile names an explicit
-	// non-default backend, the default backend (here "copilot", what an
-	// unset GUMMI_AGENT selects) must NOT be required. buildAgents used to
-	// start the default unconditionally, aborting startup when the default
-	// CLI isn't installed before the profile backends even get a chance.
-	all := func(backend string) config.Profile {
-		return config.Profile{
-			"architect":   {Backend: backend, Model: "m"},
-			"implementer": {Backend: backend, Model: "m"},
-			"reviewer":    {Backend: backend, Model: "m"},
-			"scribe":      {Backend: backend, Model: "m"},
-		}
-	}
-	cases := []struct {
-		name     string
-		profiles config.Profiles
-		wantDef  bool
-	}{
-		{
-			name: "all roles explicit non-default backend",
-			profiles: config.Profiles{
-				Default:  "test",
-				Profiles: map[string]config.Profile{"test": all("headless")},
-			},
-			wantDef: false,
-		},
-		{
-			name:     "no profiles falls back to the default",
-			profiles: config.Profiles{},
-			wantDef:  true,
-		},
-		{
-			name: "role with omitted backend needs the default",
-			profiles: config.Profiles{
-				Default: "test",
-				Profiles: map[string]config.Profile{
-					"test": {
-						"architect": {Backend: "headless", Model: "m"},
-						"scribe":    {Model: "m"}, // no backend → default
-					},
-				},
-			},
-			wantDef: true,
-		},
-		{
-			name: "role referencing the default directly needs it",
-			profiles: config.Profiles{
-				Default: "test",
-				Profiles: map[string]config.Profile{
-					"test": all("copilot"),
-				},
-			},
-			wantDef: true,
-		},
-	}
-	const def = "copilot"
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			needed := requiredBackends(def, tc.profiles)
-			_, gotDef := needed[def]
-			if gotDef != tc.wantDef {
-				t.Errorf("requiredBackends(%q) default required = %v, want %v (needed: %v)",
-					def, gotDef, tc.wantDef, needed)
-			}
-		})
-	}
-}
-
-// TestBuildAgentsSkipsUnstartableDefault exercises the bug at its call
-// site: with GUMMI_AGENT unset the default backend falls back to
-// whatever's on PATH (copilot when nothing is), which is often not
-// installed. When every profile role names a usable non-default backend,
-// buildAgents must start only those backends and must not abort on the
-// missing default. opencode is pointed at the test binary via
-// GUMMI_OPENCODE_BIN so it starts without any external CLI, keeping the
-// case hermetic; it intentionally stays a different name than the
-// "copilot" default. Before the fix this failed — buildAgents tried to
-// start copilot first and returned its error.
-//
-// PATH is pinned to an empty directory for the precondition check: this
-// container has claude/opencode on the real PATH (dev tooling),
-// and fallbackBackendName now looks at PATH, so leaving it alone would
-// make the precondition assert "claude" here instead of "copilot" and
-// the test would be asserting on the host's toolchain rather than the
-// behavior under test. GUMMI_OPENCODE_BIN is set only after that check,
-// since agentcli.Detect also honors it and setting it earlier would make
-// opencode "installed" and win the precondition race instead of copilot.
-func TestBuildAgentsSkipsUnstartableDefault(t *testing.T) {
-	bin, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GUMMI_AGENT", "")
-	t.Setenv("GUMMI_AGENT_CMD", "")
-	t.Setenv("PATH", t.TempDir())
-	profiles := config.Profiles{
-		Default: "test",
-		Profiles: map[string]config.Profile{
-			"test": {
-				"architect":   {Backend: "opencode", Model: "m"},
-				"implementer": {Backend: "opencode", Model: "m"},
-				"reviewer":    {Backend: "opencode", Model: "m"},
-				"scribe":      {Backend: "opencode", Model: "m"},
-			},
-		},
-	}
-	if got := defaultBackendName(); got != "copilot" {
-		t.Fatalf("precondition: default backend = %q, want copilot", got)
-	}
-	t.Setenv("GUMMI_OPENCODE_BIN", bin)
-	agents, err := buildAgents(profiles)
-	if err != nil {
-		t.Fatalf("buildAgents failed when only the (absent) default backend was skipped: %v", err)
-	}
-	if _, ok := agents["opencode"]; !ok {
-		t.Errorf("buildAgents did not start the opencode backend required by the profile (got %v)", agents)
-	}
-	if _, ok := agents["copilot"]; ok {
-		t.Errorf("buildAgents started the copilot default even though no role references it")
-	}
-}
-
-// TestNewEngineFromEnvBlocksGuardedMismatch locks in the guarded/backend
-// gate at its call site: a guarded config with a role on claude must fail
-// before buildAgents ever runs, not mid-session. GUMMI_CLAUDE_BIN points at
-// this test binary (the TestBuildAgentsSkipsUnstartableDefault trick) so
-// claude is independently startable — proving the nil engine and error come
-// from the gate itself, not a build failure.
-func TestNewEngineFromEnvBlocksGuardedMismatch(t *testing.T) {
-	clearDoctorEnv(t)
-	bin, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GUMMI_CLAUDE_BIN", bin)
-	repo := gitRepo(t)
-	writeConfig(t, repo, "permissions: guarded\n")
-	writeProfiles(t, repo, `
-default: premium
-profiles:
-  premium:
-    architect: { backend: claude, model: m }
-`)
-	ws, err := state.Open(repo, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eng, _, _, _, err := engineFromEnv(nil, nil, ws)
-	if eng != nil {
-		t.Fatalf("eng = %v, want nil on a guarded/claude mismatch", eng)
-	}
-	if err == nil {
-		t.Fatal("err = nil, want a guarded-mismatch error")
-	}
-	for _, want := range []string{"premium", "architect", "claude"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q should name %q", err.Error(), want)
-		}
-	}
-}
-
-// TestNewEngineFromEnvBlocksGuardedMismatchNoProfiles pins the startup
-// error's wording when profiles.yaml is absent: the message must name the
-// synthetic "(default)" profile and the offending backend, not render blank
-// quoted profile/role clauses (`profile "" role "" -> backend "claude"`).
-func TestNewEngineFromEnvBlocksGuardedMismatchNoProfiles(t *testing.T) {
-	clearDoctorEnv(t)
-	bin, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GUMMI_CLAUDE_BIN", bin)
-	t.Setenv("GUMMI_AGENT", "claude")
-	repo := gitRepo(t)
-	writeConfig(t, repo, "permissions: guarded\n")
-	ws, err := state.Open(repo, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eng, _, _, _, err := engineFromEnv(nil, nil, ws)
-	if eng != nil {
-		t.Fatalf("eng = %v, want nil on a guarded/claude mismatch", eng)
-	}
-	if err == nil {
-		t.Fatal("err = nil, want a guarded-mismatch error")
-	}
-	if strings.Contains(err.Error(), `role ""`) || strings.Contains(err.Error(), `profile ""`) {
-		t.Errorf("error %q should not render blank profile/role clauses", err.Error())
-	}
-	for _, want := range []string{`profile "(default)"`, `backend "claude"`} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q should contain %q", err.Error(), want)
-		}
-	}
-}
-
-// TestNewEngineFromEnvAllowsGuardedCompatibleBackend confirms the gate
-// doesn't false-positive: guarded paired with a guarded-capable backend
-// (opencode) starts normally with no error.
-func TestNewEngineFromEnvAllowsGuardedCompatibleBackend(t *testing.T) {
-	clearDoctorEnv(t)
-	bin, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GUMMI_OPENCODE_BIN", bin)
-	repo := gitRepo(t)
-	writeConfig(t, repo, "permissions: guarded\n")
-	writeProfiles(t, repo, `
-default: premium
-profiles:
-  premium:
-    architect: { backend: opencode, model: m }
-`)
-	ws, err := state.Open(repo, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eng, _, _, _, err := engineFromEnv(nil, nil, ws)
-	if err != nil {
-		t.Fatalf("err = %v, want nil for a guarded+opencode pairing", err)
-	}
-	if eng == nil {
-		t.Fatal("eng = nil, want a started engine for a compatible pairing")
-	}
-}
-
-// TestAnUncoveredRoleNamesNoOtherVendorsModel: with no profiles and no
-// GUMMI_MODEL, a claude board's session names no model at all — the
-// backend's own default — rather than a fallback written for copilot.
-func TestAnUncoveredRoleNamesNoOtherVendorsModel(t *testing.T) {
-	clearDoctorEnv(t)
-	t.Setenv("GUMMI_MODEL", "")
-	bin, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GUMMI_CLAUDE_BIN", bin)
-	t.Setenv("GUMMI_AGENT", "claude")
-	repo := gitRepo(t)
-	writeConfig(t, repo, "")
-	ws, err := state.Open(repo, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eng, _, _, _, err := engineFromEnv(nil, nil, ws)
-	if err != nil || eng == nil {
-		t.Fatalf("engineFromEnv = %v, %v", eng, err)
-	}
-	backend, model := eng.SessionModel(domain.Feature{Kind: domain.KindFreeform})
-	if backend != "claude" || model != "" {
-		t.Fatalf("SessionModel = %q, %q; want claude and no model", backend, model)
-	}
-}
-
-// TestProfileNamesFromYaml locks in the fix: the dialogs' profile list
-// must come from .gummi/profiles.yaml, ordered with the declared default
-// first, and must never fall back to the built-in presets merely because
-// an agent backend couldn't start. profileNames is the seam runBoard uses
-// to set the forms' offerings; before the fix the names were dropped on a
-// failed engine start and the forms showed fabricated presets instead.
-func TestProfileNamesFromYaml(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	ws, err := state.Init(dir, dir)
-	if err != nil {
-		t.Fatalf("state.Init: %v", err)
-	}
-	body := `default: mab
-profiles:
-  mab:
-    architect: {backend: opencode, model: m}
-    implementer: {backend: opencode, model: m}
-    reviewer: {backend: opencode, model: m}
-    scribe: {backend: opencode, model: m}
-  claude:
-    architect: {backend: claude, model: m}
-    implementer: {backend: opencode, model: m}
-    reviewer: {backend: claude, model: m}
-    scribe: {backend: opencode, model: m}
-`
-	if err := os.WriteFile(ws.ProfilesFile(), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := profileNames(ws)
-	want := []string{"mab", "claude"}
-	if len(got) != len(want) {
-		t.Fatalf("profileNames = %v, want %v", got, want)
-	}
-	for i, name := range want {
-		if got[i] != name {
-			t.Errorf("profileNames[%d] = %q, want %q (default first)", i, got[i], name)
-		}
-	}
-	for _, name := range got {
-		if name == "thrifty" || name == "premium" || name == "local-heavy" {
-			t.Errorf("profileNames offered hardcoded preset %q; expected profiles.yaml names %v", name, want)
-		}
-	}
-}
-
-// TestProfileNamesWithoutYaml ensures a workspace with no profiles.yaml
-// yields no names — the forms' own preset fallback is still the last
-// resort there.
-func TestProfileNamesWithoutYaml(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	ws, err := state.Init(dir, dir)
-	if err != nil {
-		t.Fatalf("state.Init: %v", err)
-	}
-	if got := profileNames(ws); len(got) != 0 {
-		t.Fatalf("profileNames without profiles.yaml = %v, want empty", got)
 	}
 }
 

@@ -20,7 +20,6 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/childproc"
-	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
 )
@@ -402,38 +401,17 @@ func (ff *FreeformSession) runAudit(ctx context.Context, sess *Session) {
 	}
 }
 
-// resolveAuditorRole picks the auditor's model and backend as one
-// decision: the profile's auditor when declared, else its scribe — the
-// cheap model — else the session's own.
-func (e *Engine) resolveAuditorRole(profileName string, own config.RoleConfig, ownBackend string) (config.RoleConfig, string) {
-	return e.resolveOneShotRole(profileName, own, ownBackend, agent.RoleAuditor, agent.RoleScribe)
-}
-
-// resolveOneShotRole is the first of roles the profile declares, its
-// model and backend as one decision, else the session's own.
-func (e *Engine) resolveOneShotRole(profileName string, own config.RoleConfig, ownBackend string, roles ...agent.Role) (config.RoleConfig, string) {
-	for _, role := range roles {
-		if rc, ok := e.lookupRole(profileName, role); ok {
-			return rc, rc.Backend
-		}
-	}
-	return own, ownBackend
-}
-
 // audit runs the auditor: a fresh, tool-less session given the objective,
 // the agent's last reply and what gummi sees on the branch — never the
 // transcript. Its cost goes on the card.
 func (ff *FreeformSession) audit(ctx context.Context, sess *Session, o domain.Objective) (string, error) {
 	e := ff.engine
-	f, err := e.feature(ctx, ff.id)
-	if err != nil {
-		return "", err
-	}
 	ff.mu.Lock()
 	rc, backend, workDir := ff.rc, ff.backend, ff.workDir
 	ff.mu.Unlock()
-	arc, abackend := e.resolveAuditorRole(f.Profile, rc, backend)
-	ag, err := e.sessionAgent(abackend)
+	// the auditor reads on the session's own agent and model
+	arc := rc
+	ag, err := e.sessionAgent(backend)
 	if err != nil {
 		return "", fmt.Errorf("the auditor's backend: %w", err)
 	}

@@ -50,7 +50,6 @@ func (e *repoNotConfiguredError) Unwrap() error { return ErrRepoNotConfigured }
 type Pool struct {
 	root        string // workspace root, shared by every cached manager
 	defaultRoot string
-	fs          ForkPointStore
 	exclude     bool // run EnsureGummiExcluded on creation (mutating commands)
 	mu          sync.Mutex
 	// homeMu serializes making an agent's home; ceilOnce is the one time
@@ -67,49 +66,6 @@ type Pool struct {
 	// that is gone is asked about on every board tick, and must not walk
 	// the disk each time.
 	scanned time.Time
-	// baseLookup resolves the revision a card forks from, installed on
-	// every manager the pool builds. Nil leaves every card on its repo's
-	// HEAD, which is what happened before bases were selectable.
-	baseLookup BaseLookup
-	// mergeHook reports a successful squash-merge landing, installed on
-	// every manager the pool builds the same way baseLookup is. Nil
-	// leaves landings unreported.
-	mergeHook MergeHook
-}
-
-// SetBaseLookup installs the base resolver on the pool and on every
-// manager it has already built, so a lookup registered after launch
-// reaches the eagerly-created default manager too.
-// A nil *Pool is a working no-op, the way a nil *state.CardLocks is: a
-// caller with no pool at all (a test scaffold, a launch that got no
-// further than the config) has nothing to teach about bases and must not
-// have to know that.
-func (p *Pool) SetBaseLookup(l BaseLookup) {
-	if p == nil {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.baseLookup = l
-	for _, m := range p.byRoot {
-		m.SetBaseLookup(l)
-	}
-}
-
-// SetMergeHook installs the landing reporter on the pool and on every
-// manager it has already built, so a hook registered after launch
-// reaches the eagerly-created default manager too. Nil-safe like
-// SetBaseLookup.
-func (p *Pool) SetMergeHook(h MergeHook) {
-	if p == nil {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.mergeHook = h
-	for _, m := range p.byRoot {
-		m.SetMergeHook(h)
-	}
 }
 
 // NewPool builds the pool from the workspace root, the default repo root, and
@@ -118,14 +74,14 @@ func (p *Pool) SetMergeHook(h MergeHook) {
 // default). Named roots are validated (git toplevel) lazily on first use.
 // When exclude is set, each manager gets the .gummi exclusion treatment at
 // creation.
-func NewPool(ctx context.Context, wsRoot, defaultRoot string, named []NamedRepo, fs ForkPointStore, exclude bool) (*Pool, error) {
+func NewPool(ctx context.Context, wsRoot, defaultRoot string, named []NamedRepo, exclude bool) (*Pool, error) {
 	absWs, err := filepath.Abs(wsRoot)
 	if err != nil {
 		return nil, err
 	}
 	p := &Pool{
 		root: absWs, defaultRoot: "",
-		byName: map[string]string{}, fs: fs, exclude: exclude,
+		byName: map[string]string{}, exclude: exclude,
 		byRoot: map[string]*Manager{},
 	}
 	if defaultRoot != "" {
@@ -161,7 +117,7 @@ func (p *Pool) Root() string { return p.root }
 func WrapSingle(m *Manager) *Pool {
 	return &Pool{
 		root: m.Root(), defaultRoot: m.RepoRoot(),
-		byName: map[string]string{}, fs: m.forkStore, exclude: false,
+		byName: map[string]string{}, exclude: false,
 		byRoot: map[string]*Manager{m.RepoRoot(): m},
 	}
 }
@@ -352,19 +308,9 @@ func (p *Pool) manager(ctx context.Context, root string) (*Manager, error) {
 		return m, nil
 	}
 	p.mu.Unlock()
-	m, err := NewManager(ctx, p.root, root, p.fs)
+	m, err := NewManager(ctx, p.root, root)
 	if err != nil {
 		return nil, err
-	}
-	p.mu.Lock()
-	lookup := p.baseLookup
-	hook := p.mergeHook
-	p.mu.Unlock()
-	if lookup != nil {
-		m.SetBaseLookup(lookup)
-	}
-	if hook != nil {
-		m.SetMergeHook(hook)
 	}
 	if p.exclude {
 		if untracked, xerr := m.EnsureGummiExcluded(ctx); xerr != nil {
@@ -420,16 +366,6 @@ func (p *Pool) Exists(ctx context.Context, f *domain.Feature) (bool, error) {
 	return wt.Exists(ctx, f)
 }
 
-// Ensure resolves the card's repo and returns its branch worktree,
-// creating it on first use (Manager.Ensure).
-func (p *Pool) Ensure(ctx context.Context, f *domain.Feature) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.Ensure(ctx, f)
-}
-
 func (p *Pool) Create(ctx context.Context, f *domain.Feature) (string, error) {
 	wt, err := p.ManagerFor(ctx, f)
 	if err != nil {
@@ -447,65 +383,6 @@ func (p *Pool) CreateFrom(ctx context.Context, f *domain.Feature, start string) 
 	return wt.CreateFrom(ctx, f, start)
 }
 
-// BehindBase reports how far the card's branch trails its base, as
-// Manager.BehindBase does; 0 when the card's repo cannot be resolved,
-// since this is reporting, never a gate.
-func (p *Pool) BehindBase(ctx context.Context, f *domain.Feature) int {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return 0
-	}
-	return wt.BehindBase(ctx, f)
-}
-
-func (p *Pool) Diff(ctx context.Context, f *domain.Feature) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.Diff(ctx, f)
-}
-
-func (p *Pool) DiffBase(ctx context.Context, f *domain.Feature) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.DiffBase(ctx, f)
-}
-
-func (p *Pool) DiffSince(ctx context.Context, f *domain.Feature, rev string) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.DiffSince(ctx, f, rev)
-}
-
-func (p *Pool) Upstream(ctx context.Context, f *domain.Feature) (remote, branch string, ok bool) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", "", false
-	}
-	return wt.Upstream(ctx, f)
-}
-
-func (p *Pool) UpstreamRewritten(ctx context.Context, f *domain.Feature) bool {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false
-	}
-	return wt.UpstreamRewritten(ctx, f)
-}
-
-func (p *Pool) CommitAll(ctx context.Context, f *domain.Feature, message string) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.CommitAll(ctx, f, message)
-}
-
 func (p *Pool) BranchExists(ctx context.Context, f *domain.Feature) (bool, error) {
 	wt, err := p.ManagerFor(ctx, f)
 	if err != nil {
@@ -520,229 +397,6 @@ func (p *Pool) DeleteBranch(ctx context.Context, f *domain.Feature, force bool) 
 		return err
 	}
 	return wt.DeleteBranch(ctx, f, force)
-}
-
-func (p *Pool) DeleteLandedBranch(ctx context.Context, f *domain.Feature) error {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return err
-	}
-	return wt.DeleteLandedBranch(ctx, f)
-}
-
-func (p *Pool) Spent(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.Spent(ctx, f)
-}
-
-// Cleanable reports whether a closed card still holds something a clean
-// would remove: a worktree, or a branch whose work exists elsewhere. It
-// leaves out a main-checkout card, which has neither, and anything
-// holding uncommitted work. A branch that is the only copy of its work
-// (Manager.Spent) does not make a card cleanable on its own: a clean
-// would keep it, and a card with nothing else left is already tidy. A
-// read that fails answers no — this picks which cards are worth handing
-// to a clean, and the clean repeats every check on the card it is given.
-func (p *Pool) Cleanable(ctx context.Context, f *domain.Feature) bool {
-	// a session's hidden child has no branch of its own to clean: a step
-	// works in its session's tree, and an old crew's branches are left in
-	// the repository as they were (DESIGN §25.2)
-	if f.Stage != domain.StageDone || f.MainCheckout || f.IsChild() {
-		return false
-	}
-	spent, err := p.Spent(ctx, f)
-	if err != nil {
-		return false
-	}
-	if ok, err := p.Exists(ctx, f); err != nil {
-		return false
-	} else if !ok {
-		branch, err := p.BranchExists(ctx, f)
-		return err == nil && branch && spent && !f.Adopted()
-	}
-	loose := p.TrackedDirty
-	if !spent {
-		loose = p.Dirty
-	}
-	dirty, err := loose(ctx, f)
-	return err == nil && !dirty
-}
-
-// GoesWithClose reports whether closing a card takes its worktree and
-// branch with it, where the person did not ask to keep them. A branch is
-// a piece of work at a point in time and a closed card has no further use
-// for one — unless it is the only copy of that work, in which case the
-// card is left exactly as the closing found it, worktree included: it is
-// what the person pushes, or lands after all. A stacked card stays too:
-// other branches fork from its own.
-func (p *Pool) GoesWithClose(ctx context.Context, f *domain.Feature) bool {
-	if f.Stacked() || !p.Cleanable(ctx, f) {
-		return false
-	}
-	spent, err := p.Spent(ctx, f)
-	return err == nil && spent
-}
-
-func (p *Pool) DeleteClosedBranch(ctx context.Context, f *domain.Feature) error {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return err
-	}
-	return wt.DeleteClosedBranch(ctx, f)
-}
-
-func (p *Pool) Head(ctx context.Context, f *domain.Feature) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.Head(ctx, f)
-}
-
-func (p *Pool) BranchAhead(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.BranchAhead(ctx, f)
-}
-
-func (p *Pool) Dirty(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.Dirty(ctx, f)
-}
-
-func (p *Pool) TrackedDirty(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.TrackedDirty(ctx, f)
-}
-
-func (p *Pool) MainTrackedDirty(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.MainTrackedDirty(ctx)
-}
-
-func (p *Pool) Landed(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.Landed(ctx, f)
-}
-
-func (p *Pool) SquashMerge(ctx context.Context, f *domain.Feature, message string) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.SquashMerge(ctx, f, message)
-}
-
-// Land mirrors Manager.Land, resolving f's repository manager first.
-func (p *Pool) Land(ctx context.Context, f *domain.Feature, message string, method domain.LandMethod) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.Land(ctx, f, message, method)
-}
-
-// Collapse mirrors Manager.Collapse, resolving f's repository manager first.
-// It exists for TUI-facing symmetry with SquashMerge (Shell.wt is a *Pool);
-// the CLI `gummi squash` path calls Manager.Collapse directly via the
-// per-card manager it already resolves through Driver.
-func (p *Pool) Collapse(ctx context.Context, f *domain.Feature, message, baseSHA string) (string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return "", err
-	}
-	return wt.Collapse(ctx, f, message, baseSHA)
-}
-
-func (p *Pool) RebaseOnMain(ctx context.Context, f *domain.Feature) error {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return err
-	}
-	return wt.RebaseOnMain(ctx, f)
-}
-
-func (p *Pool) RebaseOnMainAutostash(ctx context.Context, f *domain.Feature) error {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return err
-	}
-	return wt.RebaseOnMainAutostash(ctx, f)
-}
-
-func (p *Pool) RebaseInProgress(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.RebaseInProgress(ctx, f)
-}
-
-func (p *Pool) AbortRebase(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.AbortRebase(ctx, f)
-}
-
-func (p *Pool) RebasedOnBase(ctx context.Context, f *domain.Feature) (bool, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return false, err
-	}
-	return wt.RebasedOnBase(ctx, f)
-}
-
-func (p *Pool) AssertNoForkDrift(ctx context.Context, f *domain.Feature) error {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return err
-	}
-	return wt.AssertNoForkDrift(ctx, f)
-}
-
-// Unmerged mirrors Manager.Unmerged, resolving f's repository manager first.
-func (p *Pool) Unmerged(ctx context.Context, f *domain.Feature) ([]string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return nil, err
-	}
-	return wt.Unmerged(ctx, f)
-}
-
-// Drift mirrors Manager.Drift, resolving f's repository manager first.
-func (p *Pool) Drift(ctx context.Context, f *domain.Feature) (*ForkDriftError, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return nil, err
-	}
-	return wt.Drift(ctx, f)
-}
-
-func (p *Pool) ReanchorOnMain(ctx context.Context, f *domain.Feature) error {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return err
-	}
-	return wt.ReanchorOnMain(ctx, f)
 }
 
 // Remove removes the card's worktree.
@@ -767,14 +421,6 @@ func (p *Pool) DiskSize(ctx context.Context, f *domain.Feature) (int64, error) {
 		return 0, err
 	}
 	return wt.DiskSize(ctx, f)
-}
-
-func (p *Pool) ProvenanceWarnings(ctx context.Context, f *domain.Feature) ([]string, error) {
-	wt, err := p.ManagerFor(ctx, f)
-	if err != nil {
-		return nil, err
-	}
-	return wt.ProvenanceWarnings(ctx, f)
 }
 
 // managerForDelegatedCard resolves a card a freeform session created: the
@@ -804,7 +450,7 @@ func (p *Pool) managerAt(ctx context.Context, dir string) (*Manager, error) {
 		return m, nil
 	}
 	p.mu.Unlock()
-	m, err := NewManager(ctx, p.root, real, p.fs)
+	m, err := NewManager(ctx, p.root, real)
 	if err != nil {
 		return nil, err
 	}

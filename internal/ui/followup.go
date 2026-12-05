@@ -75,7 +75,7 @@ func (m *Shell) bugFromLine(r featureRow, line string) tea.Cmd {
 		m.notice = noticeMsg{text: "that line is a command — type what is wrong instead", isErr: true}
 		return nil
 	}
-	f, landed := r.F, r.Landed
+	f, landed := r.F, r.F.LandedSHA != ""
 	title, _, _ := domain.SplitFreeform(line)
 	detail := "\na new session, carrying where it came from.\n\n" +
 		"  " + pad("title") + title + "\n" +
@@ -115,7 +115,6 @@ func (m *Shell) mintBugFromCard(parent domain.Feature, line string, landed bool)
 	return func() tea.Msg {
 		f, err := cardmint.Mint(context.Background(), m.store, m.ws, cardmint.Input{
 			Description: desc,
-			Profile:     parent.Profile,
 			Envelope:    env,
 			Repo:        parent.Repo,
 			RequireRepo: m.requireRepo,

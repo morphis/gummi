@@ -36,7 +36,7 @@ func consultMCPSockPath(w state.Workspace, id domain.FeatureID, nonce string) st
 
 // consultEndpoint is one ConsultSession spawn's inbound tool-call listener
 // for an MCPTools backend — the card-scoped sibling of workspaceEndpoint,
-// serving only the read-only three (consultTools) with id forced to the
+// serving only the read-only card_status (consultTools) with id forced to the
 // one card this session is bound to, never the model's own argument.
 // Structurally mcpEndpoint's own shape (mcpsock.go), minus the
 // flavor/readOnly fields a stage session needs and this never does, and
@@ -204,7 +204,7 @@ func (ep *consultEndpoint) writeFrame(conn net.Conn, wmu *sync.Mutex, v any) {
 }
 
 // dispatch answers one list_tools / call_tool request against this
-// session's read-only three.
+// session's read-only card_status.
 func (ep *consultEndpoint) dispatch(conn net.Conn, wmu *sync.Mutex, req *mcp.Request) {
 	var result json.RawMessage
 	var err error
@@ -225,7 +225,7 @@ func (ep *consultEndpoint) dispatch(conn net.Conn, wmu *sync.Mutex, req *mcp.Req
 }
 
 // listTools advertises consultTools() — the fixed, zero-argument
-// read-only three and nothing else.
+// read-only card_status and nothing else.
 func (ep *consultEndpoint) listTools() (json.RawMessage, error) {
 	return mcp.MarshalTools(consultTools())
 }

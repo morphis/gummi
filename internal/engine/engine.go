@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,7 +28,6 @@ import (
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/skillpack"
-	"github.com/morphis/gummi/internal/spec"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/worktree"
 )
@@ -115,9 +113,9 @@ type Config struct {
 	// Persist writes session transcripts to Store so they survive a
 	// restart (Restore reloads them).
 	Persist bool
-	// Profiles maps a feature's profile + role to a concrete backend +
-	// model. Empty falls back to Model + the default agent for every role.
-	Profiles config.Profiles
+	// Backend is the backend a session starts on when nobody picked one
+	// (config.yaml's agent.backend); empty is the default agent.
+	Backend string
 	// StageBudget is a flat per-autonomous-stage credit budget (0 = no
 	// budget). The session cap is set ~10% below it (soft-stop
 	// headroom); the model is told its budget and nudged at thresholds.
@@ -135,23 +133,16 @@ type Config struct {
 	// Curator is the skill curator's configuration (DESIGN §23.4); nil
 	// means no curator runs. The pack itself is delivered either way.
 	Curator *config.Curator
-	// Triage reads a session's first request, before its agent hears it,
-	// for whether it is work for a workflow recipe (triage.go). Off in a
-	// zero Config; cmd/gummi switches it on unless config.yaml says
-	// `triage: off`.
+	// Triage names a session from its first request, before its agent
+	// hears it (triage.go). Off in a zero Config; cmd/gummi switches it on
+	// unless config.yaml says `triage: off`.
 	Triage bool
-	// Workflows is whether sessions are offered specs and workflow runs
-	// when they have no switch of their own; off unless the workspace
-	// says on (config.yaml `workflows: on`).
-	Workflows bool
 }
 
 // Engine orchestrates all live sessions and the autonomous runs.
 type Engine struct {
 	cfg Config
-	// workflowsOn is Config.Workflows, changed live by the settings dialog.
-	workflowsOn atomic.Bool
-	now         func() time.Time // injectable clock (spec-capture timestamps)
+	now func() time.Time // injectable clock (spec-capture timestamps)
 
 	// raw carries events from pump goroutines to the forwarder; events
 	// is the UI-facing stream, owned solely by the forwarder.
@@ -189,8 +180,6 @@ type Engine struct {
 	// holds its card's worktree, its per-card lock and its envelope (see
 	// freeformsession.go).
 	freeform map[domain.FeatureID]*FreeformSession
-	// workflows is the workflow runs' runtime state (workflow.go).
-	workflows *workflowRuntime
 	// freeformClosed keeps the conversation of each freeform card whose
 	// session ended (FreeformHistory), so a closed card still shows what
 	// was said on it.
@@ -278,18 +267,6 @@ type Engine struct {
 	envNotices []string
 	envWarn    func(string)
 
-	// profiles is the profile set new sessions resolve against, re-read
-	// from profiles.yaml when the file changes (profilereload.go);
-	// profStamp is the file version it came from, profErr why the latest
-	// edit was refused, profReloads how many edits were picked up. All
-	// guarded by profMu.
-	profMu      sync.Mutex
-	profInit    bool
-	profiles    config.Profiles
-	profStamp   profileStamp
-	profErr     string
-	profReloads int
-
 	// repoCards caches the repository orientation card per repository
 	// root, computed at most once per root per Engine lifetime. A
 	// workspace with several managed repos gets one card each; the map is
@@ -314,20 +291,11 @@ type Engine struct {
 	// same mutex and with the same lifetime as repoCards.
 	repoInstructions map[string]string
 
-	// stackLocks serializes the restack walk per stack (stack.go's
-	// stackLock), so two ticks never replay two members at once.
-	stackLocksMu sync.Mutex
-	stackLocks   map[domain.StackID]*sync.Mutex
 	// treeLocks serializes finding or making a card's working directory
 	// (locateFor's treeLock): a turn and a person's shell (WorkDir) may
 	// both find it missing at once, and only one may make it.
 	treeLocksMu sync.Mutex
 	treeLocks   map[domain.FeatureID]*sync.Mutex
-	// stackReplays holds each stack's latest replay walk (stack.go's
-	// StackReplay), guarded by stackLocksMu: what a tick replayed and the
-	// pushes it now needs, kept so a surface opened after the walk still
-	// has the lines to show.
-	stackReplays map[domain.StackID]*stackWalk
 }
 
 // New builds an engine from the config. The caller owns every agent's
@@ -347,7 +315,6 @@ func New(cfg Config) *Engine {
 		cancel:         cancel,
 		cfg:            cfg,
 		now:            time.Now,
-		workflows:      newWorkflowRuntime(),
 		raw:            make(chan Event, 256),
 		events:         make(chan Event),
 		stopped:        make(chan struct{}),
@@ -356,8 +323,6 @@ func New(cfg Config) *Engine {
 		freeformClosed: map[domain.FeatureID]*Session{},
 		pool:           pool,
 	}
-	e.workflowsOn.Store(cfg.Workflows)
-	e.initProfiles()
 	e.consultIdleTimeout = consultIdleTimeout
 	e.freeformIdleTimeout = freeformIdleTimeout
 	e.limitSlack = limitSlack
@@ -428,59 +393,6 @@ func (e *Engine) forward() {
 	}
 }
 
-// RunRebaseStopped hands a rebase the board's own run could not finish to
-// the card's session: files names the paths that conflicted, and reason
-// is git's own account of a stop that was not a plain conflict
-// (worktree.RebaseConflictError.Reason), put in the turn so the agent
-// starts from what actually happened instead of looking for conflict
-// markers that are not there.
-func (e *Engine) RunRebaseStopped(ctx context.Context, f domain.Feature, files []string, reason string) error {
-	wt, err := e.mgr(ctx, &f)
-	if err != nil {
-		return err
-	}
-	// the same rebase the board's r ran and saw stop on conflicts, against
-	// the card's own base — which is not always what the checkout has out,
-	// and for a card whose base was rewritten under it replays only the
-	// card's own commits (worktree.rebaseTarget)
-	cmd, err := wt.RebaseCommand(ctx, &f)
-	if err != nil {
-		return err
-	}
-	// A stage session live until this dispatch can dirty the worktree
-	// after the board checked it (mid-turn edits) — and the plain
-	// rebase refuses to start on dirt. Carry it the way the drift path
-	// does: autostash it across, and say whose it is so it comes back
-	// out instead of being read as fallout.
-	carried := false
-	if dirty, err := wt.Dirty(ctx, &f); err == nil && dirty {
-		cmd += " --autostash"
-		carried = true
-	}
-	base := wt.BaseRevFor(ctx, &f)
-	if base == "HEAD" {
-		base = wt.BaseBranch(ctx)
-	}
-	note := "Rebase this branch onto " + base + "'s current tip: run `" + cmd + "`."
-	switch {
-	case reason != "":
-		note += "\nThe board's own run of it stopped: " + reason + "."
-	case len(files) > 0:
-		note += "\nExpect conflicts in: " + strings.Join(files, ", ") + "."
-	}
-	if carried {
-		note += "\nThe worktree carries uncommitted work; it is this card's own. The --autostash in the command carries it across the rebase and puts it back — if applying the autostash conflicts at the end, resolve and keep it as the contract below says; never discard it."
-	}
-	// The hand-off is a turn in the card's own session, which the person
-	// reads in the thread. Nothing judges the result — the card has no
-	// gate that waits on it.
-	ff, err := e.OpenFreeform(ctx, f)
-	if err != nil {
-		return err
-	}
-	return ff.Send(ctx, note)
-}
-
 // tailLines keeps the last n lines of s (check failures are most
 // informative at the end).
 func tailLines(s string, n int) string {
@@ -496,14 +408,10 @@ func tailLines(s string, n int) string {
 // status displays (and interactive budget math) have them from the
 // moment the session exists, not after the first usage event.
 func (e *Engine) stampSpawnInfo(s *Session) {
-	rc, backend := e.resolveRole(s.Feature.Profile, s.Role)
-	a := e.agentFor(backend)
-	if s.Feature.IsFreeform() {
-		// A session names its own agent and model (DESIGN §19.8); asked
-		// without starting one, since a restore spawns nothing.
-		rc, backend = e.sessionRole(s.Feature)
-		a = e.knownAgent(backend)
-	}
+	// A session names its own agent and model (DESIGN §19.8); asked
+	// without starting one, since a restore spawns nothing.
+	rc, backend := e.sessionRole(s.Feature)
+	a := e.knownAgent(backend)
 	name := backend
 	rate := 0.0
 	clientTools := false
@@ -555,47 +463,33 @@ func (e *Engine) scratchFilesDirFor(id domain.FeatureID) string {
 	return dir
 }
 
-// recoverMissingWorktree rebuilds a work-stage feature's worktree after it
-// vanished out from under an active branch (an environment or sandbox
-// filesystem glitch, not a clean Remove) — the self-heal the operator
-// otherwise has to perform by hand. It refuses when the feature
-// has no recorded fork point: recreating from current main would silently
-// re-anchor the branch onto a base it never actually forked from, which
-// AssertNoForkDrift exists specifically to catch elsewhere.
-func (e *Engine) recoverMissingWorktree(ctx context.Context, wt *worktree.Manager, f *domain.Feature) error {
-	fork, err := wt.ForkPoint(ctx, f)
+// locate resolves the directory a session works in: its worktree — made
+// on its first turn, or checked out again from its branch when it went
+// missing — its home, or the main checkout.
+func (e *Engine) locate(ctx context.Context, f domain.Feature) (string, error) {
+	mu := e.treeLock(f.ID)
+	mu.Lock()
+	defer mu.Unlock()
+	if !f.IsFreeform() {
+		return "", fmt.Errorf("%s is a retired %s, and it no longer runs", f.Name(), f.TypeName())
+	}
+	wt, err := e.mgr(ctx, &f)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if fork == "" {
-		return errors.New("no recorded fork point to recover from")
+	// A card minted into the main checkout (and an agent, whose checkout
+	// is its home) has no worktree and no branch of its own (DESIGN §19).
+	if f.MainCheckout {
+		return wt.RepoRoot(), nil
 	}
-	_, err = wt.Recreate(ctx, f)
-	return err
-}
-
-// locate resolves the working directory and spec path for a feature's
-// stage. Pre-worktree stages run in the card's scratch tree
-// (.gummi/scratch/<ID>, a detached checkout of main) against the draft —
-// materialized here so the agent never starts against a missing spec.
-// Later stages require the worktree but read and write the artifact at
-// its workspace home in the main checkout (.gummi/specs|bugs, never
-// committed) — promoted here in case a crash or a legacy
-// committed-artifact item left promotion undone. No stage runs in the
-// main checkout: every agent gets a real filesystem boundary its
-// backend's write cage already enforces, and the artifact — which lives
-// outside every working directory — is reached through gummi's spec
-// tools, not the filesystem.
-func (e *Engine) locate(ctx context.Context, f domain.Feature) (workDir, specPath string, err error) {
-	return e.locateFor(ctx, f, false)
+	return wt.Ensure(ctx, &f)
 }
 
 // WorkDir is the directory a session's next turn works in — its worktree,
 // its home or the main checkout — made now if it has none yet, exactly as
 // that turn would make it. It is where a person's shell starts (the web
 // face's Terminal tab), so a session that has not taken a turn yet still
-// has somewhere to open one. Fork drift is no refusal here: a person's
-// shell is one way to deal with it. Only an open session has one.
+// has somewhere to open one. Only an open session has one.
 func (e *Engine) WorkDir(ctx context.Context, f domain.Feature) (string, error) {
 	if !f.IsFreeform() || f.IsChild() {
 		return "", fmt.Errorf("%s is not a session: it has no working directory of its own", f.Name())
@@ -603,8 +497,7 @@ func (e *Engine) WorkDir(ctx context.Context, f domain.Feature) (string, error) 
 	if f.Stage == domain.StageDone {
 		return "", fmt.Errorf("%s is closed: its working directory is gone", f.Name())
 	}
-	dir, _, err := e.locateFor(ctx, f, true)
-	return dir, err
+	return e.locate(ctx, f)
 }
 
 // treeLock is card id's lock on finding or making its working directory.
@@ -620,105 +513,6 @@ func (e *Engine) treeLock(id domain.FeatureID) *sync.Mutex {
 		e.treeLocks[id] = m
 	}
 	return m
-}
-
-// locateFor is locate, with allowDrift skipping the fork-drift refusal —
-// for the rebase-resolve pass alone (newAgentSession).
-func (e *Engine) locateFor(ctx context.Context, f domain.Feature, allowDrift bool) (workDir, specPath string, err error) {
-	// Everything below may make the directory — an agent's home, a
-	// session's worktree, one recovered from its branch — and each of
-	// those is a check and then a write. A step's card locates its
-	// session's tree under its own lock, and never the other way round.
-	mu := e.treeLock(f.ID)
-	mu.Lock()
-	defer mu.Unlock()
-	wt, err := e.mgr(ctx, &f)
-	if err != nil {
-		return "", "", err
-	}
-	root := e.pool.Root()
-	draft := filepath.Join(e.cfg.Workspace.DraftsDir(), spec.DraftFilename(&f))
-	// A legacy research card has no worktree and never runs (Engine.run
-	// refuses it), so there is nothing to locate.
-	if f.Kind == domain.KindResearch {
-		return "", "", fmt.Errorf("%s is a retired research card, and it no longer runs", f.ID)
-	}
-	// A freeform card minted into the main checkout has no worktree to
-	// ensure and no branch to cut: its working directory is the managed
-	// checkout itself, shared with everything the person has there. That
-	// is the choice its mint recorded — no branch, no worktree, no
-	// protection (DESIGN §19) — so none of what follows applies to it:
-	// there is no fork point to drift, and nothing here may create the
-	// tree the card was minted to do without.
-	if f.IsFreeform() && f.MainCheckout {
-		return wt.RepoRoot(), "", nil
-	}
-	// A workflow step's card has no tree of its own: it works in its
-	// session's checkout, beside the run's other steps (DESIGN §25.6).
-	if dir, isStep, err := e.stepTreeDir(ctx, f); isStep {
-		return dir, "", err
-	}
-	// Every feature and bug stage — design and work alike — runs in the
-	// card's own branch worktree, allocated here on its first stage run
-	// and kept for the card's whole life. There is no scratch tree and no
-	// hand-off: the design stages and the coding stages share one
-	// directory, which is why an implement → plan bounce needs no tree
-	// juggling. A plan that writes a spike writes it on the branch
-	// implement will continue, and verify sees the whole diff regardless.
-	hadWT, err := wt.Exists(ctx, &f)
-	if err != nil {
-		return "", "", err
-	}
-	// A freeform card's tree is the same total loss as a work stage's when
-	// it vanishes — its branch carries every turn it has taken — but its
-	// stage says nothing about whether it has ever had one, since it holds
-	// StageOpen from mint. Its fork point does: stamped when the branch was
-	// first cut, so a recorded one means there is a branch to recover from
-	// and an empty one means this is simply the first turn.
-	if !hadWT && f.IsFreeform() && f.ForkPoint != "" {
-		if rerr := e.recoverMissingWorktree(ctx, wt, &f); rerr != nil {
-			return "", "", fmt.Errorf("freeform card %s has no worktree and could not be recreated (%v); recreate .gummi/worktrees/%s from its branch manually", f.ID, rerr, f.ID)
-		}
-	}
-	if !hadWT && (f.Stage == domain.StageImplement || f.Stage == domain.StageVerify) {
-		// A work stage with no worktree is not a first run — it is a tree
-		// that went missing under a card already past its design gate.
-		// Recover it from the branch rather than silently cutting a fresh
-		// one off main, which would discard the work.
-		if rerr := e.recoverMissingWorktree(ctx, wt, &f); rerr != nil {
-			return "", "", fmt.Errorf("feature %s at stage %s has no worktree and could not be recreated (%v); recreate .gummi/worktrees/%s from the feature's branch manually", f.ID, f.Stage, rerr, f.ID)
-		}
-	}
-	workDir, err = wt.Ensure(ctx, &f)
-	if err != nil {
-		return "", "", err
-	}
-	// A rewrite of main reported after the worktree was created makes the
-	// on-disk branch's base incoherent with main; refuse before promoting
-	// the artifact or handing the agent a workdir it can only deepen the
-	// divergence in.
-	if !allowDrift {
-		if err := wt.AssertNoForkDrift(ctx, &f); err != nil {
-			return "", "", err
-		}
-	}
-	// A freeform card has no artifact to promote: there is no draft, no
-	// workspace home, and no document any stage was told to read (DESIGN
-	// §19). Everything above it still applies — it works in its own branch
-	// worktree, and a rewrite of main under it is refused the same way —
-	// because the worktree is the half of a card it keeps.
-	if f.IsFreeform() {
-		return workDir, "", nil
-	}
-	// Promotion now happens on the card's first stage run rather than at
-	// its approval gate: the worktree exists from here on, so there is no
-	// later moment the artifact has to be moved into. Promote is a no-op
-	// once the artifact is at its workspace home.
-	artifact := filepath.Join(root, f.ArtifactPath())
-	if err := spec.Promote(artifact, draft, filepath.Join(workDir, f.ArtifactPath()), &f); err != nil {
-		return "", "", err
-	}
-	return workDir, artifact, nil
 }
 
 // Attachments returns the workspace's image store (internal/attachment),
@@ -797,8 +591,7 @@ func (e *Engine) SessionTakesImages(ctx context.Context, id domain.FeatureID) bo
 			return e.imageCapable(ctx, s)
 		}
 	}
-	_, backend := e.resolveConsultRole(f.Profile)
-	return e.structurallyTakesImages(backend)
+	return e.structurallyTakesImages(e.defaultChoice().Backend)
 }
 
 // imageCapable is the live answer an existing session gives about its own
@@ -975,11 +768,7 @@ func (e *Engine) TopUp(ctx context.Context, id domain.FeatureID) error {
 		return err
 	}
 	f.Budget.Envelope = int(raised)
-	if err := e.cfg.Store.UpdateFeature(ctx, &f); err != nil {
-		return err
-	}
-	e.envelopeRaised(ctx, f)
-	return nil
+	return e.cfg.Store.UpdateFeature(ctx, &f)
 }
 
 // RaiseEnvelope durably sets a feature's envelope to an explicit credit
@@ -1003,22 +792,8 @@ func (e *Engine) RaiseEnvelope(ctx context.Context, id domain.FeatureID, to int)
 	if err := e.checkDispatchedRaise(ctx, f, to); err != nil {
 		return err
 	}
-	raised := to == 0 || to > f.Budget.Envelope
 	f.Budget.Envelope = to
-	if err := e.cfg.Store.UpdateFeature(ctx, &f); err != nil {
-		return err
-	}
-	if raised {
-		e.envelopeRaised(ctx, f)
-	}
-	return nil
-}
-
-// envelopeRaised tells a session's workflow run its pool grew (§24.7a).
-func (e *Engine) envelopeRaised(ctx context.Context, f domain.Feature) {
-	if f.IsFreeform() && !f.IsChild() {
-		e.workflowEnvelopeRaised(ctx, f.ID)
-	}
+	return e.cfg.Store.UpdateFeature(ctx, &f)
 }
 
 // Close stops every session and closes the event stream.
@@ -1064,9 +839,6 @@ func (e *Engine) Close() error {
 		ff.settle()
 		ff.stopBackend()
 	}
-	// and the holds this engine kept on the sessions whose runs it
-	// conducted (holdRuns)
-	e.letGoAllRuns()
 	// Join the pump and kickoff goroutines so no git subprocess or persist
 	// write is still in flight against the workspace when Close returns.
 	e.wg.Wait()

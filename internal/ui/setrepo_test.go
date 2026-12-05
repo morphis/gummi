@@ -64,7 +64,7 @@ func repoWorkspace(t *testing.T) *Shell {
 	}
 	t.Cleanup(func() { store.Close() })
 	pool, err := worktree.NewPool(context.Background(), root, root,
-		[]worktree.NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, store, false)
+		[]worktree.NamedRepo{{Name: "a", Root: repoA}, {Name: "b", Root: repoB}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func repoWorkspace(t *testing.T) *Shell {
 
 	f := domain.Feature{
 		ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode",
-		Stage: domain.StageTodo, Profile: "thrifty",
+		Stage:     domain.StageTodo,
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
 	if err := store.CreateFeature(context.Background(), &f); err != nil {
@@ -91,83 +91,6 @@ func repoWorkspace(t *testing.T) *Shell {
 	}
 	m = pump(t, m, m.loadRows)
 	return m
-}
-
-func TestBoardKeyOChangesRepo(t *testing.T) {
-	m := repoWorkspace(t)
-	if len(m.rows) != 1 || m.rows[0].F.Repo != "" {
-		t.Fatalf("precondition: got rows=%d repo=%q, want 1/\"\"", len(m.rows), m.rows[0].F.Repo)
-	}
-
-	m = press(t, m, tea.KeyPressMsg{Code: 'o', Text: "o"})
-	if _, ok := m.Overlay.Top().(*repoPickerDialog); !ok {
-		t.Fatalf("o did not open repo picker, got %T", m.Overlay.Top())
-	}
-	// the picker opens on the first configured repo (there is no "default"
-	// candidate), so one step right selects the second.
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-
-	if len(m.rows) != 1 {
-		t.Fatalf("reload dropped rows: %d", len(m.rows))
-	}
-	if m.rows[0].F.Repo != "b" {
-		t.Errorf("repo after o→right→enter = %q, want %q", m.rows[0].F.Repo, "b")
-	}
-	if m.notice.text != "“Dark mode”: repo set to b" {
-		t.Errorf("notice = %q, want success message", m.notice.text)
-	}
-}
-
-func TestBoardKeyORefusedWithWorktree(t *testing.T) {
-	m := repoWorkspace(t)
-	// simulate a card whose worktree already exists; the guard rejects
-	// before opening the picker regardless of stage.
-	m.rows[0].HasWorktree = true
-
-	m = press(t, m, tea.KeyPressMsg{Code: 'o', Text: "o"})
-	if m.Overlay.Top() != nil {
-		t.Fatalf("o opened %T for a worktree card; want no overlay", m.Overlay.Top())
-	}
-	if !m.notice.isErr || m.notice.text != "“Dark mode”: repo is fixed once a worktree exists" {
-		t.Errorf("notice = %q isErr=%v, want error about fixed repo", m.notice.text, m.notice.isErr)
-	}
-}
-
-// TestDeletingACardWhoseRepoIsNoLongerConfigured: a card minted against a
-// named repo that has since been dropped from `repos:` has nothing on disk
-// left to reach — the delete still has to take its record off the board
-// rather than refusing it forever.
-func TestDeletingACardWhoseRepoIsNoLongerConfigured(t *testing.T) {
-	m := repoWorkspace(t)
-	ctx := context.Background()
-	f, err := m.store.GetFeature(ctx, m.rows[0].F.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Repo = "a"
-	if err := m.store.UpdateFeature(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := m.wt.Ensure(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-
-	// "a" drops out of `repos:` between sessions: the pool that comes
-	// back up knows nothing of it.
-	pool, err := worktree.NewPool(ctx, m.wt.Root(), m.wt.Root(), nil, m.store, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.wt = pool
-
-	msg, ok := m.deleteFeature(f.ID)().(noticeMsg)
-	if !ok || msg.isErr {
-		t.Fatalf("delete refused: %#v", msg)
-	}
-	if _, err := m.store.GetFeature(ctx, f.ID); err == nil {
-		t.Errorf("%s still has a record", f.ID)
-	}
 }
 
 // TestDeletingACardRemovesItsScratchFiles: a card's scratch-files dir goes
@@ -215,5 +138,41 @@ func TestDeletingACardRemovesItsScratchFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(other); err != nil {
 		t.Fatalf("co-resident card's scratch files removed: %v", err)
+	}
+}
+
+// TestDeletingACardWhoseRepoIsNoLongerConfigured: a card minted against a
+// named repo that has since been dropped from `repos:` has nothing on disk
+// left to reach — the delete still has to take its record off the board
+// rather than refusing it forever.
+func TestDeletingACardWhoseRepoIsNoLongerConfigured(t *testing.T) {
+	m := repoWorkspace(t)
+	ctx := context.Background()
+	f, err := m.store.GetFeature(ctx, m.rows[0].F.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Repo = "a"
+	if err := m.store.UpdateFeature(ctx, &f); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.wt.Create(ctx, &f); err != nil {
+		t.Fatal(err)
+	}
+
+	// "a" drops out of `repos:` between sessions: the pool that comes
+	// back up knows nothing of it.
+	pool, err := worktree.NewPool(ctx, m.wt.Root(), m.wt.Root(), nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.wt = pool
+
+	msg, ok := m.deleteFeature(f.ID)().(noticeMsg)
+	if !ok || msg.isErr {
+		t.Fatalf("delete refused: %#v", msg)
+	}
+	if _, err := m.store.GetFeature(ctx, f.ID); err == nil {
+		t.Errorf("%s still has a record", f.ID)
 	}
 }

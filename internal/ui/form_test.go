@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
@@ -46,31 +44,10 @@ func TestDialogDescSize(t *testing.T) {
 // door builds a new session's model with no repositories and no seams:
 // the shape every unit test below starts from.
 func door(onSubmit func(formResult) tea.Cmd) *cardForm {
-	return newCardForm([]string{"thrifty", "premium"}, nil, false, "", 2400, onSubmit)
+	return newCardForm(nil, false, "", 2400, onSubmit)
 }
 
 var keyEnter = tea.KeyPressMsg{Code: tea.KeyEnter}
-
-// TestDialogsFitTheDrawArea: a dialog frame is as wide and as tall as
-// its widest and tallest content, and the overlay centres it in the
-// whole terminal — so a row that overflows is not clipped neatly, it
-// carries the frame off both edges of the screen. The repository picker
-// lays out one cell per `repos:` name, and has to fit the area it is
-// handed, whatever the workspace names.
-func TestDialogsFitTheDrawArea(t *testing.T) {
-	s := theme.New(theme.GummiDark())
-	repos := []string{
-		"platform-core", "mobile-android", "mobile-ios", "web-console",
-		"infra-terraform", "docs-site", "sdk-python", "sdk-go",
-		"billing-service", "identity-service", "telemetry-pipeline",
-		"design-tokens", "edge-proxy", "batch-jobs",
-	}
-	areas := []struct{ w, h int }{{60, 20}, {80, 24}, {100, 30}, {200, 60}}
-	for _, area := range areas {
-		picker := newRepoPickerDialog(domain.Feature{ID: "FD-001"}, repos, nil)
-		checkFits(t, "repo picker", picker.View(s, area.w, area.h), area.w, area.h)
-	}
-}
 
 // checkFits asserts no line of a dialog is wider than the draw area and
 // that the whole frame leaves the status bar its row.
@@ -178,21 +155,6 @@ func TestCardFormEnvelope(t *testing.T) {
 	}
 }
 
-// TestCardFormSubmitCarriesTheProfile: the result names the description
-// and the profile chosen.
-func TestCardFormSubmitCarriesTheProfile(t *testing.T) {
-	var got formResult
-	form := door(func(res formResult) tea.Cmd { got = res; return nil })
-	form.text.SetValue("Login loops\n\nSSO users bounce back")
-	form.profile = 1 // premium
-	if done, _ := form.submit(); !done {
-		t.Fatal("submit refused")
-	}
-	if got.Profile != "premium" || got.Desc != "Login loops\n\nSSO users bounce back" {
-		t.Errorf("result = %+v", got)
-	}
-}
-
 // TestCardFormTitlesFromTheFirstLine: the title is the text's first
 // line, cut by DeriveTitle with its ellipsis where it runs long, and a
 // first line with no letter or digit is refused before anything exists.
@@ -213,113 +175,6 @@ func TestCardFormTitlesFromTheFirstLine(t *testing.T) {
 }
 
 // --- the offer ---
-
-// TestCardFormReferenceIsAnOffer: a bare issue reference on the first line
-// is an offer on the from line and refuses to create; nothing is fetched
-// until alt+g (github), and alt+g with no repository to resolve against
-// names the repository.
-func TestCardFormReferenceIsAnOffer(t *testing.T) {
-	s := theme.New(theme.GummiDark())
-	fetched := false
-	form := newCardForm(nil, []string{"lxd", "incus"}, false, "", 2400, nil)
-	form.onImport = func(domain.IssueRef, string) tea.Cmd { fetched = true; return nil }
-	form.text.SetValue("#18409")
-
-	if line := ansi.Strip(form.fromLine(s)); !strings.Contains(line, "choose a repository to resolve #18409") {
-		t.Errorf("offer line = %q", line)
-	}
-	if done, _ := form.submit(); done {
-		t.Error("submit created a card from a bare reference")
-	}
-	if fetched {
-		t.Fatal("something fetched without alt+g")
-	}
-	form.github()
-	if fetched || form.focus != cardStopRepo || form.errText == "" {
-		t.Errorf("alt+g with no repo: fetched=%v focus=%d err=%q", fetched, form.focus, form.errText)
-	}
-
-	// a repo whose origin is not GitHub cannot resolve #N either
-	form.originFor = func(string) repoOrigin { return repoOrigin{host: "gitlab.example.com", ownerRepo: "t/p"} }
-	form.repo.selectName("lxd")
-	form.github()
-	if fetched || !strings.Contains(form.errText, "no GitHub origin") {
-		t.Errorf("non-github origin: fetched=%v err=%q", fetched, form.errText)
-	}
-}
-
-// TestCardFormImportReplacesOnlyTheReference: alt+g resolves #N against
-// the repo's origin, and the landing replaces the reference line with the
-// issue's title and body, keeps everything else typed, reports labels on
-// the from line, and carries the issue's comments into the session.
-func TestCardFormImportReplacesOnlyTheReference(t *testing.T) {
-	s := theme.New(theme.GummiDark())
-	var asked domain.IssueRef
-	var got formResult
-	form := newCardForm(nil, []string{"lxd", "incus"}, false, "lxd", 2400, func(res formResult) tea.Cmd { got = res; return nil })
-	form.originFor = func(string) repoOrigin { return repoOrigin{host: "github.com", ownerRepo: "canonical/lxd"} }
-	form.onImport = func(ref domain.IssueRef, _ string) tea.Cmd { asked = ref; return nil }
-	form.text.SetValue("#18409\n\nmy own note under it")
-
-	if line := ansi.Strip(form.fromLine(s)); !strings.Contains(line, "looks like canonical/lxd#18409") {
-		t.Errorf("offer readout = %q", line)
-	}
-	form.github()
-	if asked != (domain.IssueRef{Owner: "canonical", Repo: "lxd", Number: 18409}) || !form.fetching {
-		t.Fatalf("alt+g asked for %+v fetching=%v", asked, form.fetching)
-	}
-	prop := domain.BugProposal{
-		Title: "ZFS pool creation fails", Source: "github", ExternalRef: "https://github.com/canonical/lxd/issues/18409",
-		Number: 18409, Severity: domain.SeverityHigh, State: "open", Labels: []string{"bug", "storage"},
-		Body:   "Creating a pool refuses.\n\n## Steps to reproduce\n1. zfs create",
-		Report: domain.BugReport{Discussion: "**b:** same here"},
-	}
-	form.applyIssue(prop, asked)
-	if form.fetching {
-		t.Error("fetching should clear on landing")
-	}
-	want := "ZFS pool creation fails\n\nCreating a pool refuses.\n\n## Steps to reproduce\n1. zfs create\n\nmy own note under it"
-	if got := form.Text(); got != want {
-		t.Errorf("text after import = %q\nwant %q", got, want)
-	}
-	view := ansi.Strip(form.fromLine(s))
-	for _, w := range []string{"github · canonical/lxd#18409", "open", "labelled bug, storage", "1 comments"} {
-		if !strings.Contains(view, w) {
-			t.Errorf("provenance line missing %q:\n%s", w, view)
-		}
-	}
-	form.submit()
-	if got.ExternalRef != prop.ExternalRef || !strings.HasSuffix(got.Desc, "## Discussion\n\n**b:** same here") {
-		t.Errorf("result did not carry the import: %+v", got)
-	}
-
-	// a refetch after the imported text was edited is refused
-	form.text.SetValue(strings.Replace(form.Text(), "refuses", "fails", 1))
-	asked = domain.IssueRef{}
-	form.github()
-	if asked.Number != 0 || form.errText == "" {
-		t.Errorf("refetch after edit: asked=%+v err=%q", asked, form.errText)
-	}
-}
-
-// TestCardFormFullReferenceNeedsNoRepoOrigin: "owner/repo#N" and an issue
-// URL name their repository, so they import even where the chosen repo's
-// origin is unknown.
-func TestCardFormFullReferenceNeedsNoRepoOrigin(t *testing.T) {
-	var asked domain.IssueRef
-	form := door(nil)
-	form.onImport = func(ref domain.IssueRef, _ string) tea.Cmd { asked = ref; return nil }
-	form.text.SetValue("https://github.com/canonical/lxd/issues/7")
-	form.github()
-	if asked != (domain.IssueRef{Owner: "canonical", Repo: "lxd", Number: 7}) {
-		t.Errorf("asked = %+v", asked)
-	}
-	// and a failed fetch lands as an error, not a hang
-	form.failImport(errors.New("gh: not found"))
-	if form.fetching || !strings.Contains(form.errText, "not found") {
-		t.Errorf("failImport: fetching=%v err=%q", form.fetching, form.errText)
-	}
-}
 
 // --- the after row ---
 

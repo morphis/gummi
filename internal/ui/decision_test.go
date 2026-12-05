@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,7 +8,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/decisions"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
@@ -158,151 +156,6 @@ func TestThreadDecisionWindowsAroundTheCursor(t *testing.T) {
 	}
 }
 
-// TestThreadDecisionDropsBelowTheHighlightedAnswer is F21:
-// windowDecisionBlock's comment promises the question and the highlighted
-// answer never yield, but at a small enough budget it used to keep the
-// question (and only the question) — a title with no way to act on it,
-// which at 20×5 read as the bare word "gummi" with no option row, and at
-// 18×4 as that word being the whole block. When the budget cannot hold
-// even the highlighted answer, the whole decision block drops instead —
-// the row is more honestly spent on conversation or left blank.
-func TestThreadDecisionDropsBelowTheHighlightedAnswer(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
-	m.sel = 3 // FD-049, spec — an idle workflow decision
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	r := m.rows[m.sel]
-	d := m.openDecision(r)
-	if d == nil {
-		t.Fatal("precondition: FD-049 has an open decision")
-	}
-
-	s := m0Styles()
-	// maxRows 1: less than the question alone needs (headRows is at
-	// least 1) — no room left for even the highlighted answer.
-	if got := m.openDecisionBlock(s, r, 60, 1); len(got) != 0 {
-		t.Errorf("openDecisionBlock at maxRows=1 = %q, want no block at all", got)
-	}
-	// a plainly generous budget still renders the question and the
-	// highlighted answer, so the drop is specific to the tiny budget
-	// above rather than something broken in general.
-	if got := m.openDecisionBlock(s, r, 60, 8); len(got) < 2 {
-		t.Errorf("openDecisionBlock at maxRows=8 = %q, want the question and at least one answer", got)
-	}
-}
-
-// TestThreadDecisionSmallFrameDropsRatherThanBareTitle exercises F21 end
-// to end through composeThread at the exact terminal sizes the finding
-// names: 20×5 used to degrade to the bare word "gummi" with no option
-// row, and 18×4 to that word being the whole block. Both must now show no
-// decision block at all, and 36×9 — the design's own frame — must be
-// unaffected (TestThreadDecisionVisibleAt36x9 already covers that in
-// full; this only reconfirms it stays intact alongside the two drops).
-func TestThreadDecisionSmallFrameDropsRatherThanBareTitle(t *testing.T) {
-	// the decision's own question text — unique to the block, unlike its
-	// "gummi" title, which the masthead's own logo pill also prints, so
-	// checking for the title alone would pass even with the block gone.
-	const question = "nothing is running"
-	for _, sz := range []struct{ w, h int }{{20, 5}, {18, 4}} {
-		m := attachedBoard(t, sz.w, sz.h)
-		m.sel = 3 // FD-049, spec — an idle workflow decision
-		m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-		out := ansi.Strip(m.View().Content)
-		if strings.Contains(out, question) {
-			t.Errorf("%dx%d still rendered a decision block nobody can act on:\n%s", sz.w, sz.h, out)
-		}
-	}
-
-	m36 := attachedBoard(t, 36, 9)
-	m36.sel = 3
-	m36 = press(t, m36, tea.KeyPressMsg{Code: tea.KeyEnter})
-	out := ansi.Strip(m36.View().Content)
-	if !strings.Contains(out, question) {
-		t.Errorf("36x9 lost the decision's question:\n%s", out)
-	}
-	if !strings.Contains(out, "┃") {
-		t.Errorf("36x9 lost the composer under the decision:\n%s", out)
-	}
-}
-
-// TestBG058InputAgreesWithDroppedDecisionBlock is BG-058: on a frame short
-// enough that windowDecisionBlock drops the pinned block (F21), the bar and
-// every key handler that acts on a decision used to keep gating on
-// m.openDecision(r) != nil alone, with no idea the block never made it onto
-// the screen. That let the bar advertise "↑↓ choose" and "1-9 choose" for a
-// picker that was not drawn, let a digit or an arrow key move the highlight
-// through options nobody could see, and let enter on an empty composer
-// commit an answer (answerDecision, which on a gate can start the agent
-// stages) to a choice the user never saw. visibleDecision (decision.go) is
-// now the single gate both the bar and handleThreadInputKey read instead of
-// the bare openDecision(r) != nil check — it force-refreshes m.decisionDrawn
-// from a real render before answering, so this must hold at any height and
-// regardless of whether a render happened to run between the keys below: a
-// key that only makes sense against a visible decision has no effect on one
-// that is not.
-//
-// Two sizes are pinned, not one: 20x5 is small enough that both the raw
-// shell dimensions and the actual on-screen box (main pane minus the -3
-// gutter and cardPageView's crumb/blank chrome) collapse to a drop, so it
-// alone can't catch a version of visibleDecision that measures the wrong
-// box. 44x6 sits in the band the review caught live — the block still fits
-// against the raw shell size but the chrome drops it on the real frame —
-// which is exactly where visibleDecision forcing its re-render at
-// m.width/m.height (instead of cardThreadSize) answered "drawn" for a
-// picker the reader could not see.
-func TestBG058InputAgreesWithDroppedDecisionBlock(t *testing.T) {
-	for _, size := range []struct{ w, h int }{{20, 5}, {44, 6}} {
-		t.Run(fmt.Sprintf("%dx%d", size.w, size.h), func(t *testing.T) {
-			m := attachedBoard(t, size.w, size.h)
-			m.sel = 3 // FD-049, spec — an idle workflow decision
-			m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-			r := m.rows[m.sel]
-			if d := m.openDecision(r); d == nil {
-				t.Fatal("precondition: FD-049 has an open decision")
-			}
-
-			out := ansi.Strip(m.View().Content)
-			if strings.Contains(out, "nothing is running") {
-				t.Fatalf("precondition: decision block still rendered at %dx%d, expected it dropped", size.w, size.h)
-			}
-			if m.decisionDrawn {
-				t.Fatal("precondition: m.decisionDrawn true after a render that dropped the block")
-			}
-
-			for _, b := range m.threadInputBindings() {
-				if b.key == "↑↓" || b.key == "1-9" {
-					t.Errorf("bar still advertises picker key %q/%q while the decision block is not on screen", b.key, b.label)
-				}
-			}
-
-			// enter on the still-empty composer must not answer a decision it
-			// cannot show — checked before anything is typed, since a non-empty
-			// composer routes enter through submitThreadLine instead.
-			model, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-			m = model.(*Shell)
-			if cmd != nil {
-				t.Error("enter on an empty composer fired a command (answerDecision) against a decision the render dropped")
-			}
-
-			// cmd is not checked here: once the digit falls through to ordinary
-			// composer input (updateThreadInput), it is wrapped in subscription(...)
-			// (threadinput.go) which is routinely non-nil for an untouched
-			// keystroke (a cursor-blink tick, say) — that is not evidence the
-			// decision was acted on. decisionCursor staying put and the digit
-			// landing in the composer's own value are what actually distinguish
-			// "typed as text" from "selected an option".
-			cursorBefore := m.decisionCursor
-			model, _ = m.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
-			m = model.(*Shell)
-			if m.decisionCursor != cursorBefore {
-				t.Errorf("decisionCursor moved to %d off a digit press against an undrawn decision, want unchanged %d", m.decisionCursor, cursorBefore)
-			}
-			if m.threadInput.Value() != "2" {
-				t.Errorf("composer = %q, want the digit typed as ordinary text once the decision is not on screen to claim it", m.threadInput.Value())
-			}
-		})
-	}
-}
-
 // TestThreadDecisionTypedProseAnswersTheAsk: a free-form ask consumes the
 // composer's line as the answer — the pane's 'o' channel, always on here
 // because the composer is always on.
@@ -420,14 +273,14 @@ func TestThreadDecisionStructuredAskAnswersWithProse(t *testing.T) {
 }
 
 // TestThreadDecisionProseAimsAndSlashVerbKeepsTheParser is the sigil
-// rule: "diff the contrast change" is a sentence, and the first character
+// rule: "close the contrast change" is a sentence, and the first character
 // decides — prose aims the highlight at the option that eats words, and
-// only "/diff" keeps the parser.
+// only "/close" keeps the parser.
 func TestThreadDecisionProseAimsAndSlashVerbKeepsTheParser(t *testing.T) {
 	t.Run("prose aims at the word consumer", func(t *testing.T) {
 		m, eng := sessionWorkspace(t, askingFake())
 		waitAsk(t, eng)
-		m = typeString(t, m, "diff the contrast change first")
+		m = typeString(t, m, "close the contrast change first")
 		d := m.openDecision(m.rows[m.sel])
 		if d == nil || d.ask == nil {
 			t.Fatalf("no live ask decision open: %+v", d)
@@ -440,7 +293,7 @@ func TestThreadDecisionProseAimsAndSlashVerbKeepsTheParser(t *testing.T) {
 	t.Run("slash verb keeps the parser", func(t *testing.T) {
 		m, eng := sessionWorkspace(t, askingFake())
 		waitAsk(t, eng)
-		m = typeString(t, m, "/diff the contrast change first")
+		m = typeString(t, m, "/close the contrast change first")
 		if m.decisionCursor != 0 {
 			t.Errorf("a /verb line moved the cursor to %d, want 0", m.decisionCursor)
 		}
@@ -450,8 +303,8 @@ func TestThreadDecisionProseAimsAndSlashVerbKeepsTheParser(t *testing.T) {
 				enterLabel = b.label
 			}
 		}
-		if enterLabel != "diff" {
-			t.Errorf("bar enter label = %q, want diff", enterLabel)
+		if enterLabel != "close" {
+			t.Errorf("bar enter label = %q, want close", enterLabel)
 		}
 	})
 }
@@ -462,7 +315,7 @@ func TestVerbLeavesPickerAtFullBrightness(t *testing.T) {
 	s := m0Styles()
 	before := m.openDecisionBlock(s, m.rows[m.sel], 60, 8)
 
-	m = typeString(t, m, "/diff")
+	m = typeString(t, m, "/close")
 
 	var enterLabel string
 	for _, b := range m.threadInputBindings() {
@@ -470,58 +323,14 @@ func TestVerbLeavesPickerAtFullBrightness(t *testing.T) {
 			enterLabel = b.label
 		}
 	}
-	if enterLabel != "diff" {
-		t.Fatalf("bar enter label = %q, want diff", enterLabel)
+	if enterLabel != "close" {
+		t.Fatalf("bar enter label = %q, want close", enterLabel)
 	}
 
 	after := m.openDecisionBlock(s, m.rows[m.sel], 60, 8)
 	if strings.Join(before, "\n") == strings.Join(after, "\n") {
 		t.Fatalf("picker rendered identically once the bar switched enter to %q — the picker still claims enter for its own highlighted option:\n%s",
 			enterLabel, strings.Join(after, "\n"))
-	}
-}
-
-// TestThreadDecisionProseNothingConsumesSends: where no option takes
-// prose — a budget stop offers top-up and park, not a listener — the
-// line sends as a turn, always safe (DESIGN §6.3), and the bar says so.
-func TestThreadDecisionProseNothingConsumesSends(t *testing.T) {
-	m, _ := chatWorkspace(t, agent.NewFake("on it")) // the card is at plan
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	m.raiseAttention("FD-001", attnBudget, "the plan stage reached its envelope")
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the card page
-
-	d := m.openDecision(m.rows[m.sel])
-	if d == nil || d.kind != decisionBudget || d.wordConsumer() != -1 {
-		t.Fatalf("budget decision mis-shaped: %+v", d)
-	}
-
-	m = typeString(t, m, "top it up to 400")
-	for _, b := range m.threadInputBindings() {
-		if b.key == "enter" && b.label != "send" {
-			t.Errorf("bar claims enter for %q while nothing consumes the words", b.label)
-		}
-	}
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.notice.isErr {
-		t.Errorf("prose with no consumer failed to send as a message: %+v", m.notice)
-	}
-	if m.rows[m.sel].F.Stage != domain.StagePlan {
-		t.Fatalf("the card moved to %s", m.rows[m.sel].F.Stage)
-	}
-	// the plan stage parked on its budget has no live session either — the
-	// same FD-024 consult routing as the chip-esc case above.
-	c := m.engine.Consult("FD-001")
-	if c == nil {
-		t.Fatal("prose with no consumer did not reach the card's consult session")
-	}
-	var saw bool
-	for _, msg := range c.Snapshot().Transcript {
-		if msg.Content == "top it up to 400" {
-			saw = true
-		}
-	}
-	if !saw {
-		t.Errorf("consult transcript = %+v, missing the sent-as-message line", c.Snapshot().Transcript)
 	}
 }
 
@@ -737,44 +546,5 @@ func TestAFreeformTurnInFlightIsNotCalledIdle(t *testing.T) {
 	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, freeformBusy: true}
 	if acts := stageActions(in); len(acts) != 1 || acts[0].id != "pause" {
 		t.Errorf("answers = %+v, want the one that stops the turn", acts)
-	}
-}
-
-// TestTheAgentsQuestionComesBeforeARunsDecision: a session agent that asks
-// while its run's proposal is open waits inside ask_user; its question is
-// the pinned decision, and a line typed answers it, never the run's — the
-// proposal keeps until the agent has its answer.
-func TestTheAgentsQuestionComesBeforeARunsDecision(t *testing.T) {
-	m, eng := sessionWorkspace(t, askingFake())
-	waitAsk(t, eng)
-	i := -1
-	for k, r := range m.rows {
-		if r.F.ID == sessionID {
-			i = k
-		}
-	}
-	if i < 0 {
-		t.Fatal("precondition: the session's row")
-	}
-	m.rows[i].DecidingRun = &domain.Run{Session: sessionID, N: 1, State: domain.RunProposed, Pending: &domain.RunDecision{
-		ID: "run:x:1:0", Kind: domain.RunDecideProposal, Question: "Run the deliver workflow?",
-		Options: []string{engine.WorkflowAllow, engine.WorkflowDeny},
-	}}
-	d := m.openDecision(m.rows[i])
-	if d == nil || d.kind != decisionAsk {
-		t.Fatalf("the pinned decision is %+v, want the agent's question", d)
-	}
-	cmd := m.answerAskWith(m.rows[i], "the first one")
-	if cmd == nil {
-		t.Fatal("the line went nowhere")
-	}
-	_ = cmd()
-	deadline := time.After(testWaitTimeout)
-	for eng.Freeform(sessionID).Snapshot().PendingAsk != nil {
-		select {
-		case <-deadline:
-			t.Fatal("the typed line did not answer the agent's question")
-		case <-time.After(10 * time.Millisecond):
-		}
 	}
 }

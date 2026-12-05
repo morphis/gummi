@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -119,7 +118,7 @@ func testFeature() Feature {
 	now := time.Now()
 	return Feature{
 		ID: "FD-042", Num: 42, Title: "Dark mode", OneLiner: "toggle",
-		Slug: "dark-mode", Stage: StageTodo, Profile: "thrifty",
+		Slug: "dark-mode", Stage: StageTodo,
 		CreatedAt: now, UpdatedAt: now,
 	}
 }
@@ -326,102 +325,6 @@ func TestFeatureRepoValidate(t *testing.T) {
 		if err := g.Validate(); err == nil {
 			t.Errorf("repo %q should be rejected", bad)
 		}
-	}
-}
-
-func TestPullRequestRefEmpty(t *testing.T) {
-	if !(PullRequestRef{}).Empty() {
-		t.Error("zero-value ref should read Empty()")
-	}
-	nonEmpty := []PullRequestRef{
-		{Repo: "o/r"},
-		{Number: 1},
-		{URL: "https://github.com/o/r/pull/1"},
-		{HeadSHA: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"},
-	}
-	for _, r := range nonEmpty {
-		if r.Empty() {
-			t.Errorf("ref %+v should read non-empty", r)
-		}
-	}
-}
-
-func TestPullRequestRefValidate(t *testing.T) {
-	good := PullRequestRef{Repo: "o/r", Number: 42, URL: "https://github.com/o/r/pull/42", HeadSHA: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"}
-	if err := good.Validate(); err != nil {
-		t.Errorf("well-formed ref rejected: %v", err)
-	}
-	// HeadSHA is optional (unset until resolved).
-	woSHA := good
-	woSHA.HeadSHA = ""
-	if err := woSHA.Validate(); err != nil {
-		t.Errorf("ref with no HeadSHA should be legal: %v", err)
-	}
-	mutations := map[string]func(*PullRequestRef){
-		"bare owner repo": func(r *PullRequestRef) { r.Repo = "o" },
-		"empty repo":      func(r *PullRequestRef) { r.Repo = "" },
-		"number zero":     func(r *PullRequestRef) { r.Number = 0 },
-		"negative number": func(r *PullRequestRef) { r.Number = -1 },
-		"non-github URL":  func(r *PullRequestRef) { r.URL = "https://example.com/o/r/pull/42" },
-		"empty URL":       func(r *PullRequestRef) { r.URL = "" },
-		"bad hex SHA":     func(r *PullRequestRef) { r.HeadSHA = "not-a-sha" },
-		"short SHA":       func(r *PullRequestRef) { r.HeadSHA = "9f86d08" },
-	}
-	for name, mut := range mutations {
-		r := good
-		mut(&r)
-		if err := r.Validate(); err == nil {
-			t.Errorf("%s: Validate() = nil, want error", name)
-		}
-	}
-}
-
-func TestFeatureValidatePullRequest(t *testing.T) {
-	f := testFeature()
-	f.PullRequest = PullRequestRef{Repo: "o", Number: 1, URL: "https://github.com/o/r/pull/1"}
-	if err := f.Validate(); err == nil {
-		t.Error("feature with malformed linked PR should be rejected")
-	}
-	f.PullRequest = PullRequestRef{Repo: "o/r", Number: 1, URL: "https://github.com/o/r/pull/1"}
-	if err := f.Validate(); err != nil {
-		t.Errorf("feature with well-formed linked PR rejected: %v", err)
-	}
-}
-
-func TestPullRequestRefPresenters(t *testing.T) {
-	var empty PullRequestRef
-	if got := empty.Badge(); got != "" {
-		t.Errorf("empty.Badge() = %q, want \"\"", got)
-	}
-	if got := empty.PlainLine(); got != "" {
-		t.Errorf("empty.PlainLine() = %q, want \"\"", got)
-	}
-	if got := empty.NextStepsHint(true); got != "" {
-		t.Errorf("empty.NextStepsHint(true) = %q, want \"\"", got)
-	}
-	if got := empty.StatusPayload(); got != nil {
-		t.Errorf("empty.StatusPayload() = %#v, want nil", got)
-	}
-
-	ref := PullRequestRef{Repo: "o/r", Number: 42, URL: "https://github.com/o/r/pull/42", HeadSHA: "abc123"}
-	if got, want := ref.Badge(), "PR#42"; got != want {
-		t.Errorf("Badge() = %q, want %q", got, want)
-	}
-	if got, want := ref.PlainLine(), "o/r#42"; got != want {
-		t.Errorf("PlainLine() = %q, want %q", got, want)
-	}
-	if got, want := ref.NextStepsHint(true), "PR #42 — merge on GitHub, then pull main"; got != want {
-		t.Errorf("NextStepsHint(true) = %q, want %q", got, want)
-	}
-	if got := ref.NextStepsHint(false); got != "" {
-		t.Errorf("NextStepsHint(false) = %q, want \"\"", got)
-	}
-	b, err := json.Marshal(ref.StatusPayload())
-	if err != nil {
-		t.Fatalf("json.Marshal(StatusPayload()): %v", err)
-	}
-	if got, want := string(b), `{"repo":"o/r","number":42,"url":"https://github.com/o/r/pull/42","head_sha":"abc123"}`; got != want {
-		t.Errorf("json.Marshal(StatusPayload()) = %s, want %s", got, want)
 	}
 }
 

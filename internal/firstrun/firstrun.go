@@ -1,7 +1,7 @@
 // Package firstrun is the rules of the first-run setup wizard: which of
-// the known agents a person can use, which two models of one are
-// preselected, the one profile the wizard writes and what it says when it
-// closes. It is pure — no I/O, no engine, no terminal — and both faces
+// the known agents a person can use, which of its models is preselected,
+// the default agent the wizard writes into config.yaml and what it says
+// when it closes. It is pure — no I/O, no engine, no terminal — and both faces
 // (the TUI's overlay and the web page's view) read it, so neither decides
 // anything the other does not.
 package firstrun
@@ -11,11 +11,7 @@ import (
 	"slices"
 
 	"github.com/morphis/gummi/internal/agentcli"
-	"github.com/morphis/gummi/internal/config"
 )
-
-// Name is the one profile the wizard writes, as the default.
-const Name = "default"
 
 // Status is whether an agent can be used on this machine.
 type Status string
@@ -35,8 +31,8 @@ type Agent struct {
 	Hint string
 	// Models is what the Models screen offers; nil unless usable.
 	Models []string
-	// Strong and Everyday are the preselected models.
-	Strong, Everyday string
+	// Model is the preselected model.
+	Model string
 }
 
 // Agents classifies detected (agentcli.Detect's result) with signedOut
@@ -88,61 +84,32 @@ func AskAgent(agents []Agent) bool {
 	return n != 1
 }
 
-// seedChoices are the model ids the seeded profiles.yaml for backend
-// names for the strong and everyday tiers, best first. They are read from
-// the template itself rather than kept in a second table, so they follow
-// the seed.
-func seedChoices(backend string) (strong, everyday []string) {
-	p, err := config.ParseProfiles([]byte(config.ProfilesTemplateFor(backend)), "")
-	if err != nil {
-		return nil, nil
-	}
-	take := func(profile, role string) string {
-		rc, ok := p.Profiles[profile][role]
-		if !ok || (rc.Backend != "" && rc.Backend != backend) {
-			return ""
-		}
-		return rc.Model
-	}
-	for _, name := range []string{"premium", "thrifty"} {
-		if id := take(name, "architect"); id != "" {
-			strong = append(strong, id)
-		}
-	}
-	for _, name := range []string{"thrifty", "premium"} {
-		if id := take(name, "implementer"); id != "" {
-			everyday = append(everyday, id)
-		}
-	}
-	return strong, everyday
+// suggested is the model each backend's list is preselected on when it
+// offers it: the CLI's own everyday alias where it has one, so the
+// default does not go stale as model ids move.
+var suggested = map[string][]string{
+	"claude":   {"sonnet"},
+	"copilot":  {"claude-sonnet-5", "gpt-5-mini"},
+	"opencode": {"anthropic/claude-sonnet-4-5"},
 }
 
-// Preselect is the list a backend's Models screen offers and its two
-// preselections. The seed's ids are preferred when the list has them;
-// otherwise the first in the list is taken for both. With an empty list
-// the seed's own ids are offered.
-func Preselect(backend string, models []string) (list []string, strong, everyday string) {
-	sc, ec := seedChoices(backend)
+// Preselect is the list a backend's Models screen offers and its
+// preselection: the suggested id when the list has it, else the first in
+// the list. With an empty list the suggested ids are offered.
+func Preselect(backend string, models []string) (list []string, model string) {
 	list = slices.Clone(models)
 	if len(list) == 0 {
-		for _, id := range append(slices.Clone(sc), ec...) {
-			if !slices.Contains(list, id) {
-				list = append(list, id)
-			}
-		}
+		list = slices.Clone(suggested[backend])
 	}
 	if len(list) == 0 {
-		return nil, "", ""
+		return nil, ""
 	}
-	pick := func(cands []string) string {
-		for _, id := range cands {
-			if slices.Contains(list, id) {
-				return id
-			}
+	for _, id := range suggested[backend] {
+		if slices.Contains(list, id) {
+			return list, id
 		}
-		return list[0]
 	}
-	return list, pick(sc), pick(ec)
+	return list, list[0]
 }
 
 // Wizard is everything both faces show.
@@ -160,51 +127,16 @@ func Build(detected []agentcli.AgentCLI, signedOut func(string) bool, models map
 	for i := range agents {
 		a := &agents[i]
 		if a.Status == Usable {
-			a.Models, a.Strong, a.Everyday = Preselect(a.Name, models[a.Name])
+			a.Models, a.Model = Preselect(a.Name, models[a.Name])
 		}
 	}
 	return Wizard{Agents: agents, Agent: Preselected(agents, prefer), AskAgent: AskAgent(agents)}
 }
 
-// StrongRoles and EverydayRoles are the role split, in config.RoleSlots
-// order.
-var (
-	StrongRoles   = []string{"architect", "planner", "reviewer"}
-	EverydayRoles = []string{"implementer", "tester", "scribe", "scout"}
-)
-
-// RoleTier is a role and the tier it runs on: "strong" or "everyday".
-type RoleTier struct{ Role, Tier string }
-
-// Roles is what the Confirm screen lists: the strong roles, then the
-// everyday ones.
-func Roles() []RoleTier {
-	out := make([]RoleTier, 0, len(StrongRoles)+len(EverydayRoles))
-	for _, r := range StrongRoles {
-		out = append(out, RoleTier{r, "strong"})
-	}
-	for _, r := range EverydayRoles {
-		out = append(out, RoleTier{r, "everyday"})
-	}
-	return out
-}
-
-// Profile is the profile written, every role naming backend explicitly.
-func Profile(backend, strong, everyday string) config.Profile {
-	p := config.Profile{}
-	for _, r := range StrongRoles {
-		p[r] = config.RoleConfig{Backend: backend, Model: strong}
-	}
-	for _, r := range EverydayRoles {
-		p[r] = config.RoleConfig{Backend: backend, Model: everyday}
-	}
-	return p
-}
-
 // Answer is what a face posts back.
 type Answer struct {
-	Skip                      bool
-	Backend, Strong, Everyday string
+	Skip           bool
+	Backend, Model string
 }
 
 // Check refuses an answer the wizard did not offer: an agent that is not
@@ -218,24 +150,18 @@ func (w Wizard) Check(a Answer) error {
 		return fmt.Errorf("agent %q is not one the setup offers", a.Backend)
 	}
 	ag := w.Agents[i]
-	for _, m := range []struct{ tier, id string }{{"strong", a.Strong}, {"everyday", a.Everyday}} {
-		if !slices.Contains(ag.Models, m.id) {
-			return fmt.Errorf("%s model %q is not one %s offers", m.tier, m.id, ag.Name)
-		}
+	if !slices.Contains(ag.Models, a.Model) {
+		return fmt.Errorf("model %q is not one %s offers", a.Model, ag.Name)
 	}
 	return nil
 }
 
-// Saved is the notice after the wizard wrote the profile; edit is how the
-// face edits profiles ("P" in the TUI, "Profiles" on the page).
-func Saved(a Answer, edit string) string {
-	return fmt.Sprintf("profile %q in use: %s, strong %s, everyday %s — %s edits it", Name, a.Backend, a.Strong, a.Everyday, edit)
+// Saved is the notice after the wizard wrote the default agent.
+func Saved(a Answer) string {
+	return fmt.Sprintf("sessions start on %s, %s — pick another when you start one", a.Backend, a.Model)
 }
 
-// Skipped is the notice after the wizard closed with the seed kept.
-func Skipped(defaultProfile, edit string) string {
-	if defaultProfile == "" {
-		return fmt.Sprintf("kept the starter profiles — %s edits them", edit)
-	}
-	return fmt.Sprintf("kept the starter profiles (default %q) — %s edits them", defaultProfile, edit)
+// Skipped is the notice after the wizard closed with nothing written.
+func Skipped() string {
+	return "kept the agent's own default — pick an agent and model when you start a session"
 }

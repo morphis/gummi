@@ -43,7 +43,7 @@ func TestSelectedCardWearsFocusedBand(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("want exactly one banded row on the board, got %d", len(rows))
 	}
-	if !strings.Contains(ansi.Strip(rows[0]), "#42") {
+	if !strings.Contains(ansi.Strip(rows[0]), "dark mode") {
 		t.Fatalf("banded row is not the selected card: %q", ansi.Strip(rows[0]))
 	}
 	if w := ansi.StringWidth(rows[0]); w != 36 {
@@ -52,44 +52,6 @@ func TestSelectedCardWearsFocusedBand(t *testing.T) {
 	// the unselected cards carry no band at all.
 	if got := len(bandedRows(view, bandBG(t, s, false))); got != 0 {
 		t.Fatalf("focused board painted %d unfocused bands, want 0", got)
-	}
-}
-
-// TestBoardBandDimsWhenFocusMovesRight: both panes keep a selection, so
-// the band's strength — not its presence — is what says which one the
-// arrow keys are driving. Opening the spec surface is what moves focus
-// off the board (boardPaneFocused's own precedence), the same trigger
-// TestMainPaneSurfaceTakesFocusFromTheBoard exercises below.
-func TestBoardBandDimsWhenFocusMovesRight(t *testing.T) {
-	m := populatedShell(120, 34)
-	s := m.styles
-
-	m.spec = &specView{}
-	unfocused := m.backlogView(36, 34)
-	if got := len(bandedRows(unfocused, bandBG(t, s, true))); got != 0 {
-		t.Errorf("unfocused board painted %d focused bands, want 0", got)
-	}
-	if got := len(bandedRows(unfocused, bandBG(t, s, false))); got != 1 {
-		t.Errorf("unfocused board painted %d dim bands, want 1", got)
-	}
-	m.spec = nil
-	if m.backlogView(36, 34) == unfocused {
-		t.Error("the board renders identically focused and unfocused")
-	}
-}
-
-// TestMainPaneSurfaceTakesFocusFromTheBoard: opening the spec (or any
-// other main-pane surface) routes the arrow keys away from the kanban,
-// so the kanban must stop looking live.
-func TestMainPaneSurfaceTakesFocusFromTheBoard(t *testing.T) {
-	m := populatedShell(120, 34)
-	m.spec = &specView{}
-	if m.boardPaneFocused() {
-		t.Error("the board claims focus while the spec surface owns the pane")
-	}
-	m.spec = nil
-	if !m.boardPaneFocused() {
-		t.Error("closing the spec did not hand focus back to the board")
 	}
 }
 
