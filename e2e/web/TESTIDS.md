@@ -10,14 +10,14 @@ in `internal/web/assets/*.js`; keep this list in step when adding one.
 |---|---|
 | `boot` | the "Opening the workspace…" placeholder |
 | `app` | the workspace (hidden while pairing) |
-| `topbar` | the header bar |
-| `workspace`, `ws-repo` | the workspace's folder name in the header |
-| `pill-needs` | "N need you" — click opens the next session that needs you (`n`) |
-| `pill-running`, `pill-today` | running count, today's spend |
-| `conn` | connection pill; `data-state` = `connecting` \| `live` \| `reconnecting` (a dot alone at ≤ 1100px and on a phone, its words in its label) |
+| `topbar` | the header bar (no cost is shown in it) |
+| `workspace`, `ws-name`, `ws-repo` | the workspace's name in the header; it opens the More menu (`rail-more`) |
+| `pill-needs` | "N needs you", shown above zero — click opens the next session that needs you (`n`) |
+| `pill-running` | "N running", shown above zero |
+| `conn` | connection pill, hidden while live; `data-state` = `connecting` \| `live` \| `reconnecting` |
 | `presence`, `viewer` | who is viewing; one `viewer` per person |
-| `btn-palette`, `btn-keys`, `btn-theme` | ⌘K palette, `?` sheet, theme toggle (`data-theme` = current) |
-| `rail-toggle` | compact/full rail (`[`), `aria-pressed` = full |
+| `btn-palette`, `btn-theme` | the wide ⌘K box, theme toggle (`data-theme` = current) |
+| `rail-toggle` | strip/full rail (`[`), `aria-pressed` = full |
 | `toasts`, `toast` | the toast stack and each toast |
 | `toast-show`, `toast-cmds`, `toast-copy`, `toast-close` | on a toast that carries commands to run: unfold the commands, the commands themselves, copy them, dismiss it (it stays a minute, and while pointed at or focused) |
 
@@ -44,18 +44,21 @@ request once).
 | id | what |
 |---|---|
 | `rail` | the rail landmark |
-| `rail-filter` | filter box |
-| `rail-kind-<TAG>`, `rail-status-<status>`, `rail-show-spend` | the filter menu's entries: a kind present on the rail (`FF`; `FD`, `BG`, `RS`, `GL` only for retired rows), a status group, what a row adds |
+| `rail-new-session` | "New session (N)": opens a session draft |
+| `rail-filters`, `rail-filter-menu` | the filter button and its menu: `rail-find` (reveals `rail-filter`, the find box), `rail-kind-<TAG>` (retired kinds only, when any are on the rail), `rail-status-<status>`, `rail-clear` |
+| `rail-tokens`, `rail-token-<t>-<v>`, `rail-tokens-clear` | the filters in force |
 | `rail-sessions` | the scrolling list |
-| `rail-group-<status>` | `needs`, `running`, `watching`, `paused`, `idle`, `done`, `retired` (last: every row of a retired kind, read-only) |
-| `rail-row-<ID>` | a session row; `data-status` (`retired` on a row of a retired kind), `aria-current="true"` when open. It shows the session's number (`#12`), never its id |
-| `rail-row-type-<ID>` | what kind of session the row is, in a word (Feature, Bug, Research, Goal, Session, Agent) |
-| `rail-row-word-<ID>` | the row's status in a word (`closed`, `retired`, what it needs or is doing; empty on an open idle session) |
-| `rail-more-done`, `rail-more-retired`, `rail-empty` | "Show all N" closed / retired ("+N" on the compact rail); no sessions / no match |
-| `rail-filtered` | compact rail only: a filter still applies; opens the full rail |
-| `rail-foot`, `rail-new-session`, `rail-fleet`, `rail-more` | foot buttons (`rail-new-session` opens a session draft) |
-| `rail-group-agents` | the agents' own group, above the status groups |
-| `rail-more-menu`, `menu-schedules`, `menu-skills`, `menu-doctor`, `menu-push`, `menu-unpair` | the More menu |
+| `rail-group-<status>` | `needs`, `running`, `idle` (headed Open: idle, watching and paused), `done`, `retired` |
+| `rail-row-<ID>` | a session row; `data-status`, `aria-current="true"` when open |
+| `rail-row-word-<ID>` | the row's one live line (a question, what it is doing, the last reply's first line, a schedule's cadence; `via <agent> · …` on a session an agent started that needs you) |
+| `rail-fold-<ID>`, `rail-kids-<ID>` | on an agent: the chevron, and the sessions it started, nested under it |
+| `rail-child-<ID>` | the nested copy of a started session that is also in Needs you |
+| `rail-more-done`, `rail-more-retired` | "Show N more" / "Show fewer" |
+| `rail-empty`, `rail-empty-clear` | no sessions / no match |
+| `rail-strip`, `strip-new`, `strip-row-<ID>`, `strip-expand` | the collapsed rail: initials tiles (no tiles for started sessions), tooltip on each |
+| `rail-foot`, `rail-fleet`, `rail-week` | the footer link to the Spend page and the week's figure |
+| `quick-<ID>-<n>`, `quick-<ID>-more` | a phone's needs-you card: answer from the list |
+| `rail-more-menu`, `menu-schedules`, `menu-skills`, `menu-memory`, `menu-spend`, `menu-doctor`, `menu-settings`, `menu-push`, `menu-unpair` | the More menu |
 
 ## Notifications
 
@@ -65,18 +68,18 @@ request once).
 
 ## Session head
 
-`session-head`, `session-kind` (the type word; `data-kind` = `FF`, or `FD` | `BG` | `RS` | `GL` on a retired row),
-`session-id` (shows the session's number, `#12`; `data-id` = its id — read the id from there), `session-title`,
-`session-closed` (a closed session's tag), `session-retired` (a row of a retired kind: read-only, in place of any stage),
-`session-spend`, `session-context` (context-window meter, shown once the running
-session reports a limit), `session-error`, `session-actions` (menu),
-`session-actions-menu`, `action-<id>` (menu item), `action-btn-<id>` (pause/resume
-shown as a button), `action-dialog`, `action-question` (what it asks, or the
-server's question (a 202) — verbatim, line breaks kept; an action that asks a
-yes is sent bare first and never pre-confirmed, and its yes is the token the
-question came with), `action-input` (the field its `needs` asks for,
-prefilled with its default), `action-error` (the workspace's refusal, in the
-dialog), `action-confirm`, `action-cancel`.
+`session-head`, `session-title`, `session-status` (the chip; `session-closed`
+on a closed session, `session-retired` on a row of a retired kind),
+`session-id` (the number, `#12`; `data-id` = its id), `session-model-name`,
+`session-started`, `session-parent` / `session-parent-link` ("started by
+<agent>"), `session-started-sessions` / `session-children-link` (on an agent;
+`session-children` is the list, `child-<ID>` each entry),
+`session-spend` (the budget ring and figure), `budget-pop` (`budget-left`,
+`budget-last`, `budget-tokens`, `budget-raise`, `budget-all`),
+`session-terminal` (where the server allows one), `session-error`,
+`session-actions` (menu), `session-actions-menu`, `action-<id>` (menu item),
+`action-btn-resume`, `action-dialog`, `action-question`, `action-input`,
+`action-error`, `action-confirm`, `action-cancel`.
 
 ## Thread
 
@@ -85,6 +88,10 @@ dialog), `action-confirm`, `action-cancel`.
 | `conversation` | the centre landmark |
 | `thread` | the scroller |
 | `thread-items` | the polite live region holding items |
+| `agent-head` | the marker, "Agent", model and time over an agent's turn |
+| `reply-foot`, `reply-copy`, `reply-rewind`, `turn-rewind` | what is under a reply or a person's line |
+| `thread-relay`, `thread-relay-open` | the one line an agent gets about a session it started, and the way to it |
+| `thread-none`, `thread-new-session`, `thread-gone` | nothing open; the open session was deleted |
 | `thread-item` | an item without a more specific id (a `note`: one plain line of a retired row's history); `data-key`, `data-type` on every item |
 | `reply`, `bubble`, `activity` (a run of tool calls, open while it is being added to and folded after; `activity-last` the step its folded line ends on), `thread-consult` (a consult question or answer, where it was asked) | item kinds |
 | `thread-loading`, `thread-empty`, `thread-unavailable`, `thread-error` | empty states |
@@ -96,68 +103,58 @@ dialog), `action-confirm`, `action-cancel`.
 
 | id | what |
 |---|---|
-| `decision-slot`, `decision` | the pinned decision (`data-kind`, `data-ref`) |
-| `decision-question`, `decision-against`, `decision-more` | its parts |
+| `decision-slot`, `decision` | the question card at the end of the thread, docked above the composer on a phone (`data-kind`, `data-ref`) |
+| `decision-question`, `decision-context`, `decision-against` ("asked 2m ago"), `decision-more` | its parts |
 | `decision-option-<optionId>` | a numbered answer (`aria-pressed` = highlighted; on a multi-pick question, picked) |
 | `decision-all` | a phone's "More answers": the pinned decision shows its first answer alone until pressed |
 | `decision-note` and its kinds `decision-answered`, `decision-moved`, `decision-needs`, `decision-busy`, `decision-newsession`, `decision-error`, `decision-pick` | what happened to the last answer (a 409 said who got there first or that the session moved; a 202 question what it still needs; enter with nothing highlighted) |
 | `decision-confirm`, `decision-confirm-question`, `decision-confirm-yes`, `decision-confirm-no` | a confirmation an answer's flow asked for (a 202 `confirm` question), drawn beside the decision (never inside its capped box) and focused when it appears; the question is the server's, verbatim (line breaks kept); yes sends the answer again with the token it came with as `confirm` |
 | `nextup-slot`, `nextup` | "X also needs you" chip after an answer (on a phone's document tab, in the docked bar) |
-| `dock`, `composer`, `composer-input`, `composer-says`, `composer-send` | composer; `composer-says` is the enter line (the server's reading of the line, or the decision's answer) |
+| `dock`, `composer`, `composer-input`, `composer-attach`, `composer-hints`, `composer-says`, `composer-send` | composer; `composer-says` is the enter line, for screen readers; `composer-send` becomes stop while a turn runs and the line is empty |
 | `composer-model`, `model-picker-btn` | a session's model beside Send (a draft's, or an open session's); absent on a session of the retired kinds |
 | `model-picker`, `model-search`, `model-<agent>-<model>`, `model-typed-<agent>`, `model-recent-<agent>-<model>` | the picker: search or type an id; a suggested model (`default` for the agent's own), a typed id, a recent pair |
 | `composer-draft`, `draft-budget`, `draft-budget-pop`, `draft-budget-<n>`, `draft-budget-input`, `draft-budget-set`, `draft-budget-error` | a session draft's row above the line: its budget (`0` is uncapped) |
 | `draft-hero`, `draft-starter`, `draft-cancel` | a session draft's empty conversation, its starter lines, and leaving the draft |
 | `composer-note` | a line about the last send: handed back mid-turn, or refused |
 
-## Panel
+## Terminal beside the thread
 
-| id | what |
-|---|---|
-| `panel` | the right landmark |
-| `panel-tabs`, `tab-memory`, `tab-stats` | tabs (`aria-selected`) |
-| `tab-terminal` | the Terminal tab (a workspace served with `--terminal`, on a session that works in the workspace) |
-| `terminal`, `terminal-screen`, `terminal-note`, `terminal-again`, `terminal-off` | the shell (`data-state` = `open` \| `closed`), xterm's screen, the note over it (opening, reconnecting, exited), its retry / new-shell button, and the pane on a session that works in no directory here |
-| `terminal-end` | end the shell (a second press confirms) |
-| `terminal-keys`, `terminal-key-<id>` | a touch screen's key bar and its keys: `esc`, `tab`, `ctrl`, `alt` (`aria-pressed` while held), `left`, `down`, `up`, `right`, `home`, `end`, `pgup`, `pgdn`, `dash`, `slash`, `pipe`, `tilde` |
-| `panel-close` | hide the panel |
-| `panel-pane` | the tab body; `data-tab` = open tab |
-| `panel-loading`, `panel-unavailable`, `panel-error` | tab states (unavailable = the route answers 501) |
-| `resizer` | panel resizer (drag, ←/→, double-click resets) |
+`panel` (the right landmark, there only while the terminal is open),
+`surface-head`, `surface-title`, `panel-close`, `resizer`,
+`terminal`, `terminal-screen`, `terminal-note`, `terminal-again`,
+`terminal-off`, `terminal-end`, `terminal-keys`, `terminal-key-<id>`
+(`esc`, `tab`, `ctrl`, `alt`, `left`, `down`, `up`, `right`, `home`, `end`,
+`pgup`, `pgdn`, `dash`, `slash`, `pipe`, `tilde`), `panel-pane`,
+`panel-loading`, `panel-unavailable`, `panel-error`.
 
-Memory: `memory`, `memory-src` (where the files live), `memory-global`,
-`memory-plan`, `memory-dead-ends` (a document's title and its rendered
-markdown; nothing written yet reads as a placeholder), `memory-none`
-(why a session has none — the answer for a session of the retired kinds).
+## Spend page (`spend.js`)
 
-Stats: `stats`, `stats-spent`, `stats-left` (a session's), `stats-passes`,
-`stats-models` (a session's), `stats-table`, `stats-none`,
-`stats-bars` (`stats-bars-model`), `stats-clock`
-(`-agent`, `-you`, `-idle`, its segments), `stats-hands`, `stats-tools`,
-`stats-no-tools` (the backend reports no tool calls), `stats-checks`,
-`stats-judgment` (`stats-asks`), `stats-envelope`.
+`spend`, `spend-range-<today|week|month|all>`, `spend-kpi-period`,
+`spend-kpi-today`, `spend-kpi-running`, `spend-kpi-each`, `spend-byday`,
+`spend-days`, `spend-bymodel`, `spend-bysession`, `spend-row-<ID>`,
+`spend-raise-<ID>`, `spend-alert-<ID>` (phone), `spend-more`,
+`spend-loading`, `spend-error`.
+
+## Global memory (`views/memory.js`)
+
+`view-memory`, `memory`, `memory-src`, `memory-global`.
 
 ## Phone (≤ 760px)
 
-`mobile-session` (a session's screen bar: hidden over the sessions), `session-back` (back
-to the sessions), `session-back-needs` (its count of sessions that need you),
-`tab-thread` (the session's thread, first in its tab row; `aria-selected` on the
-shown one), `mdec-session` (the session the docked decision bar is for, over the
-sessions), `mobile-decision` (docked decision bar), `mdec-toggle`, `mdec-go` (the
-first answer as one button, while the bar is folded),
-`mdec-option-<optionId>`, `mdec-note`, `mdec-confirm`, `mdec-confirm-question`,
-`mdec-confirm-yes`, `mdec-confirm-no` (the bar's own copy of the confirmation).
+`tabbar`, `tabbar-sessions` / `-schedules` / `-spend` / `-skills` / `-more`,
+`tabbar-needs` (its badge), `mobile-search`, `mobile-new` (the floating
+button), `mobile-session` (a session's screen head), `session-back`.
 
 ## Overlays and views
 
 | id | what |
 |---|---|
 | `scrim` | any overlay's backdrop |
-| `palette`, `palette-input`, `palette-results`, `palette-row-<ID>`, `palette-view-<name>` (a view such as `fleet`; or `draft`, a new session in the conversation column; or `push`) | ⌘K |
+| `palette`, `palette-input`, `palette-results`, `palette-row-<ID>`, `palette-view-<name>` (a view such as `schedules`; or `draft`, a new session in the conversation column; or `push`) | ⌘K |
 | `keys-help` | the `?` sheet |
 | `menu` | a popup menu opened with `openMenu` (its `testid` option overrides `menu`, e.g. `rail-more-menu`, `session-actions-menu`) |
 | `modal`, `modal-close` | a dialog opened with `openModal` (its `testid` option overrides `modal`) |
-| `view-<name>`, `view-<name>-body` | a registered view (`fleet`, `schedules`, `doctor`) |
+| `view-<name>`, `view-<name>-body` | a registered view (`memory`, `schedules`, `skills`, `doctor`, `settings`) |
 | `not-available` | body of a view nobody registered yet |
 | `unpair-dialog`, `unpair-confirm` | unpairing |
 
@@ -212,14 +209,3 @@ Doctor (`doctor`): `doctor-ready` (`data-ready`), `doctor-rerun`,
 `doctor-deep`, `doctor-deep-confirm` (+ `-yes`/`-no`), `doctor-checks`,
 `doctor-check-<name>` (`data-status` = `ok` | `warn` | `fail` | `unknown`),
 `doctor-loading`.
-Fleet stats (`fleet`): `fleet`, `fleet-window` (the window switch),
-`fleet-window-24h` / `-7d` / `-30d` / `-all`
-(`aria-pressed`), `fleet-span`, `fleet-headline`, `fleet-spent`, `fleet-tokens`, `fleet-busiest`,
-`fleet-estimated`, `fleet-alltime`, `fleet-lanes`,
-`fleet-clock`, `fleet-clock-agent` / `-you` / `-idle`,
-`fleet-by-model`, `fleet-model-bars`, `fleet-timeline`,
-`fleet-timeline-scroll`, `fleet-legend`, `fleet-lane-<ID>` (marks inside:
-`.blk` a run, `.open` still running; `.wait` / `.wait.open`
-on you; `.closed` where the session was closed), `fleet-lane-curator` (the skill curator's
-lane, above the sessions'; `.blk.cur` a run), `fleet-curator-spent`,
-`fleet-tip`, `fleet-empty`, `fleet-error`.
