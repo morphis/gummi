@@ -133,44 +133,6 @@ func TestAskEscDisarmsAndRestoresSteering(t *testing.T) {
 	}
 }
 
-// TestDrivenAbroadComposerAsksNotSteers: a session another gummi process
-// drives accepts a question and answers it, and a verb-shaped line
-// (e.g. "approve") is sent to consult verbatim rather than firing any
-// local action against the session the other process holds.
-func TestDrivenAbroadComposerAsksNotSteers(t *testing.T) {
-	m, eng := agentWorkspace(t, agent.NewFake("consult reply"))
-	m.rows[0].DrivenAbroad = true
-	stageBefore := m.rows[0].F.Stage
-
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the session page
-	if !m.threadInput.Focused() {
-		t.Fatal("the composer withheld focus on a driven-abroad session")
-	}
-
-	m = typeString(t, m, "approve")
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-
-	if got := eng.Freeform("FD-001"); got != nil {
-		t.Fatalf("a verb line on a driven-abroad session reached the local engine: %+v", got.Snapshot())
-	}
-	if m.rows[0].F.Stage != stageBefore {
-		t.Fatalf("a driven-abroad session's stage changed to %s", m.rows[0].F.Stage)
-	}
-	c := eng.Consult("FD-001")
-	if c == nil {
-		t.Fatal("the driven-abroad composer's line never reached the consult session")
-	}
-	var saw bool
-	for _, msg := range c.Snapshot().Transcript {
-		if msg.Content == "approve" {
-			saw = true
-		}
-	}
-	if !saw {
-		t.Errorf("consult transcript = %+v, missing the verbatim verb-shaped line", c.Snapshot().Transcript)
-	}
-}
-
 // TestThreadConsultBlockGolden: a retired session's consult exchange renders
 // as its own visually distinguishable segment — a captioned, dash-dot
 // bordered block appended after the session's history, never interleaved

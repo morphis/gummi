@@ -1,4 +1,4 @@
-// markdown.js — a small, safe markdown renderer for agent messages and specs.
+// markdown.js — a small, safe markdown renderer for agent messages and documents.
 // It builds DOM nodes, never HTML strings, so nothing in the source can
 // become markup: raw HTML shows as text. Supported: paragraphs, headings,
 // fenced code (with a hook for custom fences such as gummi-checks),
@@ -9,8 +9,8 @@
 // With opts.files (a session's webapi.Files) a path under the session's directory,
 // as an agent names a file it wrote, links to the server's copy of it — by
 // its absolute path anywhere, or relative to the session's directory in a code span.
-// Lines starting with `%%` are review notes and prompts; the spec view shows
-// notes on their own, so they are dropped here.
+// Lines starting with `%%` are gummi's notes and prompts to an agent, not
+// text for a person, so they are dropped here.
 
 import { h, setVars } from './dom.js?v=__ASSET_V__'
 import { attachmentURL } from './api.js?v=__ASSET_V__'
@@ -30,8 +30,8 @@ let files = null
 // Headings are levelled against the page they land in, not the source:
 // an agent's "#### Detail" under a session's h1 would skip two levels, which
 // is how a screen reader's heading list loses its way. A fragment's first
-// heading is at most opts.headingBase (default 2, under a page's h1; the
-// spec passes 3, under its section h2), and none is more than one deeper
+// heading is at most opts.headingBase (default 2, under a page's h1; a
+// caller under a section h2 passes 3), and none is more than one deeper
 // than the heading before it.
 export function markdown (src, opts = {}) {
   const frag = h('div', { class: ['md', opts.class] })
@@ -199,11 +199,11 @@ function oneList (lines, opts) {
 // A link's destination may hold one level of balanced parentheses, so a
 // `[x](javascript:alert(1))` is read whole (and refused whole) instead of
 // leaving its last ")" behind as text.
-// The image alternative matches only the spec-anchored attachment link
-// grammar (internal/attachment.Link): !\[name\](.gummi/attachments/<id>.<ext>).
+// The image alternative matches only the attachment link grammar
+// (internal/attachment.Link): !\[name\](.gummi/attachments/<id>.<ext>).
 // Any other `![alt](url)` falls through — the `!` renders as text and the
-// `[alt](url)` after it as an ordinary link — so markdown from a spec, a
-// note or an agent's own words can never make the browser fetch an
+// `[alt](url)` after it as an ordinary link — so markdown from a document,
+// a note or an agent's own words can never make the browser fetch an
 // arbitrary third-party URL as an image.
 const INLINE = /(`+)([\s\S]*?[^`]|[^`])\1(?!`)|\*\*([\s\S]+?)\*\*|__([\s\S]+?)__|\*([^*\s](?:[^*]*?[^*\s])?)\*|(^|[^\w])_([^_\s](?:[^_]*?[^_\s])?)_(?!\w)|\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)|!\[([^\]\n]*)\]\(\.gummi\/attachments\/([0-9a-f]{64})\.[A-Za-z0-9]+\)|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])|~~(?=\S)([\s\S]*?\S)~~|!\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g
 

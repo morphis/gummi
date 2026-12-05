@@ -4,29 +4,8 @@ import (
 	"testing"
 
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
-
-// TestSpinnerActiveForeignRow: a foreign-driven, busy row is the one
-// source of activity spinnerActive can only read from m.rows — no local
-// engine session covers another process's session — so without its own
-// OR arm a workspace whose only busy thing is a foreign session would never
-// start the frame-advance loop at all.
-func TestSpinnerActiveForeignRow(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0-test")
-	r := sessionRow{F: domain.Session{ID: "FD-001"}, DrivenAbroad: true, Foreign: state.ForeignDrive{Busy: true}}
-	m.rows = []sessionRow{r}
-
-	if !m.spinnerActive() {
-		t.Error("spinnerActive false with a driven-abroad, busy row and no other activity")
-	}
-
-	m.rows[0].Foreign.Busy = false
-	if m.spinnerActive() {
-		t.Error("spinnerActive true for a driven-abroad row that is not busy")
-	}
-}
 
 // TestSpinnerGlyph proves spinnerGlyph(false) is pinned to the spinner's
 // first frame regardless of m.frame, while spinnerGlyph(true) tracks the

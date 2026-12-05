@@ -54,7 +54,7 @@ func (m *Shell) signedOut(name string) bool {
 }
 
 // webSessionModels is what a session's model picker offers: every agent a
-// session can run on with the models the workspace's profiles already run
+// session can run on with the model the workspace's sessions start on
 // there, the pairs sessions on this workspace run on now, and what a new
 // session gets when nothing is picked. The agent's own catalog — the
 // models it says it provides, asked live — is merged into those rows by
@@ -107,7 +107,7 @@ const catalogWait = 1500 * time.Millisecond
 
 // mergeSessionCatalog replaces each installed agent's inline suggestions
 // with the merged view (SessionModelChoices) — the agent's own catalog
-// where it can say one, plus the workspace's profile ids. The merge asks
+// where it can say one, plus the model the workspace's sessions start on. The merge asks
 // a backend and possibly runs its CLI, so it happens off the loop; the
 // loop builds the same rows inline from SessionSuggestions alone. Every
 // endpoint that ships the picker's catalog runs this one merge, so no
@@ -115,7 +115,7 @@ const catalogWait = 1500 * time.Millisecond
 // once: each may run its own CLI, and a first read uncached would
 // otherwise wait for every one of them in turn. Nor does a read wait long
 // for any of them: an agent whose catalog is not in by catalogWait shows
-// the workspace's profile ids for now, while its probe goes on and caches
+// the workspace's own model for now, while its probe goes on and caches
 // what it finds for the next read.
 func mergeSessionCatalog(ctx context.Context, eng *engine.Engine, sm *webapi.SessionModels) {
 	if eng == nil {
@@ -143,7 +143,7 @@ func mergeSessionCatalog(ctx context.Context, eng *engine.Engine, sm *webapi.Ses
 }
 
 // webSessionOf is the agent and model a session's conversation runs on, as its next
-// turn will resolve them; nil for a session in the workflow.
+// turn will resolve them; nil for a retired workflow session.
 func (m *Shell) webSessionOf(f domain.Session) *webapi.SessionModel {
 	if !f.IsFreeform() || m.engine == nil {
 		return nil

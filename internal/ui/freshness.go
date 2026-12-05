@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"context"
 	"reflect"
 	"strconv"
 	"sync/atomic"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -163,10 +165,6 @@ func (m *Shell) liveKey(r sessionRow) string {
 		flag(snap.Busy)
 		b = strconv.AppendInt(b, int64(len(snap.Transcript)), 10)
 	}
-	if r.DrivenAbroad {
-		b = append(b, 'x')
-		flag(r.Foreign.Busy)
-	}
 	return string(b)
 }
 
@@ -235,12 +233,46 @@ func (m *Shell) applyStoreChanges(changes int64) bool {
 	return changes > m.fresh.changes
 }
 
-// applyForeignMsg is the probe's result, applied: the driven-elsewhere
-// badges, and a row reload when anything under the workspace moved — another
-// process's commit, this process's own writes, a drive that started or
-// ended.
-func (m *Shell) applyForeignMsg(msg foreignMsg) tea.Cmd {
-	changed := m.applyForeign(msg.drives)
+// storeInterval paces the workspace's probe of the store for writes no
+// event reports: another process's commits and this process's own writes
+// off the event path.
+const storeInterval = 2 * time.Second
+
+// storeTickMsg fires the next probe.
+type storeTickMsg struct{}
+
+// storeMsg carries a probe's result.
+type storeMsg struct {
+	// storeVersion is the store's data_version at the probe (0 when it
+	// could not be read): a change means another process committed.
+	storeVersion int64
+	// changes is the store's own-write counter at the probe (0 when it
+	// could not be read): a change means this process wrote.
+	changes int64
+}
+
+func storeTick() tea.Cmd {
+	return subscription(tea.Tick(storeInterval, func(time.Time) tea.Msg { return storeTickMsg{} }))
+}
+
+// probeStore reads the store's two counters. The read runs as a command,
+// off the update loop.
+func (m *Shell) probeStore() tea.Cmd {
+	store := m.store
+	return func() tea.Msg {
+		var version, changes int64
+		if store != nil {
+			version, _ = store.DataVersion(context.Background())
+			changes, _ = store.Changes(context.Background())
+		}
+		return storeMsg{storeVersion: version, changes: changes}
+	}
+}
+
+// applyStoreMsg is the probe's result, applied: a row reload when anything
+// under the workspace moved — another process's commit, or this process's
+// own writes.
+func (m *Shell) applyStoreMsg(msg storeMsg) tea.Cmd {
 	if moved := msg.storeVersion != 0 && m.storeVersion != 0 && msg.storeVersion != m.storeVersion; msg.storeVersion != 0 && (moved || m.storeVersion == 0) {
 		m.storeVersion = msg.storeVersion
 		if moved {
@@ -251,13 +283,9 @@ func (m *Shell) applyForeignMsg(msg foreignMsg) tea.Cmd {
 			return tea.Batch(m.loadRows, m.refetchOpenDecisions)
 		}
 	}
-	own := m.applyStoreChanges(msg.changes)
-	if changed || msg.reload || own {
-		// a drive that just started or ended moved the store too, and a
-		// long-running one keeps moving it; this process's own writes
-		// (a verified stamp, a scribe's spend, a goal's done-when results)
-		// move it without any event saying so; reload so the badges are
-		// not the only thing on the workspace that is current.
+	if m.applyStoreChanges(msg.changes) {
+		// this process's own writes move the store without any event
+		// saying so; reload so the workspace is current.
 		return m.loadRows
 	}
 	return nil

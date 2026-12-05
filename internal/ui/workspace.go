@@ -47,10 +47,7 @@ func (m *Shell) sessionBusy(r sessionRow) bool {
 	if m.consultSending[r.F.ID] != "" {
 		return true
 	}
-	if m.freeformTurnBusy(r) {
-		return true
-	}
-	return r.DrivenAbroad && r.Foreign.Busy
+	return m.freeformTurnBusy(r)
 }
 
 // freeformTurnBusy reports a freeform session whose turn is in flight: a
@@ -187,12 +184,6 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	}
 	id := tint.Render(sessionLead(r.F))
 	badge := ""
-	// a session another gummi process is driving: this workspace can watch it
-	// (enter / t) but must not touch it, and says so rather than
-	// presenting an actively-changing session as idle.
-	if r.DrivenAbroad {
-		badge += " " + s.Info.Render("◉ elsewhere")
-	}
 	if sev := r.F.Severity; sev != "" {
 		badge += " " + s.SeverityBadgeStyle(sev).Render(severityAbbrev(sev))
 	}

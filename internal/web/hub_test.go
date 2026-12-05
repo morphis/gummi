@@ -149,7 +149,7 @@ func TestHubSendsALiveChangeWholeToTheStreamShowingItsSession(t *testing.T) {
 	var reads []string
 	h.fill = func(id string) *webapi.Live {
 		reads = append(reads, id)
-		return &webapi.Live{Busy: true, Verb: "writing", Streaming: "half a sen"}
+		return &webapi.Live{Busy: true, Verb: "asking"}
 	}
 	shows, other := Who{DeviceID: "d1"}, Who{DeviceID: "d2"}
 	a, _, _ := h.subscribe(shows, "")
@@ -168,7 +168,7 @@ func TestHubSendsALiveChangeWholeToTheStreamShowingItsSession(t *testing.T) {
 	h.publish(webapi.Change{Kind: webapi.ChangeLive, ID: "FD-2"})
 	whole, bare := drain(t, a, 2), drain(t, b, 2)
 	var c webapi.Change
-	if err := json.Unmarshal(whole[0].data, &c); err != nil || c.Live == nil || c.Live.Streaming != "half a sen" {
+	if err := json.Unmarshal(whole[0].data, &c); err != nil || c.Live == nil || c.Live.Verb != "asking" {
 		t.Errorf("focused stream got %s, want the live block in it", whole[0].data)
 	}
 	for _, ev := range []sseEvent{whole[1], bare[0], bare[1]} {

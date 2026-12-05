@@ -180,26 +180,6 @@ func TestAutopilotLabel(t *testing.T) {
 	}
 }
 
-// TestInputBlockAskOnlyForForeignCard: FD-024 — a session another gummi
-// process drives gets its composer back, ask-only: the box itself
-// renders (never withheld), but its placeholder says the line goes to
-// consult, not the live-message placeholder a locally-driven session gets.
-func TestInputBlockAskOnlyForForeignSession(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0-test")
-	r := sessionRow{
-		F:            domain.Session{ID: "FD-001"},
-		DrivenAbroad: true,
-		Foreign:      state.ForeignDrive{PID: 4242},
-	}
-	out := ansi.Strip(m.inputBlock(m0Styles(), r, 60))
-	if !strings.Contains(out, "ask a question") {
-		t.Errorf("driven-abroad input block = %q, want the ask-only placeholder", out)
-	}
-	if strings.Contains(out, placeholderText) {
-		t.Errorf("driven-abroad input block = %q, should not advertise the verb vocabulary", out)
-	}
-}
-
 // TestThreadViewDegradesWithoutEvents: a session page opened with nothing
 // loaded into the event cache yet must still render the header, the
 // pinned spec line and composer, simply omitting the folded
@@ -527,21 +507,6 @@ func TestThreadInputSurvivesTabSwitch(t *testing.T) {
 	// restores the page as it was rather than as it opens fresh
 	if !m.threadInput.Focused() {
 		t.Error("the composer lost the keyboard across the trip")
-	}
-}
-
-// TestFocusThreadInputGrantedForDrivenAbroad: FD-024 — a session another
-// gummi process drives gets the composer's keyboard focus too now, since
-// every line it accepts goes straight to that session's consult session
-// rather than through anything that would touch the other process's
-// lock.
-func TestFocusThreadInputGrantedForDrivenAbroad(t *testing.T) {
-	m := attachedWorkspace(t, 120, 34)
-	m.rows[m.sel].DrivenAbroad = true
-	m.rows[m.sel].Foreign = state.ForeignDrive{PID: 99}
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !m.threadInput.Focused() {
-		t.Fatal("enter did not focus the input on a session driven by another process")
 	}
 }
 

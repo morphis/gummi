@@ -19,8 +19,6 @@ const phone = (info: { project: { name: string } }) => info.project.name === 'ph
 
 test('a session from the form, with its budget, agent and model', async ({ pairedPage: page, api }, info) => {
   await openForm(page);
-  // one kind is no choice: there is no picker
-  await expect(page.getByTestId('newsession-kinds')).toHaveCount(0);
   // nothing typed: the form's own refusal, beside the title
   await page.getByTestId('newsession-create').click();
   await expect(page.getByTestId('newsession-error-title')).toHaveText('A session needs a title');

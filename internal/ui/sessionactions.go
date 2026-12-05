@@ -180,36 +180,6 @@ func allowSessionsDetail(on bool) string {
 	return "a standing allowance: the agent may start sessions in the workspace with session_start, each paid from its own budget"
 }
 
-// foreignSafeActions are the actions that survive on a session this workspace
-// may watch but not steer (featureRow.watchOnly): reading it, and
-// watching its live stream. Everything else would write to a session this
-// workspace does not own — another gummi process would either fight the
-// change or never see it, and a goal's lead, which starts, answers and
-// lands its own sessions, would fight it from inside this very process — so
-// they are withheld while the drive lasts, not disabled forever.
-//
-// foreignBlockedKeys is the same rule stated as accelerators, for the
-// workspace's key handler (shell.go's workspaceVerb). The two must stay in
-// lockstep: an action absent from the list but answered by its key is
-// exactly the divergence this table exists to prevent. Workspace-level keys
-// (new session, ingest, inbox, navigation) are not session verbs and are not
-// listed — they never touch the driven session.
-var foreignSafeActions = map[string]bool{
-	"run":   true,
-	"inbox": true, "duplicate": true, "ask": true,
-}
-
-var foreignBlockedKeys = map[string]bool{
-	"p": true, // pause / dependencies
-	"v": true, // verify
-	"a": true, // raw attach
-	"g": true, // advance / decompose
-	"b": true, // bounce
-	"u": true, // envelope
-	"h": true, // close
-	"D": true, // delete
-}
-
 // sessionActionsFor is the full set of actions valid for this session right
 // now — the focusable list's contents. Ordering: recommended first (the
 // same entries nextActions surfaces in the read-only block, in its
@@ -239,11 +209,6 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 	closed := in.closed()
 
 	specs := []actionSpec{
-		// on a session something else drives, enter can only watch
-		{
-			"run", "enter", "watch", "follow the live agent stream — " + r.watchDriver() + " owns this run", false,
-			r.watchOnly(),
-		},
 		// a turn in flight is what p stops
 		{
 			"pause", "p", "stop this turn", "stop it mid-turn — whatever it has written stays in the workspace", false,
@@ -255,7 +220,7 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 			// picker asks the agent what models it provides, which is IO,
 			// so it is fetched off the loop (sessionmodel.go).
 			"model", "", "model", "switch the agent and model this session runs on — from its next turn, with the conversation so far", false,
-			freeform && in.stage == domain.StageOpen && in.agentWired && !r.watchOnly(),
+			freeform && in.stage == domain.StageOpen && in.agentWired,
 		},
 		{
 			// the id and the dialog it opens (envelope.go) both keep the old
@@ -298,20 +263,20 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 			// a person's standing allowance (DESIGN §30): the session's
 			// session_start then starts sessions with no confirm of its own
 			allowSessionsID, "", allowSessionsLabel(r.MayStartSessions), allowSessionsDetail(r.MayStartSessions), false,
-			freeform && !r.F.IsChild() && !closed && !r.watchOnly(),
+			freeform && !r.F.IsChild() && !closed,
 		},
 		{
 			// keyless like the other setting changes: it defines a
 			// heartbeat (DESIGN §19.9) aimed at this session and turns it on,
 			// the same schedule the Schedules view defines by hand
 			"heartbeat", "", "heartbeat", "come back to this session on a cadence — a recurring turn, spent from its own budget", false,
-			freeform && in.stage == domain.StageOpen && in.agentWired && !r.watchOnly(),
+			freeform && in.stage == domain.StageOpen && in.agentWired,
 		},
 		{
 			// keyless, like objective: the TUI hands it to the composer as
 			// /rename and the web page asks for the title (sessionname.go)
 			"rename", "", "rename…", "retitle the session", false,
-			freeform && in.stage == domain.StageOpen && in.agentWired && !r.watchOnly() && !r.F.IsChild(),
+			freeform && in.stage == domain.StageOpen && in.agentWired && !r.F.IsChild(),
 		},
 		{
 			// keyless, like heartbeat: the session keeps going on its own
@@ -319,7 +284,7 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 			// TUI hands it to the composer as /objective; the web page asks
 			// for the text, or a verb its strip sends
 			"objective", "", "objective…", "keep the session going until something is done — an auditor judges each turn, and gummi sends the next", false,
-			freeform && in.stage == domain.StageOpen && in.agentWired && !r.watchOnly(),
+			freeform && in.stage == domain.StageOpen && in.agentWired,
 		},
 		// no accelerator: y is "yes" in the confirm this very action raises,
 		// so binding it here made one letter mean two things one keystroke
@@ -346,13 +311,7 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 	// seed ordering and why text from the ranked suggestions: first
 	// occurrence of a key wins, so the recommendation (steps[0]) always
 	// out-ranks a same-keyed entry appended later in the same call.
-	// a session someone else drives has no recommendation to make here:
-	// every step nextActions ranks is about driving it from this workspace.
-	// Watching is the only move, and the run action already says so.
-	var steps []nextAction
-	if !r.watchOnly() {
-		steps = nextActions(in)
-	}
+	steps := nextActions(in)
 	rank := make(map[string]int, len(steps))
 	detail := make(map[string]string, len(steps))
 	for i, st := range steps {
@@ -369,9 +328,6 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 	var normal, danger []ordered
 	for i, sp := range specs {
 		if !sp.valid {
-			continue
-		}
-		if r.watchOnly() && !foreignSafeActions[sp.id] {
 			continue
 		}
 		w := sp.why

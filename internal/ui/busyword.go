@@ -23,8 +23,5 @@ func (m *Shell) sessionBusyWord(r sessionRow) string {
 		}
 		return "working"
 	}
-	if r.DrivenAbroad && r.Foreign.Busy {
-		return "running"
-	}
 	return ""
 }

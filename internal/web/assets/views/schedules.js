@@ -78,7 +78,7 @@ function when (iso) {
 // kindWords is a row's kind and what it acts on
 function kindWords (sc) {
   if (sc.kind === 'heartbeat') return `heartbeat → ${sc.target}`
-  if (sc.kind === 'run') return `run · ${sessionName(sc.target)}${sc.spec ? ` · S${sc.spec}` : ''}`
+  if (sc.kind === 'run') return `run · ${sessionName(sc.target)}`
   return 'mint'
 }
 

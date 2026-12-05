@@ -257,7 +257,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	if ls, evAt := m.liveStageBlock(s, r, segs, inner, answered); len(ls) > 0 {
+	if ls, evAt := m.liveStageBlock(s, segs, inner, answered); len(ls) > 0 {
 		base := len(body)
 		for i, l := range ls {
 			add(l)
@@ -819,53 +819,14 @@ func foldedReceiptLine(s *theme.Styles, seg threadfold.Segment, spend map[domain
 // rule naming the stage, role, model and "fresh context" — every stage
 // session starts one, since the spec (not a transcript) is what carries
 // context between stages, so the label is never conditional — then that
-// stage's whole conversation, then a status line for the state the
-// session is in right now: the streaming activity line while an agent
-// is mid-turn. It
-// prefers a live engine.Conversation's Snapshot
-// (freshest, and the only place an open ask_user question lives); a
-// watched session another process drives renders its followed stream
-// read-only instead; with neither, the last reconstructed segment from
-// the event log stands in, so a session between runs still shows what its
-// last session did. A session another process drives without an open tail
-// has only that fallback either way — watching it is what opens the tail
-// (follow.go's watchForeign, via enter).
-// evAt tags each returned line with the index (into r.Events) of the
+// stage's whole conversation, from the last reconstructed segment of the
+// event log, so a session between runs still shows what its last session
+// did. evAt tags each returned line with the index (into r.Events) of the
 // event that rendered it, or -1 for a line that belongs to no single
-// event (a boundary rule, a period's own rule, blanks). It is only
-// populated for the reconstructed-segment branch, where events have
-// stable indices to tag lines with; the live-session and followed-tail
-// branches render from a snapshot with no event log behind it, so they
-// return a nil evAt. A resize (BG-057) uses it to find whichever event
-// was at the top of the scrolled window before the reflow, so it can ask
-// for that same event again after.
-func (m *Shell) liveStageBlock(s *theme.Styles, r sessionRow, segs []threadfold.Segment, w int, answered map[string]bool) (lines []string, evAt []int) {
-	f := r.F
-	// an open tail is the freshest thing this workspace has for this session, so
-	// it renders whether or not the foreign-drive probe still reports the
-	// session as driven abroad — a run that ended between probes is what the
-	// footer's "dropped" says, and falling back to the event log instead
-	// would silently swap the stream for a staler copy of it.
-	if m.follow != nil && m.follow.session == f.ID {
-		snap := m.follow.fl.Snapshot()
-		at := time.Time{}
-		if len(segs) > 0 {
-			at = segs[len(segs)-1].EnterAt
-		}
-		stage := snap.Session.Stage
-		if stage == "" {
-			stage = r.F.Stage
-		}
-		lines = []string{boundaryRule(s, string(stage), string(snap.Role), runModel(snap), at, w), ""}
-		lines = append(lines, transcriptLines(s, snap, w, m.threadOutputs)...)
-		if meta := sessionMeta(snap); meta != "" {
-			lines = append(lines, "  "+s.Faint.Render(meta))
-		}
-		lines = append(lines, "  "+s.Warning.Render(m.follow.marker())+
-			s.Faint.Render(" — "+m.follow.footer(snap)))
-		return lines, nil
-	}
-
+// event (a boundary rule, a period's own rule, blanks). A resize (BG-057)
+// uses it to find whichever event was at the top of the scrolled window
+// before the reflow, so it can ask for that same event again after.
+func (m *Shell) liveStageBlock(s *theme.Styles, segs []threadfold.Segment, w int, answered map[string]bool) (lines []string, evAt []int) {
 	if len(segs) == 0 {
 		return nil, nil
 	}
@@ -896,10 +857,6 @@ func (m *Shell) liveStageBlock(s *theme.Styles, r sessionRow, segs []threadfold.
 			lines = append(lines, "  "+l)
 		}
 		pad(idx)
-	}
-	if r.DrivenAbroad {
-		lines = append(lines, "  "+s.Faint.Render("driven elsewhere — "+foreignSummary(r.Foreign)))
-		pad(-1)
 	}
 	return lines, evAt
 }

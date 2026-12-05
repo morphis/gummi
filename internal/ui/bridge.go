@@ -16,10 +16,9 @@ import (
 )
 
 // The Bridge runs the workspace's model without a screen, for `gummi web`
-// (DESIGN §20.2). The Shell stays the one conductor — review loop,
-// autopilot, the goal and stack ticks, landing, the needs-you queue — and
-// a web request reaches it only through Do, which runs a function inside
-// the Shell's own Update. That is the whole concurrency story: a read
+// (DESIGN §20.2). The Shell stays the one conductor — the sessions, their
+// schedules, the needs-you queue — and a web request reaches it only
+// through Do, which runs a function inside the Shell's own Update. That is the whole concurrency story: a read
 // through Do sees the model between two messages, never halfway through
 // one, and a write through Do runs the same code a keypress would, on the
 // same goroutine.
@@ -64,9 +63,8 @@ type sessionTurn struct {
 // answerTurn waits for the session's answer turn and returns what gives it
 // back. Two people answering the same decision at once would otherwise
 // both read it open, and the second could read it halfway through the
-// first's crossing — the spec already stamped, the stage not yet moved —
-// and be told the session "moved" when what happened is that someone answered
-// it. In turn, the second answer reads the session after the first has
+// first's answer and be told the session "moved" when what happened is
+// that someone answered it. In turn, the second answer reads the session after the first has
 // settled, and is told who answered.
 func (b *Bridge) answerTurn(ctx context.Context, id string) (func(), error) {
 	b.turnsMu.Lock()

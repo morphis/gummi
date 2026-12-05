@@ -11,8 +11,8 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// The workspace's surfaces beyond a single session — goals, stacks, spec ingest,
-// bug import — for the web face (DESIGN §20.1). Each
+// The workspace's surfaces beyond a single session — schedules, the skill
+// pack, settings — for the web face (DESIGN §20.1). Each
 // is a pair: a projection read inside the Shell's loop, and an intent that
 // runs the same function the TUI's key or dialog runs, with the dialog's
 // answer passed in rather than asked for.
@@ -55,12 +55,6 @@ type WebError struct {
 	// Confirm is a "confirm"'s token: the yes to the question in Text,
 	// and to nothing else (webConfirmToken).
 	Confirm string
-	// Option names the choice a "confirm" carries beside its yes
-	// (webapi.Error.Option).
-	Option string
-	// Draft is the landing message a landing stopped to have read, on a
-	// "needs" message; nil when the stop is not a landing's.
-	Draft *string
 }
 
 func (e *WebError) Error() string { return e.Text }

@@ -299,7 +299,7 @@ function renderSays () {
   const d = openDecision()
   const c = current()
   renderCompletions(state.draft.trim() ? c : { completions: [] })
-  box.classList.remove('blocked', 'said')
+  box.classList.remove('said')
   box.dataset.route = c?.route || ''
   btn.disabled = offline || sending || (!state.session && !state.sessionDraft)
   $('#composer-input').placeholder = placeholder()
@@ -328,7 +328,6 @@ function renderSays () {
   let line = c?.says || ''
   if (!line) line = state.draft.trim() ? 'sends your message' : 'type a message or a command'
   says.textContent = line
-  if (c?.route === 'blocked') { box.classList.add('blocked'); btn.disabled = true }
 }
 
 // placeholder names who a line goes to: a session's agent by name, since a

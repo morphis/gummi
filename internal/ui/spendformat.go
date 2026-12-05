@@ -13,31 +13,6 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 )
 
-// sessionMeta is the who-is-running line under the activity header:
-// backend · model · provider · running spend · context occupancy, each
-// shown once known. The context window appears only once the agent
-// reports any occupancy — a fraction of the limit when one is known.
-func sessionMeta(snap engine.Snapshot) string {
-	var parts []string
-	if snap.AgentName != "" {
-		parts = append(parts, snap.AgentName)
-	}
-	if m := runModel(snap); m != "" {
-		parts = append(parts, m)
-	}
-	if sp := spendSummary(snap); sp != "" {
-		parts = append(parts, sp)
-	}
-	if c := snap.Context; c.Tokens > 0 {
-		ctx := humanTokens(c.Tokens) + " ctx"
-		if c.Limit > 0 {
-			ctx = fmt.Sprintf("%s/%s ctx (%d%%)", humanTokens(c.Tokens), humanTokens(c.Limit), c.Tokens*100/c.Limit)
-		}
-		parts = append(parts, ctx)
-	}
-	return strings.Join(parts, " · ")
-}
-
 // humanTokens renders a token count compactly: 1234 → "1.2k", 2e6 → "2M".
 func humanTokens(n int64) string {
 	switch {

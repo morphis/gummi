@@ -67,10 +67,6 @@ type Row struct {
 	Needs *RowNeeds `json:"needs,omitempty"`
 	// Running is set while an agent is working on the session.
 	Running *RowRunning `json:"running,omitempty"`
-	// Word is an idle session's state in a few words ("ready to land",
-	// "2 open comments", "nothing committed yet"), said by the server so the page
-	// tells sessions apart without guessing; "" for any other session or status.
-	Word string `json:"word,omitempty"`
 	// Spend is the session's credits so far, its workflow runs' steps
 	// included (live while a session runs); Envelope its budget, 0 when
 	// uncapped.
@@ -81,17 +77,12 @@ type Row struct {
 	// live session, or whose backend never reports tokens, has none to
 	// show.
 	Context *AgentContext `json:"context,omitempty"`
-	// Elsewhere marks a session another gummi process is driving: this workspace
-	// may watch it and not steer it.
-	Elsewhere bool `json:"elsewhere,omitempty"`
 	// Severity is a bug's severity.
 	Severity string `json:"severity,omitempty"`
 	// Objective is a freeform session's objective state (active, paused, met,
 	// stuck, exhausted, capped, failed), empty when it has none: the row's
 	// mark, coloured by it.
 	Objective string `json:"objective,omitempty"`
-	// Waits names the sessions this one's dependencies are waiting on.
-	Waits []string `json:"waits,omitempty"`
 	// DispatchedBy is the agent (its id) that started this session;
 	// DispatchedByTitle its title. Dispatched is, on an agent, how many of
 	// the sessions it started are still open (DESIGN §29).
@@ -132,8 +123,6 @@ type RowRunning struct {
 	// Verb is what the agent is doing, in the TUI's words ("planning",
 	// "running checks").
 	Verb string `json:"verb"`
-	// Pausing marks a pause asked for and not yet taken.
-	Pausing bool `json:"pausing,omitempty"`
 }
 
 // Settings is GET /api/settings and PUT /api/settings' answer: the

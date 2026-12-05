@@ -30,23 +30,15 @@ func (m *Shell) openSession() tea.Cmd {
 	m.sessionOpen = true
 	m.actionCursor = 0
 	m.actionsExpanded = false
-	// moving between sessions stops a tail a previous session's watch left
-	// behind — an uncanceled follow would keep polling a file nobody
-	// reads.
-	if m.follow != nil && m.follow.session != r.F.ID {
-		m.stopFollow()
-	}
 	// a session opens on its newest event with the composer ready, the way a
-	// chat does — including a session another process is driving
-	// (focusThreadInput's own doc comment owns the full story)
+	// chat does (focusThreadInput's own doc comment owns the full story)
 	m.threadScroll = 0
 	m.loadThreadDraft(r.F.ID)
 	m.focusThreadInput()
 	return m.loadSessionEvents(r.F.ID)
 }
 
-// leaveSession returns to the backlog list, stopping a live watch tail —
-// the followed stream renders on the page, so its lifetime is the page's.
+// leaveSession returns to the backlog list.
 // It stashes the composer's line under the session it was typed on first
 // (F5) — "leaving hides, never discards" applies to the draft too, just
 // scoped to the session that owns it rather than to the shared widget.
@@ -57,7 +49,6 @@ func (m *Shell) leaveSession() {
 	}
 	m.sessionOpen = false
 	m.blurActions()
-	m.stopFollow()
 }
 
 // saveThreadDraft stashes the composer's current text under id, so
@@ -153,12 +144,7 @@ func (m *Shell) arriveOnSession() tea.Cmd {
 	}
 	// stepping sessions is not a mode change: someone scanning with J/K from
 	// the accelerator layer stays there, and someone mid-draft keeps the
-	// keyboard — a session another process drives holds the composer too now
-	// (focusThreadInput's own doc comment owns the full story), so there
-	// is no longer an exception here.
-	if ok && m.follow != nil && m.follow.session != r.F.ID {
-		m.stopFollow()
-	}
+	// keyboard (focusThreadInput's own doc comment owns the full story).
 	if !ok {
 		return nil
 	}

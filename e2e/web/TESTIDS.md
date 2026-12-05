@@ -68,7 +68,7 @@ request once).
 `session-id` (shows the session's number, `#12`; `data-id` = its id — read the id from there), `session-title`, `session-stages`,
 `stage-<stage>` (a past stage jumps to it in the thread),
 `session-spend`, `session-context` (context-window meter, shown once the running
-session reports a limit), `session-error`, `toggle-panel` (`]`), `session-actions` (menu),
+session reports a limit), `session-error`, `session-actions` (menu),
 `session-actions-menu`, `action-<id>` (menu item), `action-btn-<id>` (pause/resume
 shown as a button), `action-dialog`, `action-question` (what it asks, or the
 server's question (a 202) — verbatim, line breaks kept; an action that asks a
@@ -90,7 +90,7 @@ dialog), `action-confirm`, `action-cancel`.
 | `verify-no-checks` | a verify item's head when gummi had no gummi-checks to run (never "all passed") |
 | `thread-loading`, `thread-empty`, `thread-unavailable`, `thread-error` | empty states |
 | `thread-live` | the live block's container |
-| `live`, `live-streaming`, `live-interrupted`, `live-elsewhere`, `live-error`, `live-consult`, `live-consult-head`, `live-consult-notice`, `live-freeform`, `live-freeform-head`, `live-freeform-earlier` | live block parts |
+| `live`, `live-streaming`, `live-interrupted`, `live-consult`, `live-consult-head`, `live-consult-notice`, `live-freeform`, `live-freeform-head`, `live-freeform-earlier` | live block parts |
 | `thinking` | the agent's reasoning, folded |
 
 ## Decision and composer
@@ -117,14 +117,13 @@ dialog), `action-confirm`, `action-cancel`.
 |---|---|
 | `panel` | the right landmark |
 | `panel-tabs`, `tab-memory`, `tab-stats` | tabs (`aria-selected`) |
-| `tab-terminal` | the Terminal tab (a workspace served with `--terminal`, an open session or a session with a worktree); a phone reaches it from the session's menu, `action-terminal`, and shows the tab only while it is open |
-| `terminal`, `terminal-screen`, `terminal-note`, `terminal-again`, `terminal-off` | the shell (`data-state` = `open` \| `closed`), xterm's screen, the note over it (opening, reconnecting, exited), its retry / new-shell button, and the pane on a session with no worktree |
+| `tab-terminal` | the Terminal tab (a workspace served with `--terminal`, on a session that works in the workspace) |
+| `terminal`, `terminal-screen`, `terminal-note`, `terminal-again`, `terminal-off` | the shell (`data-state` = `open` \| `closed`), xterm's screen, the note over it (opening, reconnecting, exited), its retry / new-shell button, and the pane on a session that works in no directory here |
 | `terminal-end` | end the shell (a second press confirms) |
 | `terminal-keys`, `terminal-key-<id>` | a touch screen's key bar and its keys: `esc`, `tab`, `ctrl`, `alt` (`aria-pressed` while held), `left`, `down`, `up`, `right`, `home`, `end`, `pgup`, `pgdn`, `dash`, `slash`, `pipe`, `tilde` |
 | `panel-close` | hide the panel |
 | `panel-pane` | the tab body; `data-tab` = open tab |
 | `panel-loading`, `panel-unavailable`, `panel-error` | tab states (unavailable = the route answers 501) |
-| `panel-draft` | the pane under a new session's draft (no tabs: nothing has documents yet) |
 | `resizer` | panel resizer (drag, ←/→, double-click resets) |
 
 Memory: `memory`, `memory-src` (where the files live), `memory-global`,

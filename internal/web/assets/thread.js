@@ -148,7 +148,7 @@ function render () {
     } else {
       const r = state.session || row(state.sel)
       placeholder(box, h('div', { class: 'empty', testid: 'thread-empty' }, h('b', null, `${sessionName(state.sel)} has not started`),
-        r?.waits?.length ? `It waits on ${r.waits.join(', ')}, which has to land first.` : 'Nothing has happened on this session yet.'))
+        'Nothing has happened on this session yet.'))
     }
     return
   }
@@ -210,7 +210,7 @@ function render () {
 
 function talking (l) {
   if (!l) return false
-  if (l.busy || l.streaming || l.turns?.length) return true
+  if (l.busy) return true
   return ['consult', 'freeform'].some(k => l[k] && (l[k].turns?.length || l[k].streaming || l[k].busy || l[k].sending))
 }
 
@@ -365,8 +365,8 @@ function copyButton (text, title, testid) {
 // you is a line a person typed. It is headed with the name it was sent
 // with, and "you" when it came with none (the terminal's own lines) —
 // never with the viewer's own name, which would put one person's words
-// in another's mouth in a workspace several people share. A turn a workflow
-// run sent (its report, DESIGN §25.7) — or an old crew — is gummi's, never
+// in another's mouth in a workspace several people share. On a retired
+// session's thread, a turn its workflow run or crew sent is gummi's, never
 // the person's: it is drawn on the other side, headed as the workflow.
 function you (it) {
   if (it.by === 'review') return reviewSent(it)
@@ -604,10 +604,9 @@ let turnsFor = null
 // A live conversation sends only its newest turns and how many came before
 // them (omitted). The earlier ones a person asked for are kept here, per
 // conversation: from, the first one's number, and turns, the run of them
-// up to where the block starts — kept that way as the block slides on,
-// cut back when the conversation is (a rewind, a clear), and let go when
-// the stage run they belong to is replaced by another.
-const earlier = new Map() // kind -> { from, turns, session }
+// up to where the block starts — kept that way as the block slides on, and
+// cut back when the conversation is (a rewind, a clear).
+const earlier = new Map() // kind -> { from, turns }
 const fetching = new Set() // kinds with an earlier read on the way
 
 function renderLive () {
@@ -617,26 +616,8 @@ function renderLive () {
   if (turnsFor !== state.sel) { turnNodes.clear(); earlier.clear(); turnsFor = state.sel }
   const parts = []
   if (r) {
-    const pausing = r.running?.pausing
-    const role = l?.role || ROLE[l?.stage || r.stage] || 'agent'
-    const stage = l?.stage || r.stage
-    if (l?.elsewhere) {
-      const e = l.elsewhere
-      parts.push(cached('elsewhere', JSON.stringify(e), () => h('div', { class: 'live', testid: 'live-elsewhere' }, e.busy ? h('span', { class: 'spinner' }) : idleMark(),
-        h('span', null, e.note || `Another gummi (pid ${e.pid}) is running ${[e.stage, e.role].filter(Boolean).join(' · ')}; this workspace watches it.`))))
-    } else if (!l && r.elsewhere) {
-      parts.push(cached('elsewhere', '', () => h('div', { class: 'live', testid: 'live-elsewhere' }, idleMark(), h('span', null, 'Another gummi is driving this session; this workspace watches it.'))))
-    }
     if (l) {
-      parts.push(...conversation('stage', l, role, stage))
-      if (l.busy) {
-        const words = [`${role} is ${l.verb || 'working'}`, l.tool ? String(l.tool.label || l.tool.tool).replace(/\s+/g, ' ') : null].filter(Boolean).join(' · ') +
-          (pausing ? ' · pauses after this turn' : '')
-        parts.push(busyLine('live', 'live', words, l.spent ? cr(l.spent) : null))
-      }
-      // a failure the pinned decision already states (a failed stage's
-      // stop quotes it) is not said a second time under the thread
-      if (l.err && !String(state.session?.decision?.question || '').includes(l.err.trim())) parts.push(cached('stage:err', l.err, () => h('div', { class: 'live badc', testid: 'live-error' }, l.err)))
+      if (l.busy) parts.push(busyLine('live', 'live', `${ROLE[r.stage] || 'agent'} is ${l.verb || 'working'}`, null))
       for (const k of ['consult', 'freeform']) {
         const c = l[k]
         if (!c || !(c.turns?.length || c.streaming || c.busy || c.sending || c.err)) continue
@@ -656,7 +637,7 @@ function renderLive () {
         }))
       }
     } else if (r.status === 'running') {
-      parts.push(busyLine('live', 'run', `${ROLE[r.stage] || 'agent'} is ${r.running?.verb || 'working'}${pausing ? ' · pauses after this turn' : ''}`, null))
+      parts.push(busyLine('live', 'run', `${ROLE[r.stage] || 'agent'} is ${r.running?.verb || 'working'}`, null))
     }
   }
   // the line the person just sent, until a live read draws it (or the
@@ -710,13 +691,6 @@ function busyLine (testid, key, words, spent) {
   if (sp.textContent !== (spent || '')) sp.textContent = spent || ''
   sp.hidden = !spent
   return el
-}
-
-// idleMark stands where a spinner would for a watched run with nothing in
-// flight (a parked or waiting session another gummi drives): a still ring
-// reads as a spinner that froze.
-function idleMark () {
-  return h('span', { class: 'idle', 'aria-hidden': 'true' }, '◦')
 }
 
 // rewind takes a freeform conversation back to before one of the person's
@@ -796,14 +770,12 @@ function earlierFor (kind, c) {
   const e = earlier.get(kind)
   if (!e) return null
   const omitted = c.omitted || 0
-  if (e.startedAt !== startedAtOf(kind) || omitted <= e.from) { earlier.delete(kind); return null }
+  if (omitted <= e.from) { earlier.delete(kind); return null }
   const to = e.from + e.turns.length
   if (to > omitted) e.turns = e.turns.slice(0, omitted - e.from)
   if (to < omitted) { loadEarlier(kind, omitted); return null }
   return e
 }
-
-function startedAtOf (kind) { return kind === 'stage' ? state.live?.startedAt || '' : '' }
 
 // loadEarlier reads the turns of conversation kind before turn before:
 // the window above what is drawn, which a person asked for (asked), or
@@ -814,16 +786,15 @@ async function loadEarlier (kind, before, asked = false) {
   fetching.add(kind)
   if (asked) renderLive() // the button says it is loading
   const id = state.sel
-  const startedAt = startedAtOf(kind)
   const sc = $('#thread')
   let grew = false
   try {
     const r = await get(sessionPath(id, `live/earlier?conv=${encodeURIComponent(kind)}&before=${before}`))
-    if (state.sel !== id || startedAtOf(kind) !== startedAt) return
+    if (state.sel !== id) return
     const e = earlier.get(kind)
     const to = e ? e.from + e.turns.length : 0
     if (!e) {
-      earlier.set(kind, { from: r.from, turns: r.turns || [], startedAt })
+      earlier.set(kind, { from: r.from, turns: r.turns || [] })
       grew = true
     } else if (before === e.from) {
       e.turns = (r.turns || []).concat(e.turns)

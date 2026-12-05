@@ -16,13 +16,12 @@ import (
 // failed load. A refusal (moved, answered, busy, not offered) stays a 409,
 // and a bad request a 400.
 func TestAQuestionIsNotAnHTTPError(t *testing.T) {
-	draft := "FD-001: dark mode"
 	for _, tc := range []struct {
 		name string
 		err  *ui.WebError
 		want int
 	}{
-		{"needs", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictNeeds, Needs: string(webapi.ActionNeedsMessage), Text: "read the landing message", Draft: &draft}, webapi.StatusQuestion},
+		{"needs", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictNeeds, Needs: string(webapi.ActionNeedsNumber), Text: "how many credits?"}, webapi.StatusQuestion},
 		{"confirm", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictConfirm, Needs: string(webapi.ActionNeedsConfirm), Text: "delete FD-001?", Confirm: "c123"}, webapi.StatusQuestion},
 		{"newsession", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictNewSession, Text: "a separate line"}, webapi.StatusQuestion},
 		{"moved", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictMoved, Text: "the session moved since you read it"}, http.StatusConflict},

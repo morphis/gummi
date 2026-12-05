@@ -108,14 +108,6 @@ func composerPlaceholder(k domain.Kind) string {
 // actions, so those are what it names.
 const freeformPlaceholderText = "say what to do next — ↑ for actions"
 
-// drivenAbroadPlaceholderText is the composer's placeholder on a session
-// another gummi process is driving: no verb vocabulary reaches it (this
-// is the one row where every line is consult prose, implicitly and
-// permanently, per the Chosen approach), so the placeholder says that
-// rather than advertising verbs and an inventory that would silently
-// do nothing here.
-const drivenAbroadPlaceholderText = "ask a question — read-only while another process drives this session"
-
 // threadInputMaxHeight caps how many rows the composer (newThreadInput's
 // DynamicHeight) can grow to before it scrolls internally instead of
 // taking more of the page (F18). composeThread's priority is foot >
@@ -194,12 +186,7 @@ func newThreadInput(s *theme.Styles) textarea.Model {
 	return in
 }
 
-// focusThreadInput gives the thread's input the keyboard. A session driven
-// by another process gets it too now — its lines go straight to that
-// session's consult session (submitThreadLine's own DrivenAbroad branch),
-// never through the verb parser or anything that would touch a lock this
-// process does not hold — so there is nothing left here to withhold the
-// composer for.
+// focusThreadInput gives the thread's input the keyboard.
 func (m *Shell) focusThreadInput() {
 	if _, ok := m.selected(); !ok {
 		return
@@ -501,10 +488,8 @@ func (m *Shell) submitThreadLine(r sessionRow, text string) tea.Cmd {
 type lineRoute int
 
 const (
-	// lineConsult: a session another process drives — consult, verbatim.
-	lineConsult lineRoute = iota
 	// lineFreeformTurn: prose on a freeform session is a turn.
-	lineFreeformTurn
+	lineFreeformTurn lineRoute = iota
 	// lineAskAnswer: prose (or the armed channel) at an open ask is its
 	// answer.
 	lineAskAnswer
@@ -528,9 +513,6 @@ type lineClass struct {
 // asked once the session is one whose decisions can take a line at all, the
 // order the routing has always asked in.
 func (m *Shell) classifyThreadLine(r sessionRow, text string, decide func() *threadDecision) lineClass {
-	if r.DrivenAbroad {
-		return lineClass{route: lineConsult}
-	}
 	prose := parseInput(text).Kind == verbNone
 	// EVERY PROSE LINE ON A FREEFORM SESSION IS A TURN. It must not reach the
 	// decision reader below, and the reason is not only that the answer is
@@ -622,8 +604,6 @@ func (m *Shell) routeThreadLine(r sessionRow, text string, decide func() *thread
 		}
 	}
 	switch c.route {
-	case lineConsult:
-		return m.sendConsultMessage(r.F, text, m.intentImages())
 	case lineFreeformTurn:
 		return m.sendThreadMessage(r.F, text)
 	case lineAskAnswer:
@@ -1100,20 +1080,12 @@ type consultSentMsg struct {
 }
 
 // inputBlock is the thread's bottom input slot (thread.go's threadView).
-// A session owned by another process gets the composer too now, ask-only —
-// every line it accepts goes straight to that session's consult session
-// (submitThreadLine's DrivenAbroad branch), never through the verb
-// vocabulary, so there is nothing here left to withhold.
 func (m *Shell) inputBlock(_ *theme.Styles, r sessionRow, w int) string {
-	if r.DrivenAbroad {
-		m.threadInput.Placeholder = drivenAbroadPlaceholderText
-	} else {
-		// up reaches the inventory whether or not a decision is pinned
-		// above the line (F11), so the placeholder no longer has to pick
-		// between two versions of that promise — only between the verb
-		// examples the session in front of the reader can actually run.
-		m.threadInput.Placeholder = composerPlaceholder(r.F.Kind)
-	}
+	// up reaches the inventory whether or not a decision is pinned
+	// above the line (F11), so the placeholder no longer has to pick
+	// between two versions of that promise — only between the verb
+	// examples the session in front of the reader can actually run.
+	m.threadInput.Placeholder = composerPlaceholder(r.F.Kind)
 	// SetWidth reruns the widget's own recalculateHeight (DynamicHeight,
 	// newThreadInput), so a resize rewraps the content and reflows the
 	// composer's height along with it, not just its rows' width.

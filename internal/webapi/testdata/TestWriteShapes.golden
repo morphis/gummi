@@ -1,0 +1,105 @@
+{
+  "answer": {
+    "ref": "d-41",
+    "option": "0",
+    "against": "d-41#0de111d3",
+    "confirm": "c1a2b3c4d5e6f7a8b9c0d1e2"
+  },
+  "send": {
+    "route": "menu",
+    "session": {
+      "id": "FF-012",
+      "kind": "freeform",
+      "type": "Session",
+      "title": "Dark mode",
+      "stage": "open",
+      "status": "needs",
+      "spend": 0,
+      "envelope": 0,
+      "decision": {
+        "ref": "d-41",
+        "kind": "ask",
+        "question": "Store the theme per device?",
+        "anchor": "thread",
+        "against": {
+          "token": "d-41#0de111d3",
+          "label": ""
+        },
+        "options": [
+          {
+            "id": "0",
+            "label": "per device",
+            "words": false
+          },
+          {
+            "id": "chat",
+            "label": "chat about this",
+            "words": false,
+            "chat": true
+          }
+        ]
+      },
+      "decisionsMore": 0,
+      "actions": [
+        {
+          "id": "model",
+          "label": "model",
+          "needs": "model",
+          "default": "copilot · gpt-5"
+        },
+        {
+          "id": "allow-sessions",
+          "label": "allow it to start sessions"
+        }
+      ],
+      "composer": {
+        "says": "“envelope” is in the session's menu, not one of the answers above",
+        "route": "menu"
+      }
+    }
+  },
+  "action": {
+    "number": 750,
+    "confirm": "c1a2b3c4d5e6f7a8b9c0d1e2 c9f8e7d6c5b4a3f2e1d0c9b8",
+    "backend": "copilot",
+    "model": "gpt-5",
+    "against": "d-41#0de111d3"
+  },
+  "refusals": [
+    {
+      "error": "answered",
+      "by": "Simon",
+      "receipt": "Simon picked “per device”",
+      "text": "Simon answered first"
+    },
+    {
+      "error": "moved",
+      "text": "the session moved since you read it"
+    },
+    {
+      "error": "busy",
+      "text": "use the system theme"
+    }
+  ],
+  "questions": [
+    {
+      "error": "confirm",
+      "text": "delete “Dark mode”?",
+      "needs": "confirm",
+      "confirm": "c1a2b3c4d5e6f7a8b9c0d1e2"
+    },
+    {
+      "error": "needs",
+      "text": "how many credits?",
+      "needs": "number"
+    },
+    {
+      "error": "newsession",
+      "text": "the export needs a CSV mode too"
+    }
+  ],
+  "create": {
+    "kind": "freeform",
+    "title": "Slow workspace"
+  }
+}

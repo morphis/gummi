@@ -56,19 +56,6 @@ func liveConversationFor(eng *engine.Engine, r sessionRow) *engine.Conversation 
 }
 
 func (m *Shell) openDecision(r sessionRow) *threadDecision {
-	if r.DrivenAbroad {
-		// Nothing here could answer: the pending ask's resolver lives in
-		// the owning process, and nextActions' suggestions are about
-		// driving the session locally, which would be a lie on screen. The
-		// question itself is not swallowed — the followed session's own
-		// footer (follow.go) names it and says which pid to answer it
-		// from. A picker that can answer across the process boundary is
-		// later work (PLAN R5).
-		//
-		// The composer is NOT withheld, as this said: submitThreadLine
-		// routes a foreign session's line to its consult session instead.
-		return nil
-	}
 	// the session agent's own question first, as decisions.Rank ranks it:
 	// the agent waits inside ask_user, while a run's question keeps — and
 	// shown behind a run's, its answer would go to the run instead

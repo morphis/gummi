@@ -23,7 +23,7 @@ export async function loadWorkspace () {
     if (Array.isArray(b.viewers) && b.viewers.length) patch.viewers = b.viewers
     set(patch)
     // the open session's head came from its own route; when the workspace says
-    // its row moved (a stage, waits, the budget), read the head again
+    // its row moved (a stage, the budget), read the head again
     const r = state.sel && b.rows?.find(x => x.id === state.sel)
     if (r && state.session && rowMoved(r, state.session)) loadSession(state.sel)
   } catch (err) {
@@ -41,11 +41,10 @@ export function same (a, b) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-const HEAD_FIELDS = ['stage', 'status', 'envelope', 'elsewhere']
+const HEAD_FIELDS = ['stage', 'status', 'envelope']
 
 function rowMoved (r, c) {
-  return HEAD_FIELDS.some(k => (r[k] ?? null) !== (c[k] ?? null)) ||
-    JSON.stringify(r.waits || []) !== JSON.stringify(c.waits || [])
+  return HEAD_FIELDS.some(k => (r[k] ?? null) !== (c[k] ?? null))
 }
 
 // select opens a session. tab, when given, wins; then the tab a person last
@@ -283,8 +282,7 @@ function setLive (l) {
 export function liveOrNull (l) {
   if (!l) return null
   const talk = (c) => c && (c.busy || c.sending || c.streaming || c.err || c.turns?.length)
-  const any = l.busy || l.state || l.streaming || l.tool || l.err || l.turns?.length ||
-    talk(l.consult) || talk(l.freeform) || l.elsewhere
+  const any = l.busy || talk(l.consult) || talk(l.freeform)
   return any ? l : null
 }
 

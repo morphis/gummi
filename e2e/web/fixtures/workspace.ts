@@ -82,7 +82,7 @@ export class Workspace {
       'go.mod': 'module example.com/tiny\n\ngo 1.22\n',
       // A library package at the root and the command under cmd/: with a
       // single main package `go build ./...` would drop a binary into the
-      // worktree, and gummi rightly blocks a branch that ships one.
+      // workspace.
       'greet.go': 'package tiny\n\n// Greet says hello.\nfunc Greet(name string) string { return "hello, " + name }\n',
       'greet_test.go':
         'package tiny\n\nimport "testing"\n\nfunc TestGreet(t *testing.T) {\n' +
@@ -167,11 +167,6 @@ export class Workspace {
     return (await this.call('GET', `/api/sessions/${id}`)) as SeedSession;
   }
 
-  /** The directory session id works in: the one workspace every session shares. */
-  sessionDir(_id: string): string {
-    return this.repo;
-  }
-
   /** The agent protocol log: one line per frame, `IN|OUT <pid> <json>`. */
   agentLog(): string {
     return readIfExists(path.join(this.logs, 'agent.log'));
@@ -197,9 +192,8 @@ export class Workspace {
    */
   async seedReady(title: string, opts: RunOpts = {}): Promise<string> {
     const id = await this.seedSession(title, opts);
-    const wt = this.sessionDir(id);
-    await this.exec('git', ['-C', wt, 'add', '-A']);
-    const r = await this.exec('git', ['-C', wt, 'commit', '-q', '--allow-empty', '-m', commitSubject(title)]);
+    await this.exec('git', ['-C', this.repo, 'add', '-A']);
+    const r = await this.exec('git', ['-C', this.repo, 'commit', '-q', '--allow-empty', '-m', commitSubject(title)]);
     if (r.code !== 0) throw new Error(`committing on ${id}: ${r.stderr}`);
     return id;
   }
@@ -231,12 +225,11 @@ export class Workspace {
   }
 
   /**
-   * Sessions (freeform sessions), one per title, each with its title as its
-   * opening turn and that turn answered. `extra` is sent with each session
-   * (e.g. `{ repo: 'lxd' }`).
+   * Sessions, one per title, each with its title as its opening turn and
+   * that turn answered.
    */
-  async seedSessions(titles: string[], extra: Record<string, unknown> = {}): Promise<string[]> {
-    return this.mint(titles.map((title) => ({ title, ...extra })));
+  async seedSessions(titles: string[]): Promise<string[]> {
+    return this.mint(titles.map((title) => ({ title })));
   }
 
   /** Answer the session's open ask with the option labelled `label`. */
@@ -359,8 +352,6 @@ type Call = (method: string, pathname: string, body?: unknown) => Promise<{ stat
 /** What a seeding helper forwards with the session it mints. */
 export interface RunOpts {
   envelope?: number;
-  repo?: string;
-  base?: string;
 }
 
 /** The fields of GET /api/sessions/{id} the helpers and the harness read (it carries more). */
@@ -377,8 +368,6 @@ export interface SeedSession {
 function sessionFields(o: RunOpts): Record<string, unknown> {
   const f: Record<string, unknown> = {};
   if (o.envelope !== undefined) f.envelope = o.envelope;
-  if (o.base) f.base = o.base;
-  if (o.repo) f.repo = o.repo;
   return f;
 }
 

@@ -38,7 +38,6 @@ func TestWorkspaceShape(t *testing.T) {
 				ID: "BG-003", Kind: "bug", Type: "Bug", Title: "Crash on empty workspace", Stage: "implement", Status: StatusRunning,
 				Running: &RowRunning{Verb: "editing workspace.go"},
 				Spend:   3, Envelope: 500, Severity: "high",
-				Waits: []string{"FD-010"},
 			},
 			{ID: "FD-001", Kind: "feature", Type: "Feature", Title: "Landed thing", Stage: "done", Status: StatusDone},
 			{ID: "FF-020", Kind: "freeform", Type: "Agent", Title: "Watch the nightly CI", Stage: "open", Status: StatusIdle, Dispatched: 2, MayStartSessions: true},
@@ -79,7 +78,7 @@ func TestThreadShape(t *testing.T) {
 			{Key: "rcpt-7", Seq: 7, T: ItemReceipt, Time: at, Receipt: &Receipt{Kind: "park", Text: "Simon parked it", By: "Simon"}},
 			{Key: "verify-9", Seq: 9, T: ItemVerify, Time: at, Checks: []CheckRun{{Name: "build", Cmd: "go build ./...", OK: false, Ms: 900, Output: "boom"}}},
 		},
-		Live:    &Live{Busy: true, Verb: "thinking", Since: at, Spent: 1.25, State: "running"},
+		Live:    &Live{Busy: true, Verb: "asking"},
 		LastSeq: 9,
 	}))
 }
@@ -199,7 +198,6 @@ func TestMemoryShape(t *testing.T) {
 // TestFormShape: the new-session form's choices.
 func TestFormShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Form{
-		Kinds:    []Choice{{Value: "freeform", Label: "Session"}},
 		Envelope: 2000,
 		Models:   SessionModels{Default: SessionModel{Backend: "copilot", Model: "gpt-5"}, Agents: []SessionAgent{}, Recent: []SessionModel{}},
 	}))
@@ -218,4 +216,62 @@ func TestCoAuthorsRequestShape(t *testing.T) {
 
 func TestAgentRequestShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, AgentRequest{Backend: "claude", Model: "sonnet"}))
+}
+
+// The bodies a write sends and the answers it gets: an answer, a line, an
+// action and a new session, and the words a refusal or a question carries.
+// A refusal is a 409; a question (IsQuestion) is the same Error body
+// answered with StatusQuestion, and the two lists pin which word is which.
+func TestWriteShapes(t *testing.T) {
+	n := 750
+	refusals := []Error{
+		{Error: ConflictAnswered, Text: "Simon answered first", By: "Simon", Receipt: "Simon picked “per device”"},
+		{Error: ConflictMoved, Text: "the session moved since you read it"},
+		{Error: ConflictBusy, Text: "use the system theme"},
+	}
+	questions := []Error{
+		{Error: ConflictConfirm, Needs: ActionNeedsConfirm, Text: "delete “Dark mode”?", Confirm: "c1a2b3c4d5e6f7a8b9c0d1e2"},
+		{Error: ConflictNeeds, Needs: ActionNeedsNumber, Text: "how many credits?"},
+		{Error: ConflictNewSession, Text: "the export needs a CSV mode too"},
+	}
+	for _, e := range refusals {
+		if IsQuestion(e.Error) {
+			t.Errorf("%q is a refusal (409), not a question", e.Error)
+		}
+	}
+	for _, e := range questions {
+		if !IsQuestion(e.Error) {
+			t.Errorf("%q is a question (%d), not a refusal", e.Error, StatusQuestion)
+		}
+	}
+	golden.RequireEqual(t, marshal(t, struct {
+		Answer    AnswerRequest        `json:"answer"`
+		Send      SendResponse         `json:"send"`
+		Action    ActionRequest        `json:"action"`
+		Refusals  []Error              `json:"refusals"`
+		Questions []Error              `json:"questions"`
+		Create    CreateSessionRequest `json:"create"`
+	}{
+		Answer: AnswerRequest{Ref: "d-41", Option: "0", Against: "d-41#0de111d3", Confirm: "c1a2b3c4d5e6f7a8b9c0d1e2"},
+		Send: SendResponse{Route: RouteMenu, Session: Session{
+			Row: Row{ID: "FF-012", Kind: "freeform", Type: "Session", Title: "Dark mode", Stage: "open", Status: StatusNeeds},
+			Decision: &Decision{
+				Ref: "d-41", Kind: DecisionAsk, Question: "Store the theme per device?",
+				Anchor: AnchorThread, Against: Against{Token: "d-41#0de111d3"},
+				Options: []Option{
+					{ID: "0", Label: "per device"},
+					{ID: "chat", Label: "chat about this", Chat: true},
+				},
+			},
+			Actions: []Action{
+				{ID: "model", Label: "model", Needs: ActionNeedsModel, Default: "copilot · gpt-5"},
+				{ID: "allow-sessions", Label: "allow it to start sessions"},
+			},
+			Composer: Composer{Says: "“envelope” is in the session's menu, not one of the answers above", Route: RouteMenu},
+		}},
+		Action:    ActionRequest{Number: &n, Backend: "copilot", Model: "gpt-5", Confirm: "c1a2b3c4d5e6f7a8b9c0d1e2 c9f8e7d6c5b4a3f2e1d0c9b8", Against: "d-41#0de111d3"},
+		Refusals:  refusals,
+		Questions: questions,
+		Create:    CreateSessionRequest{Kind: "freeform", Title: "Slow workspace"},
+	}))
 }

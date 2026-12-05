@@ -73,10 +73,6 @@ type webOutcome struct {
 	question string
 	// confirm is the token a confirmation's question was issued with.
 	confirm string
-	// option is the choice a confirmation carries beside its yes.
-	option string
-	// draft is the landing message a landing stopped to have read.
-	draft *string
 	// restore is a composer line the workspace handed back unsent (the agent
 	// was mid-turn).
 	restore string
@@ -98,9 +94,9 @@ func (o webOutcome) err() error {
 		return &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: o.restore}
 	case o.needs == webapi.ActionNeedsConfirm:
 		// the same word the surfaces' confirmations answer with
-		return &WebError{Code: WebConflict, Reason: string(webapi.ActionNeedsConfirm), Needs: string(o.needs), Text: o.question, Confirm: o.confirm, Option: o.option}
+		return &WebError{Code: WebConflict, Reason: string(webapi.ActionNeedsConfirm), Needs: string(o.needs), Text: o.question, Confirm: o.confirm}
 	case o.needs != "":
-		return &WebError{Code: WebConflict, Reason: webapi.ConflictNeeds, Needs: string(o.needs), Text: o.question, Draft: o.draft}
+		return &WebError{Code: WebConflict, Reason: webapi.ConflictNeeds, Needs: string(o.needs), Text: o.question}
 	case o.newSession != "":
 		return &WebError{Code: WebConflict, Reason: webapi.ConflictNewSession, Text: o.newSession}
 	case o.refused != "":
@@ -118,8 +114,7 @@ type webIntent struct {
 	// goroutine only.
 	out      webOutcome
 	detached bool
-	// waiting are dialogs the intent opened and is still answering (a
-	// commit message waiting on its draft).
+	// waiting are dialogs the intent opened and is still answering.
 	waiting []overlay.Dialog
 	// resetComposer: the intent put a line in the session composer (the TUI
 	// routes a line from there); it is cleared once the intent is done,
@@ -316,7 +311,7 @@ func (t *webIntent) answerDialogs(m *Shell, before int) tea.Cmd {
 			t.waiting = append(t.waiting, d)
 			continue
 		case res.needs != "":
-			t.out.needs, t.out.question, t.out.draft, t.out.confirm, t.out.option = res.needs, res.question, res.draft, res.token, res.option
+			t.out.needs, t.out.question, t.out.confirm = res.needs, res.question, res.token
 		case res.newSession != "":
 			t.out.newSession = res.newSession
 		case res.refused != "":

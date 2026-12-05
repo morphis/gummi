@@ -132,11 +132,6 @@ type Shell struct {
 	// engineWhy is why the host came up with no engine, in the words the
 	// failure gave; empty when it is not known. See noAgent.
 	engineWhy string
-	// follow is the live tail of a session another process is driving, opened
-	// by watchForeign and rendered read-only by the session thread's live
-	// stage block. Non-nil only while the session page is open on that session;
-	// openSession/leaveSession/stepSession stop it (follow.go).
-	follow *followSource
 	// threadOutputs expands every captured tool output in the thread
 	// (alt+o); failures always show their tail either way. Sticky, like
 	// the chat pane's toggle was.
@@ -171,15 +166,11 @@ type Shell struct {
 	// went, and when — the timeline. The session's own tab is stats; this
 	// is the same question at the scale of the workspace.
 	wsstats *wsStatsView
-	// foreignTicks counts live-drive probes, pacing the slower full row
-	// reload that picks up what another process wrote to the store
-	// (follow.go).
-	foreignTicks int
 	// webActor is who a web request that runs outside an intent (a goal's
 	// verb, run by Bridge.Await) acts as, for the length of its call on
 	// the loop: humanActor reads it, so the record names the person.
 	webActor string
-	// storeVersion is the store's data_version as last seen (foreignMsg):
+	// storeVersion is the store's data_version as last seen (storeMsg):
 	// a change is another process's commit, and the workspace re-reads.
 	storeVersion int64
 	// fresh keeps the rows, and what a page was told about them, current
@@ -711,10 +702,9 @@ func (m *Shell) Init() tea.Cmd {
 		cmds = append(cmds, m.fetchCopilotQuota())
 	}
 	if m.attached() {
-		// probe for sessions other gummi processes are driving, so the workspace
-		// badges them (and withholds the actions that would fight them)
-		// instead of presenting a session it cannot touch as idle.
-		cmds = append(cmds, foreignTick())
+		// probe the store for writes no event reports: another
+		// process's commits, this process's own off the event path
+		cmds = append(cmds, storeTick())
 		// The stats tab's own slow refresh. It reads the record rather
 		// than the event stream, so nothing wakes it when a running lane
 		// grows or a wait is answered — a tick does, only while the tab
@@ -759,7 +749,7 @@ func (m *Shell) threadShowsFailure(id domain.SessionID) bool {
 	if m.engine == nil || !m.sessionOpen || m.sel < 0 || m.sel >= len(m.rows) || m.rows[m.sel].F.ID != id {
 		return false
 	}
-	return !m.rows[m.sel].DrivenAbroad && m.engine.Freeform(id) != nil
+	return m.engine.Freeform(id) != nil
 }
 
 // crossSessionOpen reports whether a session page is open on a session other than
@@ -1147,21 +1137,11 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case draftFailedMsg:
 		return m, m.draftFailed(msg)
 
-	case foreignTickMsg:
-		// keep the probe running whether or not anything is driven
-		// elsewhere: a run can start in another terminal at any moment.
-		return m, tea.Batch(foreignTick(), m.probeForeign())
+	case storeTickMsg:
+		return m, tea.Batch(storeTick(), m.probeStore())
 
-	case foreignMsg:
-		return m, m.applyForeignMsg(msg)
-
-	case followRecordMsg:
-		return m, m.applyFollow(msg)
-
-	case followClosedMsg:
-		// the tail ended (the pane closed, or its context was canceled).
-		// Nothing to do: the pane, if still open, keeps its last view.
-		return m, nil
+	case storeMsg:
+		return m, m.applyStoreMsg(msg)
 
 	case todaySpentMsg:
 		m.todaySpent(msg)
@@ -1491,20 +1471,6 @@ func (m *Shell) scrollThread(up bool) {
 // command menu) reaches the same guarded case body as its key without
 // passing back through the focus interception.
 func (m *Shell) workspaceVerb(key string) tea.Cmd {
-	// a session something else is already driving is read-only here: refuse
-	// the verbs that would write to it and name the driver, rather than
-	// racing it or failing deeper in with a confusing error. The action
-	// list withholds exactly this set, so what the workspace offers and what
-	// it answers stay in lockstep. Two drivers: another gummi process,
-	// and the lead of the goal a session belongs to (featureRow.watchOnly).
-	if r, ok := m.selected(); ok && r.watchOnly() && foreignBlockedKeys[key] {
-		m.notice = noticeMsg{
-			text:  fmt.Sprintf("%s is driven by %s — read-only here (enter watches it)", r.F.Name(), r.watchDriver()),
-			isErr: true,
-			id:    r.F.ID,
-		}
-		return nil
-	}
 	switch key {
 	case "i":
 		m.openInbox()
@@ -1905,14 +1871,10 @@ func (m *Shell) noticeInBand() bool {
 	return strings.Contains(m.notice.text, "\n") || (m.notice.isErr && len(m.notice.text) > noticeThreshold)
 }
 
-// attachOrRun handles `enter` on the workspace: a session another process owns
-// can only be watched. Nothing else runs on a keypress — a session's turn
-// starts with a line typed on its session, and a retired workflow session never
-// runs again.
+// attachOrRun handles `enter` on the workspace. Nothing runs on a keypress —
+// a session's turn starts with a line typed on its session, and a retired
+// workflow session never runs again.
 func (m *Shell) attachOrRun(f domain.Session) tea.Cmd {
-	if _, ok := m.foreignFor(f.ID); ok {
-		return m.watchForeign(f)
-	}
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" (set a model/provider to enable agents)"), isErr: true}
 		return nil
@@ -1925,14 +1887,7 @@ func (m *Shell) attachOrRun(f domain.Session) tea.Cmd {
 // toggled a separate transcript view on top of the page — the product
 // call was that the thread already is the conversation, so a second mode
 // showing the same events a different way was redundant, and it is gone.
-// What is left, and what still earns t its own key rather than folding
-// into enter, is the routing: a session another process is driving has no
-// session this workspace can attach, so it opens the read-only watch instead
-// of trying (and failing) to run it the way enter would.
-func (m *Shell) openThread(f domain.Session) tea.Cmd {
-	if _, ok := m.foreignFor(f.ID); ok {
-		return m.watchForeign(f)
-	}
+func (m *Shell) openThread(domain.Session) tea.Cmd {
 	return m.openSession()
 }
 

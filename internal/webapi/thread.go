@@ -154,44 +154,16 @@ type ThreadDecision struct {
 
 // Live is GET /api/sessions/{id}/live: what is happening on the session right
 // now that its log does not hold yet — the TUI thread's live block.
-//
-// A stage session writes its turns to the session's log once per turn, so
-// while one runs, the thread's items stop at the divider of the stage it
-// is running (Thread leaves the rest out) and Turns carries the session's
-// transcript in their place; Streaming is the message still arriving.
-// Session names the run, so a page can tell the transcript it holds was
-// replaced by another run's. Consult and Freeform are the session's other
-// conversations, which are never in its log; Elsewhere is a run another
-// gummi process owns.
+// Consult and Freeform are the session's conversations, which are never in
+// its log.
 type Live struct {
+	// Busy is set while a line is on its way to a retired session's
+	// consult; a freeform session's busy-ness is Freeform's.
 	Busy bool `json:"busy"`
-	// Verb is the busy word ("thinking", "editing main.go").
-	Verb  string    `json:"verb,omitempty"`
-	Since time.Time `json:"since,omitzero"`
-	// Streaming is the message the agent is writing right now, markdown.
-	Streaming string `json:"streaming,omitempty"`
-	// Tool is the call in flight.
-	Tool *ToolCall `json:"tool,omitempty"`
-	// Spent is the session's credits so far.
-	Spent float64 `json:"spent"`
-	// State is the engine's scheduling state (queued, running, paused…).
-	State string `json:"state,omitempty"`
-	// Stage, Role and Model head the live session's block; Session is
-	// when it started, its identity.
-	Stage     string    `json:"stage,omitempty"`
-	Role      string    `json:"role,omitempty"`
-	Model     string    `json:"model,omitempty"`
-	StartedAt time.Time `json:"startedAt,omitzero"`
-	// Turns is the live session's settled transcript, oldest first, at
-	// most the newest LiveTurns of it; Omitted counts the turns before
-	// them, which GET /api/sessions/{id}/live/earlier serves on request.
-	Turns   []Turn `json:"turns,omitempty"`
-	Omitted int    `json:"omitted,omitempty"`
-	// Err is the session's failure, when it failed.
-	Err       string        `json:"err,omitempty"`
-	Consult   *Conversation `json:"consult,omitempty"`
-	Freeform  *Conversation `json:"freeform,omitempty"`
-	Elsewhere *Elsewhere    `json:"elsewhere,omitempty"`
+	// Verb is the busy word ("asking").
+	Verb     string        `json:"verb,omitempty"`
+	Consult  *Conversation `json:"consult,omitempty"`
+	Freeform *Conversation `json:"freeform,omitempty"`
 }
 
 // LiveTurns bounds how much of a live transcript one response carries,
@@ -202,7 +174,7 @@ const (
 	LiveText  = 32 << 10
 )
 
-// Earlier is GET /api/sessions/{id}/live/earlier?conv=stage|freeform&before=N:
+// Earlier is GET /api/sessions/{id}/live/earlier?conv=freeform&before=N:
 // the turns of a live conversation that its block left out, at most
 // LiveTurns of them ending just before turn N. From is the first one's
 // position in the conversation, so a page asks for the ones before it
@@ -247,13 +219,15 @@ type Conversation struct {
 	// Verb is the busy word the TUI shows under it.
 	Verb      string `json:"verb,omitempty"`
 	Streaming string `json:"streaming,omitempty"`
-	// Turns and Omitted are as on Live.
+	// Turns is the conversation's settled transcript, oldest first, at
+	// most the newest LiveTurns of it; Omitted counts the turns before
+	// them, which GET /api/sessions/{id}/live/earlier serves on request.
 	Turns   []Turn `json:"turns,omitempty"`
 	Omitted int    `json:"omitted,omitempty"`
 	// Sending is a line on its way that the session does not hold yet.
 	Sending string `json:"sending,omitempty"`
 	Err     string `json:"err,omitempty"`
-	// Tool is the call in flight, as on a stage run's live block.
+	// Tool is the call in flight.
 	Tool *ToolCall `json:"tool,omitempty"`
 	// Spent is the session's credits so far; Model what it runs on;
 	// Context how full its window is, when the backend reports it.
@@ -295,7 +269,7 @@ type RewindRequest struct {
 
 // Rewound is POST /api/sessions/{id}/rewind's answer: the message the
 // conversation was taken back to before, for the composer to offer for
-// editing. The branch is never rewound.
+// editing. The workspace is never rewound.
 type Rewound struct {
 	Text string `json:"text"`
 }
@@ -304,22 +278,4 @@ type Rewound struct {
 // taken back before it was sent, for the composer to offer for editing.
 type Unqueued struct {
 	Text string `json:"text"`
-}
-
-// Elsewhere is a run of the session another gummi process owns: read-only
-// here, answered where it runs.
-type Elsewhere struct {
-	PID     int       `json:"pid"`
-	Stage   string    `json:"stage,omitempty"`
-	Role    string    `json:"role,omitempty"`
-	Agent   string    `json:"agent,omitempty"`
-	Model   string    `json:"model,omitempty"`
-	Since   time.Time `json:"since,omitzero"`
-	Updated time.Time `json:"updated,omitzero"`
-	Busy    bool      `json:"busy"`
-	// Watching is set when this workspace tails the run's live file, which
-	// is what fills Live's Turns and Streaming for it; Note is the TUI's
-	// footer line about it.
-	Watching bool   `json:"watching,omitempty"`
-	Note     string `json:"note,omitempty"`
 }

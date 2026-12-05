@@ -149,16 +149,16 @@ func TestNeedsAttention(t *testing.T) {
 }
 
 // TestCardLineAttentionOutranksBusy is the precedence rule's own repro: a
-// session with a question waiting while another process still drives it
-// mid-turn must show the needs-you icon, not the busy spinner/word — the
-// user can act on the question, not on the turn.
+// session with a question waiting while it is still busy (a line on its
+// way to its consult) must show the needs-you icon, not the busy
+// spinner/word — the user can act on the question, not on the turn.
 func TestSessionLineAttentionOutranksBusy(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	r := freeformRow(1, "asking session", true)
-	r.DrivenAbroad, r.Foreign = true, state.ForeignDrive{Busy: true}
+	r := freeformRow(1, "question session", true)
+	m.consultSending = map[domain.SessionID]string{r.F.ID: "why?"}
 	m.inbox.add(r.F.ID, attnQuestion, "the agent asked a question")
 	if !m.sessionBusy(r) {
-		t.Fatal("setup: want cardBusy true (driven mid-turn)")
+		t.Fatal("setup: want sessionBusy true (a line on its way)")
 	}
 
 	line := m.sessionLine(r, 1, false, true, 100)
@@ -166,57 +166,12 @@ func TestSessionLineAttentionOutranksBusy(t *testing.T) {
 	if !strings.Contains(line, want) {
 		t.Errorf("session line = %q, want it to contain the attention icon %q", line, want)
 	}
-	if strings.Contains(line, "running") {
+	if strings.Contains(line, "asking") {
 		t.Errorf("session line = %q, want no busy word once attention wins the loop slot", line)
 	}
 	if strings.Contains(line, m.spinner()) {
 		t.Errorf("session line = %q, want no spinner frame once attention wins the loop slot", line)
 	}
-}
-
-// TestCardLineForeignRows goldens the two foreign-driven session states this
-// feature adds: a foreign-busy row (elsewhere badge + spinner + the
-// fixed "running" word) and elsewhere-idle (elsewhere badge + a plain,
-// still stage glyph — owned by another process but not currently
-// moving). Pinning both keeps elsewhere-idle from later being mistaken
-// for a missing or broken marker: it renders identically to a session that
-// never spun, which is correct, but is a distinct case worth keeping a
-// test on.
-func TestSessionLineForeignRows(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	busy := row(4, "foreign busy session", domain.StageImplement, "", false)
-	busy.DrivenAbroad = true
-	busy.Foreign = state.ForeignDrive{Busy: true}
-	idle := row(5, "foreign idle session", domain.StageImplement, "", false)
-	idle.DrivenAbroad = true
-	idle.Foreign = state.ForeignDrive{Busy: false}
-
-	busyLine := m.sessionLine(busy, 1, false, true, 80)
-	if !strings.Contains(busyLine, "◉ elsewhere") {
-		t.Errorf("foreign-busy session line missing the elsewhere badge: %q", busyLine)
-	}
-	if !strings.Contains(busyLine, "running") {
-		t.Errorf("foreign-busy session line missing the running word: %q", busyLine)
-	}
-	if !strings.Contains(busyLine, m.spinner()) {
-		t.Errorf("foreign-busy session line missing the spinner frame: %q", busyLine)
-	}
-
-	idleLine := m.sessionLine(idle, 2, false, true, 80)
-	if !strings.Contains(idleLine, "◉ elsewhere") {
-		t.Errorf("elsewhere-idle session line missing the elsewhere badge: %q", idleLine)
-	}
-	if !strings.Contains(idleLine, stageGlyph(idle.F.Stage)) {
-		t.Errorf("elsewhere-idle session line dropped the still stage glyph: %q", idleLine)
-	}
-	if strings.Contains(idleLine, "running") {
-		t.Errorf("elsewhere-idle session line must not show a busy word: %q", idleLine)
-	}
-	if strings.Contains(idleLine, m.spinner()) {
-		t.Errorf("elsewhere-idle session line must not show a spinner: %q", idleLine)
-	}
-
-	golden.RequireEqual(t, []byte(m.sessionLine(busy, 1, false, true, 80)+"\n"+m.sessionLine(idle, 2, false, true, 80)))
 }
 
 func TestWorkspaceCostColumnGolden(t *testing.T) {
@@ -317,17 +272,17 @@ func TestWorkspaceSessionLineSeverity(t *testing.T) {
 // word trails it in the loop slot. A live engine session is exercised as
 // a plain assertion test (run_test.go's TestCardBusyStateSession) rather than here — an in-flight fake
 // agent turn is inherently async and would make a byte-diffed golden
-// flaky. This golden instead pins a deterministic busy source (a session
-// another process drives mid-turn) beside an idle session.
+// flaky. This golden instead pins a deterministic busy source (a line on
+// its way to a session's consult) beside an idle session.
 func TestWorkspaceBusyMarkersGolden(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
 	idle := freeformRow(1, "idle session", true)
-	driven := freeformRow(2, "driven session", true)
-	driven.DrivenAbroad, driven.Foreign = true, state.ForeignDrive{Busy: true}
+	asking := freeformRow(2, "asking session", true)
+	m.consultSending = map[domain.SessionID]string{asking.F.ID: "why?"}
 
 	var b strings.Builder
 	b.WriteString("idle\n" + m.sessionLine(idle, 1, false, true, 80) + "\n\n")
-	b.WriteString("driven elsewhere, mid-turn\n" + m.sessionLine(driven, 2, false, true, 80) + "\n\n")
+	b.WriteString("asking, a line on its way\n" + m.sessionLine(asking, 2, false, true, 80) + "\n\n")
 	golden.RequireEqual(t, []byte(b.String()))
 }
 

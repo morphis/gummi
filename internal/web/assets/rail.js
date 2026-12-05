@@ -89,7 +89,6 @@ function quality (r) {
     if (r.needs?.color === 'err') return 'failed'
     return r.needs?.color === 'ok' && r.stage === 'verify' ? 'ready' : 'needs'
   }
-  if (r.status === 'idle' && r.word === 'ready to land') return 'ready'
   if (r.status === 'idle') return r.stage === 'open' || r.kind === 'freeform' ? 'session' : 'idle'
   return r.status
 }
@@ -97,12 +96,9 @@ function quality (r) {
 // word is the row's status in words, the second line's lead.
 function word (r) {
   if (r.status === 'needs') return needsWord(r.needs, r.stage)
-  if (r.status === 'running') return r.running?.pausing ? 'pausing' : (r.running?.verb || 'working')
+  if (r.status === 'running') return r.running?.verb || 'working'
   if (r.status === 'watching') return 'watching'
   if (r.status === 'paused') return 'paused'
-  // an idle session says what it holds (the server's word) rather than its
-  // type a second time
-  if (r.word) return r.word
   if (r.status === 'done') return 'closed'
   return (r.stage === 'open' || r.kind === 'freeform') ? '' : 'idle'
 }
@@ -286,10 +282,8 @@ function rowEl (r, nested = false) {
     staged ? h('span', { class: 'stage' }, r.stage) : null,
     r.severity && r.status === 'todo' ? h('span', null, r.severity) : null,
     r.objective ? h('span', { class: ['badge obj', `obj-${r.objective}`], title: `objective ${r.objective}`, testid: `rail-row-objective-${r.id}` }, `◆ ${r.objective}`) : null,
-    r.waits?.length ? h('span', { class: 'waits' }, `waits on ${r.waits.map(ref).join(', ')}`) : null,
     r.dispatchedBy && !nested ? h('span', { class: 'dispatched', title: `Dispatched by ${r.dispatchedByTitle || r.dispatchedBy}`, testid: `rail-row-dispatched-by-${r.id}` }, `from ${r.dispatchedByTitle || r.dispatchedBy}`) : null,
-    r.dispatched ? h('span', { class: 'dispatched', title: 'Sessions this agent dispatched that are still open', testid: `rail-row-dispatched-${r.id}` }, `${r.dispatched} dispatched`) : null,
-    r.elsewhere ? h('span', { class: 'else', title: 'Another gummi is driving this session' }, 'elsewhere') : null
+    r.dispatched ? h('span', { class: 'dispatched', title: 'Sessions this agent dispatched that are still open', testid: `rail-row-dispatched-${r.id}` }, `${r.dispatched} dispatched`) : null
   ].filter(Boolean)
   // the same figure as the session's head. The budget joins it only once
   // the session is near it; a session that spent nothing says nothing
@@ -342,8 +336,6 @@ function showHover (id) {
       fact('Session', `${typeName(r) || KINDS[kindTag(r)] || r.kind || ''} ${ref(r.id)}`),
       fact('Status', [word(r), STAGES.includes(r.stage) ? r.stage : ''].filter(Boolean).join(' · ')),
       fact('Asks', r.needs?.question),
-      fact('Doing', r.running?.why),
-      fact('Waits on', r.waits?.map(ref).join(', ')),
       fact('Budget', `${cr(r.spend)} of ${r.envelope ? cr(r.envelope) : 'no cap'}`)),
     r.envelope ? h('span', { class: ['bar', near(r) && 'near'] }, h('i', { style: { '--pct': pct + '%' } })) : null)
   document.body.append(hover)

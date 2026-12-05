@@ -1,40 +1,6 @@
 {
   "busy": true,
-  "verb": "implementing",
-  "since": "2026-09-27T09:12:00Z",
-  "streaming": "Running the te",
-  "tool": {
-    "tool": "Bash",
-    "label": "Bash  go test ./...",
-    "detail": "go test ./...",
-    "status": "running"
-  },
-  "spent": 1.25,
-  "state": "running",
-  "stage": "implement",
-  "role": "implementer",
-  "model": "gpt-5",
-  "startedAt": "2026-09-27T09:12:00Z",
-  "turns": [
-    {
-      "author": "gummi",
-      "text": "Implement the plan."
-    },
-    {
-      "author": "tool",
-      "tool": {
-        "tool": "Read",
-        "label": "Read  main.go",
-        "detail": "main.go",
-        "status": "ok"
-      }
-    },
-    {
-      "author": "you",
-      "text": "keep it small"
-    }
-  ],
-  "omitted": 340,
+  "verb": "asking",
   "consult": {
     "busy": true,
     "notice": "consult is not confined on copilot: it can write to the checkout",
@@ -77,13 +43,26 @@
       "auditing": true
     }
   },
-  "elsewhere": {
-    "pid": 4411,
-    "stage": "verify",
-    "role": "gummi",
-    "since": "2026-09-27T09:12:00Z",
-    "busy": true,
-    "watching": true,
-    "note": "read-only: another gummi process owns this run"
+  "freeform": {
+    "busy": false,
+    "role": "implementer",
+    "streaming": "Running the te",
+    "turns": [
+      {
+        "author": "you",
+        "text": "keep it small",
+        "time": "2026-09-27T09:12:00Z"
+      },
+      {
+        "author": "tool",
+        "tool": {
+          "tool": "Read",
+          "label": "Read  main.go",
+          "detail": "main.go",
+          "status": "ok"
+        }
+      }
+    ],
+    "omitted": 340
   }
 }

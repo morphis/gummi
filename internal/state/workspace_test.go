@@ -29,3 +29,12 @@ func TestInitHonoursGummiDir(t *testing.T) {
 		t.Errorf("Open with GUMMI_DIR: %v", err)
 	}
 }
+
+// EventsFile lives inside the state dir, so the gitignore rules on
+// state/ keep it out of commits.
+func TestEventsFilePath(t *testing.T) {
+	w := Workspace{Root: "/repo"}
+	if got, want := w.EventsFile(), "/repo/.gummi/state/events.jsonl"; got != want {
+		t.Fatalf("EventsFile = %q, want %q", got, want)
+	}
+}

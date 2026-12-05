@@ -14,8 +14,7 @@
   /* text in a stage's hue is darkened in the light theme, where the fills
      are too pale to read as small type (WCAG AA); the dark theme reads as is */
   --t-keep:70%;
-  --add-bg:rgba(35,146,74,.10); --add-fg:#1E7A3F; --del-bg:rgba(216,54,76,.09); --del-fg:#B42D40;
-  --code-kw:#7B3FD6; --code-str:#9A5B00; --code-com:#6E6A7D; --code-fn:#1C6FB0;
+  --add-fg:#1E7A3F; --del-fg:#B42D40;
   --shadow:0 12px 32px rgba(29,27,38,.14);
   --scrim:rgba(18,16,28,.35);
   --ui:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
@@ -35,8 +34,7 @@
     --ok:#79E06A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
   --r0:#7FB2FF; --r1:#FFB15C; --r2:#C7A0FF; --r3:#9CE07A; --r4:#FF8AC0; --r5:#E8D36A;
     --t-keep:100%;
-    --add-bg:rgba(121,224,106,.09); --add-fg:#8BE67E; --del-bg:rgba(255,107,127,.10); --del-fg:#FF8A99;
-    --code-kw:#B9A6FF; --code-str:#F2C98B; --code-com:#9290A0; --code-fn:#7CC4FF;
+    --add-fg:#8BE67E; --del-fg:#FF8A99;
     --shadow:0 16px 40px rgba(0,0,0,.5);
     --scrim:rgba(0,0,0,.5);
     --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-ready:#79E06A; --q-run:#4FB4FF;
@@ -51,8 +49,7 @@
   --ok:#79E06A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
   --r0:#7FB2FF; --r1:#FFB15C; --r2:#C7A0FF; --r3:#9CE07A; --r4:#FF8AC0; --r5:#E8D36A;
   --t-keep:100%;
-  --add-bg:rgba(121,224,106,.09); --add-fg:#8BE67E; --del-bg:rgba(255,107,127,.10); --del-fg:#FF8A99;
-  --code-kw:#B9A6FF; --code-str:#F2C98B; --code-com:#9290A0; --code-fn:#7CC4FF;
+  --add-fg:#8BE67E; --del-fg:#FF8A99;
   --shadow:0 16px 40px rgba(0,0,0,.5);
   --scrim:rgba(0,0,0,.5);
   --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-ready:#79E06A; --q-run:#4FB4FF;
@@ -88,7 +85,6 @@ kbd{font-family:var(--mono);font-size:11px;padding:1px 5px;border:1px solid var(
 .brand .inst{font-family:var(--mono,monospace);font-weight:500;font-size:12px;letter-spacing:0;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--fg2,var(--fg3));max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws{display:flex;align-items:center;gap:8px;color:var(--fg2);min-width:0;white-space:nowrap}
 .ws .sep{color:var(--fg4)}
-.ws .branch.mono{color:var(--fg3)}
 .pills{display:flex;gap:6px;margin-left:auto;align-items:center}
 /* notifications on this device */
 .push-box{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
@@ -174,7 +170,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .row .meta{grid-column:2/4;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--fg3);min-width:0;white-space:nowrap}
 .row .meta .l{display:flex;align-items:center;gap:5px;flex:1;min-width:0;overflow:hidden}
 .row .meta .l > *{flex-shrink:0}
-.row .meta .l > .waits,.row .meta .l > .dispatched{flex-shrink:1}
+.row .meta .l > .dispatched{flex-shrink:1}
 .row .meta i{font-style:normal;color:var(--fg4)}
 .row .word{font-weight:500}
 .row .word.q-needs{color:var(--warn)}
@@ -190,11 +186,9 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .badge.obj.obj-met{color:var(--ok)}
 .badge.obj.obj-paused{color:var(--fg3)}
 .badge.obj.obj-stuck,.badge.obj.obj-exhausted,.badge.obj.obj-capped,.badge.obj.obj-failed{color:var(--warn)}
-.badge.stack{color:var(--fg3);border:1px solid var(--line2)}
-.badge.stack.stale{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,var(--line2))}
 .subline .badge{font-size:10.5px;font-weight:600;padding:0 6px;border-radius:4px;height:18px;display:inline-flex;align-items:center;white-space:nowrap}
 .subline button.badge:hover{border-color:var(--fg4);color:var(--fg)}
-.waits,.dispatched{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dispatched{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .more-done{width:100%;text-align:left;padding:4px 8px;font-size:12px;color:var(--fg3)}
 .more-done:hover{color:var(--fg)}
 .rail-foot{border-top:1px solid var(--line);padding:8px;display:flex;align-items:center;gap:4px;position:relative}
@@ -370,7 +364,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .checks .c{font-family:var(--mono);font-size:12px;color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .checks .d{font-family:var(--mono);font-size:11px;color:var(--fg3)}
 .checks pre{grid-column:1/-1;margin:2px 0 0;padding:8px 10px;background:var(--sunk);border-radius:6px;font:12px/1.45 var(--mono);color:var(--err);overflow-x:auto;white-space:pre}
-.okc{color:var(--ok)} .badc{color:var(--err)} .warnc{color:var(--warn)} .nonec{color:var(--fg3)}
+.okc{color:var(--ok)} .badc{color:var(--err)} .warnc{color:var(--warn)}
 /* the live turn is spaced as the settled items above it are, and its
    status line stands in the message grid: the spinner centred in the
    avatar column and on the first line, the words in the text column */
@@ -385,16 +379,10 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .spinner{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--accent);animation:spin .8s linear infinite;flex-shrink:0}
 .spinner.still{animation:none}
 /* a watched run with nothing in flight: a mark that does not read as a stuck spinner */
-.live > .idle{width:14px;margin:0;text-align:center;color:var(--fg3);flex-shrink:0}
 @keyframes spin{to{transform:rotate(360deg)}}
 /* a running tool call, inside a group a busy session's own spinner already
    heads — its own mark so the two in-flight things on screen don't read
    as the one glyph said twice */
-.dots{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}
-.dots i{width:4px;height:4px;border-radius:50%;background:var(--accent);animation:dotpulse 1s ease-in-out infinite}
-.dots i:nth-child(2){animation-delay:.15s}
-.dots i:nth-child(3){animation-delay:.3s}
-@keyframes dotpulse{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
 .empty{padding:40px 24px;text-align:center;color:var(--fg3);font-size:13px;display:flex;flex-direction:column;gap:8px;align-items:center}
 .empty b{color:var(--fg2);font-weight:500;font-size:14px}
 .empty .mono{margin-top:6px}
@@ -480,7 +468,6 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .composer .bar{display:flex;align-items:center;gap:10px;padding:4px 8px 6px 14px;font-size:12px;color:var(--fg3)}
 .composer .enter{display:flex;align-items:center;gap:6px;min-width:0}
 .composer .enter b{color:var(--fg2);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.composer.blocked .enter b{color:var(--warn)}
 /* the Send button names the answer: the line beside it would say it twice */
 .composer.said .enter b{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
 .send::first-letter{text-transform:uppercase}
@@ -542,10 +529,8 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .rail-foot .newsession:hover{background:var(--accent-soft)}
 /* an agent: a session with a home of its own (rail group, row, head) */
 .group.agents{padding-bottom:8px;border-bottom:1px solid var(--line)}
-.group.agents h3,.subline .home i{color:color-mix(in srgb,var(--s-home) var(--t-keep),#000)}
+.group.agents h3{color:color-mix(in srgb,var(--s-home) var(--t-keep),#000)}
 .kind.ag{border-color:color-mix(in srgb,var(--s-home) 55%,var(--line2));color:color-mix(in srgb,var(--s-home) var(--t-keep),#000)}
-.subline .home{display:inline-flex;align-items:center;gap:6px}
-.subline .home i{font-style:normal}
 .row .dot.q-session.home{background:var(--s-home);border-color:var(--s-home)}
 .attach{flex-shrink:0;width:24px;height:24px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:14px;color:var(--fg3);background:transparent}
 .attach:hover{background:var(--sunk);color:var(--fg2)}
@@ -608,13 +593,10 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 @media (min-width:761px){.tab .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}}
 .pane{flex:1;overflow:auto;min-height:0}
 
-/* spec */
-.spec{min-height:100%}
+/* documents */
 .doc{padding:0 22px 40px;max-width:72ch;min-width:0}
 .doc .src{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 0;margin-bottom:4px;background:var(--bg);font-family:var(--mono);font-size:11.5px;color:var(--fg3);white-space:nowrap}
 .doc .src .at{min-width:0;overflow:hidden;text-overflow:ellipsis}
-/* the open-comments bar holds the top of the pane when it is there */
-.pane > .pending ~ .spec .src{position:static}
 
 /* the memory tab's documents fold to a header row: title, path and a
    one-line content hint, with the body beneath */
@@ -640,21 +622,11 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .doc .md h3,.doc .md h4{font-size:13.5px}
 .note{border-left:2px solid var(--s-plan);padding:4px 10px;margin:6px 0 10px;font-size:12.5px;color:var(--fg2);background:color-mix(in srgb,var(--s-plan) 6%,transparent);border-radius:0 6px 6px 0;overflow-wrap:anywhere}
 .note b{font-family:var(--mono);font-weight:500;font-size:11.5px;color:color-mix(in srgb,var(--s-plan) var(--t-keep),#000);margin-right:6px}
-.note .rs{font-size:11.5px;color:var(--fg3);float:right;margin-left:8px}
-.note .rs:hover{color:var(--accent)}
-.note .rsby{display:block;margin-top:2px;font-size:11.5px;color:var(--fg3);font-style:italic}
 
 .seg{display:inline-flex;border:1px solid var(--line2);border-radius:7px;overflow:hidden;margin-left:auto}
 .seg button{height:24px;padding:0 9px;font-size:12px;color:var(--fg3)}
 .seg button.on{background:var(--band);color:var(--fg);font-weight:500}
-.fresh{display:flex;align-items:center;gap:10px;margin:10px 12px 0;padding:8px 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));background:color-mix(in srgb,var(--accent) 6%,var(--panel));font-size:12.5px;color:var(--fg2)}
-.fresh .btn{margin-left:auto;height:26px}
-.fresh .spinner{animation:none}
 .pending{margin:10px 12px 0;font-size:12.5px;color:var(--accent);display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
-/* the diff's head, branch-moved banner and open comments' bar, and the
-   spec's bar, stay in view while the document scrolls under them */
-.dtop{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
-.dtop:has(> .fresh,> .pending){padding-bottom:10px}
 /* the Terminal tab: the shell fills the pane, which does not scroll (the
    terminal has its own scrollback); its note sits over it */
 .pane[data-tab="terminal"]{overflow:hidden;display:flex;flex-direction:column}
@@ -678,42 +650,14 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 xterm-style{display:none}
 .pane > .pending{position:sticky;top:0;z-index:2;background:var(--bg);margin:0;padding:10px 12px;border-bottom:1px solid var(--line)}
 .file{scroll-margin-top:110px}
-.ln.flash,.file.flash{outline:2px solid var(--accent);outline-offset:-2px}
-.file.loose{border-style:dashed}
-.file.loose .why{margin:0;padding:8px 10px 0;font-size:12.5px;color:var(--fg3)}
-.ln .ro{cursor:default}
-.ln .ro:hover{color:var(--fg3)}
 .doc .ro{margin:0 0 10px;font-size:12.5px;color:var(--fg3)}
 .add{color:var(--add-fg)} .del{color:var(--del-fg)}
-.files{display:flex;flex-direction:column;padding:6px 8px;border-bottom:1px solid var(--line)}
-.files button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:4px 8px;border-radius:6px;text-align:left;font-family:var(--mono);font-size:12px;color:var(--fg2)}
-.files button:hover{background:var(--sunk)}
-.files button .p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.files .dot{color:var(--accent)}
 .file{margin:12px 12px 0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
-.file .fh{display:flex;align-items:center;gap:10px;padding:6px 10px;font-family:var(--mono);font-size:12px;background:var(--sunk);border-bottom:1px solid var(--line)}
-.file .fh .p{color:var(--fg);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.file .fh label{display:flex;align-items:center;gap:5px;font-family:var(--ui);color:var(--fg3);cursor:pointer;white-space:nowrap}
-.file .fold{display:block;width:100%;padding:8px 10px;text-align:left;font-size:12.5px;color:var(--accent);font-weight:500}
-.file .fold span{color:var(--fg3);font-weight:400}
-.file .fold:hover{background:var(--sunk)}
-.ln{display:grid;grid-template-columns:40px 40px 14px minmax(max-content,1fr);white-space:pre}
-/* long lines wrapped (diff.js): no hunk scrolls sideways */
-.pane.wrap .ln{grid-template-columns:40px 40px 14px minmax(0,1fr);white-space:pre-wrap;overflow-wrap:anywhere}
-.ln .o,.ln .n{color:var(--fg3);text-align:right;padding-right:8px;user-select:none;cursor:pointer}
-.ln .o:hover,.ln .n:hover{color:var(--accent)}
-.ln .m{color:var(--fg4);user-select:none}
-.ln.a{background:var(--add-bg)} .ln.a .m{color:var(--add-fg)}
-.ln.d{background:var(--del-bg)} .ln.d .m{color:var(--del-fg)}
-.tk-k{color:var(--code-kw)} .tk-s{color:var(--code-str)} .tk-c{color:var(--code-com);font-style:italic} .tk-f{color:var(--code-fn)}
 
-/* pr + stats */
+/* stats */
 .sect{padding:16px 18px;display:flex;flex-direction:column;gap:14px;max-width:760px}
 .state{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:10px;font-size:11.5px;font-weight:600;background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
 .state.closed{background:color-mix(in srgb,var(--err) 14%,transparent);color:var(--err)}
-.state.merged{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
-.kv{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--fg3)}
-.kv b{color:var(--fg2);font-weight:500}
 .label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--fg3);margin:0}
 
 .btn[aria-busy]{cursor:progress}
@@ -890,7 +834,6 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 
 @media (max-width:1100px){
   .pills .pill.hide-m:not(#p-conn){display:none}
-  .ws .branch{display:none}
   /* the connection keeps a dot where there is no room for its words:
      answers pause while it is down, and that must stay visible */
   #p-conn{padding:0;width:26px;justify-content:center}
@@ -943,7 +886,6 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   .pane .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px}
   /* a pass's role and its time give way before its cost is clipped */
   [data-testid="stats-table"] :is(th,td):nth-child(2),[data-testid="stats-table"] :is(th,td):nth-child(6){display:none}
-  .pane.wrap .ln{grid-template-columns:28px 28px 12px minmax(0,1fr)}
   /* the documents want the height: their session is named, its stages wait in the thread */
   .app[data-view="panel"] .msession .subline{display:none}
   /* the decision follows you into the session's documents */
@@ -975,7 +917,6 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   .head{padding:10px 16px}
   .thread{padding:16px 16px 10px}
   .dock{padding:0 12px 10px}
-  .spec{grid-template-columns:1fr}
   .doc,.memory{padding:16px}
   .doc{padding-top:0}
   .head-actions .hide-s{display:none}
@@ -1046,7 +987,6 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 @media (prefers-reduced-motion:reduce){
   .shimmer{animation:none;color:var(--fg2);background:none}
   .spinner{animation:none}
-  .dots i{animation:none;opacity:.6}
   .ev-stage .fold,.tools summary::before,.mdec .sum .chev,.doc h2 .sc,.memdoc > summary .chev{transition:none}
 }
 
@@ -1059,8 +999,6 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .note.prompt{border-left-color:var(--line2);background:var(--sunk);color:var(--fg3)}
 .note.prompt b{color:var(--fg3)}
 .note.prompt.hint{background:none;border-left-style:dashed;font-style:italic}
-.ln.since .m{box-shadow:inset 2px 0 0 var(--accent)}
-.files .since{color:var(--accent);font-size:10.5px;margin-left:6px}
 .excused{color:var(--warn);font-size:11px}
 
 .plan{position:sticky;bottom:0;display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);box-shadow:0 -6px 16px color-mix(in srgb,var(--bg) 70%,transparent)}
@@ -1139,7 +1077,6 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .complete .cgroup{padding:6px 10px 2px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg4)}
 .tools.activity li.k-gummi pre.tool-out{color:var(--fg)}
 
-.btn.ghost{border-color:transparent;background:none;color:var(--fg3)} .btn.ghost:hover{border-color:var(--line2);color:var(--fg)} .btn.ghost.danger{color:var(--err)}
 
 /* a workflow run's turn in the thread (its report): gummi's, not the person's */
 .msg.runturn{display:flex;flex-direction:column;gap:3px}

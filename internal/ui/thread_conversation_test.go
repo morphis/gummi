@@ -471,31 +471,6 @@ func TestHumanTokens(t *testing.T) {
 	}
 }
 
-func TestSessionMeta(t *testing.T) {
-	// full snapshot: model, spend, context with a limit
-	snap := engine.Snapshot{
-		Spend:   agent.Usage{Model: "gpt-5", InputTokens: 8000, OutputTokens: 2000},
-		Context: agent.Context{Tokens: 12000, Limit: 400000},
-	}
-	got := sessionMeta(snap)
-	for _, want := range []string{"gpt-5", "10.0k tok", "12.0k/400.0k ctx", "3%"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("meta %q missing %q", got, want)
-		}
-	}
-
-	// no context limit → "ctx" without a fraction
-	snap2 := engine.Snapshot{Spend: agent.Usage{Model: "m"}, Context: agent.Context{Tokens: 500}}
-	if g := sessionMeta(snap2); !strings.Contains(g, "500 ctx") || strings.Contains(g, "/") {
-		t.Errorf("meta without limit = %q, want '500 ctx' and no fraction", g)
-	}
-
-	// empty snapshot → empty meta
-	if g := sessionMeta(engine.Snapshot{}); g != "" {
-		t.Errorf("empty meta = %q, want empty", g)
-	}
-}
-
 // stripANSI removes ANSI escape sequences for plain-text assertions.
 func stripANSI(s string) string {
 	var b strings.Builder

@@ -28,7 +28,6 @@ type CreateSessionRequest struct {
 
 // Form is GET /api/form: the choices the new-session form offers.
 type Form struct {
-	Kinds []Choice `json:"kinds"`
 	// Envelope is the workspace's default envelope.
 	Envelope int `json:"envelope"`
 	// Models is what a session's model picker offers.
@@ -85,18 +84,4 @@ type SessionAgent struct {
 	// answer Composer.Images reports for a session whose session is open. A
 	// session draft's composer reads it for the agent its pair names.
 	Images bool `json:"images,omitempty"`
-}
-
-// Choice is one option in a select: a value and the words for it.
-type Choice struct {
-	Value  string `json:"value"`
-	Label  string `json:"label"`
-	Detail string `json:"detail,omitempty"`
-}
-
-// CardRef names a session in a picker.
-type SessionRef struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Stage string `json:"stage,omitempty"`
 }

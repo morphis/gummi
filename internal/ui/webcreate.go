@@ -22,20 +22,10 @@ import (
 
 // WebForm is GET /api/form: the new-session form's choices.
 func (m *Shell) WebForm() webapi.Form {
-	f := webapi.Form{
-		Kinds:    make([]webapi.Choice, 0, 1),
+	return webapi.Form{
 		Envelope: m.envelopePrefill(),
 		Models:   m.webSessionModels(),
 	}
-	// The form makes a session, the one kind there is to make.
-	kind := string(domain.KindFreeform)
-	f.Kinds = append(f.Kinds, webapi.Choice{Value: kind, Label: kind, Detail: firstLineOf(sessionPlaceholder)})
-	return f
-}
-
-func firstLineOf(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return line
 }
 
 // Form is GET /api/form: WebForm's choices, with each installed agent's

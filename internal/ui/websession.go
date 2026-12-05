@@ -38,9 +38,6 @@ type webOpenDecision struct {
 	// index maps an option id to its index in d's picker (an ask's
 	// option, or a workflow action).
 	index map[string]int
-	// rev says what the decision's revision is read from: "spec", the
-	// session's artifact; "branch", its branch head; "" the ref alone.
-	rev string
 }
 
 // Option ids that are not an index or an action id.
@@ -58,7 +55,7 @@ func (m *Shell) webOpenDecision(r sessionRow) *webOpenDecision {
 	if d.ask != nil {
 		return m.worded(m.webAskDecision(d))
 	}
-	return m.worded(m.webWorkflowDecision(r, d))
+	return m.worded(m.webStopDecision(r, d))
 }
 
 // worded fills a decision's word and tone.
@@ -105,15 +102,15 @@ func (m *Shell) webAskDecision(d *threadDecision) *webOpenDecision {
 	return od
 }
 
-// webWorkflowDecision is a stop's answer set: stageActions in the order
+// webStopDecision is a stop's answer set: stageActions in the order
 // the picker shows it, the word-eating option marked and relabelled the
 // way the picker relabels it once a line is typed.
-func (m *Shell) webWorkflowDecision(r sessionRow, d *threadDecision) *webOpenDecision {
-	kind, rev := webDecisionKind(d.kind, r)
+func (m *Shell) webStopDecision(r sessionRow, d *threadDecision) *webOpenDecision {
+	kind := webDecisionKind(d.kind)
 	anchor := webapi.AnchorThread
 	ref := string(kind) + ":" + string(r.F.ID) + ":" + string(r.F.Stage)
 	od := &webOpenDecision{
-		d: d, index: map[string]int{}, rev: rev,
+		d: d, index: map[string]int{},
 		api: webapi.Decision{Ref: ref, Kind: kind, Question: d.question, Anchor: anchor, Options: []webapi.Option{}},
 	}
 	consumer := d.wordConsumer()
@@ -164,23 +161,18 @@ func (m *Shell) webDecisionWord(kind webapi.DecisionKind) (word, tone string) {
 	return "idle", ""
 }
 
-// webDecisionKind maps the picker's kind to the contract's, with what its
-// revision is read from: a session's branch. Every such decision is about
-// the thread (webapi.AnchorThread).
-func webDecisionKind(k decisionKind, r sessionRow) (webapi.DecisionKind, string) {
-	rev := ""
-	if r.F.Stage == domain.StageOpen {
-		rev = "branch"
-	}
+// webDecisionKind maps the picker's kind to the contract's. Every such
+// decision is about the thread (webapi.AnchorThread).
+func webDecisionKind(k decisionKind) webapi.DecisionKind {
 	switch k {
 	case decisionBudget:
-		return webapi.DecisionBudget, rev
+		return webapi.DecisionBudget
 	case decisionFailure:
-		return webapi.DecisionFailure, rev
+		return webapi.DecisionFailure
 	case decisionClosed:
-		return webapi.DecisionClosed, ""
+		return webapi.DecisionClosed
 	}
-	return webapi.DecisionIdle, rev
+	return webapi.DecisionIdle
 }
 
 func webHash(s string) string {
@@ -192,7 +184,6 @@ func webHash(s string) string {
 type webSessionState struct {
 	session webapi.Session
 	f       domain.Session
-	rev     string
 }
 
 // webSession projects one session's head, decision, menu and composer. The
@@ -207,13 +198,10 @@ func (m *Shell) webSession(id domain.SessionID) (webSessionState, bool) {
 	defer leave()
 	// a page has this session open: watch its branch and artifact for the
 	// writes the store never hears of (freshness.go)
-	st := webSessionState{f: r.F, session: webapi.Session{
-		Row:      m.webRow(r),
-		OneLiner: r.F.OneLiner,
-	}}
+	st := webSessionState{f: r.F, session: webapi.Session{Row: m.webRow(r)}}
 	if od := m.webOpenDecision(r); od != nil {
 		dec := od.api
-		st.session.Decision, st.rev = &dec, od.rev
+		st.session.Decision = &dec
 	}
 	st.session.Actions = m.webActions(r)
 	st.session.Composer = m.webComposer(r, "")
@@ -288,8 +276,7 @@ func (m *Shell) webDecisionsMore(ctx context.Context, id domain.SessionID, shown
 // the ones that only open a surface the page already shows (its tabs, its
 // thread) or a terminal the browser has no way to host.
 var webActionHidden = map[string]bool{
-	"spec": true, "diff": true, "attach": true, "inbox": true,
-	"ask": true, "goalpage": true, expandID: true,
+	"attach": true, "inbox": true, "ask": true, expandID: true,
 }
 
 // webActions is the session's menu: sessionActionsFor plus the repository
@@ -300,11 +287,6 @@ func (m *Shell) webActions(r sessionRow) []webapi.Action {
 	out := make([]webapi.Action, 0, len(list))
 	for _, a := range list {
 		if webActionHidden[a.id] {
-			continue
-		}
-		// enter on a session another process runs only opens what the page
-		// has open already
-		if a.id == "run" && a.label == "watch" {
 			continue
 		}
 		act := webapi.Action{ID: a.id, Label: strings.TrimSuffix(a.label, "…"), Key: a.key, Danger: a.danger, Detail: a.why}
@@ -450,8 +432,6 @@ func (m *Shell) sessionSlashCompletions(r sessionRow, word string) []webapi.Comp
 // words, and says it the way the page shows it under the composer.
 func (m *Shell) webLineRoute(r sessionRow, text string, c lineClass) (webapi.Route, string) {
 	switch c.route {
-	case lineConsult:
-		return webapi.RouteConsult, "asks " + r.F.Name() + "'s consult agent — " + r.watchDriver() + " is driving it, so this never steers"
 	case lineFreeformTurn:
 		if cmd, ok := m.projectCommandFor(r, text); ok {
 			if cmd.Backend != "" {

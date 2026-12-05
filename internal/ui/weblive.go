@@ -11,8 +11,7 @@ import (
 
 // WebLive is the session's live block (GET /api/sessions/{id}/live): what the
 // TUI thread draws from session snapshots rather than from the session's
-// log — the stage session running now, the watched run another process
-// owns, the consult beside it and a freeform session's conversation. It
+// log — the consult beside it and a freeform session's conversation. It
 // reads snapshots only, so it runs inside Update like every projection.
 // ok is false for a session the workspace does not have.
 func (m *Shell) WebLive(id string) (webapi.Live, bool) {
@@ -31,40 +30,14 @@ func (m *Shell) WebLive(id string) (webapi.Live, bool) {
 		live.Busy = true
 		live.Verb = m.sessionBusyWord(r)
 	}
-	if r.DrivenAbroad {
-		fd := r.Foreign
-		live.Elsewhere = &webapi.Elsewhere{
-			PID: fd.PID, Stage: fd.Stage, Role: fd.Role, Agent: fd.Agent, Model: fd.Model,
-			Since: fd.Since, Updated: fd.Updated, Busy: fd.Busy,
-		}
-		if fd.Busy && live.Since.IsZero() {
-			live.Since = fd.Since
-		}
-	}
-	if m.follow != nil && m.follow.session == f.ID {
-		snap := m.follow.Snapshot()
-		if live.Elsewhere == nil {
-			live.Elsewhere = &webapi.Elsewhere{PID: m.follow.pid}
-		}
-		live.Elsewhere.Watching = true
-		live.Elsewhere.Note = m.follow.footer(snap)
-		live.Stage, live.Role, live.Model = string(snap.Session.Stage), string(snap.Role), runModel(snap)
-		if live.Stage == "" {
-			live.Stage = string(f.Stage)
-		}
-		live.StartedAt = snap.StartedAt
-		live.Spent = snap.SpentCredits
-		live.Turns, live.Omitted, live.Streaming, live.Tool = webTranscript(snap)
-	}
 	live.Consult = m.webConsult(r)
 	live.Freeform = m.webFreeform(r)
 	return live, true
 }
 
 // WebLiveEarlier is GET /api/sessions/{id}/live/earlier: the turns before
-// turn before of one of the session's live conversations — conv "stage" (a
-// session another gummi runs, which this workspace follows) or "freeform" —
-// that the block left out. It
+// turn before of the session's live conversation — conv "freeform" — that
+// the block left out. It
 // reads the same snapshot WebLive does, so the numbers agree. ok is false
 // for a session the workspace does not have or a conversation it is not having.
 func (m *Shell) WebLiveEarlier(id, conv string, before int) (webapi.Earlier, bool) {
@@ -72,21 +45,14 @@ func (m *Shell) WebLiveEarlier(id, conv string, before int) (webapi.Earlier, boo
 	if !ok {
 		return webapi.Earlier{}, false
 	}
-	switch conv {
-	case "stage":
-		if m.follow != nil && m.follow.session == r.F.ID {
-			return webEarlier(m.follow.Snapshot(), before), true
-		}
-	case "freeform":
-		if !r.F.IsFreeform() || m.engine == nil {
-			break
-		}
-		if ff := m.engine.Freeform(r.F.ID); ff != nil {
-			return webEarlier(ff.Snapshot(), before), true
-		}
-		if snap, ok := m.engine.FreeformHistory(r.F.ID); ok {
-			return webEarlier(snap, before), true
-		}
+	if conv != "freeform" || !r.F.IsFreeform() || m.engine == nil {
+		return webapi.Earlier{}, false
+	}
+	if ff := m.engine.Freeform(r.F.ID); ff != nil {
+		return webEarlier(ff.Snapshot(), before), true
+	}
+	if snap, ok := m.engine.FreeformHistory(r.F.ID); ok {
+		return webEarlier(snap, before), true
 	}
 	return webapi.Earlier{}, false
 }

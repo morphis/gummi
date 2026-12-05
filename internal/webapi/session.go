@@ -4,8 +4,6 @@ package webapi
 // and what else can be done to it.
 type Session struct {
 	Row
-	// OneLiner is the session's short summary.
-	OneLiner string `json:"oneLiner,omitempty"`
 	// Decision is the one open decision the page pins, ranked the way the
 	// TUI ranks it; nil when nothing is waiting on a person.
 	Decision *Decision `json:"decision,omitempty"`
@@ -16,20 +14,19 @@ type Session struct {
 	Actions []Action `json:"actions"`
 	// Composer says what a line typed into the session's composer would do.
 	Composer Composer `json:"composer"`
-	// Model is the agent and model a session (a freeform session) runs on,
-	// resolved the way its next turn will resolve them; nil on a session in
-	// the workflow, whose stages take theirs from its profile.
+	// Model is the agent and model a session runs on, resolved the way its
+	// next turn will resolve them; nil on a retired workflow session.
 	Model *SessionModel `json:"model,omitempty"`
-	// Files is where the page may open the session's worktree files from;
-	// nil while the session has no worktree on this machine.
+	// Files is where the page may open the workspace's files from, as the
+	// session names them; nil on a session that works in none (a retired
+	// one, a child).
 	Files *Files `json:"files,omitempty"`
-	// Terminal says the page may open a shell in the session's worktree: the
-	// server was started with --terminal and the session has one, or is an
-	// open session, whose tree opening the shell makes.
+	// Terminal says the page may open a shell in the workspace: the server
+	// was started with --terminal and the session works in the workspace.
 	Terminal bool `json:"terminal,omitempty"`
 }
 
-// Files maps a session's worktree onto the server: a file at Dir/<path> is
+// Files maps the workspace onto the server: a file at Dir/<path> is
 // served at URL<path>. An agent names the files it writes by their
 // absolute path, and the page links a path under Dir to the copy at URL.
 // URL carries its own key rather than relying on the device cookie: the
@@ -48,7 +45,6 @@ type DecisionKind string
 const (
 	DecisionGate     DecisionKind = "gate"
 	DecisionAsk      DecisionKind = "ask"
-	DecisionVerify   DecisionKind = "verify"
 	DecisionConflict DecisionKind = "conflict"
 	DecisionBudget   DecisionKind = "budget"
 	DecisionIdle     DecisionKind = "idle"
@@ -96,7 +92,7 @@ type Decision struct {
 }
 
 // Against is a decision's revision: an opaque token for the server, and a
-// label for a person ("spec a1b2c3d", "verify run 3 on 9f8e7d6").
+// label for a person ("the agent's question").
 type Against struct {
 	Token string `json:"token"`
 	Label string `json:"label"`
@@ -114,13 +110,6 @@ type Option struct {
 	Detail string `json:"detail,omitempty"`
 	// Words marks an option that takes a note ("send back with …").
 	Words bool `json:"words"`
-	// Methods lists the landing methods the option offers ("squash",
-	// "merge"), present only on a landing that may keep the branch's
-	// commits as a merge commit. The answer names one as AnswerRequest.Method.
-	Methods []string `json:"methods,omitempty"`
-	// PushTo names the remote a landing's base is pushed to afterwards,
-	// where the session's repository closes sessions by push.
-	PushTo string `json:"pushTo,omitempty"`
 	// Relabel is the label to show once words have been typed, when the
 	// option reads differently with a note than without.
 	Relabel string `json:"relabel,omitempty"`
@@ -167,19 +156,9 @@ type Action struct {
 	// Needs names the input the page must collect first; empty runs at once.
 	Needs  ActionNeeds `json:"needs,omitempty"`
 	Detail string      `json:"detail,omitempty"`
-	// Methods lists the landing methods the action offers ("squash",
-	// "merge"), present only on a landing that may keep the branch's
-	// commits as a merge commit. The request names one as ActionRequest.Method.
-	Methods []string `json:"methods,omitempty"`
-	// PushTo names the remote a landing's base is pushed to afterwards,
-	// where the session's repository closes sessions by push.
-	PushTo string `json:"pushTo,omitempty"`
-	// Default is the input's suggested value: the landing message the
-	// verify gate drafted, the current envelope, the current dependencies
-	// (comma-separated ids).
+	// Default is the input's suggested value: the current envelope, the
+	// current agent and model.
 	Default string `json:"default,omitempty"`
-	// Choices are the values a profile or repository picker offers.
-	Choices []Choice `json:"choices,omitempty"`
 }
 
 // Route is where a composer line goes.
@@ -192,7 +171,6 @@ const (
 	RouteFreeform Route = "freeform"
 	RouteAnswer   Route = "answer"
 	RouteVerb     Route = "verb"
-	RouteBlocked  Route = "blocked"
 	// RouteMenu: the line names an action the session has but is not one of
 	// its answers right now ("/rebase" at a gate). The TUI opens its menu
 	// filtered by the word; the page opens the session's actions.
@@ -204,7 +182,7 @@ const (
 // would do, asked as a person types. That route changes nothing.
 type Composer struct {
 	// Says is the line under the composer that tells a person what sending
-	// will do ("steers the implementer mid-turn").
+	// will do ("sends your message").
 	Says  string `json:"says"`
 	Route Route  `json:"route"`
 	// Images is whether the session's current agent (its backend and,
@@ -212,11 +190,11 @@ type Composer struct {
 	// offers the composer's attach control only when this is true.
 	Images bool `json:"images,omitempty"`
 	// Completions are the commands a partly typed "/word" could become —
-	// a freeform session's repository command files, then the session's own
-	// vocabulary (the actions its menu offers, named the way the TUI's "/"
-	// menu names them) — best first; the page offers them above the
+	// the workspace's command files and the agent's own, then the session's
+	// own vocabulary (the actions its menu offers, named the way the TUI's
+	// "/" menu names them) — best first; the page offers them above the
 	// composer, and picking one puts "/name " in the field. A line ending
-	// in "@word" is offered the worktree's files the word could name
+	// in "@word" is offered the workspace's files the word could name
 	// instead, and picking one replaces just that word with "@path ".
 	Completions []Completion `json:"completions,omitempty"`
 }
@@ -229,10 +207,10 @@ type Completion struct {
 	Text   string `json:"text"`
 	Detail string `json:"detail,omitempty"`
 	// Group is what kind of command it is, for the picker's headings:
-	// "session" (the session's own, offered on every agent), "project" (a
-	// command file in the repository), "agent" (a command or skill the
-	// session's agent answers itself, sent to it as typed), "session" (the
-	// session's own actions) or "file".
+	// "session" (the session's own: gummi's commands, offered on every
+	// agent, and its menu's actions), "project" (a command file in the
+	// workspace), "agent" (a command or skill the session's agent answers
+	// itself, sent to it as typed) or "file".
 	Group string `json:"group,omitempty"`
 }
 
@@ -251,15 +229,6 @@ type AnswerRequest struct {
 	Ref    string `json:"ref"`
 	Option string `json:"option"`
 	Words  string `json:"words,omitempty"`
-	// Method is the landing method, "squash" or "merge", when the answer
-	// lands the branch and the option offers a choice (Option.Methods).
-	// Empty is squash.
-	Method string `json:"method,omitempty"`
-	// KeepBranch asks that an answer which closes the session (a landing, a
-	// hand-off) leave its worktree and branch standing. Unset, a closed
-	// session's worktree and branch go with it, unless the branch is the only
-	// copy of its work.
-	KeepBranch bool `json:"keepBranch,omitempty"`
 	// Against is the Decision.Against.Token the answer was given against.
 	Against string `json:"against"`
 	// Confirm answers the confirmations the answer's flow raises on the
@@ -310,7 +279,7 @@ const (
 // StatusQuestion is the status a question is answered with: 202
 // Accepted — understood, not done, answer this. A question is ordinary
 // control flow, and a 4xx would have every browser log it as a failed
-// load on every landing, confirmation and hand-off.
+// load on every confirmation.
 const StatusQuestion = 202
 
 // IsQuestion reports whether an Error.Error word is a question (answered
@@ -353,13 +322,7 @@ type SendResponse struct {
 // action's Needs asked for.
 type ActionRequest struct {
 	Message string `json:"message,omitempty"`
-	// Method is the landing method, "squash" or "merge", when the action
-	// lands the branch and offers a choice (Action.Methods). Empty is squash.
-	Method string `json:"method,omitempty"`
-	// KeepBranch asks that an action which closes the session (a landing, a
-	// hand-off) leave its worktree and branch standing (AnswerRequest.KeepBranch).
-	KeepBranch bool `json:"keepBranch,omitempty"`
-	Number     *int `json:"number,omitempty"`
+	Number  *int   `json:"number,omitempty"`
 	// Confirm is the token(s) of the confirmation(s) the server asked on an
 	// earlier try ("confirm" question) and the person said yes to (AnswerRequest.Confirm).
 	Confirm string `json:"confirm,omitempty"`
@@ -379,8 +342,8 @@ type ActionRequest struct {
 // entries that change what the session may spend, which model a session runs
 // on and whether an agent may start sessions, and the ones that copy
 // or remove it (each of those asks its own
-// question first). Every other action — a crossing, a landing, a
-// send-back, a run, a pause, a rebase, a hand-off — and every composer line (SendRequest) sent while a decision is pinned
+// question first). Every other action — a pause, a close, a follow-up —
+// and every composer line (SendRequest) sent while a decision is pinned
 // must carry the token the page showed, and is refused with 409 "moved"
 // without one. An action that is also one of the pinned decision's
 // options is never independent.

@@ -135,7 +135,7 @@ export async function mockSession(page: Page, id: string, opts: { kind?: string;
     await json(route, session);
   });
   await page.route(`${base}/thread*`, (r) => json(r, thread()));
-  await page.route(`${base}/live`, (r) => json(r, { busy: true, verb: 'reading the failure', spent: 0.4, streaming: 'Looking at `clean_test.go`…', tool: { tool: 'read', label: 'clean_test.go', status: 'running' } }));
+  await page.route(`${base}/live`, (r) => json(r, { busy: true, verb: 'reading the failure' }));
   await page.route(`${base}/stats`, (r) => json(r, stats));
   await page.route(`${base}/answer`, async (r) => {
     m.answers.push(r.request().postDataJSON());

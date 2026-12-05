@@ -3,7 +3,7 @@
 // in the thread), what it waits on or belongs to, and the spend bar
 // against its envelope.
 
-import { $, h, icon, clear, append, kindTag, typeName, STAGES, cr, ctxMeter, isMobile, ref, sessionName } from './dom.js?v=__ASSET_V__'
+import { $, h, icon, clear, append, kindTag, typeName, STAGES, cr, ctxMeter, isMobile, ref } from './dom.js?v=__ASSET_V__'
 import { on, state, row } from './store.js?v=__ASSET_V__'
 import { openMenu } from './views.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
@@ -67,13 +67,11 @@ function render () {
       h('span', { class: 'cid', testid: 'session-id', title: c.id, data: { id: c.id } }, ref(c.id)),
       h('h1', { testid: 'session-title', title: c.title }, c.title),
       h('div', { class: 'head-actions' },
-        prominent ? h('button', { class: ['btn', c.running?.pausing && 'on'], testid: `action-btn-${prominent.id}`, type: 'button', title: prominent.detail || prominent.label, data: { fold: '2' }, onclick: () => runAction(state.session, prominent) }, prominent.label) : null,
+        prominent ? h('button', { class: 'btn', testid: `action-btn-${prominent.id}`, type: 'button', title: prominent.detail || prominent.label, data: { fold: '2' }, onclick: () => runAction(state.session, prominent) }, prominent.label) : null,
         menuBtn)),
     h('div', { class: 'subline' },
       stages(c),
       h('span', { class: 'sp' }),
-      c.elsewhere ? h('span', null, 'driven by another gummi') : null,
-      c.waits?.length ? h('span', null, 'waits on ', c.waits.map((w, i) => [i ? ', ' : '', h('button', { class: 'link', type: 'button', onclick: () => ctx.select(w) }, sessionName(w))])) : null,
       spend(c),
       ctxMeter(c.context, 'session-context')),
     state.sessionErr && !state.session ? h('div', { class: 'subline badc', testid: 'session-error' }, state.sessionErr.message) : null])
@@ -104,10 +102,8 @@ export function openActions (line = '') {
 function stages (c) {
   // an open session has no stages at all: ticking the workflow's would
   // claim a plan, an implement and a verify it never had. Its type is on
-  // the line above, so this says what it holds (the rail's word), or
-  // nothing. Once closed it says
-  // how it ended.
-  if (c.stage === 'open') return c.word ? h('span', { class: 'stages' }, h('span', { class: 'cur st-open', testid: 'session-state' }, c.word)) : null
+  // the line above, so this says nothing. Once closed it says how it ended.
+  if (c.stage === 'open') return null
   if (c.kind === 'freeform') {
     return h('span', { class: 'stages', testid: 'session-stages' }, h('button', { class: 'cur st-open', type: 'button' }, 'closed'))
   }

@@ -4,20 +4,20 @@ package web
 // each body). Each area lives in its own file and registers itself, so the
 // areas can be built independently without touching this one:
 //
-//	routes_session.go  session, pairing, the event stream
-//	routes_board.go    the rail
-//	routes_card.go     a session: head, thread, live, answer, send, actions
-//	routes_docs.go     a session's spec, diff, pull request and stats
-//	routes_files.go    a session's worktree files, opened in the browser
-//	routes_term.go     a shell in a session's worktree (--terminal)
-//	routes_create.go   the new-session form
-//	routes_stacks.go   stacks
-//	routes_repos.go    repositories and their branches
-//	routes_schedules.go  schedules and heartbeats
-//	routes_curator.go  the skill pack and its curator
-//	routes_profiles.go the workspace's profiles
-//	routes_system.go   doctor and the fleet's stats
-//	routes_push.go     Web Push subscriptions
+//	assets.go              the page itself
+//	routes_identity.go     identity, pairing, the event stream
+//	routes_approval.go     letting a waiting device in
+//	routes_workspace.go    the rail
+//	routes_session.go      a session: head, composer, answer, send, actions
+//	routes_docs.go         a session's thread, live block, memory and stats; the fleet
+//	routes_files.go        the workspace's files, opened in the browser
+//	routes_term.go         a shell in the workspace (--terminal)
+//	routes_create.go       the new-session form
+//	routes_schedules.go    schedules and heartbeats
+//	routes_curator.go      the skill pack and its curator
+//	routes_firstrun.go     the first-run setup
+//	routes_system.go       doctor, restart and the workspace's settings
+//	routes_push.go         Web Push subscriptions
 //	routes_attachments.go  image upload and serve
 //
 // Register authenticated routes with s.api and the few that answer without

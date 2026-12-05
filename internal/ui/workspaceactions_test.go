@@ -92,34 +92,3 @@ func TestActionFocusResetsOnAttentionJump(t *testing.T) {
 			m.actionFocused, m.actionCursor)
 	}
 }
-
-// TestCardActionEnterDispatchesOnce guards the recursion that
-// backlogKey's enter branch documents in a comment: the run action's own
-// accelerator IS enter, so dispatching it back through workspaceKey would
-// reselect this same row and recurse until the stack blew. The original
-// guard was deleted along with the split layout during the tab rework,
-// but a focused action list still exists on the session page — the hazard
-// moved rather than went away, so the guard moves with it.
-func TestSessionActionEnterDispatchesOnce(t *testing.T) {
-	m := populatedShell(100, 30)
-	// a session another process drives: watching it is the enter-keyed row
-	m.rows[m.sel].DrivenAbroad = true
-	m.openSession()
-	m.actionsExpanded = true
-
-	idx := -1
-	for i, a := range m.sessionActions().rows() {
-		if a.key == "enter" {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		t.Fatal("no enter-keyed action on the opened session; this guard needs one to mean anything")
-	}
-	m.actionCursor = idx
-
-	// an unguarded re-entry blows the stack and takes the test binary
-	// with it, so returning from this call at all is the assertion.
-	m.workspaceKey("enter")
-}

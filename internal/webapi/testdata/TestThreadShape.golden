@@ -76,10 +76,7 @@
   ],
   "live": {
     "busy": true,
-    "verb": "thinking",
-    "since": "2026-09-27T09:12:00Z",
-    "spent": 1.25,
-    "state": "running"
+    "verb": "asking"
   },
   "lastSeq": 9
 }

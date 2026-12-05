@@ -11,15 +11,7 @@ import (
 
 func TestLiveShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Live{
-		Busy: true, Verb: "implementing", Since: at, Streaming: "Running the te",
-		Tool:  &ToolCall{Tool: "Bash", Label: "Bash  go test ./...", Detail: "go test ./...", Status: "running"},
-		Spent: 1.25, State: "running", Stage: "implement", Role: "implementer", Model: "gpt-5", StartedAt: at,
-		Turns: []Turn{
-			{Author: "gummi", Text: "Implement the plan."},
-			{Author: "tool", Tool: &ToolCall{Tool: "Read", Label: "Read  main.go", Detail: "main.go", Status: "ok"}},
-			{Author: "you", Text: "keep it small"},
-		},
-		Omitted: 340,
+		Busy: true, Verb: "asking",
 		Consult: &Conversation{
 			Busy: true, Notice: "consult is not confined on copilot: it can write to the checkout",
 			Verb: "thinking", Turns: []Turn{{Author: "you", Text: "why two funcs?"}, {Author: "thinking", Text: "one per backend"}},
@@ -28,7 +20,13 @@ func TestLiveShape(t *testing.T) {
 			Queued: []string{"also fix the docs"}, Watches: []string{"w1 · go test ./... | grep FAIL"},
 			Objective: &Objective{Text: "the parser is under 10ms", Check: "go test ./parser", State: "active", Turns: 3, Cap: 20, Note: "the lexer is still slow", Auditing: true},
 		},
-		Elsewhere: &Elsewhere{PID: 4411, Stage: "verify", Role: "gummi", Since: at, Busy: true, Watching: true, Note: "read-only: another gummi process owns this run"},
+		Freeform: &Conversation{
+			Role: "implementer", Streaming: "Running the te", Omitted: 340,
+			Turns: []Turn{
+				{Author: "you", Text: "keep it small", Time: at},
+				{Author: "tool", Tool: &ToolCall{Tool: "Read", Label: "Read  main.go", Detail: "main.go", Status: "ok"}},
+			},
+		},
 	}))
 }
 

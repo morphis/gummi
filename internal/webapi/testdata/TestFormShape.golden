@@ -1,10 +1,4 @@
 {
-  "kinds": [
-    {
-      "value": "freeform",
-      "label": "Session"
-    }
-  ],
   "envelope": 2000,
   "models": {
     "default": {

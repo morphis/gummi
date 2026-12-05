@@ -79,7 +79,7 @@ function render () {
     h('h2', { id: 'approvals-title', class: 'ap-title' },
       live.length === 1 ? 'A new device asks to join this workspace' : `${live.length} new devices ask to join this workspace`),
     h('p', { class: 'ap-warn' },
-      'Approve only a pairing you started yourself. A device you let in can do everything you can here — answer, cross gates, land.'),
+      'Approve only a pairing you started yourself. A device you let in can do everything you can here — answer, start and stop sessions, spend.'),
     live.map(row)))
   if (focused && focusedIn) box.querySelector(`.ap-req[data-id="${CSS.escape(focusedIn)}"] [data-testid="${CSS.escape(focused)}"]`)?.focus()
   const soonest = Math.min(...live.map(left))

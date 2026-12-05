@@ -10,11 +10,6 @@ func (s *Conversation) clearAgent() {
 	s.agentSess = nil
 }
 
-// appendUser records a user turn with no images.
-func (s *Conversation) appendUser(text, by string) {
-	s.appendUserImages(text, by, nil)
-}
-
 // resolverCount reports how many MCP call-waiters are still registered:
 // there must be zero orphans after a session ends.
 func (s *Conversation) resolverCount() int {

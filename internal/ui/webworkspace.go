@@ -49,14 +49,13 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 func (m *Shell) webRow(r sessionRow) webapi.Row {
 	f := r.F
 	row := webapi.Row{
-		ID:        string(f.ID),
-		Kind:      string(webKind(f)),
-		Type:      f.TypeName(),
-		Title:     f.Title,
-		Stage:     string(f.Stage),
-		Envelope:  f.Budget.Envelope,
-		Elsewhere: r.DrivenAbroad,
-		Severity:  string(f.Severity),
+		ID:       string(f.ID),
+		Kind:     string(webKind(f)),
+		Type:     f.TypeName(),
+		Title:    f.Title,
+		Stage:    string(f.Stage),
+		Envelope: f.Budget.Envelope,
+		Severity: string(f.Severity),
 	}
 	row.MayStartSessions = r.MayStartSessions
 	row.Dispatched = r.Dispatched

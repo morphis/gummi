@@ -34,15 +34,11 @@ type webAnswer struct {
 	// it is closed unanswered.
 	dismiss bool
 	// needs names the input the request did not carry; question is what
-	// the dialog asked; draft, on a landing, the message it holds; token,
-	// on a confirmation, the yes to that question (webConfirmToken).
+	// the dialog asked; token, on a confirmation, the yes to that question
+	// (webConfirmToken).
 	needs    webapi.ActionNeeds
 	question string
-	draft    *string
 	token    string
-	// option, on a confirmation, names the choice it carries beside its
-	// yes (webapi.Error.Option).
-	option string
 	// refused is the dialog's own refusal of the value it was given.
 	refused string
 	// newSession is a line the dialog would start a new session with.

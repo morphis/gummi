@@ -6,9 +6,6 @@
 .nc-side{padding-left:20px;border-left:1px solid var(--line)}
 .nc-kindrow{display:flex;flex-direction:column;gap:6px}
 .nc-about{margin:0;font-size:12.5px;color:var(--fg3)}
-.nc-row{display:flex;gap:12px}
-.nc-row.two > .field{flex:1;min-width:0}
-.nc-row > .field{min-width:160px}
 .nc textarea{min-height:110px}
 .nc-attach{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:-4px}
 /* the buttons stay in reach while the form scrolls under them */
@@ -20,5 +17,4 @@
   .nc-side{padding-left:0;border-left:0;border-top:1px solid var(--line);padding-top:12px}
   .nc-keys{display:none}
   .nc-foot .btn{flex:1;justify-content:center}
-  .nc-row{flex-direction:column}
 }

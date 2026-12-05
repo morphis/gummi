@@ -47,9 +47,8 @@ func workspaceKeyTable() []string {
 // either fire, degrade to a NON-EMPTY pre-filtered menu, or route to a
 // refusal that says why. None may silently do nothing.
 //
-// This is the divergence foreignBlockedKeys already exists to prevent —
-// an action absent from the list but answered by its key — now stated
-// for every session rather than only for a foreign-driven one.
+// This is the divergence to prevent: an action absent from the list but
+// answered by its key.
 func TestInvariantLockstep(t *testing.T) {
 	for _, kind := range []domain.Kind{domain.KindFreeform, domain.KindFeature, domain.KindBug, domain.KindResearch} {
 		for _, stage := range []domain.Stage{domain.StageOpen, domain.StageTodo, domain.StagePlan, domain.StageImplement, domain.StageVerify} {

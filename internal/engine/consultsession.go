@@ -51,7 +51,7 @@ const consultIdleTimeout = 20 * time.Minute
 // ConsultSession is a session-scoped read-only conversation beside a
 // session's own: an engine.Conversation wrapped the same way as every
 // other, with its own absences — no lockSession, no attention-pool slot,
-// no live-file binding, no checkpoint, no store row, no MaxCredits. Its
+// no checkpoint, no store row, no MaxCredits. Its
 // tool surface is the read-only session_info (consultTools), each call
 // implicitly scoped to its own bound session.
 //

@@ -30,7 +30,7 @@ export const VIEW_LABELS = {
 export function registerView (name, def) { views.set(name, def) }
 
 // A view may name its own stylesheet (a path under assets/, e.g.
-// 'views/goal.css'); it is linked once, the first time the view opens, so
+// 'views/fleet.css'); it is linked once, the first time the view opens, so
 // surfaces keep their styles beside their code instead of in app.css.
 const linked = new Set()
 function linkCSS (href) {

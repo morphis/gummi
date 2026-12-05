@@ -246,25 +246,6 @@ func (m *Shell) workspaceBindings() []binding {
 		{key: "?", label: "help", bar: true},
 		{key: "q", label: "quit"},
 	}
-	if r, ok := m.selected(); ok && r.watchOnly() {
-		// another gummi process is driving this session: every verb that would write to it is
-		// refused (shell.go's workspaceVerb), so the bar and the ? help
-		// overlay must stop offering them — the same reasoning as the
-		// research-session filter below. enter still works, as the way to
-		// watch the run.
-		filtered := bs[:0:0]
-		for _, b := range bs {
-			if foreignBlockedKeys[b.key] {
-				continue
-			}
-			if b.key == "enter" {
-				b.label = "watch"
-				b.help = "follow the live agent stream of " + r.watchDriver() + ", which drives this session"
-			}
-			filtered = append(filtered, b)
-		}
-		return filtered
-	}
 	if r, ok := m.selected(); ok && r.F.Kind == domain.KindResearch {
 		// research sessions carry no branch and never get a worktree: every
 		// key below refuses with a notice (shell.go), so surfacing them

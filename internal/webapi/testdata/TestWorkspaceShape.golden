@@ -44,10 +44,7 @@
       },
       "spend": 3,
       "envelope": 500,
-      "severity": "high",
-      "waits": [
-        "FD-010"
-      ]
+      "severity": "high"
     },
     {
       "id": "FD-001",

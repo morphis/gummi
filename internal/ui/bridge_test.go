@@ -297,7 +297,7 @@ func TestQuietMessagesReportNoChange(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	log := newChangeLog()
 	m.SetChangeHook(log.add)
-	for _, msg := range []tea.Msg{spinnerTickMsg{}, tea.WindowSizeMsg{Width: 80, Height: 24}, foreignMsg{}} {
+	for _, msg := range []tea.Msg{spinnerTickMsg{}, tea.WindowSizeMsg{Width: 80, Height: 24}, storeMsg{}} {
 		m.Update(msg)
 	}
 	m.Update(noticeMsg{text: "hello", id: "FD-9"})

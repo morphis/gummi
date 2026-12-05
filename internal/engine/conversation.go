@@ -9,7 +9,6 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/livelog"
 )
 
 // EventKind classifies an engine Event.
@@ -334,14 +333,6 @@ type Conversation struct {
 	// driver, which holds the lock itself; tests).
 	sessionUnlock func()
 
-	// live mirrors every transcript mutation to the session's live file so a
-	// second gummi process can follow the run this one owns. It is bound
-	// at construction and closed by stop; a nil Writer (no workspace
-	// configured, or the file could not be opened) is a working no-op, so
-	// no call site branches on it. Emits are non-blocking channel sends,
-	// so holding s.mu across one costs nothing the UI can feel.
-	live *livelog.Writer
-
 	// mcpTeardown releases the session's MCP inbound endpoint (closes the
 	// listener, joins its goroutines, removes the socket file) exactly
 	// once, hand-in-hand with stop (see setMCPTeardown).
@@ -440,7 +431,6 @@ func (s *Conversation) setState(st ConversationState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state = st
-	s.live.Emit(livelog.Record{Kind: livelog.KindState, State: string(st)})
 }
 
 // backendName is the backend running the session — Snapshot's AgentName,
@@ -496,7 +486,6 @@ func (s *Conversation) appendUserImages(text, by string, images []AttachmentRef)
 	defer s.mu.Unlock()
 	s.transcript = append(s.transcript, Message{Author: AuthorUser, Content: text, By: by, Images: images, At: time.Now()})
 	s.err = nil
-	s.live.Emit(livelog.Record{Kind: livelog.KindUser, Text: text})
 }
 
 // appendUserAs records a user-authored turn no person typed: the echo of
@@ -510,7 +499,6 @@ func (s *Conversation) appendUserAs(text, by string) {
 	defer s.mu.Unlock()
 	s.transcript = append(s.transcript, Message{Author: AuthorUser, Content: text, AnsweredBy: by, At: time.Now()})
 	s.err = nil
-	s.live.Emit(livelog.Record{Kind: livelog.KindUser, Text: text})
 }
 
 func (s *Conversation) appendSystem(text string) {
@@ -518,7 +506,6 @@ func (s *Conversation) appendSystem(text string) {
 	defer s.mu.Unlock()
 	s.transcript = append(s.transcript, Message{Author: AuthorSystem, Content: text, At: time.Now()})
 	s.err = nil
-	s.live.Emit(livelog.Record{Kind: livelog.KindSystem, Text: text})
 }
 
 func (s *Conversation) appendDelta(text string) {
@@ -527,7 +514,6 @@ func (s *Conversation) appendDelta(text string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.live.Delta(text)
 	// Extend the tracked entry only while it is still actually
 	// streaming: appendTool closes that flag on a tool-call boundary on
 	// purpose, so a delta arriving after one starts a fresh bubble
@@ -572,9 +558,6 @@ func (s *Conversation) appendThinking(text string) {
 func (s *Conversation) finishAssistant(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// the empty completion is emitted too: it closes the follower's
-	// streaming bubble exactly as it closes this transcript's.
-	s.live.Emit(livelog.Record{Kind: livelog.KindMessage, Text: text})
 	// Finalize by tracked index, not "the last transcript entry": an
 	// activity line or an ask_user answer recorded between the first
 	// delta and this completion — the whole point of streamOpen/
@@ -617,7 +600,6 @@ func (s *Conversation) replaceMessage(i int, content string) {
 	defer s.mu.Unlock()
 	if i >= 0 && i < len(s.transcript) {
 		s.transcript[i].Content = content
-		s.live.Emit(livelog.Record{Kind: livelog.KindEdit, Text: content})
 	}
 }
 
@@ -668,10 +650,6 @@ func (s *Conversation) appendTool(m Message) {
 		s.transcript[n-1].Streaming = false
 	}
 	s.transcript = append(s.transcript, m)
-	s.live.Emit(livelog.Record{
-		Kind: livelog.KindTool, Text: m.Content, Call: m.CallID,
-		OK: m.ToolStatus == ToolOK, Output: m.ToolOutput,
-	})
 }
 
 // openWatches lists the background watches (agent.WatchTool) still pending
@@ -714,7 +692,6 @@ func (s *Conversation) resolveToolResult(callID string, ok bool, output string) 
 			s.transcript[i].ToolStatus = ToolFail
 		}
 		s.transcript[i].ToolOutput = output
-		s.live.Emit(livelog.Record{Kind: livelog.KindResult, Call: callID, OK: ok, Output: output})
 		return
 	}
 }
@@ -728,11 +705,6 @@ func (s *Conversation) addSpend(u agent.Usage) {
 	if u.Model != "" {
 		s.spend.Model = u.Model
 	}
-	s.live.Emit(livelog.Record{
-		Kind: livelog.KindSpend, Credits: s.spend.Credits,
-		InputTokens: s.spend.InputTokens, OutputTokens: s.spend.OutputTokens,
-		Model: s.spend.Model,
-	})
 }
 
 // setContext records the latest context-window occupancy (a known limit
@@ -798,18 +770,6 @@ func (s *Conversation) setPendingAsk(a *Ask) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pendingAsk = a
-	s.emitAskLocked(a)
-}
-
-// emitAskLocked mirrors the open question onto the live file. A watcher
-// sees the question but can never answer it — the resolver channel lives
-// in the owning process — so the follower renders it read-only.
-func (s *Conversation) emitAskLocked(a *Ask) {
-	r := livelog.Record{Kind: livelog.KindAsk}
-	if a != nil {
-		r.Call, r.Text = a.CallID, a.Question
-	}
-	s.live.Emit(r)
 }
 
 // trySetPendingAsk installs a as the open question only when none is
@@ -823,7 +783,6 @@ func (s *Conversation) trySetPendingAsk(a *Ask) bool {
 		return false
 	}
 	s.pendingAsk = a
-	s.emitAskLocked(a)
 	return true
 }
 
@@ -1121,7 +1080,6 @@ func (s *Conversation) setBusy(b bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy = b
-	s.live.Emit(livelog.Record{Kind: livelog.KindBusy, Busy: b})
 }
 
 // Busy reports whether the agent is mid-turn, without copying the
@@ -1160,12 +1118,6 @@ func (s *Conversation) stop() {
 		if teardown != nil {
 			teardown()
 		}
-		// the live file's last word: a follower learns the session ended
-		// here rather than inferring it from a stream that went quiet.
-		// Close flushes and joins the writer goroutine, so nothing is
-		// half-written once stop returns.
-		s.live.Emit(livelog.Record{Kind: livelog.KindStopped, Err: errText(s.errValue())})
-		s.live.Close()
 		// the agent is closed, so this session no longer drives the session:
 		// let its hold on the session lock go. A successor session took its
 		// own hold before this one stopped, so the session stays locked
@@ -1189,14 +1141,6 @@ func (s *Conversation) errValue() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.err
-}
-
-// errText renders an error for the wire, empty when there is none.
-func errText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 // finalizedState reports whether the session has been stopped; a

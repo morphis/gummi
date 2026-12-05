@@ -26,13 +26,6 @@ type sessionRow struct {
 	MayStartSessions bool
 	History          []state.TransitionRecord
 	StageSpend       []state.StageSpend // per-stage/model spend rollup (forward-only)
-	// Foreign is the live session another gummi process is running on this
-	// session (a headless run/resume, a second workspace), resolved at load from
-	// the session's live file. The workspace cannot drive a session someone else
-	// owns, so the row badges it and the session actions withhold everything
-	// that would fight the other process — it can still be watched.
-	Foreign      state.ForeignDrive
-	DrivenAbroad bool
 	// Events is the session's event log (state.SessionEvent, card_events table),
 	// populated for the SELECTED session only, lazily, once the session page
 	// opens or the selection changes on it (Shell.loadSessionEvents). Every
@@ -40,22 +33,6 @@ type sessionRow struct {
 	// refresh would be unbounded IO, which is exactly what the row
 	// snapshot above exists to avoid.
 	Events []state.SessionEvent
-}
-
-// watchOnly reports whether this workspace may watch the session but not steer
-// it, because another gummi process is already driving it (DrivenAbroad).
-// Every place that withholds a verb, a key, a decision or the composer
-// asks this; watchDriver names who to defer to when saying so.
-func (r sessionRow) watchOnly() bool { return r.DrivenAbroad }
-
-// watchDriver names the driver watchOnly is deferring to, for the one
-// sentence each refusal owes the reader. Empty when the row is this
-// workspace's to drive.
-func (r sessionRow) watchDriver() string {
-	if r.DrivenAbroad {
-		return fmt.Sprintf("pid %d", r.Foreign.PID)
-	}
-	return ""
 }
 
 // rowsMsg delivers a fresh load of the workspace content.
@@ -170,7 +147,6 @@ func (m *Shell) loadRows() tea.Msg {
 		if bd, err := m.store.StageBreakdown(ctx, f.ID); err == nil {
 			row.StageSpend = bd
 		}
-		row.Foreign, row.DrivenAbroad = state.ForeignDriver(m.ws, f.ID)
 		rows = append(rows, row)
 	}
 	return rowsMsg{rows: rows, children: children, seq: seq, changes: changes}
@@ -330,10 +306,6 @@ func (m *Shell) removeSession(ctx context.Context, f *domain.Session) error {
 	if artifact, ok := f.ArtifactFile(m.ws.Root); ok {
 		_ = os.RemoveAll(artifact)
 	}
-	// the live-stream mirror is keyed to the record too; without this
-	// a deleted session's last session would linger as a watchable file
-	// (harmless — its owner is gone — but clutter all the same).
-	_ = os.Remove(m.ws.LiveFile(f.ID))
 	// the session's scratch-files dir is keyed to the record the same way.
 	// Best effort: an orphan is only clutter. Through rmtree: an agent's
 	// build can leave a read-only Go module cache in it.
