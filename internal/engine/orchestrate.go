@@ -135,7 +135,7 @@ func (e *Engine) handleAgentTool(s *Session, tc *agent.ToolCall) {
 	case sessionStartToolName:
 		out, err = e.sessionStartText(ctx, f, tc.Args)
 	case sessionListToolName:
-		out, err = e.sessionListText(ctx, f)
+		out = e.sessionListText(ctx, f)
 	case sessionStatusToolName:
 		out, err = e.sessionStatusText(ctx, f, tc.Args)
 	case sessionSendToolName:
@@ -384,16 +384,16 @@ func (e *Engine) StartedBy(ctx context.Context, card domain.FeatureID) (domain.F
 	return d.Agent, true
 }
 
-func (e *Engine) sessionListText(ctx context.Context, agentCard domain.Feature) (string, error) {
+func (e *Engine) sessionListText(ctx context.Context, agentCard domain.Feature) string {
 	views := e.ChildViews(ctx, agentCard.ID)
 	if len(views) == 0 {
-		return "you have started no sessions", nil
+		return "you have started no sessions"
 	}
 	lines := make([]string, 0, len(views))
 	for _, v := range views {
 		lines = append(lines, v.Line())
 	}
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "\n")
 }
 
 func (e *Engine) sessionStatusText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {

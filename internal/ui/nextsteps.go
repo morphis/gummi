@@ -21,13 +21,6 @@ import (
 // decision answers, so two options that happen to share a key do not
 // become the same choice.
 // name is how a sentence built from in names another card.
-func (in nextInput) name(id domain.FeatureID) string {
-	if in.names == nil {
-		return id.Ref()
-	}
-	return in.names(id)
-}
-
 type nextAction struct {
 	id     string // stable option id, matching cardAction.id
 	key    string // the key to press, as shown in the status bar

@@ -193,16 +193,6 @@ func (d *WebDocs) rel(path string) string {
 	return path
 }
 
-// docTitle is the document's own `# ` title, or fallback.
-func docTitle(content, fallback string) string {
-	for _, l := range strings.Split(content, "\n") {
-		if t, ok := strings.CutPrefix(l, "# "); ok {
-			return strings.TrimSpace(t)
-		}
-	}
-	return fallback
-}
-
 // ---------------------------------------------------------------- memory
 
 // Memory is a freeform card's project memory as it stands: the

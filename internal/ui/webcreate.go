@@ -203,7 +203,7 @@ func (b *Bridge) CreateCard(ctx context.Context, req webapi.CreateCardRequest, p
 	// the name the request carries may be a clone made since launch
 	b.RefreshRepos(ctx)
 	in := webInput{actor: state.PersonActor(person)}
-	out, werr := b.intent(ctx, "", in, webWait, func(m *Shell, _ featureRow) (tea.Cmd, error) {
+	out, werr := b.intent(ctx, "", in, func(m *Shell, _ featureRow) (tea.Cmd, error) {
 		d := m.openCardForm()
 		if problem := m.webFill(d, req); problem != "" {
 			return nil, refuse(WebBadRequest, problem)

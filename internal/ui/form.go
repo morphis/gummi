@@ -4,10 +4,6 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// defaultProfilePresets is the fallback profile list when no
-// profiles.yaml is loaded.
-var defaultProfilePresets = []string{"thrifty", "premium", "local-heavy"}
-
 // dialogDescSize sizes have their own clamps: a small terminal keeps
 // today's fixed 46×4 box (the floor), a large one stops well short of
 // spanning edge to edge (the ceiling).

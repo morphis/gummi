@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -1103,26 +1102,6 @@ func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 	if turn != "the dropdown" {
 		t.Errorf("the answer is not in the thread as the last user line, got %q", turn)
 	}
-}
-
-// rewindMain rewinds the main checkout to an unrelated lineage that does not
-// descend from a feature's recorded fork — the FD-002 drift shape.
-func rewindMain(t *testing.T, root string) {
-	t.Helper()
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(root, "rewound.ts"), []byte("rewound\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("checkout", "-q", "--orphan", "tmp-rewound")
-	git("commit", "-q", "-m", "rewound main")
-	git("branch", "-M", "tmp-rewound", "main")
 }
 
 // TestTheFreeformContractPromisesNoCeremony pins what the card's own hint

@@ -34,16 +34,6 @@ func TestNextActionsCarryTheirWords(t *testing.T) {
 	}
 }
 
-// nextActionIDs flattens a suggestion list to its id sequence, mirroring
-// cardactions_test.go's idsOf for []cardAction.
-func nextActionIDs(acts []nextAction) string {
-	ids := make([]string, len(acts))
-	for i, a := range acts {
-		ids[i] = a.id
-	}
-	return strings.Join(ids, " ")
-}
-
 // TestWhyItStoppedNamesTheStop: the narration's sentence for an open card
 // stopped on a person, in the order the answer set reads the state.
 func TestWhyItStoppedNamesTheStop(t *testing.T) {

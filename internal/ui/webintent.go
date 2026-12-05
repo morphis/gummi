@@ -380,10 +380,10 @@ func (m *Shell) webOwned(d overlay.Dialog) bool {
 }
 
 // intent runs fn as a web intent on card id (empty for a board-level one)
-// and follows it until it settles or wait passes. fn runs inside Update,
+// and follows it until it settles or webWait passes. fn runs inside Update,
 // with the card open; it returns the commands it started, or a refusal
 // that stops the intent before anything ran.
-func (b *Bridge) intent(ctx context.Context, id domain.FeatureID, in webInput, wait time.Duration,
+func (b *Bridge) intent(ctx context.Context, id domain.FeatureID, in webInput,
 	fn func(m *Shell, r featureRow) (tea.Cmd, error),
 ) (webOutcome, error) {
 	t := newWebIntent(id, in)
@@ -420,7 +420,7 @@ func (b *Bridge) intent(ctx context.Context, id domain.FeatureID, in webInput, w
 		b.release(t)
 		return webOutcome{}, refusal
 	}
-	timer := time.NewTimer(wait)
+	timer := time.NewTimer(webWait)
 	defer timer.Stop()
 	select {
 	case <-t.done:

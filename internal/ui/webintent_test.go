@@ -38,7 +38,7 @@ func TestAnIntentFollowsItsCommandsToTheEnd(t *testing.T) {
 	b, _, _, _, _ := headlessBoard(t, agent.NewFake("ok"))
 	ctx := context.Background()
 	waitBoard(t, b, func(bd webapi.Board) bool { return len(bd.Rows) == 1 })
-	out, err := b.intent(ctx, "FD-001", webInput{}, webWait, func(m *Shell, r featureRow) (tea.Cmd, error) {
+	out, err := b.intent(ctx, "FD-001", webInput{}, func(m *Shell, r featureRow) (tea.Cmd, error) {
 		return tea.Sequence(
 			func() tea.Msg { return noticeMsg{text: "first"} },
 			tea.Batch(func() tea.Msg {

@@ -63,7 +63,7 @@ func runRun(fl cliFlags, args []string) error {
 	if err != nil {
 		return err
 	}
-	hookd := wireHooks(store, pool, ws)
+	hookd := wireHooks(store, ws)
 	defer hookd.Close()
 	eng, agents, why, err := engineFromEnv(store, pool, ws)
 	if err != nil {

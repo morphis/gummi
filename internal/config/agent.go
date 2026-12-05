@@ -20,9 +20,6 @@ type AgentDefault struct {
 // loading fails fast rather than falling through to the default backend.
 var backends = []string{"claude", "copilot", "headless", "opencode"}
 
-// Backends lists the adapter names a session may run on, sorted.
-func Backends() []string { return slices.Clone(backends) }
-
 // CheckAgent refuses an agent block naming an unknown backend. A nil block
 // and an empty backend both pass: they mean the engine's default.
 func CheckAgent(a *AgentDefault) error {

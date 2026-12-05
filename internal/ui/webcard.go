@@ -56,7 +56,7 @@ func (m *Shell) webOpenDecision(r featureRow) *webOpenDecision {
 		return nil
 	}
 	if d.ask != nil {
-		return m.worded(m.webAskDecision(r, d))
+		return m.worded(m.webAskDecision(d))
 	}
 	return m.worded(m.webWorkflowDecision(r, d))
 }
@@ -71,7 +71,7 @@ func (m *Shell) worded(od *webOpenDecision) *webOpenDecision {
 
 // webAskDecision is an open ask_user question: its options as the picker
 // offers them, the "Chat about this" row last.
-func (m *Shell) webAskDecision(r featureRow, d *threadDecision) *webOpenDecision {
+func (m *Shell) webAskDecision(d *threadDecision) *webOpenDecision {
 	ask := d.ask
 	id := ask.DecisionID
 	if id == "" {

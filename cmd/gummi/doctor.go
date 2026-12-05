@@ -1006,15 +1006,6 @@ func decoyDBCheck(ws state.Workspace) doctorCheck {
 	}
 }
 
-// repoLabel renders a card's repository name for doctor's fork-drift
-// report; the empty name (the workspace default) reads as "default".
-func repoLabel(name string) string {
-	if name == "" {
-		return "default"
-	}
-	return name
-}
-
 // gitIdentityCheck resolves whether root can author a commit — a
 // repo-local, global, or system user.name/user.email all count, since any
 // of them lets a squash merge in this repo succeed. `git var
@@ -1091,17 +1082,6 @@ func lastNonEmptyLine(s string) string {
 // (worktrees, submodules).
 func isGitRepoRoot(dir string) bool {
 	return isDir(filepath.Join(dir, ".git")) || isFile(filepath.Join(dir, ".git"))
-}
-
-// isAncestorFailure reports whether err means "not an ancestor" (git's
-// --is-ancestor exit status 1) rather than "could not run / unreadable
-// repo". Only the former is treated as drift; anything else degrades to a
-// readable-but-quiet ok.
-func isAncestorFailure(err error) bool {
-	if ee, ok := err.(*exec.ExitError); ok {
-		return ee.ExitCode() == 1
-	}
-	return false
 }
 
 // renderDoctor prints the human-readable checklist with a status glyph and

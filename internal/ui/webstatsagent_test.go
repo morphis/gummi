@@ -13,14 +13,6 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-func wantWebErr(t *testing.T, what string, err error, code WebErrorCode) {
-	t.Helper()
-	var we *WebError
-	if !errors.As(err, &we) || we.Code != code {
-		t.Fatalf("%s: err = %v, want a WebError of code %d", what, err, code)
-	}
-}
-
 func TestWebCardStatsProjectsTheRun(t *testing.T) {
 	start := fixedTime
 	run := cardrun.Run{

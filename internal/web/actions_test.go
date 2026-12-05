@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/webapi"
@@ -69,59 +66,6 @@ func TestActionBudgetAndDelete(t *testing.T) {
 	if st, _ := h.actionRaw(c.ID, "clean", webapi.ActionRequest{Confirm: e.Confirm}); st != http.StatusConflict {
 		t.Errorf("clean on an unlanded card = %d, want 409", st)
 	}
-}
-
-// sessionWithWork is a session whose branch carries one commit of its
-// own, and its worktree.
-func (h *cardBoard) sessionWithWork(title string) (webapi.Card, string) {
-	t := h.t
-	t.Helper()
-	ctx := context.Background()
-	c := h.create(webapi.CreateCardRequest{Kind: "freeform", Title: title})
-	f := h.feature(c.ID)
-	wt := filepath.Join(h.root, f.WorktreePath())
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(wt); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the session never cut its worktree")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if err := os.WriteFile(filepath.Join(wt, "dark.go"), []byte("package dark\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, wt, "add", ".")
-	gitIn(t, wt, "commit", "-q", "-m", "work")
-	if err := h.board.Reload(ctx); err != nil {
-		t.Fatal(err)
-	}
-	c = h.waitCard(c.ID, "the session's landing", func(c webapi.Card) bool {
-		return hasAction(c.Actions, "squash") && hasAction(c.Actions, "merge")
-	})
-	return c, wt
-}
-
-func actionOf(t *testing.T, acts []webapi.Action, id string) webapi.Action {
-	t.Helper()
-	for _, a := range acts {
-		if a.ID == id {
-			return a
-		}
-	}
-	t.Fatalf("no %s action in %+v", id, acts)
-	return webapi.Action{}
-}
-
-// against is the revision token of the decision a card pins, "" when it
-// pins none (a session at rest).
-func (h *cardBoard) against(id string) string {
-	if d := h.card(id).Decision; d != nil {
-		return d.Against.Token
-	}
-	return ""
 }
 
 func gitIn(t *testing.T, dir string, args ...string) string {

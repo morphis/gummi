@@ -22,7 +22,7 @@ func TestAConfirmTokenAnswersOneQuestionOnce(t *testing.T) {
 	run := func(confirm, detail string) ([]string, webOutcome) {
 		t.Helper()
 		var fired []string
-		out, err := b.intent(ctx, "FD-001", webInput{confirm: confirm}, webWait, func(m *Shell, r featureRow) (tea.Cmd, error) {
+		out, err := b.intent(ctx, "FD-001", webInput{confirm: confirm}, func(m *Shell, r featureRow) (tea.Cmd, error) {
 			// two questions on the stack at once, word for word the same
 			for _, which := range []string{"first", "second"} {
 				m.Overlay.Push(&confirmDialog{id: "confirm-delete", card: r.F.ID, question: "delete FD-001?", detail: detail, onConfirm: func() tea.Cmd {

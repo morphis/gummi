@@ -74,22 +74,6 @@ func gitOK(ctx context.Context, dir string, args ...string) (bool, error) {
 	return false, &gitError{args: full, stderr: stderr.String(), err: err}
 }
 
-// runGitEnv is runGit with extra environment entries, for the few
-// commands that take an identity from the environment (commit-tree's
-// author). The child inherits everything else.
-func runGitEnv(ctx context.Context, dir string, env []string, args ...string) (string, error) {
-	full := append([]string{"-C", dir}, args...)
-	cmd := exec.CommandContext(ctx, "git", full...)
-	cmd.Env = append(os.Environ(), env...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return "", &gitError{args: full, stderr: stderr.String(), err: err}
-	}
-	return strings.TrimSpace(stdout.String()), nil
-}
-
 // relinkGitFile rewrites the .git file of the worktree at dir so it names
 // the repository's admin directory by a relative path. `worktree add`
 // writes an absolute one, which resolves only where the workspace sits at

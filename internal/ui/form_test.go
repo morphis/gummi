@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/lipgloss/v2"
-
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -48,21 +46,6 @@ func door(onSubmit func(formResult) tea.Cmd) *cardForm {
 }
 
 var keyEnter = tea.KeyPressMsg{Code: tea.KeyEnter}
-
-// checkFits asserts no line of a dialog is wider than the draw area and
-// that the whole frame leaves the status bar its row.
-func checkFits(t *testing.T, name, view string, w, h int) {
-	t.Helper()
-	for i, line := range strings.Split(view, "\n") {
-		if got := ansi.StringWidth(line); got > w {
-			t.Errorf("%s at %dx%d: line %d is %d columns wide, past the terminal's edge:\n%s", name, w, h, i, got, ansi.Strip(view))
-			break
-		}
-	}
-	if got := lipgloss.Height(view); h >= 24 && got > h-dialogStatusBarMargin {
-		t.Errorf("%s at %dx%d: dialog is %d rows tall:\n%s", name, w, h, got, ansi.Strip(view))
-	}
-}
 
 // TestWrapHintBreaksOnSeparators: a key and what it does stay on one
 // line — the hint folds at " · " or not at all.

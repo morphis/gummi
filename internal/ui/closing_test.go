@@ -53,8 +53,3 @@ func TestClosedCardRaisesItsOwnDecision(t *testing.T) {
 		t.Fatalf("the head states the ending: %q", d.question)
 	}
 }
-
-// plainClaims flattens a paragraph to one string for assertion.
-func plainClaims(cs []string) string {
-	return strings.Join(cs, " ")
-}

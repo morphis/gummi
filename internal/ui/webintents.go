@@ -72,9 +72,8 @@ func (b *Bridge) Answer(ctx context.Context, id string, req webapi.AnswerRequest
 		return webapi.Card{}, b.answeredOrMoved(ctx, id, req.Ref, req.Against, cur)
 	}
 	in := webInput{actor: state.PersonActor(person), confirm: req.Confirm}
-	wait := webWait
 	var label string
-	out, werr := b.intent(ctx, webID(id), in, wait, func(m *Shell, r featureRow) (tea.Cmd, error) {
+	out, werr := b.intent(ctx, webID(id), in, func(m *Shell, r featureRow) (tea.Cmd, error) {
 		// read again on the loop: the card may have moved between the
 		// check above and now, and the answer is only ever given to the
 		// decision (and the answer set) the page showed
@@ -313,7 +312,7 @@ func (b *Bridge) Send(ctx context.Context, id string, req webapi.SendRequest, pe
 		return webapi.SendResponse{}, err
 	}
 	var route webapi.Route
-	out, werr := b.intent(ctx, webID(id), webInput{actor: state.PersonActor(person), confirm: req.Confirm}, webWait,
+	out, werr := b.intent(ctx, webID(id), webInput{actor: state.PersonActor(person), confirm: req.Confirm},
 		func(m *Shell, r featureRow) (tea.Cmd, error) {
 			if err := m.checkAgainstOnLoop(r, "", req.Against); err != nil {
 				return nil, err
@@ -427,9 +426,8 @@ func (b *Bridge) Action(ctx context.Context, id, action string, req webapi.Actio
 	if err := b.checkAgainst(ctx, id, action, req.Against); err != nil {
 		return nil, err
 	}
-	wait := webWait
 	var answered string
-	out, werr := b.intent(ctx, webID(id), in, wait, func(m *Shell, r featureRow) (tea.Cmd, error) {
+	out, werr := b.intent(ctx, webID(id), in, func(m *Shell, r featureRow) (tea.Cmd, error) {
 		if err := m.checkAgainstOnLoop(r, action, req.Against); err != nil {
 			return nil, err
 		}

@@ -90,21 +90,6 @@ func WithCoAuthors(message string) string {
 	return body + sep + strings.Join(missing, "\n")
 }
 
-// withoutCoAuthors is s less the lines that are a configured co-author
-// trailer: what is left is what the attribution scan reads.
-func withoutCoAuthors(s string) string {
-	trailers := CoAuthorTrailers()
-	if len(trailers) == 0 {
-		return s
-	}
-	lines := strings.Split(s, "\n")
-	lines = slices.DeleteFunc(lines, func(line string) bool {
-		line = strings.TrimSpace(line)
-		return slices.ContainsFunc(trailers, func(t string) bool { return strings.EqualFold(line, t) })
-	})
-	return strings.Join(lines, "\n")
-}
-
 func hasLine(s, want string) bool {
 	for _, line := range strings.Split(s, "\n") {
 		if strings.EqualFold(strings.TrimSpace(line), want) {

@@ -97,7 +97,7 @@ func openBoard(o boardOpts) (_ *boardHost, err error) {
 		return nil, err
 	}
 	h.pool = pool
-	hookd := wireHooks(store, pool, ws)
+	hookd := wireHooks(store, ws)
 	h.onClose(func() { hookd.Close() })
 	// GUMMI_THEME selects the palette (dark|light|neon); default dark.
 	th, _ := theme.ByName(cmp.Or(os.Getenv("GUMMI_THEME"), "dark"))

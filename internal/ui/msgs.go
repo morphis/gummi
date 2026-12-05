@@ -10,7 +10,6 @@ import (
 
 	"github.com/morphis/gummi/internal/cardmint"
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/rmtree"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/worktree"
@@ -381,23 +380,6 @@ func (m *Shell) humanActor() string {
 		return m.webActor
 	}
 	return state.ActorUser
-}
-
-// withEngine runs fn against the board's engine, standing a transient
-// agent-less one up when the board has none.
-//
-// A static board (no coding agent) still crosses gates: engine.Advance
-// touches only the store, worktrees, and workspace, so a throwaway engine
-// runs the same floor and closes. When an engine IS wired, its Advance
-// also drops the stale stage session, which the transient one cannot —
-// hence the preference rather than always building one.
-func (m *Shell) withEngine(fn func(*engine.Engine) tea.Msg) tea.Msg {
-	eng := m.engine
-	if eng == nil {
-		eng = engine.New(engine.Config{Store: m.store, Pool: m.wt, Workspace: m.ws})
-		defer func() { _ = eng.Close() }()
-	}
-	return fn(eng)
 }
 
 // dropSession ends and forgets a feature's engine session and clears

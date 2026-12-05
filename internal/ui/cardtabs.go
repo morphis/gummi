@@ -151,12 +151,3 @@ func (m *Shell) withCardTabs(bs []binding) []binding {
 	out = append(out, tabs...)
 	return append(out, bs[len(bs)-1])
 }
-
-// withCardTabsIf is withCardTabs applied conditionally, for the surfaces
-// that are a card tab only when a card page is open underneath them.
-func (m *Shell) withCardTabsIf(when bool, bs []binding) []binding {
-	if !when {
-		return bs
-	}
-	return m.withCardTabs(bs)
-}

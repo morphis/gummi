@@ -281,7 +281,6 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 	if st := b.get("/api/cards/FD-001/thread?after=x", nil); st != http.StatusBadRequest {
 		t.Errorf("a bad after = %d", st)
 	}
-
 }
 
 // A running session's turn is the live conversation: what it streams, the

@@ -20,18 +20,3 @@ func TestAWebBudgetTooLongIsRefusedNotTruncated(t *testing.T) {
 		t.Errorf("asked for %d: set %d, refused %q — want it refused and nothing set", n, got, res.refused)
 	}
 }
-
-func repeatStr(s string, n int) string {
-	out := ""
-	for range n {
-		out += s
-	}
-	return out
-}
-
-func trimSpace(s string) string {
-	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\n') {
-		s = s[:len(s)-1]
-	}
-	return s
-}

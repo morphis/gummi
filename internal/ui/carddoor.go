@@ -19,14 +19,6 @@ func (m *Shell) openCardForm() *cardForm {
 	return d
 }
 
-// repoRoot resolves a configured name ("" = default) to its checkout.
-func (m *Shell) repoRoot(repo string) (string, bool) {
-	if m.wt == nil {
-		return "", false
-	}
-	return m.wt.RootForName(repo)
-}
-
 // cardCreated is what the shell does once a card exists.
 func (m *Shell) cardCreated(msg cardCreatedMsg) tea.Cmd {
 	// an agent names no repository: it is not the one the next card wants

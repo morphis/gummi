@@ -210,7 +210,7 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 	f := domain.Feature{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, OneLiner: oneLiner,
 		Slug: slug, Stage: domain.StageOpen,
-		Budget: domain.Budget{Envelope: in.Envelope},
+		Budget:         domain.Budget{Envelope: in.Envelope},
 		SessionBackend: in.SessionBackend, SessionModel: in.SessionModel,
 		MainCheckout: in.MainCheckout, Home: in.Home,
 		ExternalRef: in.ExternalRef, Repo: in.Repo, CreatedAt: now, UpdatedAt: now,

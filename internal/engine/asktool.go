@@ -131,15 +131,6 @@ func RecommendedOption(a *Ask) string {
 	return a.Options[0].Label
 }
 
-const (
-	annotateToolName = "spec_annotate"
-	verdictToolName  = "submit_verdict"
-	resolveToolName  = "resolve_annotation"
-
-	specViewToolName           = "spec_view"
-	specReplaceSectionToolName = "spec_replace_section"
-)
-
 // freeformTools is the gummi tool surface every session starts from
 // (DESIGN §19): ask_user, because a session that needs a decision asks for
 // one instead of guessing.
@@ -954,30 +945,6 @@ func (e *Engine) appendAskEvent(s *Session, ask *Ask, answer, by string) {
 		Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: state.EventAsk, At: e.now(),
 		Payload: string(payload), Dedupe: dedupe,
 	})
-}
-
-// answerAuthor maps the declared answerer onto the `%%` marker author the
-// answer is filed under. It exists because the artifact is the one record
-// of a decision that outlives the run: a reviewer reads the spec on the
-// branch long after the stream and the card page are gone, and a later
-// stage re-reads it as settled. Filing an answer autopilot took by itself
-// as `@user` told both of them a person had weighed it, and on this
-// drive's case A the architect duly wrote "confirmed by the user" into
-// Chosen approach about a question no human ever saw.
-//
-// The answerer is already declared — AnswerAs carries it, appendAskEvent
-// records it, and the card page renders "autopilot answered …" from it.
-// Only this one write was hardcoded.
-//
-// It also lands the marker on the right side of spec.Parse's author rule:
-// a `@user` marker closes only under a `@user` resolution, so an
-// autopilot resolution can no longer silently close a human's own comment
-// sharing the anchor — which is the floor that rule was added for.
-func answerAuthor(by string) string {
-	if by == state.ActorAutopilot {
-		return state.ActorAutopilot
-	}
-	return state.ActorUser
 }
 
 // The three notes an answer's spec capture used to record, and the one predicate that

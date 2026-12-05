@@ -88,13 +88,13 @@ func run(args []string) error {
 const spawnedMarker = "GUMMI_SPAWNED"
 
 // wireHooks loads the layered hooks config and installs the dispatcher on
-// the store (committed card events) and the pool (squash-merge landings).
+// the store (committed card events).
 // It returns the dispatcher for the caller to Close — nil-safe — and nil
 // itself when no hooks are configured. Loading here, at each command's
 // store-construction site, is what keeps the TUI, the headless driver and
 // the CLI verbs on one hook surface; the store reports its own writes, so
 // each process fires only for what it drove.
-func wireHooks(st *state.Store, pool *worktree.Pool, ws state.Workspace) *hooks.Dispatcher {
+func wireHooks(st *state.Store, ws state.Workspace) *hooks.Dispatcher {
 	userPath, err := config.UserConfigPath()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)

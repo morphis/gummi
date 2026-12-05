@@ -12,10 +12,8 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/config"
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // clearDoctorEnv neutralizes every environment variable buildDoctorReport
@@ -384,85 +382,6 @@ func TestDoctorDefaultBackendRequired(t *testing.T) {
 	if r.Ready {
 		t.Error("report is ready with a missing default backend binary")
 	}
-}
-
-// doctorFixture is a real repo + gummi workspace + store + worktree manager,
-// the shape buildDoctorReport reads against live.
-type doctorFixture struct {
-	root  string
-	store *state.Store
-	wt    *worktree.Manager
-}
-
-func newDoctorFixture(t *testing.T) *doctorFixture {
-	t.Helper()
-	root := t.TempDir()
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-
-	ws, err := state.Init(root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, err := state.OpenStore(ws.DBFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &doctorFixture{root: root, store: store, wt: wt}
-}
-
-func (f *doctorFixture) feature() domain.Feature {
-	id, _ := domain.NewFeatureID(1)
-	slug, _ := domain.Slugify("drift me")
-	now := time.Now()
-	feat := domain.Feature{
-		ID: id, Num: 1, Kind: domain.KindFeature, Title: "Drift me", Slug: slug,
-		Stage: domain.StagePlan, CreatedAt: now, UpdatedAt: now,
-	}
-	if err := f.store.CreateFeature(context.Background(), &feat); err != nil {
-		panic(err)
-	}
-	return feat
-}
-
-// rewindMain rewinds main to an unrelated lineage under the feature's
-// worktree, so the recorded fork is no longer an ancestor of main's HEAD.
-func (f *doctorFixture) rewindMain() {
-	git := func(args ...string) {
-		if err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", f.root}, args...)...).Run(); err != nil {
-			panic(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(f.root, "rewound.ts"), []byte("rewound\n"), 0o600); err != nil {
-		panic(err)
-	}
-	git("add", ".")
-	git("checkout", "-q", "--orphan", "tmp-rewound")
-	git("commit", "-q", "-m", "rewound main")
-	git("branch", "-M", "tmp-rewound", "main")
 }
 
 // --deep defaults off, so the default `gummi doctor` stays cheap and

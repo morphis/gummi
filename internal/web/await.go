@@ -3,10 +3,7 @@ package web
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
-
-	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/ui"
 	"github.com/morphis/gummi/internal/webapi"
@@ -61,28 +58,4 @@ func (s *Server) answer(w http.ResponseWriter, out ui.WebOutcome) {
 	default:
 		writeJSON(w, http.StatusOK, webapi.Outcome{OK: true, Text: out.Text, ID: out.ID})
 	}
-}
-
-// intent runs fn through the board and answers with its outcome.
-func (s *Server) intent(w http.ResponseWriter, r *http.Request, fn func(m *ui.Shell) (tea.Cmd, error)) (ui.WebOutcome, bool) {
-	out, err := s.opt.Board.Await(r.Context(), fn)
-	if err != nil {
-		s.fail(w, err)
-		return out, false
-	}
-	s.answer(w, out)
-	return out, !out.Err
-}
-
-// readBody decodes an optional JSON body: an empty one leaves v as it
-// is, so a write with nothing to say may send nothing.
-func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	if r.ContentLength == 0 {
-		return true
-	}
-	if err := readJSON(w, r, v); err != nil && !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, bodyError(err, "bad request body: "+err.Error()))
-		return false
-	}
-	return true
 }

@@ -198,18 +198,10 @@ const cardLabelW = 9 // "becomes" plus two spaces, the widest label
 // screen, and the overlay clipped whatever hung off the edge (including,
 // past a certain count, the options themselves and the box's right
 // border). Rows that can grow that way fold instead (choiceRowLines):
-// as many lines as they need, up to choiceMaxLines, then windowed
-// around the selection.
+// as many lines as they need, then windowed around the selection.
 const (
 	// choiceSep is the gap between two options laid out side by side.
 	choiceSep = "    "
-	// choiceMaxLines caps how tall one folded row may get before it
-	// windows instead of growing further. Three lines holds a dozen-odd
-	// names at a usual dialog width and still leaves the description box
-	// its own rows in a 24-row terminal; past that the row scrolls rather
-	// than pushing the box under the fold. A short terminal tightens the
-	// budget further — see cardForm.View.
-	choiceMaxLines = 3
 	// choiceMinWidth is the narrowest budget a folded row's options ever
 	// get. A dialog drawn into a terminal narrower than its own floor
 	// would otherwise hand the row a negative width and fold every option

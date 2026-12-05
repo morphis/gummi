@@ -279,12 +279,8 @@ type Shell struct {
 	// lastRepo is the repository the last card was created in: the
 	// new-card dialog's preselect.
 	lastRepo string
-	// ghIssue and remoteOrigin are the new-card dialog's GitHub and git
-	// seams; nil uses gh and git. Tests stub both.
-	ghIssue      func(ctx context.Context, dir, ownerRepo string, n int) (domain.BugProposal, error)
-	remoteOrigin func(dir string) string
-	envelope     int              // default spend-plan envelope for new features (0 = none)
-	notifier     *notify.Notifier // bell/desktop hook for needs-attention events
+	envelope int              // default spend-plan envelope for new features (0 = none)
+	notifier *notify.Notifier // bell/desktop hook for needs-attention events
 	// attention hears the same transitions the bell does, with the card
 	// and its question apart: the web face's push notifications
 	// (AddAttentionNotifier).
@@ -567,21 +563,6 @@ func (m *Shell) parentBranchOf(f domain.Feature) string {
 	return ""
 }
 
-// baseBranchOf is baseBranch keyed by card id, for the callers that hold
-// an id rather than a Feature. It reads the card's repo off the loaded
-// row when there is one and otherwise answers for the default repository,
-// which is the right answer in the single-repo workspace that is the
-// common case and a safe one elsewhere: the alternative these callers had
-// was the literal "main".
-func (m *Shell) baseBranchOf(id domain.FeatureID) string {
-	for _, r := range m.rows {
-		if r.F.ID == id {
-			return m.baseBranch(r.F)
-		}
-	}
-	return m.baseBranch(domain.Feature{})
-}
-
 // cardLocked runs fn holding the card's lock for its whole duration, so a
 // git verb this board runs can't interleave with a headless
 // run/resume/merge/clean of the same card (each of which takes the very
@@ -857,15 +838,6 @@ type lastSeenMsg struct {
 func (m *Shell) fetchLastSeen() tea.Msg {
 	seqs, err := m.store.LastSeenSeqs(context.Background())
 	return lastSeenMsg{seqs: seqs, err: err}
-}
-
-// logRebase records a card's branch rebased onto its base
-// (state.EventRebase). Best-effort and silent, like logPark.
-func (m *Shell) logRebase(id domain.FeatureID, p state.RebasePayload) {
-	if m.store == nil {
-		return
-	}
-	_ = m.store.AppendRebase(context.Background(), id, m.recordStage(id), p, time.Now())
 }
 
 // stageOf reads the card's current stage from the loaded rows. A card
@@ -1638,13 +1610,6 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // on a tab switch would be its own, worse bug.
 func (m *Shell) boardSurfacesLive() bool { return m.tab == TabBoard }
 
-const cleanUpNudge = "clean up removes the worktree and branch"
-
-// keepBranchOption names the choice a closing offers beside its yes: a
-// closed card's worktree and branch go with it unless the person says to
-// keep them.
-const keepBranchOption = "keep the branch and worktree"
-
 // gotoTab switches to t and does the arrival work every route into a tab
 // shares, so alt+N and the tab cycle cannot drift apart on it.
 func (m *Shell) gotoTab(t Tab) tea.Cmd {
@@ -1917,12 +1882,6 @@ func (m *Shell) selected() (featureRow, bool) {
 		return featureRow{}, false
 	}
 	return m.rows[m.sel], true
-}
-
-// mainPage is the page-key scroll step for main-pane surfaces: most of
-// the body (the pane minus its header rows), with a line of overlap.
-func (m *Shell) mainPage() int {
-	return max(m.layout.Main.Dy()-5, 5)
 }
 
 // moveSel moves the selection through the board's display order.
@@ -2324,24 +2283,6 @@ func (m *Shell) topUpBudget(id domain.FeatureID) tea.Cmd {
 		}
 		return noticeMsg{text: fmt.Sprintf("%s topped up — budget raised to %s, resuming",
 			id, domain.FormatDollars(float64(f.Budget.Envelope))), reload: true}
-	}
-}
-
-// setRepo durably changes a feature's managed repository. It is the
-// command backing the o repo picker; the board reloads on success so the
-// repo badge re-renders immediately.
-func (m *Shell) setRepo(id domain.FeatureID, repo string) tea.Cmd {
-	name := m.cardName(id)
-	return func() tea.Msg {
-		updated, err := m.engine.SetRepo(context.Background(), id, repo)
-		if err != nil {
-			return noticeMsg{text: err.Error(), isErr: true}
-		}
-		label := updated.Repo
-		if label == "" {
-			label = "default"
-		}
-		return noticeMsg{text: fmt.Sprintf("%s: repo set to %s", name, label), reload: true}
 	}
 }
 

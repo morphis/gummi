@@ -44,9 +44,9 @@ type Pack struct {
 // and whose state directory is stateDir.
 func New(gummiDir, stateDir string) *Pack {
 	return &Pack{
-		Dir:        filepath.Join(gummiDir, "skills"),
-		Cache:      filepath.Join(stateDir, "skillpacks"),
-		StageDir:   filepath.Join(stateDir, "skillstage"),
+		Dir:      filepath.Join(gummiDir, "skills"),
+		Cache:    filepath.Join(stateDir, "skillpacks"),
+		StageDir: filepath.Join(stateDir, "skillstage"),
 	}
 }
 

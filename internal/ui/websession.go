@@ -142,15 +142,6 @@ func mergeSessionCatalog(ctx context.Context, eng *engine.Engine, sm *webapi.Ses
 	wg.Wait()
 }
 
-// defaultProfile is the profile a card minted with none resolves under:
-// the declared default, which is also what the new-card form preselects.
-func (m *Shell) defaultProfile() string {
-	if len(m.profileNames) > 0 {
-		return m.profileNames[0]
-	}
-	return ""
-}
-
 // webSessionOf is the agent and model a card's session runs on, as its next
 // turn will resolve them; nil for a card in the workflow.
 func (m *Shell) webSessionOf(f domain.Feature) *webapi.SessionModel {

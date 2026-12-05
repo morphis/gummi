@@ -12,8 +12,6 @@ import (
 )
 
 // fixedNow is a deterministic clock for spec-capture marker dates.
-func fixedNow() time.Time { return time.Date(2026, 7, 4, 0, 0, 0, 0, time.UTC) }
-
 // askArgs builds an ask_user tool-call argument blob.
 func askArgs(t *testing.T, a Ask) json.RawMessage {
 	t.Helper()
@@ -237,24 +235,6 @@ func TestUnknownClientToolAutoResolves(t *testing.T) {
 		}
 	}
 }
-
-// engineSpecFixture is a minimal spec used by the spec-view/replace
-// handler tests. The feature() title "Dark mode" fixes the draft filename
-// FD-001-dark-mode.md under DraftsDir.
-const engineSpecFixture = `# FD-001: Dark mode
-
-## Problem
-
-dark problem.
-
-## Out of scope
-
-scope stuff.
-
-## Chosen approach
-
-A.
-`
 
 type toolResolver interface {
 	Resolved(string) (string, bool)

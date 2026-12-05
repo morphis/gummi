@@ -194,18 +194,6 @@ func (b *boardHarness) must(want int, method, path string, v, out any) {
 	}
 }
 
-// eventually polls cond until it holds.
-func (b *boardHarness) eventually(what string, cond func() bool) {
-	b.t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			b.t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 // card mints a card straight into the store and has the board read it.
 func (b *boardHarness) card(num int, title string, stage domain.Stage) domain.Feature {
 	b.t.Helper()
@@ -229,15 +217,6 @@ func (b *boardHarness) reload() {
 	if err := b.bridge.Reload(context.Background()); err != nil {
 		b.t.Fatal(err)
 	}
-}
-
-func hasAction(acts []webapi.Action, id string) bool {
-	for _, a := range acts {
-		if a.ID == id {
-			return true
-		}
-	}
-	return false
 }
 
 func TestSettingsNameThroughTheBoard(t *testing.T) {

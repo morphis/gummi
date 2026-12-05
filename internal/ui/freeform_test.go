@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -142,16 +141,6 @@ func TestCreatingAFreeformCardMintsItOutsideTheGraph(t *testing.T) {
 	if entries, _ := os.ReadDir(filepath.Join(root, ".gummi", "state", "drafts")); len(entries) != 0 {
 		t.Errorf("a freeform card left %d draft(s) behind", len(entries))
 	}
-}
-
-// headSHA is main's current commit in the managed checkout.
-func headSHA(t *testing.T, root string) string {
-	t.Helper()
-	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(out))
 }
 
 // TestHandOffIsOfferedOnAFreeformCard: hand-off is stage-gated everywhere

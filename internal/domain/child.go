@@ -83,15 +83,3 @@ func (f *Feature) validateParent() error {
 	}
 	return nil
 }
-
-// LegacyTier reports whether slot is one of the tiers a recipe step
-// named before steps took their model from their role (cheap, standard,
-// strong): a step stored by an older gummi carries one, and it names no
-// profile slot.
-func LegacyTier(slot string) bool {
-	switch slot {
-	case "cheap", "standard", "strong":
-		return true
-	}
-	return false
-}

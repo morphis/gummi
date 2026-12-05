@@ -72,7 +72,7 @@ func TestWebEdgeDecisionsMatchTheTUI(t *testing.T) {
 		{Label: "local", Detail: "on the device"}, {Label: "cloud", Detail: "synced"}, {Label: "both", Detail: "belt and braces"},
 	}}
 	r := m.rows[2]
-	od := m.webAskDecision(r, &threadDecision{kind: decisionAsk, question: ask.Question, ask: ask})
+	od := m.webAskDecision(&threadDecision{kind: decisionAsk, question: ask.Question, ask: ask})
 	picker := ansi.Strip(pickerView(m0Styles(), string(r.F.ID)+" asks", ask.Question, decisions.AskOptions(ask), 0, nil, true, 157, true))
 	requirePickerRows(t, "multi-pick", picker, od.api)
 	if !od.api.Multi {
@@ -134,7 +134,7 @@ func TestWebDecisionsMatchThePicker(t *testing.T) {
 		{Label: "per-device", Detail: "localStorage"}, {Label: "synced", Detail: "account"},
 	}}
 	r := m.rows[2]
-	od := m.webAskDecision(r, &threadDecision{kind: decisionAsk, question: ask.Question, ask: ask})
+	od := m.webAskDecision(&threadDecision{kind: decisionAsk, question: ask.Question, ask: ask})
 	picker := ansi.Strip(pickerView(m0Styles(), string(r.F.ID)+" asks", ask.Question, decisions.AskOptions(ask), 0, nil, false, 157, true))
 	requirePickerRows(t, "ask", picker, od.api)
 	all = append(all, served{"ask", string(od.api.Kind), od.api.Question, string(od.api.Anchor), od.api.Options})

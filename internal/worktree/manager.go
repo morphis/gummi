@@ -7,10 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -30,10 +28,6 @@ type Manager struct {
 	// .gummi lives. Worktrees are nested under wsRoot/.gummi/worktrees,
 	// which is outside the repo tree in the nested layout.
 	wsRoot string
-
-	// mainMu serializes gummi-initiated mutations of the main checkout
-	// (squash merges).
-	mainMu sync.Mutex
 }
 
 // baseRev is THE chokepoint for "the revision this card forks from and
@@ -402,31 +396,6 @@ func (m *Manager) createAt(ctx context.Context, f *domain.Feature, start string)
 	return p, nil
 }
 
-// branchCheckedOutAt reports the worktree path that currently has branch
-// checked out, or "" when nothing does. git refuses to check one ref out
-// in two worktrees, so this is what turns that refusal into a sentence
-// naming the directory to go and fix.
-func (m *Manager) branchCheckedOutAt(ctx context.Context, branch string) (string, error) {
-	out, err := runGit(ctx, m.repo, "worktree", "list", "--porcelain")
-	if err != nil {
-		return "", err
-	}
-	var at string
-	for line := range strings.Lines(out) {
-		line = strings.TrimSpace(line)
-		if rest, ok := strings.CutPrefix(line, "worktree "); ok {
-			at = rest
-			continue
-		}
-		if rest, ok := strings.CutPrefix(line, "branch "); ok {
-			if rest == "refs/heads/"+branch {
-				return at, nil
-			}
-		}
-	}
-	return "", nil
-}
-
 // Remove deletes the feature's worktree. A dirty worktree is refused
 // unless force is set; the branch itself is left alone (see
 // DeleteBranch).
@@ -610,12 +579,6 @@ func (m *Manager) Head(ctx context.Context, f *domain.Feature) (string, error) {
 // must not commit, continue, or abort the rebase itself.
 type ResolveConflicts func(ctx context.Context, dir string, files []string) error
 
-// maxRebaseSteps bounds how many commits a resolving rebase will work
-// through. A card's branch carries a handful of commits, so a rebase that
-// keeps stopping past this is not making progress and is better aborted
-// than left running an agent per step.
-const maxRebaseSteps = 12
-
 // HeadOf returns the commit checked out in dir — any checkout, not one a
 // manager owns. It is what names the state an experiment ran on: a goal's
 // trees, and the trunk of a repository the goal never touched.
@@ -631,15 +594,6 @@ func HeadOf(ctx context.Context, dir string) (string, error) {
 // the fork, and if the base was rewound (not just rewritten on purpose)
 // restoring it from its reflog undoes the accident.
 const ForkDriftRemedy = "press r on the board (or answer rebase on the card) to rebase each card onto its base and re-anchor it there, or if a base was accidentally rewound restore it from its reflog"
-
-// maxReflogProbe bounds how far back baseOnceCarried reads a base's
-// reflog. It runs only on the drift path, and a base rewritten under a
-// live card was rewritten recently.
-const maxReflogProbe = 200
-
-// revRe is what DiffSince accepts as a revision: a commit id, never a ref
-// name or anything git could read as an option.
-var revRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
 // List returns the feature-worktree paths git currently knows about
 // under .gummi/worktrees (not the whole repo's worktrees).

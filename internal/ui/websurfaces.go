@@ -149,15 +149,6 @@ func webID(id string) domain.FeatureID {
 	return domain.FeatureID(strings.ToUpper(strings.TrimSpace(id)))
 }
 
-// webRowFor returns the loaded row for id, or a not-found refusal.
-func (m *Shell) webRowFor(id string) (featureRow, error) {
-	r, ok := m.rowByID(webID(id))
-	if !ok {
-		return featureRow{}, webErr(WebNotFound, "no card %s on this board", id)
-	}
-	return r, nil
-}
-
 // IsWebError reports whether err is a board refusal, and which.
 func IsWebError(err error) (*WebError, bool) {
 	var we *WebError

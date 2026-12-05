@@ -1,26 +1,9 @@
 package worktree
 
 import (
-	"context"
-	"os/exec"
 	"regexp"
 	"strings"
 )
-
-// RemoteOrigin returns the repository's `origin` remote URL, or "" when
-// the directory has no such remote (or is not a git checkout at all). It
-// is a local read — `git remote get-url` never touches the network — so
-// a dialog can call it every time its repository row changes.
-func RemoteOrigin(ctx context.Context, dir string) string {
-	if dir == "" {
-		return ""
-	}
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "remote", "get-url", "origin").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
-}
 
 var remoteRe = regexp.MustCompile(`^(?:(?:ssh|git|https?)://)?(?:[\w.-]+@)?([\w.-]+)[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$`)
 

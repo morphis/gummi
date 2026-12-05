@@ -228,27 +228,6 @@ func TestCreateInEmptyRepoFails(t *testing.T) {
 	}
 }
 
-// conflictedWorktree builds a feature worktree whose branch conflicts
-// with main on README.md, returning the manager, feature, and worktree
-// path — the setup behind every agent-rebase helper test.
-func conflictedWorktree(t *testing.T) (*Manager, *domain.Feature, string) {
-	t.Helper()
-	root := newRepo(t)
-	m := newManager(t, root)
-	f := feature(11, "Helper")
-	p, err := m.Create(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, p, "README.md", "feature version\n")
-	mustGit(t, p, "add", ".")
-	mustGit(t, p, "commit", "-q", "-m", "feature edit")
-	writeFile(t, root, "README.md", "main version\n")
-	mustGit(t, root, "add", ".")
-	mustGit(t, root, "commit", "-q", "-m", "main edit")
-	return m, f, p
-}
-
 func TestList(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, root)
@@ -359,22 +338,6 @@ func TestNestedManagerRoots(t *testing.T) {
 	if err := m.Remove(ctx, f, false); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
-}
-
-// rebaseInProgressAt reports whether p is sitting mid-rebase (.git is a
-// file in a worktree, so ask git where the state would live).
-func rebaseInProgressAt(t *testing.T, p string) bool {
-	t.Helper()
-	for _, name := range []string{"rebase-merge", "rebase-apply"} {
-		dir := mustGit(t, p, "rev-parse", "--git-path", name)
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(p, dir)
-		}
-		if _, err := os.Stat(dir); err == nil {
-			return true
-		}
-	}
-	return false
 }
 
 // TestCreateRecoversFromStaleWorktreeRegistration: a checkout removed out
