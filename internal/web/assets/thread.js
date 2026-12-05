@@ -455,7 +455,10 @@ function didLast (calls) {
   if (!word) return lastStep(t)
   if (kind === 'read') {
     const same = []
-    for (let i = calls.length - 1; i >= 0 && toolKind(calls[i].tool).kind === 'read' && same.length < 3; i--) same.unshift(what(calls[i]))
+    for (let i = calls.length - 1; i >= 0 && toolKind(calls[i].tool).kind === 'read' && same.length < 3; i--) {
+      const name = what(calls[i])
+      if (!same.includes(name)) same.unshift(name)
+    }
     return `${word} ${same.join(', ')}`
   }
   return `${word} ${what(t)}`
