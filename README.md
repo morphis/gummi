@@ -8,26 +8,27 @@
 gummi web        # http://127.0.0.1:7878 — pair your browser, phone or tablet
 ```
 
-Every piece of work gets its own agent, worktree and branch. You talk to
-them, or let an agent run a few of them for you — from one page, not a
+Every piece of work gets its own agent, in one shared workspace. You talk
+to them, or let an agent run a few of them for you — from one page, not a
 pile of terminals. Each session spends from a dollar budget you set: when it
 runs out, the work pauses for your top-up and never overspends.
 
 ## Sessions
 
-A session is a coding agent on a git worktree and branch of its own. Run
+A session is a coding agent working in the workspace — the directory
+you started gummi in, a git checkout or a folder of them or neither. Run
 as many as you like side by side; anything waiting on you shows in one
-**Needs you** inbox. What a session does with its branch — commit, push,
-open a pull request — is up to its agent and the git, `gh` and
-credentials its environment already has. Closing a session removes its
-worktree and keeps its branch.
+**Needs you** inbox. gummi does no git: where a session works, and
+whether it branches, commits, pushes or opens a pull request, is up to
+its agent and the git, `gh` and credentials its environment already has.
+What earlier sessions learned stays for the next — project memory, a
+skill pack a curator keeps, and a search over every past thread.
 
 ## Agents
 
-An agent is a session with a home of its own instead of a repository —
-a standing assistant for research, triage or ops, and the one that
-**orchestrates**: once you allow it, it starts sessions in your
-repositories with a prompt and an envelope carved out of its own, reads
+Any session can be an agent — a standing assistant for research, triage
+or ops that **orchestrates**: once you allow it, it starts sessions with
+a prompt and an envelope carved out of its own, reads
 and steers them, answers their questions or hands them to you, and
 closes them. It is woken whenever one of its sessions ends a turn, asks
 something, runs out of money or closes. Sessions and agents can come
@@ -52,12 +53,12 @@ back on a schedule or a heartbeat.
 sudo snap install gummi-agent --edge
 export PATH=/snap/gummi-agent/current/bin:$PATH
 curl -fsSL https://gh.io/copilot-install | bash   # or Claude Code / opencode
-cd your-repo && gummi doctor && gummi web
+cd your-workspace && gummi doctor && gummi web
 ```
 
 Run the binary from `/snap/gummi-agent/current/bin/gummi` directly, not
 through the `gummi-agent.gummi` wrapper: the snap is strictly confined,
-and gummi needs your repositories, your agents' CLIs and their logins.
+and gummi needs your workspace, your agents' CLIs and their logins.
 Without snap, `go install github.com/morphis/gummi/cmd/gummi@latest`
 (Go 1.26+).
 
@@ -90,9 +91,9 @@ ts_hostname: gummi
 ts_authkey: tskey-auth-…
 ```
 
-Prefer the terminal? Run `gummi` in the repo; `?` shows every key.
+Prefer the terminal? Run `gummi` in the workspace; `?` shows every key.
 
-The first time the board starts in a repository it offers a short setup, in
+The first time the board starts in a workspace it offers a short setup, in
 the terminal and on the web page alike: which agent to run (skipped when
 only one is usable, with a hint for each that is not) and which model.
 Enter on each screen takes the preselections. It writes the `agent:`

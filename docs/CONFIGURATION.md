@@ -39,10 +39,10 @@ the model picker switches one mid-conversation.
   config is owned by opencode itself (`opencode auth`, `opencode.json`).
   Conversations carry across gummi processes by their opencode session
   id; a session opencode cannot find is dropped and the turn re-runs on a
-  fresh one. Under `permissions: guarded`, edits and writes inside the card's
-  worktree are not asked for: the worktree cage allows them outright, and
+  fresh one. Under `permissions: guarded`, edits and writes inside the
+  workspace are not asked for: the workspace cage allows them outright, and
   guarded asks only for what the cage does not name (the shell, web
-  fetches, everything outside the worktree). opencode's own `question`
+  fetches, everything outside the workspace). opencode's own `question`
   tool is always denied; agents ask through gummi's `ask_user`.
 - **headless**: a generic subprocess adapter for any agent binary speaking
   a small stdio JSON protocol. It is what gummi's own demo and browser
@@ -66,20 +66,25 @@ beside yours. Only a read-only session on claude runs with
 env is scrubbed.
 
 A card's **consult** (a question asked beside its session) runs in the
-main checkout, not the card's worktree. On claude and opencode it runs
+workspace. On claude and opencode it runs
 read-only: the backend's own write tools are stripped. copilot cannot strip them, so a consult
-there still answers but can write to the checkout; the consult says so
+there still answers but can write to the workspace; the consult says so
 where it opens (TUI and web), and `gummi doctor` reports it per backend as
 `consult:<backend>`. Run the card on a confining backend to avoid that.
 
-No usable agent leaves the board static. Creating sessions and their
-worktrees still works.
+No usable agent leaves the board static. Creating sessions still works.
 
-gummi does no git of its own beyond a session's branch and worktree: it
-cuts them when the session starts and removes the worktree — keeping the
-branch — when it closes. Committing, pushing and opening pull requests
-are the session's agent's, with the git, `gh` and credentials its
-environment already has.
+**The workspace** is the directory gummi starts in, or the nearest one
+above it holding a `.gummi` — any directory, a git checkout, a folder of
+checkouts or neither. Every session works in it, beside the others.
+gummi does no git at all: no worktree, no branch, no repository
+settings. Where a session works, and how it keeps out of another's way
+(a worktree or clone of its own), and committing, pushing and opening
+pull requests, are the session's agent's, with the git, `gh` and
+credentials its environment already has. `.gummi/` carries a
+`.gitignore` of `*`, so nothing of gummi's is committed where the
+workspace is a checkout. A `repo:`, `repos:` or `discover:` key left in
+an old config is ignored (DESIGN §30).
 
 ## `.gummi/config.yaml`
 
@@ -90,10 +95,8 @@ Scaffolded on first run. Every key is optional.
 | `permissions` | `allow-all` (default; gummi assumes it runs in a sandbox) or `guarded` (agent tool calls need approval through the inbox) |
 | `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `headless`) and `model` (forwarded verbatim; empty is the backend's own default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
 | `sandbox` | workspace default for the tool-coverage refusal: `enforce`, `warn` (built-in default) or `off`. Only `enforce` refuses anything — `warn` and `off` both let a run start. It does not confine writes; the backend's own file-tool policy does that, and no backend confines the shell. See DESIGN §4.4 |
-| `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title and branch). Runs on the session's own agent and model and is charged to it |
+| `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title). Runs on the session's own agent and model and is charged to it |
 | `coauthors` | a list of people, each written `Name <email>`, named in a `Co-authored-by:` trailer on every commit made in the workspace: a `commit-msg` hook adds them to every commit made under the workspace — a card's agent's, a person's in the web terminal. The hook lives under `.gummi/state/hooks` and is named to git through gummi's own environment (`core.hooksPath`), so nothing is written to the repository or its git configuration and no session is asked to go against the repository's own instructions; it runs the repository's own hooks first, names co-authors only in checkouts under the workspace root, and is skipped by `git commit --no-verify`. Unset means no trailer. A workspace list replaces a user-level one. The settings in the web page and the TUI write the workspace's. A configured co-author is the one `Co-authored-by:` line gummi's attribution checks let through |
-| `repo` | the git repository gummi manages when `.gummi` sits above it, named relative to the workspace root (e.g. `git/lxd`). Empty means the workspace root is the repo |
-| `repos` | a map of selectable names to repository paths under the workspace. Every card names one; `o` on the board picks it |
 | `checks.default` | a fixed list of checks, each `{name, cmd}`, validated at load |
 | `env` | environment prerequisites, each `{probe, describe}`; `gummi doctor` runs each probe and reports it |
 | `instructions` | extra instruction files (absolute paths) appended to the workspace environment card, user then workspace |
@@ -112,8 +115,8 @@ the script surface beside `GUMMI_NOTIFY`'s bell/desktop toast. Each
 entry is a shell **command line**, executed via `sh -c` in the workspace
 root, with:
 
-- a **JSON payload** on stdin (flat, `event`/`id`/`stage`/`branch`/
-  `repo`/`title`/… — every field but `event` is omitempty),
+- a **JSON payload** on stdin (flat, `event`/`id`/`stage`/`title`/… —
+  every field but `event` is omitempty),
 - `GUMMI_EVENT`, `GUMMI_CARD` and `GUMMI_WORKSPACE` in the environment,
 - the event name as the **shell's** `"$1"`.
 
@@ -193,7 +196,7 @@ re-raised decision that deduped to a no-op raises nothing).
 | `TS_AUTHKEY` | a Tailscale auth key for `gummi web --tailscale` when `--ts-authkey` is not given; skips the browser login on the node's first run |
 | `GUMMI_MOTION` | `off` freezes every activity glyph and stops the clock tick |
 | `GUMMI_ATTACH_CMD` | command for the board's raw-attach (`a`) |
-| `GUMMI_DIR` | the gummi directory itself — state, worktrees, homes, `config.yaml` — at any path, inside the repository or not and under any name (`GUMMI_DIR=/data/gummi-custom`). Unset, it is `.gummi` in the workspace root. With it set, the workspace root is the nearest enclosing git checkout of the directory you run in. Set it for every gummi command that should share the workspace |
+| `GUMMI_DIR` | the gummi directory itself — state, memory, skills, `config.yaml` — at any path, inside the workspace or not and under any name (`GUMMI_DIR=/data/gummi-custom`). Unset, it is `.gummi` in the workspace. With it set, the workspace is the directory you run in. Set it for every gummi command that should share the workspace |
 | `GUMMI_EVENT`, `GUMMI_CARD`, `GUMMI_WORKSPACE` | exported to `hooks:` scripts: the event name, the card id, the workspace root |
 
 ## The web host on a tailnet
@@ -254,17 +257,13 @@ until a browser already paired approves it on its page.
 Plain HTTP on an address other than loopback carries the pairing code and
 the token in clear; the server warns when it starts that way.
 
-`--terminal` gives paired devices a **Terminal** tab on every open session
-(and any other card that has a worktree): your own shell (`$SHELL`),
-started in that worktree — made when the shell opens if the session has
-taken no turn yet — or in the main checkout for a session that works
-there. It is
+`--terminal` gives paired devices a **Terminal** tab on every open session:
+your own shell (`$SHELL`), started in the workspace. It is
 off by default and refused with `--no-pairing`, because it is more than
 the board: a paired device can then run any command as you, outside any
 agent sandbox. The shell stays running when the page closes and is
 replayed when it comes back; it ends on `exit`, with the tab's **End
-shell** button (for one that no longer answers), when the card's worktree
-is removed, after an hour with no page attached, or when the server
+shell** button (for one that no longer answers), after an hour with no page attached, or when the server
 stops. A board runs at most four at once. Opening one is logged by the
 server and announced on every other open page. On a touch screen a bar
 under the shell has the keys a phone's keyboard lacks: esc, tab, the

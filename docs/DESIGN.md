@@ -2179,6 +2179,20 @@ Decided in the design interview (2026-07-03):
     dispatch, 30, 31 and 32; an old database's tables for them are left
     in place and no longer read.
 
+34. **One workspace; gummi does no git**, decided 2026-12-05 (§30).
+    Every card works in the one directory gummi was started in — any
+    directory, a git checkout or not — beside every other card. gummi
+    cuts no worktree and no branch and reads no repository: there are no
+    `repo:`, `repos:` or `discover:` keys, no repository pickers, no
+    `--repo` or `--base`, no homes. Where in the workspace a session
+    works, and how it keeps out of another's way (a worktree or a clone
+    of its own), is its harness's business. Every card that is not
+    itself a child may orchestrate sessions under decision 33's two
+    limits. What a session learns stays in the workspace for the next:
+    project memory, the skill pack and its curator, and `past_search`
+    over every earlier card's thread. This **supersedes** §29.2, §29.3's
+    homes and decision 33's worktree and branch per session.
+
 Still open:
 
 1. **Copilot SDK maturity** — verify the Go SDK exposes interrupt,
@@ -8554,6 +8568,9 @@ Where the code differs from, or adds to, the text above:
 *Decided 2026-12-05 (decision 33). Supersedes §18, §21's rewrites, §22,
 §25, §26's dispatch steps, §27 and §28.*
 
+*§30 (decision 34) has since replaced §29.2's worktree and branch per
+session and §29.3's homes with one shared workspace.*
+
 ### 29.1 What gummi is now
 
 gummi runs coding agent sessions, each on a branch and worktree of its
@@ -8644,3 +8661,63 @@ annotations, stacks, attachments, credentials' settings) are left in
 place and never read. An old run's events in a thread fold to a plain
 line.
 
+## 30. One workspace
+
+*Decided 2026-12-05 (decision 34). Supersedes §29.2 and §29.3's homes.*
+
+### 30.1 The workspace
+
+gummi works in one directory: the one it was started in, or the nearest
+one above it holding a `.gummi` (`$GUMMI_DIR` still moves `.gummi`
+itself). It may be a git checkout, a folder of checkouts or neither;
+gummi does not look. `.gummi/` holds its state, config, memory and skill
+pack, and its own `.gitignore` of `*`, so nothing of gummi's is
+committed where the workspace is a checkout.
+
+### 30.2 Cards in it
+
+Every card's session runs with the workspace as its working directory.
+gummi cuts nothing for it and removes nothing when it closes: there is
+no worktree, no branch and no home. The workspace is shared, so the
+hints say so and leave the rest to the harness — work that changes a
+repository here belongs in a worktree or clone of the session's own,
+which it makes, names and cleans up itself, with whatever git, `gh` and
+credentials its environment has. The file tools' write cage, where a
+backend has one, is the workspace. A card's scratch directory under
+`.gummi/state/scratch/` is still its own.
+
+An old database's worktrees under `.gummi/worktrees/` are left on disk,
+untouched; its cards' branch, repository and home columns are written
+empty and never read.
+
+### 30.3 Every card may orchestrate
+
+With no homes, an agent is no longer a kind of card: any card that is
+not itself a child may start, read, steer, stop, close and answer
+sessions of its own (§29.3–§29.7), under the person's standing allowance
+and out of its own envelope. `session_start` takes no repository: the
+prompt says where to work. The board groups a card that has started
+sessions, or may, as an agent.
+
+### 30.4 Learning from the past
+
+Sessions start in a workspace other sessions have worked in, and three
+things carry what they learned forward:
+
+- **project memory** (§19, `.gummi/memory/`): the global file a person
+  keeps and each card's own memory and dead ends;
+- **the skill pack** and its curator (§23), whose read tools are now
+  `workspace_read` and `workspace_grep` over the workspace itself;
+- **`past_search`**, on every session: a keyword search over the chat
+  turns of every other card's thread, newest first, or one card's thread
+  read from its start (`engine/pastsearch.go`, `Store.PastMessages`).
+
+### 30.5 What else went
+
+The objective auditor no longer reads git: it runs read-only in the
+workspace and looks for the evidence itself. `gummi doctor` reports the
+workspace instead of repositories and their git identity; the identity
+setting is gone. The co-author `commit-msg` hook stays
+(`internal/coauthor`): gummi names it to git in its own environment, so
+every commit an agent makes anywhere under the workspace carries the
+trailers.

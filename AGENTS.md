@@ -6,8 +6,8 @@ Guidance for AI agents working on **gummi**. Read this first, then
 ## What gummi is
 
 gummi is a **meta-harness for coding agents**: a single binary that
-runs a fleet of coding agent sessions, each on its own git worktree and
-branch, and lets an **agent** orchestrate them. It orchestrates other
+runs a fleet of coding agent sessions in one shared workspace, and lets
+an **agent** orchestrate them. It orchestrates other
 agents — it is not itself a coding agent. A person drives it from the
 keyboard in the TUI or from a browser through its web face, `gummi web`.
 A script, an eval or CI runs one session unattended with
@@ -21,20 +21,23 @@ reaches gummi's tools only through that card's own session MCP endpoint
 - **TUI stack:** Bubbletea v2 / Lipgloss v2 / Bubbles v2 (Charm).
 - **Storage:** SQLite (`modernc.org/sqlite`, pure-Go, no cgo).
 - **Runtime workspace:** a `.gummi/` dir created lazily in the target
-  repo (state DB, `config.yaml`, `worktrees/`, `homes/`). Gitignored.
+  workspace (state DB, `config.yaml`, `memory/`, `skills/`), with a
+  `.gitignore` of its own that ignores all of it.
 
-The mental model (DESIGN §29, decision 33):
+The mental model (DESIGN §29 and §30, decisions 33 and 34):
 
+- The **workspace** is the one directory gummi was started in (any
+  directory, a git checkout or not; DESIGN §30). Every card works in it,
+  beside every other. gummi does no git at all: no worktree, no branch,
+  no repository settings. Where a session works, planning, committing,
+  pushing and opening a pull request are the session's own harness's,
+  with whatever git, `gh` and credentials its environment has.
 - A **session** is a freeform card (`FF`, `KindFreeform`) holding
-  `StageOpen` until it is closed at `StageDone`: a coding agent on a
-  branch and worktree of its own. gummi cuts them when it opens and
-  removes the worktree — branch kept — when it closes. That is all the
-  git gummi does. Planning, committing, pushing and opening a pull
-  request are the session's own harness's, with whatever git, `gh` and
-  credentials its environment has.
-- An **agent** is a session with a home of its own instead of a
-  repository (`Feature.Home`). Under a person's standing allowance it
-  starts sessions with a prompt and an envelope carved out of its own
+  `StageOpen` until it is closed at `StageDone`: a coding agent in the
+  workspace. What earlier sessions learned reaches it through project
+  memory, the skill pack and `past_search` over every past thread.
+- Any session that is not itself a child may be an **agent**: under a
+  person's standing allowance it starts sessions with a prompt and an envelope carved out of its own
   pool, reads, steers, stops and closes them, and answers their
   questions or hands them to the person (`engine/orchestrate.go`). It is
   woken when one of its sessions ends a turn, asks, spends its envelope
@@ -42,7 +45,7 @@ The mental model (DESIGN §29, decision 33):
 - gummi keeps **money** (every card's envelope; no agent raises one) and
   **the person's say** (the allowance; a question an agent hands on)
   and nothing else. There is no workflow, spec, profile, landing, stack,
-  diff review or publishing any more.
+  diff review, publishing, worktree or repository any more.
 - The workspace has one **default agent and model**, `config.yaml`'s
   `agent:` block, written by the first-run setup; a session may pick
   another, and switch mid-conversation.
@@ -59,28 +62,28 @@ in the TUI.
 
 Each package has a real doc comment at the top of its lead file — read it
 before touching the package. Dependency flow is roughly
-domain → state → engine → ui, with agent/worktree as leaf services.
+domain → state → engine → ui, with agent as a leaf service.
 
 | package | responsibility |
 |---|---|
-| `domain` | Core types: cards (sessions and agents, plus the read-only rows of the retired workflow kinds), stages, schedules, objectives. No I/O. |
-| `state` | SQLite store: cards, sessions, card events, decisions, sequences, schedules, the sessions an agent started (`dispatch.go`, the parent link) and whether an agent may start them (`allowance.go`), workspace. |
-| `engine` | The orchestrator. Runs sessions on agent backends, routes turns, streams activity. Start here to trace behavior. `freeformsession.go` is a session's whole working life — its worktree, its per-card lock and its envelope; read it with `consultsession.go`. `orchestrate.go` is an agent's tools (`session_start`, `session_list`, `session_status`, `session_send`, `session_stop`, `session_close`, `session_answer`, `session_escalate`, `schedule_propose`), the allowance, the envelope carving and the wakes. `sessionmodel.go` is the agent and model a session picks, starting a backend the board did not launch and switching mid-conversation; `triage.go` names a session from its first request, `objective.go` audits a session's objective. |
+| `domain` | Core types: cards (sessions, plus the read-only rows of the retired workflow kinds), stages, schedules, objectives. No I/O. |
+| `state` | SQLite store: cards, sessions, card events and the search over them (`pastsearch.go`), decisions, sequences, schedules, the sessions an agent started (`dispatch.go`, the parent link) and whether an agent may start them (`allowance.go`), the workspace's layout (`workspace.go`). |
+| `engine` | The orchestrator. Runs sessions on agent backends, routes turns, streams activity. Start here to trace behavior. `freeformsession.go` is a session's whole working life — its per-card lock and its envelope; read it with `consultsession.go`. `orchestrate.go` is an agent's tools (`session_start`, `session_list`, `session_status`, `session_send`, `session_stop`, `session_close`, `session_answer`, `session_escalate`, `schedule_propose`), the allowance, the envelope carving and the wakes. `sessionmodel.go` is the agent and model a session picks, starting a backend the board did not launch and switching mid-conversation; `triage.go` names a session from its first request, `objective.go` audits a session's objective, `pastsearch.go` is `past_search`. |
 | `agent` | Adapter layer over concrete agents. Interfaces hide the backend: `copilot` (default), `claude`, `opencode` — the three supported agents — plus `headless` (the line protocol the demo and web e2e drive) and `fake.go` for tests. |
-| `cardmint` | The one recipe for minting a card: a session, or an agent in a home of its own. Refuses the retired kinds. |
-| `worktree` | Per-card git worktrees under `.gummi/worktrees/`: cut on open, removed (branch kept) on close. An agent's home is `home.go`. The co-author `commit-msg` hook is `coauthorhook.go`. |
+| `cardmint` | The one recipe for minting a card: a session. Refuses the retired kinds. |
+| `coauthor` | The workspace's co-authors: the `Co-authored-by` trailers and the `commit-msg` hook gummi names to git in its own environment (`coauthorhook.go`). |
 | `schedule` | Pure policy for **schedules and heartbeats** — sessions that come back on a clock. Cron parse, compile, `Due`, `Next` and `Advance` (missed fires coalesce). No clock, no IO, no store. |
 | `cardrun` | Pure read model: one card's record → how it ran (its passes, what each cost, how long it waited). Shared by the card's run tab and the week view. |
 | `fleetrun` | Pure fold at the workspace scale: every card's run → the stats tab's report. Reuses `cardrun` per card. |
 | `skillpack` | The workspace skill pack (DESIGN §23): `.gummi/skills`, its curator's writes, a card's staged changes and their delivery to claude, copilot and opencode. |
 | `firstrun` | Pure rules of the first-run setup: which agents are usable, the preselected model, and the `agent:` block it writes. |
-| `config` | Loads `.gummi/config.yaml` (permissions, the default agent, sandbox, triage, repositories, hooks, co-authors). |
+| `config` | Loads `.gummi/config.yaml` (permissions, the default agent, sandbox, triage, hooks, co-authors). |
 | `notify` | Terminal bell / desktop notification on needs-attention. |
 | `hooks` | Runs `hooks:` scripts when the board changes. |
 | `atomicfile` | Crash-safe file writes. |
-| `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache under an agent home) without following links. Use it for any per-card directory an agent may have built in. |
+| `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache in a card's scratch directory) without following links. Use it for any per-card directory an agent may have built in. |
 | `childproc` | How gummi starts a process it supervises: `Group` (own process group, killed whole on cancel) and `Start` (on Linux, dies with gummi even when gummi is killed outright). Use both for any agent backend, probe or watch you spawn. |
-| `term` | A person's own shell on a pty in a card's worktree, for the web face's Terminal tab (`gummi web --terminal`). Not an agent surface and not sandboxed; `web/routes_term.go` decides who may open one (DESIGN §20.5). |
+| `term` | A person's own shell on a pty in the workspace, for the web face's Terminal tab (`gummi web --terminal`). Not an agent surface and not sandboxed; `web/routes_term.go` decides who may open one (DESIGN §20.5). |
 | `gittest` | Blank-imported by every test package that builds a git repository in a `t.TempDir`: switches off git's detached auto-maintenance, which otherwise outlives the command a test ran and fails the TempDir cleanup. |
 | `ui` | The Bubbletea TUI: board, card thread, inbox, dialogs; `web*.go` is what the web page is told, `bridge.go` how its writes reach the board, `allowance.go` the agent's start-sessions switch. |
 | `sandbox` | Resolves effective confinement (`enforce`/`warn`/`off`) from config and backend capabilities; shared by engine refusal and `doctor`. |
@@ -157,19 +160,19 @@ a BYOK/local endpoint's adapter (`GUMMI_HEADLESS_CREDITS_PER_1K` prices its
 spend into credits). To try `gummi run` without spending money, point it
 at the scripted agent: `GUMMI_AGENT=headless
 GUMMI_AGENT_CMD=$PWD/scripts/web-e2e-agent.py GUMMI_E2E_FAST=1 bin/gummi run
---envelope 5 "<prompt>"` in a throwaway repository (a `[keyword]` in the
+--envelope 5 "<prompt>"` in a throwaway directory (a `[keyword]` in the
 prompt picks its scenario). With no usable agent, creating sessions
-and their worktrees still works — the board just stays static. Key env vars are tabled in
+still works — the board just stays static. Key env vars are tabled in
 `docs/CONFIGURATION.md`.
 
 ## Conventions & guardrails
 
 - **gummi keeps money and the person's say, and nothing else**
-  (decision 33, DESIGN §29). There is no stage graph, workflow, spec,
-  landing or review gate, and no configuration adds one back. Do not
-  add git beyond a session's branch and worktree: no commit, rebase,
-  push, merge or PR is gummi's to make — the session's harness does
-  those with its own environment.
+  (decisions 33 and 34, DESIGN §29 and §30). There is no stage graph,
+  workflow, spec, landing or review gate, and no configuration adds one
+  back. gummi does no git: no worktree, branch, commit, rebase, push,
+  merge or PR is gummi's to make — the session's harness does those with
+  its own environment, wherever in the workspace it chooses to work.
 - **An agent's power over its sessions has two limits, and they do not
   bend**: it starts one only under the person's standing allowance, and
   a child's envelope comes out of the agent's pool and never past what
@@ -180,12 +183,11 @@ and their worktrees still works — the board just stays static. Key env vars ar
   card left in an old database is shown but never run, minted or copied
   again; gummi refuses with a sentence naming it as retired. Do not add
   a path that drives one.
-- **An agent** is a session minted into a home of its own
-  (`Feature.Home`, DESIGN §19.3d): in no repository, a main-checkout
-  card whose checkout is `.gummi/homes/<card>` (`worktree/home.go`),
-  budgeted like any card.
+- **Every card works in the one workspace** (DESIGN §30): `Engine.locate`
+  answers the workspace root for every session. Do not add a per-card
+  directory, repository choice or home back.
 - **A person reads a card as its title and its type, not its id.** The
-  id (`FF-178`) stays the stored key, the worktree's name and the machine
+  id (`FF-178`) stays the stored key and the machine
   contract (NDJSON, `--json`, the web API). Where a sentence names a
   card, say `f.Name()` (its title, quoted and cut short; `Shell.cardName`
   from an id alone, `cardName` on the page) and `f.TypeName()` (Session,
@@ -239,6 +241,6 @@ and their worktrees still works — the board just stays static. Key env vars ar
   and `cmd/gummi`'s `defaultAgent` (env, then `config.yaml`'s `agent:`).
 - Anything architectural or a "why is it this way" question →
   `docs/DESIGN.md` (its **Decisions** list in §10 is binding; §29 and
-  decision 33 are the current model and supersede the workflow,
-  publishing, landing, stack and attached-repository sections, which are
-  kept as history).
+  §30, decisions 33 and 34, are the current model and supersede the
+  workflow, publishing, landing, stack, worktree and repository
+  sections, which are kept as history).
