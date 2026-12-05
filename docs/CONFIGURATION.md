@@ -56,23 +56,23 @@ at user and at repo scope, exactly as when you run that CLI yourself; no
 adapter disables `AGENTS.md`, `CLAUDE.md`, project skills or the
 operator's own skills and plugins. Beyond its skill pack (DESIGN §23),
 gummi adds none: a
-skill reaches a card when the card's backend finds it — in the
+skill reaches a session when the session's backend finds it — in the
 repository, or in your user directory for that agent. Which directories
 those are is each CLI's own business. See DESIGN §4.1a.
 
-Your MCP servers load too: claude's card sessions add gummi's server
+Your MCP servers load too: claude's sessions add gummi's server
 beside yours. Only a read-only session on claude runs with
 `--strict-mcp-config`, since its tool roster is its cage. The session
 env is scrubbed.
 
-A card's **consult** (a question asked beside its session) runs in the
+A session's **consult** (a question asked beside its session) runs in the
 workspace. On claude and opencode it runs
 read-only: the backend's own write tools are stripped. copilot cannot strip them, so a consult
 there still answers but can write to the workspace; the consult says so
 where it opens (TUI and web), and `gummi doctor` reports it per backend as
-`consult:<backend>`. Run the card on a confining backend to avoid that.
+`consult:<backend>`. Run the session on a confining backend to avoid that.
 
-No usable agent leaves the board static. Creating sessions still works.
+No usable agent leaves the workspace static. Creating sessions still works.
 
 **The workspace** is the directory gummi starts in, or the nearest one
 above it holding a `.gummi` — any directory, a git checkout, a folder of
@@ -96,10 +96,10 @@ Scaffolded on first run. Every key is optional.
 | `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `headless`) and `model` (forwarded verbatim; empty is the backend's own default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
 | `sandbox` | workspace default for the tool-coverage refusal: `enforce`, `warn` (built-in default) or `off`. Only `enforce` refuses anything — `warn` and `off` both let a run start. It does not confine writes; the backend's own file-tool policy does that, and no backend confines the shell. See DESIGN §4.4 |
 | `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title). Runs on the session's own agent and model and is charged to it |
-| `coauthors` | a list of people, each written `Name <email>`, named in a `Co-authored-by:` trailer on every commit made in the workspace: a `commit-msg` hook adds them to every commit made under the workspace — a card's agent's, a person's in the web terminal. The hook lives under `.gummi/state/hooks` and is named to git through gummi's own environment (`core.hooksPath`), so nothing is written to the repository or its git configuration and no session is asked to go against the repository's own instructions; it runs the repository's own hooks first, names co-authors only in checkouts under the workspace root, and is skipped by `git commit --no-verify`. Unset means no trailer. A workspace list replaces a user-level one. The settings in the web page and the TUI write the workspace's. A configured co-author is the one `Co-authored-by:` line gummi's attribution checks let through |
+| `coauthors` | a list of people, each written `Name <email>`, named in a `Co-authored-by:` trailer on every commit made in the workspace: a `commit-msg` hook adds them to every commit made under the workspace — a session's agent's, a person's in the web terminal. The hook lives under `.gummi/state/hooks` and is named to git through gummi's own environment (`core.hooksPath`), so nothing is written to the repository or its git configuration and no session is asked to go against the repository's own instructions; it runs the repository's own hooks first, names co-authors only in checkouts under the workspace root, and is skipped by `git commit --no-verify`. Unset means no trailer. A workspace list replaces a user-level one. The settings in the web page and the TUI write the workspace's. A configured co-author is the one `Co-authored-by:` line gummi's attribution checks let through |
 | `checks.default` | a fixed list of checks, each `{name, cmd}`, validated at load |
 | `env` | environment prerequisites, each `{probe, describe}`; `gummi doctor` runs each probe and reports it |
-| `instructions` | extra instruction files (absolute paths) appended to the workspace environment card, user then workspace |
+| `instructions` | extra instruction files (absolute paths) appended to the workspace environment note, user then workspace |
 
 ## Model ids
 
@@ -110,14 +110,14 @@ spelled the dotted way without needing `--deep`.
 
 ## Hooks
 
-`hooks:` in either config file runs a script when the board changes —
+`hooks:` in either config file runs a script when the workspace changes —
 the script surface beside `GUMMI_NOTIFY`'s bell/desktop toast. Each
 entry is a shell **command line**, executed via `sh -c` in the workspace
 root, with:
 
 - a **JSON payload** on stdin (flat, `event`/`id`/`stage`/`title`/… —
   every field but `event` is omitempty),
-- `GUMMI_EVENT`, `GUMMI_CARD` and `GUMMI_WORKSPACE` in the environment,
+- `GUMMI_EVENT`, `GUMMI_SESSION` and `GUMMI_WORKSPACE` in the environment,
 - the event name as the **shell's** `"$1"`.
 
 ```yaml
@@ -140,17 +140,17 @@ The event vocabulary (closed; a config typo is rejected at load):
 
 | event | fires when |
 |---|---|
-| `card.created` | a card was minted (the new-card form, a schedule) |
-| `card.parked` | the card stopped and waits (`reason`: needs-you, gave-up, blocked, quit) |
-| `card.merged` | raised by nothing since gummi stopped landing branches (DESIGN §29); still accepted in `events:` so an existing config loads |
-| `question.waiting` | the card's agent asked and awaits an answer |
-| `budget.exhausted` | the card's envelope is spent |
-| `card.failed` | a session that could not run, or an idle stop (`decision_kind` distinguishes) |
-| `stage.enter`, `card.verified`, `gate.waiting` | raised by nothing since the workflow was retired (DESIGN §24); still accepted in `events:` so an existing config loads |
+| `session.created` | a session was minted (the new-session form, a schedule) |
+| `session.parked` | the session stopped and waits (`reason`: needs-you, gave-up, blocked, quit) |
+| `session.merged` | raised by nothing since gummi stopped landing branches (DESIGN §29); still accepted in `events:` so an existing config loads |
+| `question.waiting` | the session's agent asked and awaits an answer |
+| `budget.exhausted` | the session's envelope is spent |
+| `session.failed` | a session that could not run, or an idle stop (`decision_kind` distinguishes) |
+| `stage.enter`, `session.verified`, `gate.waiting` | raised by nothing since the workflow was retired (DESIGN §24); still accepted in `events:` so an existing config loads |
 
-A stop raises **two** events, general first: `card.parked` (the card
+A stop raises **two** events, general first: `session.parked` (the session
 stopped) then the decision that says how — `question.waiting`,
-`budget.exhausted` or `card.failed`. Key a pager on the decision, not on
+`budget.exhausted` or `session.failed`. Key a pager on the decision, not on
 the park.
 
 The contract is advisory end to end: hooks run detached from the caller's
@@ -186,8 +186,8 @@ re-raised decision that deduped to a no-op raises nothing).
 | `GUMMI_CLAUDE_BIN`, `GUMMI_OPENCODE_BIN` | a backend's binary, when it is not the default name on PATH |
 | `GUMMI_HEADLESS_CREDITS_PER_1K` | token→credit rate for a local endpoint; 0 uses the engine default |
 | `GUMMI_MODEL` | the default model, over `agent.model` in `config.yaml` (unset there too: the backend's own default) |
-| `GUMMI_ENVELOPE` | default budget for new cards, in dollars (`20`, `$12.50`). Unset, the board prefills $20. The envelope is checked between sessions, so a card stops a little over it — one session's worth |
-| `GUMMI_STAGE_BUDGET` | flat credit cap for a card's agent session when the card has no envelope |
+| `GUMMI_ENVELOPE` | default budget for new sessions, in dollars (`20`, `$12.50`). Unset, the workspace prefills $20. The envelope is checked between turns, so a session stops a little over it — one turn's worth |
+| `GUMMI_STAGE_BUDGET` | flat credit cap for a session's conversation when the session has no envelope |
 | `GUMMI_TURN_RESERVE` | one turn's credits: the floor under envelope-derived session budgets, and what a curator run must have left to start |
 | `GUMMI_COPILOT_HINT` | `off` hides the status-bar Copilot quota pill (needs an authenticated `gh`) |
 | `GUMMI_THEME` | `dark` (default), `light`, `neon` |
@@ -195,19 +195,19 @@ re-raised decision that deduped to a no-op raises nothing).
 | `GUMMI_WEB_ADDR` | where `gummi web` listens when `--addr` is not given (default `127.0.0.1:7878`) |
 | `TS_AUTHKEY` | a Tailscale auth key for `gummi web --tailscale` when `--ts-authkey` is not given; skips the browser login on the node's first run |
 | `GUMMI_MOTION` | `off` freezes every activity glyph and stops the clock tick |
-| `GUMMI_ATTACH_CMD` | command for the board's raw-attach (`a`) |
+| `GUMMI_ATTACH_CMD` | command for the workspace's raw-attach (`a`) |
 | `GUMMI_DIR` | the gummi directory itself — state, memory, skills, `config.yaml` — at any path, inside the workspace or not and under any name (`GUMMI_DIR=/data/gummi-custom`). Unset, it is `.gummi` in the workspace. With it set, the workspace is the directory you run in. Set it for every gummi command that should share the workspace |
-| `GUMMI_EVENT`, `GUMMI_CARD`, `GUMMI_WORKSPACE` | exported to `hooks:` scripts: the event name, the card id, the workspace root |
+| `GUMMI_EVENT`, `GUMMI_SESSION`, `GUMMI_WORKSPACE` | exported to `hooks:` scripts: the event name, the session id, the workspace root |
 
 ## The web host on a tailnet
 
-`gummi web --tailscale` puts the board on your tailnet as a node of its
+`gummi web --tailscale` puts the workspace on your tailnet as a node of its
 own, next to the loopback listener. It embeds Tailscale (`tsnet`), so the
 host needs no `tailscaled`, no port forwarding and no public address.
 
 | flag | effect |
 |---|---|
-| `--tailscale` | join the tailnet and serve the board there too |
+| `--tailscale` | join the tailnet and serve the workspace there too |
 | `--ts-hostname NAME` | the node's name on the tailnet (default `gummi`) |
 | `--ts-authkey KEY` | authenticate with an auth key instead of a browser login; falls back to `TS_AUTHKEY`. A flag shows in `ps` and shell history, so prefer the variable |
 | `--ts-tls` | serve HTTPS on port 443 with a tailnet certificate; without it the node serves plain HTTP on the loopback listener's port |
@@ -218,11 +218,11 @@ On the first run without a key, `gummi web` prints one line on stdout and
 waits for it, however long that takes:
 
 ```
-tailscale: open https://login.tailscale.com/a/… to add this board to your tailnet
+tailscale: open https://login.tailscale.com/a/… to add this workspace to your tailnet
 ```
 
 Open it on any device logged into the tailnet. Once the node is up it
-prints where the board is, and records that address, so a second board
+prints where the workspace is, and records that address, so a second workspace
 host started on this workspace names it:
 
 ```
@@ -230,7 +230,7 @@ gummi web: serving https://gummi.<tailnet>.ts.net
 ```
 
 The node's identity lives in `.gummi/state/web/tsnet/` (0700). Keep it,
-and the board keeps its name and login across restarts; delete it to
+and the workspace keeps its name and login across restarts; delete it to
 start as a new node.
 
 `--ts-tls` needs **MagicDNS** and **HTTPS certificates** enabled for the
@@ -241,13 +241,13 @@ certificate is fetched as soon as the node is up; a failure shows in the
 server's log.
 
 Pairing applies on the tailnet exactly as on loopback: being on the
-tailnet gets a browser to the pairing screen, not to the board.
+tailnet gets a browser to the pairing screen, not to the workspace.
 `--no-pairing` refuses `--tailscale`. If the machine already runs
 `tailscaled`, `tailscale serve` in front of a loopback `gummi web` remains
 an alternative; pass `--allow-host <name>.<tailnet>.ts.net`, since the
 proxy forwards the tailnet name as the request's `Host`. `--no-pairing`
 refuses an `--allow-host` that is not loopback for the same reason it
-refuses `--tailscale`: through the proxy, the unpaired board is open.
+refuses `--tailscale`: through the proxy, the unpaired workspace is open.
 
 A paired device's token is honoured only on the host and port it paired
 on. A device paired on `127.0.0.1:7878` and opened through the tailnet
@@ -260,11 +260,11 @@ the token in clear; the server warns when it starts that way.
 `--terminal` gives paired devices a **Terminal** tab on every open session:
 your own shell (`$SHELL`), started in the workspace. It is
 off by default and refused with `--no-pairing`, because it is more than
-the board: a paired device can then run any command as you, outside any
+the workspace: a paired device can then run any command as you, outside any
 agent sandbox. The shell stays running when the page closes and is
 replayed when it comes back; it ends on `exit`, with the tab's **End
 shell** button (for one that no longer answers), after an hour with no page attached, or when the server
-stops. A board runs at most four at once. Opening one is logged by the
+stops. A workspace runs at most four at once. Opening one is logged by the
 server and announced on every other open page. On a touch screen a bar
 under the shell has the keys a phone's keyboard lacks: esc, tab, the
 arrows, home, end, page up and down, a few symbols, and ctrl and alt,
@@ -274,5 +274,5 @@ Every request's `Host` must be one of the server's own names — loopback,
 the address it was reached on, the `--addr` name, the `--tls-cert`
 certificate's names, the tailnet node's name and addresses once it is up,
 and `--allow-host` — or it is answered 421. That is what stops a web page
-elsewhere from reaching the board through a DNS name it points at
+elsewhere from reaching the workspace through a DNS name it points at
 127.0.0.1 (DNS rebinding), where the `Origin` check alone cannot.

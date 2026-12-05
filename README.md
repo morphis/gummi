@@ -1,8 +1,8 @@
 # gummi
 
-**Run a fleet of coding agents from one board in your browser.**
+**Run a fleet of coding agents from one workspace in your browser.**
 
-![the gummi web board](docs/assets/web.png)
+![the gummi web page](docs/assets/web.png)
 
 ```sh
 gummi web        # http://127.0.0.1:7878 — pair your browser, phone or tablet
@@ -41,7 +41,7 @@ back on a schedule or a heartbeat.
   earns it, and switched mid-conversation.
 - **Anywhere** — loopback or your tailnet (`gummi web --tailscale`),
   with push notifications.
-- **Terminal** — the same board as a TUI (`gummi`).
+- **Terminal** — the same workspace as a TUI (`gummi`).
 - **Unattended** — `gummi run --envelope 5 "<prompt>"` runs one session
   with no one at the keyboard, for evals and CI: readable text on a
   terminal, NDJSON when piped (`--format`), and `--jsonl events.jsonl` keeps
@@ -62,7 +62,7 @@ and gummi needs your workspace, your agents' CLIs and their logins.
 Without snap, `go install github.com/morphis/gummi/cmd/gummi@latest`
 (Go 1.26+).
 
-To keep the web board running as a systemd service (port 7879), install the unit from the snap:
+To keep the web workspace running as a systemd service (port 7879), install the unit from the snap:
 
 ```sh
 gummi-agent.install-script | sudo bash -ex
@@ -93,7 +93,7 @@ ts_authkey: tskey-auth-…
 
 Prefer the terminal? Run `gummi` in the workspace; `?` shows every key.
 
-The first time the board starts in a workspace it offers a short setup, in
+The first time gummi starts in a workspace it offers a short setup, in
 the terminal and on the web page alike: which agent to run (skipped when
 only one is usable, with a hint for each that is not) and which model.
 Enter on each screen takes the preselections. It writes the `agent:`

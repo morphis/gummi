@@ -2192,6 +2192,13 @@ Decided in the design interview (2026-07-03):
     project memory, the skill pack and its curator, and `past_search`
     over every earlier card's thread. This **supersedes** §29.2, §29.3's
     homes and decision 33's worktree and branch per session.
+35. **A session, not a card; the workspace, not a board**, decided
+    2026-12-05 (§31). gummi names the unit of work a **session** and the
+    place they all sit the **workspace**, in what a person reads and in
+    the code, the web contract and the store alike. The live
+    conversation a session holds with its backend is a
+    **conversation**. Older sections still say card and board; read
+    them as session and workspace.
 
 Still open:
 
@@ -8721,3 +8728,46 @@ setting is gone. The co-author `commit-msg` hook stays
 (`internal/coauthor`): gummi names it to git in its own environment, so
 every commit an agent makes anywhere under the workspace carries the
 trailers.
+
+## 31. Sessions and the workspace — the words
+
+Decision 35. Once every unit of work was a session (§29) and every
+session sat in the one workspace (§30), the words "card" and "board"
+named nothing a person could not already call a session and the
+workspace. They are gone everywhere:
+
+- **What a person reads.** The TUI's first tab is *workspace*, its
+  heading WORKSPACE, its rows sessions; every notice, hint, tool
+  description and the web page say session and workspace.
+- **The code.** `domain.Session` (was `Feature`) with `SessionID`; the
+  packages `sessionmint` and `sessionrun`; `state.SessionEvent`,
+  `Store.CreateSession`, `GetSession` and so on. The engine's live
+  conversation with a backend is `engine.Conversation` (was `Session`),
+  persisted as `state.ConversationSnapshot`. `agent.Session` — a
+  backend's own session — keeps its name, and the id an adapter is
+  handed for gummi's session is `SessionOpts.GummiSessionID`.
+- **The machine contract.** The web API is `/api/sessions/…` and
+  `/api/workspace`; the pairing identity moved from `/api/session` to
+  `/api/identity`. JSON keys say `session`, `sessionName`,
+  `lastSession`, `orphanSession`, `allTimeSessions`; a session's model
+  picker is `model`, a live block's start `startedAt`, a stats pass
+  list `passes`, the form's model choices `models`. SSE change kinds
+  are `workspace` and `session`. Hooks fire `session.created`,
+  `session.failed`, … with `GUMMI_SESSION` set and `session_kind` in
+  the payload. The MCP shim takes `--session`; an agent's tools take a
+  `session` argument, and a consult's read of its bound session is
+  `session_info`.
+- **The store.** On open, a database written before this
+  (`state/sessionrename.go`) is renamed in place before the schema
+  runs: `sessions` → `conversations`, `session_messages` →
+  `conversation_messages`, then `features` → `sessions`, `card_events`
+  → `session_events`, `card_last_seen` → `session_last_seen`; every
+  `feature_id` column → `session_id`, `dispatches.card_id` →
+  `session_id`, `schedules.last_card`/`orphan_card` →
+  `last_session`/`orphan_session`. The removed features' tables keep
+  their names. Stored values (event kinds such as `card_created`) are
+  data and are not rewritten.
+
+The retired kinds keep their names: a *feature* card in an old database
+is still a Feature, read-only.
+
