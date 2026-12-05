@@ -107,6 +107,14 @@ async function drawn(browser: Browser, theme: string, file: string, query: strin
   return shot;
 }
 
+/** No two rail rows, or strip tiles, nearer than 4px. */
+async function apart(page: Page, selector: string) {
+  const gaps = await page.locator(selector).evaluateAll(els => els.map(e => e.getBoundingClientRect())
+    .filter(b => b.height > 0).sort((a, b) => a.top - b.top).map((b, i, all) => i ? b.top - all[i - 1].bottom : 99));
+  expect(gaps.length, selector).toBeGreaterThan(1);
+  expect(Math.min(...gaps), `${selector}: ${gaps.join(', ')}`).toBeGreaterThanOrEqual(3.9);
+}
+
 /** What was taken out of the page must not come back. */
 async function removed(page: Page) {
   for (const id of ['tab-memory', 'tab-stats', 'tab-diff', 'panel-tabs', 'session-kind', 'pill-today', 'live-freeform-head', 'rail-group-agents']) {
@@ -171,6 +179,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('reply-rewind').first()).toBeVisible();
       await expect(page.getByTestId('composer-hints')).toContainText(/1–3 pick · ↵ send · \/ commands · @ files/);
       await removed(page);
+      await apart(page, '#sessions .row');
       await compare('desktop-session', 'index.html', '', page);
 
       await page.getByTestId('session-spend').click();
@@ -185,6 +194,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('strip-expand')).toBeVisible();
       await page.getByTestId(`strip-row-${ids.migrate}`).hover();
       await expect(page.getByTestId(`strip-row-${ids.migrate}`).getByRole('tooltip')).toContainText('Migrate config loader to v2');
+      await apart(page, '#mrail .mt');
       await compare('desktop-focus', 'index.html', 'focus=1', page);
       await page.getByTestId('strip-expand').click();
 
@@ -303,6 +313,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('activity').first()).toContainText(/Worked for .*2 tool calls/);
       await removed(page);
       await expect(page.locator('#sessions .row')).not.toContainText([/^(Agent|Session)$/]);
+      await apart(page, '#sessions .row');
       await page.screenshot({ path: path.join(out, `nesting-agent-${theme}.png`) });
       await page.getByTestId('session-children-link').click();
       await expect(page.getByTestId('session-children')).toContainText('Collect the changes');

@@ -500,3 +500,10 @@ svg.i{display:block;flex:none}
 .msg.relay > span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .msg.relay a{color:var(--accent);text-decoration:none}
 .msg.relay a:hover{text-decoration:underline}
+
+/* no two rail rows touch: a tinted or outlined one reads as its own */
+@media (min-width:761px){
+  .rail .group .rows,.rail .fam,.rail .fam .kids{display:flex;flex-direction:column;gap:4px}
+  .rail .group .rows .row{margin:0}
+}
+.rail .fam .kids{margin-top:0}
