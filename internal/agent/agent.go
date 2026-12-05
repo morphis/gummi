@@ -267,9 +267,10 @@ type Capabilities struct {
 	// SkillDirs reports that the adapter honors SessionOpts.SkillDirs: it
 	// can point the backend at skill directories outside WorkDir, in
 	// addition to what it discovers itself. copilot takes an SDK field,
-	// opencode a config key and claude a generated plugin
-	// (claude_skills.go). The pack reaches these three only (DESIGN
-	// §23.2); the others run sessions without it.
+	// opencode a config key, claude a generated plugin
+	// (claude_skills.go) and antigravity a copied .agents/skills in an
+	// extra workspace directory (agySkillsDir). The pack reaches these
+	// four only (DESIGN §23.2); the others run sessions without it.
 	SkillDirs bool
 	// SkillNamespace reports that the backend names the pack's skills
 	// apart from the person's own by itself: claude's plugin calls them

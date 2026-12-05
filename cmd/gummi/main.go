@@ -291,6 +291,8 @@ func defaultBackendName() string {
 		return "claude"
 	case "opencode":
 		return "opencode"
+	case "antigravity":
+		return "antigravity"
 	case "headless":
 		return "headless"
 	}
@@ -335,6 +337,8 @@ func startAdapter(name string) (agent.Agent, error) {
 		return agent.NewClaudeCode(os.Getenv("GUMMI_CLAUDE_BIN"))
 	case "opencode":
 		return agent.NewOpencode(os.Getenv("GUMMI_OPENCODE_BIN"))
+	case "antigravity":
+		return agent.NewAntigravity(os.Getenv("GUMMI_ANTIGRAVITY_BIN"))
 	case "headless":
 		return agent.NewHeadless(strings.Fields(os.Getenv("GUMMI_AGENT_CMD")))
 	case "copilot":

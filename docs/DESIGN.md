@@ -418,7 +418,7 @@ lowest common denominator for one-shot autonomous stages with any CLI agent.
 
 Shipped alongside the above: **claude** (Claude Code CLI, streaming
 stream-json) and **opencode**. These three are the supported agents
-(decision 27); headless stays only as the line protocol gummi's own demo
+(decision 27), with **antigravity** (agy over ACP) since decision 37; headless stays only as the line protocol gummi's own demo
 and browser tests drive.
 
 ### 4.1a What a session discovers: skills, plugins, extensions
@@ -445,7 +445,7 @@ by name, rather than loading and quietly losing them.
 
 *Amended for the skill pack (§23.2).* gummi now adds one thing: the
 workspace's own skill pack, `.gummi/skills`, which its curator writes.
-It reaches every session on claude, copilot and opencode, scoped per
+It reaches every session on claude, copilot, opencode and antigravity, scoped per
 repository, at the revision the session started with. It is added
 beside what the backend discovers, never over it: no skill, plugin or
 MCP server the operator installed is switched off, and no pack skill
@@ -2214,6 +2214,18 @@ Decided in the design interview (2026-07-03):
     backend confines the shell: gummi assumes it runs where that is
     acceptable (§4.4). This **supersedes** decision 33's and §4.4's
     sandbox mode.
+37. **antigravity is a fourth agent, over ACP**, decided 2026-12-05.
+    Decision 27 dropped the old antigravity adapter, which drove agy's
+    print mode under a HOME gummi redirected per card. agy 1.5 serves the
+    Agent Client Protocol (`agy acp`), and ACP carries per session what
+    that home was for: gummi's MCP server, the appended system prompt,
+    the model, resume, cancel and permission requests. So the adapter
+    is back, lean, with the person's own `~/.gemini` untouched. It
+    refuses a read-only session and its file tools are uncaged
+    (WriteCageCwd). The skill pack reaches it as a per-session copy:
+    agy scans `.agents/skills/` in every workspace directory, ACP's
+    additionalDirectories adds one, and agy will not follow a skill
+    folder symlinked from elsewhere. This **amends decision 27**.
 
 Still open:
 
@@ -6190,7 +6202,7 @@ not a spec's reviewer threads.
   history to revert from, and it is the tier a person curates (§19.3c).
   The distillation pass §19.7 lists stays open. When it comes, the file
   moves into a repository first.
-- **Delivery beyond claude, copilot and opencode** (§23.2). No skill
+- **Delivery beyond claude, copilot, opencode and antigravity** (§23.2). No skill
   index in the hints and no MCP fallback for the others.
 - **Validation beyond Hermes's.** Usage and lint are the signals.
   Checking that a skill's lesson stops recurring, holding it back from

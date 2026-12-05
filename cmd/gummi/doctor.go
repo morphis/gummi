@@ -388,7 +388,7 @@ func skillPackChecks(ctx context.Context, cfg config.Config, ws state.Workspace,
 		chk := doctorCheck{Name: "skills:" + name, Status: statusOK, Detail: detail}
 		if inUse {
 			chk.Status = statusWarn
-			chk.Remediation = "run sessions on claude, copilot or opencode for them to get the pack"
+			chk.Remediation = "run sessions on claude, copilot, opencode or antigravity for them to get the pack"
 		}
 		checks = append(checks, chk)
 	}
@@ -580,6 +580,8 @@ func backendInfoFor(name string) backendInfo {
 		return backendInfo{name: "claude", bin: cmp.Or(os.Getenv("GUMMI_CLAUDE_BIN"), "claude"), login: "authenticate the Claude Code CLI (`claude`)"}
 	case "opencode":
 		return backendInfo{name: "opencode", bin: cmp.Or(os.Getenv("GUMMI_OPENCODE_BIN"), "opencode"), login: "opencode auth login"}
+	case "antigravity":
+		return backendInfo{name: "antigravity", bin: cmp.Or(os.Getenv("GUMMI_ANTIGRAVITY_BIN"), "agy"), login: "sign in to the Antigravity CLI (`agy`)"}
 	case "headless":
 		return backendInfo{name: "headless", bin: firstField(os.Getenv("GUMMI_AGENT_CMD")), headless: true}
 	case "copilot":

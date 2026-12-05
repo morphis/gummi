@@ -69,7 +69,7 @@ func agentTools() []agent.ToolDef {
 				"prompt":   str("The session's opening turn: what to do, and anything it needs to know. Its first line is its title unless title is given."),
 				"title":    str("A short title for the session."),
 				"envelope": map[string]any{"type": "integer", "description": "The session's budget in credits (cents), carved from yours."},
-				"backend":  str("The agent the session runs on (claude, copilot, opencode); empty for the workspace default."),
+				"backend":  str("The agent the session runs on (claude, copilot, opencode, antigravity); empty for the workspace default."),
 				"model":    str("The model it runs on; empty for that agent's default."),
 			}, "prompt", "envelope"),
 		mkTool(sessionListToolName,

@@ -88,9 +88,10 @@ func AskAgent(agents []Agent) bool {
 // offers it: the CLI's own everyday alias where it has one, so the
 // default does not go stale as model ids move.
 var suggested = map[string][]string{
-	"claude":   {"sonnet"},
-	"copilot":  {"claude-sonnet-5", "gpt-5-mini"},
-	"opencode": {"anthropic/claude-sonnet-4-5"},
+	"claude":      {"sonnet"},
+	"copilot":     {"claude-sonnet-5", "gpt-5-mini"},
+	"opencode":    {"anthropic/claude-sonnet-4-5"},
+	"antigravity": {"gemini-4-neon-high"},
 }
 
 // Preselect is the list a backend's Models screen offers and its

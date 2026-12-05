@@ -13,6 +13,9 @@ var guardedBase = map[string]bool{
 	"claude":   false,
 	"copilot":  true,
 	"opencode": true,
+	// antigravity surfaces agy's session/request_permission as
+	// EventPermission and answers it through ResolvePermission.
+	"antigravity": true,
 }
 
 // GuardedSupport reports whether the named backend honors permissions:

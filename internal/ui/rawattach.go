@@ -42,6 +42,8 @@ func defaultAttachCommand() string {
 		return envOr("GUMMI_CLAUDE_BIN", "claude")
 	case "opencode":
 		return envOr("GUMMI_OPENCODE_BIN", "opencode")
+	case "antigravity":
+		return envOr("GUMMI_ANTIGRAVITY_BIN", "agy")
 	case "headless":
 		return strings.TrimSpace(os.Getenv("GUMMI_AGENT_CMD"))
 	default:
