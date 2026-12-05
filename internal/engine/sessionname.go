@@ -15,8 +15,8 @@ import (
 
 // RenameSession titles a session anew and returns the title it set. The
 // words the session was opened with stay its one-liner.
-func (e *Engine) RenameSession(ctx context.Context, id domain.FeatureID, title string) (string, error) {
-	f, err := e.feature(ctx, id)
+func (e *Engine) RenameSession(ctx context.Context, id domain.SessionID, title string) (string, error) {
+	f, err := e.session(ctx, id)
 	if err != nil {
 		return "", err
 	}
@@ -35,16 +35,16 @@ func (e *Engine) RenameSession(ctx context.Context, id domain.FeatureID, title s
 		f.OneLiner = f.Title
 	}
 	f.Title, f.Slug = title, slug
-	if err := e.cfg.Store.UpdateFeature(ctx, &f); err != nil {
+	if err := e.cfg.Store.UpdateSession(ctx, &f); err != nil {
 		return "", err
 	}
-	e.send(Event{Feature: id, Stage: f.Stage, Kind: EventUpdated})
+	e.send(Event{Session: id, Stage: f.Stage, Kind: EventUpdated})
 	return f.Title, nil
 }
 
-// RenameCommand runs /rename's arguments on a card's session: what a
+// RenameCommand runs /rename's arguments on a session's conversation: what a
 // face's menu sends without going through the composer.
-func (e *Engine) RenameCommand(ctx context.Context, id domain.FeatureID, args string) error {
+func (e *Engine) RenameCommand(ctx context.Context, id domain.SessionID, args string) error {
 	ff, err := e.objectiveSession(ctx, id)
 	if err != nil {
 		return err
@@ -60,7 +60,7 @@ func (ff *FreeformSession) runRenameCommand(ctx context.Context, args string) er
 	if err != nil {
 		return err
 	}
-	f, err := e.feature(ctx, ff.id)
+	f, err := e.session(ctx, ff.id)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (ff *FreeformSession) runRenameCommand(ctx context.Context, args string) er
 	}
 	sess.appendToolDone("gummi /"+renameCommand.Name, true, out)
 	e.persist(sess)
-	e.send(Event{Feature: ff.id, Kind: EventUpdated})
+	e.send(Event{Session: ff.id, Kind: EventUpdated})
 	return nil
 }
 

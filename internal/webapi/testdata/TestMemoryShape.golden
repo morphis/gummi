@@ -13,7 +13,7 @@
   },
   "None": {
     "none": true,
-    "why": "memory is a freeform session's; this card's documents are its stages'",
+    "why": "memory is a freeform session's; this session's documents are its stages'",
     "global": {},
     "memory": {},
     "deadEnds": {}

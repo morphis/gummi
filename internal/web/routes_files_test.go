@@ -11,11 +11,11 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// An agent names a file it wrote by its absolute path; the card's head
+// An agent names a file it wrote by its absolute path; the session's head
 // tells a paired device where the workspace is served, and the file comes
 // back sandboxed, with no cookie, from that URL alone.
 func TestFilesServesTheWorkspaceSandboxed(t *testing.T) {
-	b := newSessionDocsBoard(t, agent.NewFake("ok"))
+	b := newSessionDocsWorkspace(t, agent.NewFake("ok"))
 	writeFile(t, filepath.Join(b.wt, "mockup", "page.html"), "<h1>mockup</h1>")
 	outside := t.TempDir()
 	writeFile(t, filepath.Join(outside, "secret.txt"), "outside")
@@ -27,12 +27,12 @@ func TestFilesServesTheWorkspaceSandboxed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var c webapi.Card
-	if st := b.get("/api/cards/FF-001", &c); st != http.StatusOK {
-		t.Fatalf("card = %d", st)
+	var c webapi.Session
+	if st := b.get("/api/sessions/FF-001", &c); st != http.StatusOK {
+		t.Fatalf("session = %d", st)
 	}
 	if c.Files == nil || c.Files.Dir != b.wt || c.Files.URL != b.srv.filesURL("FF-001") {
-		t.Fatalf("card files = %+v, want dir %q", c.Files, b.wt)
+		t.Fatalf("session files = %+v, want dir %q", c.Files, b.wt)
 	}
 
 	// a fresh client: the URL is the key, not the cookie
@@ -63,7 +63,7 @@ func TestFilesServesTheWorkspaceSandboxed(t *testing.T) {
 
 	for name, path := range map[string]string{
 		"wrong key":         "/files/FF-001/nope/mockup/page.html",
-		"another card's":    b.srv.filesURL("FD-002") + "mockup/page.html",
+		"another session's": b.srv.filesURL("FD-002") + "mockup/page.html",
 		"a directory":       c.Files.URL + "mockup",
 		"a symlink out":     c.Files.URL + "escape.txt",
 		"dot-dot":           c.Files.URL + "..%2fsecret.txt",

@@ -41,8 +41,8 @@ func TestDialogDescSize(t *testing.T) {
 
 // door builds a new session's model with no seams: the shape every unit
 // test below starts from.
-func door(onSubmit func(formResult) tea.Cmd) *cardForm {
-	return newCardForm(2400, onSubmit)
+func door(onSubmit func(formResult) tea.Cmd) *sessionForm {
+	return newSessionForm(2400, onSubmit)
 }
 
 var keyEnter = tea.KeyPressMsg{Code: tea.KeyEnter}
@@ -73,7 +73,7 @@ func TestWrapHintBreaksOnSeparators(t *testing.T) {
 
 // TestCardFormCharLimit: the text takes as much as the thread composer
 // does, and no more.
-func TestCardFormCharLimit(t *testing.T) {
+func TestSessionFormCharLimit(t *testing.T) {
 	form := door(nil)
 	form.text.SetValue(strings.Repeat("a", threadInputCharLimit))
 	if got := len(form.Text()); got != threadInputCharLimit {
@@ -87,9 +87,9 @@ func TestCardFormCharLimit(t *testing.T) {
 
 // TestCardFormOpensInText: with nothing to choose, focus starts in the
 // text.
-func TestCardFormOpensInText(t *testing.T) {
+func TestSessionFormOpensInText(t *testing.T) {
 	form := door(nil)
-	if form.focus != cardStopText {
+	if form.focus != sessionStopText {
 		t.Errorf("focus = %d, want the text", form.focus)
 	}
 }
@@ -97,10 +97,10 @@ func TestCardFormOpensInText(t *testing.T) {
 // TestCardFormEnvelope covers the envelope's four outcomes on submit: the
 // prefill, a custom value, a refusal for negative or non-numeric input,
 // and an empty field as the "use the default" signal.
-func TestCardFormEnvelope(t *testing.T) {
+func TestSessionFormEnvelope(t *testing.T) {
 	var got formResult
 	var submitted bool
-	mk := func() *cardForm {
+	mk := func() *sessionForm {
 		submitted = false
 		form := door(func(res formResult) tea.Cmd { got, submitted = res, true; return nil })
 		form.text.SetValue("dark mode")
@@ -141,7 +141,7 @@ func TestCardFormEnvelope(t *testing.T) {
 // TestCardFormTitlesFromTheFirstLine: the title is the text's first
 // line, cut by DeriveTitle with its ellipsis where it runs long, and a
 // first line with no letter or digit is refused before anything exists.
-func TestCardFormTitlesFromTheFirstLine(t *testing.T) {
+func TestSessionFormTitlesFromTheFirstLine(t *testing.T) {
 	form := door(nil)
 	form.text.SetValue("Login loops\n\nSSO users bounce back")
 	if got := form.title(); got != "Login loops" {
@@ -163,10 +163,10 @@ func TestCardFormTitlesFromTheFirstLine(t *testing.T) {
 
 // --- the shell's create path ---
 
-// TestCreateCardEnvelope: the parsed envelope stamps the persisted card's
+// TestCreateCardEnvelope: the parsed envelope stamps the persisted session's
 // Budget; nil falls back to the global default and an explicit 0 stays
 // uncapped.
-func TestCreateCardEnvelope(t *testing.T) {
+func TestCreateSessionEnvelope(t *testing.T) {
 	ws, store := uiRepo(t)
 	ctx := context.Background()
 	m := NewShell(theme.GummiDark(), "v0-test")
@@ -175,12 +175,12 @@ func TestCreateCardEnvelope(t *testing.T) {
 	m.Attach(store, ws)
 
 	zero := 0
-	if msg := m.createCard(formResult{Desc: "Explicit uncapped", Envelope: &zero})(); msg != nil {
+	if msg := m.createSession(formResult{Desc: "Explicit uncapped", Envelope: &zero})(); msg != nil {
 		if nm, ok := msg.(noticeMsg); ok && nm.isErr {
 			t.Fatalf("create failed: %s", nm.text)
 		}
 	}
-	f, err := store.GetFeature(ctx, "FF-001")
+	f, err := store.GetSession(ctx, "FF-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,12 +188,12 @@ func TestCreateCardEnvelope(t *testing.T) {
 		t.Errorf("envelope = %d, want 0 (uncapped)", f.Budget.Envelope)
 	}
 
-	msg := m.createCard(formResult{Desc: "Default envelope"})()
-	created, ok := msg.(cardCreatedMsg)
+	msg := m.createSession(formResult{Desc: "Default envelope"})()
+	created, ok := msg.(sessionCreatedMsg)
 	if !ok {
 		t.Fatalf("createCard returned %#v", msg)
 	}
-	f, err = store.GetFeature(ctx, created.f.ID)
+	f, err = store.GetSession(ctx, created.f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestCreateCardEnvelope(t *testing.T) {
 
 // TestBoardNOpensTheDoor: n opens a new session's
 // draft, and its first message creates the session.
-func TestBoardNOpensTheDoor(t *testing.T) {
+func TestWorkspaceNOpensTheDoor(t *testing.T) {
 	m, _ := newWorkspace(t)
 	m = pump(t, m, m.Init())
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
@@ -229,7 +229,7 @@ func TestBoardNOpensTheDoor(t *testing.T) {
 // TestCardFormNamesTheSessionBeforeItStarts: a name given before it
 // starts is the result's and its title, in place of the text's first
 // line; left empty, the result carries none.
-func TestCardFormNamesTheSessionBeforeItStarts(t *testing.T) {
+func TestSessionFormNamesTheSessionBeforeItStarts(t *testing.T) {
 	var got formResult
 	form := door(func(res formResult) tea.Cmd { got = res; return nil })
 	form.text.SetValue("the login page loops for SSO users")
@@ -248,13 +248,13 @@ func TestCardFormNamesTheSessionBeforeItStarts(t *testing.T) {
 	form.text.SetValue("Login loops")
 	form.submit()
 	if got.Name != "" {
-		t.Errorf("an unnamed card carries the name %q", got.Name)
+		t.Errorf("an unnamed session carries the name %q", got.Name)
 	}
 
 	form = door(func(res formResult) tea.Cmd { t.Fatal("a name with no letter submitted"); return nil })
 	form.text.SetValue("Login loops")
 	form.name.SetValue("!!!")
-	if done, _ := form.submit(); done || !strings.Contains(form.errText, "name") || form.focus != cardStopName {
+	if done, _ := form.submit(); done || !strings.Contains(form.errText, "name") || form.focus != sessionStopName {
 		t.Errorf("done=%v err=%q focus=%d", done, form.errText, form.focus)
 	}
 }

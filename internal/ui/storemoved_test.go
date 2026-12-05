@@ -9,10 +9,10 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// Another process writing to the store — a card minted from the CLI, a
-// run beside the board that stopped at its gate — reaches the board on
+// Another process writing to the store — a session minted from the CLI, a
+// run beside the workspace that stopped at its gate — reaches the workspace on
 // the next probe, rows and needs-you queue alike, without a restart.
-func TestACommitByAnotherProcessReachesTheBoard(t *testing.T) {
+func TestACommitByAnotherProcessReachesTheWorkspace(t *testing.T) {
 	m, _ := chatWorkspace(t, agent.NewFake("ok"))
 	ctx := context.Background()
 	// the first probe only takes the store's version
@@ -26,8 +26,8 @@ func TestACommitByAnotherProcessReachesTheBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	f := domain.Feature{ID: "FD-002", Num: 2, Title: "Made elsewhere", Slug: "made-elsewhere", Stage: domain.StagePlan}
-	if err := other.CreateFeature(ctx, &f); err != nil {
+	f := domain.Session{ID: "FD-002", Num: 2, Title: "Made elsewhere", Slug: "made-elsewhere", Stage: domain.StagePlan}
+	if err := other.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 	if err := other.OpenDecision(ctx, f.ID, domain.StagePlan, state.DecisionPayload{ID: "gate-elsewhere", Kind: state.DecisionKindGate, Question: "plan is ready for your decision"}, fixedTime); err != nil {
@@ -36,7 +36,7 @@ func TestACommitByAnotherProcessReachesTheBoard(t *testing.T) {
 
 	m = pump(t, m, m.probeForeign())
 	if _, ok := m.rowByID(f.ID); !ok {
-		t.Fatal("a card another process made never reached the board")
+		t.Fatal("a session another process made never reached the workspace")
 	}
 	if _, needs := m.inbox.get(f.ID); !needs {
 		t.Error("the gate another process raised is not in the needs-you queue")
@@ -44,7 +44,7 @@ func TestACommitByAnotherProcessReachesTheBoard(t *testing.T) {
 }
 
 // The probe reads the disk off the update loop while the loop goes on
-// replacing the board's rows, so it takes what it needs of them before
+// replacing the workspace's rows, so it takes what it needs of them before
 // it leaves the loop. Run under -race, this fails if it reads them later.
 func TestTheProbeReadsNoRowsOffTheLoop(t *testing.T) {
 	m, _ := chatWorkspace(t, agent.NewFake("ok"))
@@ -55,7 +55,7 @@ func TestTheProbeReadsNoRowsOffTheLoop(t *testing.T) {
 		probe()
 	}()
 	for i := 0; i < 100; i++ {
-		m.rows = append([]featureRow(nil), m.rows...)
+		m.rows = append([]sessionRow(nil), m.rows...)
 		m.foreignTicks++
 	}
 	<-done

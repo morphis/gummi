@@ -3,7 +3,7 @@ import { expect, test } from '../fixtures/test';
 import { shot } from '../fixtures/shots';
 import { api } from '../fixtures/server';
 
-// The board without a mouse: pair, walk the rail with j and k, open the
+// The workspace without a mouse: pair, walk the rail with j and k, open the
 // documents with the g keys, answer a decision with a digit and enter,
 // jump with the palette, open a view from it and close it with esc — and
 // wherever the focus lands on the way, it can be seen.
@@ -42,7 +42,7 @@ test('the whole loop, from the keyboard alone', async ({ page, server }, info) =
   await page.keyboard.type(await server.freshCode());
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', /FF-/);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', /FF-/);
 
   // tabbing through the page: every stop shows where it is
   const unseen: string[] = [];
@@ -56,11 +56,11 @@ test('the whole loop, from the keyboard alone', async ({ page, server }, info) =
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
 
   // j and k walk the rail
-  const first = await page.getByTestId('card-id').getAttribute('data-id');
+  const first = await page.getByTestId('session-id').getAttribute('data-id');
   await page.keyboard.press('j');
-  await expect(page.getByTestId('card-id')).not.toHaveAttribute('data-id', first!);
+  await expect(page.getByTestId('session-id')).not.toHaveAttribute('data-id', first!);
   await page.keyboard.press('k');
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', first!);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', first!);
 
   // g then a letter picks a document tab
   await page.keyboard.press('g');
@@ -71,7 +71,7 @@ test('the whole loop, from the keyboard alone', async ({ page, server }, info) =
   await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'true');
 
   // a digit highlights an answer and enter gives it: a session asks
-  const made = await api(page.request, server, 'POST', '/api/cards', { kind: 'freeform', title: '[ask] Pick a side' });
+  const made = await api(page.request, server, 'POST', '/api/sessions', { kind: 'freeform', title: '[ask] Pick a side' });
   const asking = String(made.json?.id);
   await page.evaluate((i) => { location.hash = i; }, asking);
   const d = page.getByTestId('decision');
@@ -85,15 +85,15 @@ test('the whole loop, from the keyboard alone', async ({ page, server }, info) =
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-testid="decision"][data-kind="ask"]')).toHaveCount(0, { timeout: 30_000 });
 
-  // the palette jumps to a card by its id
+  // the palette jumps to a session by its id
   const other = first === ids.wave ? ids.nod : ids.wave;
-  // (from the session that asked, any seeded card is another)
+  // (from the session that asked, any seeded session is another)
   await page.keyboard.press('Control+k');
   await expect(page.getByTestId('palette-input')).toBeFocused();
   await page.keyboard.type(other);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('palette')).toHaveCount(0);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', other);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', other);
 
   // …and opens a view by name; esc closes it and the keys work again
   await page.keyboard.press('Control+k');
@@ -109,7 +109,7 @@ test('the whole loop, from the keyboard alone', async ({ page, server }, info) =
   // the composer, ? lists the keys
   await page.keyboard.press('/');
   await expect(page.getByTestId('rail-filter')).toBeFocused();
-  await page.keyboard.type('no such card');
+  await page.keyboard.type('no such session');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('rail-filter')).toHaveValue('');
   await expect(page.getByTestId('rail-filter')).not.toBeFocused();

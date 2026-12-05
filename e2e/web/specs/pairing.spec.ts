@@ -4,7 +4,7 @@ import { shot } from '../fixtures/shots';
 // Pairing through the page: the form a browser without a device cookie
 // sees, a wrong code (and how many tries it leaves), then the right one.
 
-test('a browser pairs with the printed code and lands on the board', async ({ page, server }, info) => {
+test('a browser pairs with the printed code and lands in the workspace', async ({ page, server }, info) => {
   await page.goto(server.url);
   await expect(page.getByTestId('pair-form')).toBeVisible();
   await expect(page.getByTestId('app')).toBeHidden();
@@ -24,12 +24,12 @@ test('a browser pairs with the printed code and lands on the board', async ({ pa
   await expect(page.getByTestId('pair')).toBeHidden();
 });
 
-test('the connection pill says when the board is gone and when it is back', async ({ pairedPage: page, server }, info) => {
+test('the connection pill says when the workspace is gone and when it is back', async ({ pairedPage: page, server }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   await server.stop();
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'reconnecting');
-  await expect(page.getByTestId('composer-says')).toContainText('wait until the board reconnects');
+  await expect(page.getByTestId('composer-says')).toContainText('wait until the workspace reconnects');
   await server.restart();
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live', { timeout: 30_000 });
 });

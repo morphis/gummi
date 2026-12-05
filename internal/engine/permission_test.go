@@ -33,11 +33,11 @@ type permissionAnswers interface {
 	PermissionAnswers() map[string]bool
 }
 
-// TestPermissionBecomesCardDecision: a guarded board's held tool call
-// becomes the card's open decision on the same machinery an ask_user
+// TestPermissionBecomesCardDecision: a guarded workspace's held tool call
+// becomes the session's open decision on the same machinery an ask_user
 // question rides; answering it delivers the ruling to the session by
 // request id and the turn continues.
-func TestPermissionBecomesCardDecision(t *testing.T) {
+func TestPermissionBecomesSessionDecision(t *testing.T) {
 	ag := permissionFake()
 	ws, store := newRepo(t)
 	e := New(Config{
@@ -46,8 +46,8 @@ func TestPermissionBecomesCardDecision(t *testing.T) {
 	})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "Dark mode")
-	if err := store.CreateFeature(ctx, &f); err != nil {
+	f := freeformSession(1, "Dark mode")
+	if err := store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -130,7 +130,7 @@ func TestPermissionFreeFormAnswerDenies(t *testing.T) {
 	e.cfg.Permission = agent.PermissionGuarded
 	ctx := context.Background()
 
-	s := attach(t, e, freeformCard(1, "Dark mode"))
+	s := attach(t, e, freeformSession(1, "Dark mode"))
 	waitFor(t, e, EventQuestion)
 	if err := e.Answer(ctx, "FF-001", "only if it stays in the worktree"); err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestPermissionFreeFormAnswerDenies(t *testing.T) {
 }
 
 // A guarded decision still open when the turn ends is cut loose from its
-// held call: the ask stays on the card (its answer rides the next turn)
+// held call: the ask stays on the session (its answer rides the next turn)
 // and the activity says the agent stopped waiting. This is the expiry the
 // session close rides too — a close mid-turn emits the same idle first.
 func TestPermissionOutlivesItsTurn(t *testing.T) {
@@ -156,7 +156,7 @@ func TestPermissionOutlivesItsTurn(t *testing.T) {
 	e := newEngine(t, ag)
 	e.cfg.Permission = agent.PermissionGuarded
 
-	s := attach(t, e, freeformCard(1, "Dark mode"))
+	s := attach(t, e, freeformSession(1, "Dark mode"))
 	waitFor(t, e, EventQuestion)
 
 	// the turn ends while the ruling is still open, the way a close
@@ -207,7 +207,7 @@ func TestPermissionExpiredRowStaysAnswerable(t *testing.T) {
 	e.cfg.Permission = agent.PermissionGuarded
 	ctx := context.Background()
 
-	s := attach(t, e, freeformCard(1, "Dark mode"))
+	s := attach(t, e, freeformSession(1, "Dark mode"))
 	waitFor(t, e, EventQuestion)
 
 	// end the session's stream without a terminal turn (its backend

@@ -10,10 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/morphis/gummi/internal/cardrun"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/fleetrun"
+	"github.com/morphis/gummi/internal/sessionrun"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
@@ -21,16 +21,16 @@ import (
 
 // The stats tab: where the whole workspace's credits and hours went.
 //
-// The scales below it each answer their own question. The card's run tab
-// (statsview.go) says how one card ran; the week dialog (week.go) says
-// what a week of settled cards produced; the inbox says what needs a
-// human. Nothing said how the board as a whole is running — where the
+// The scales below it each answer their own question. The session's run tab
+// (statsview.go) says how one session ran; the week dialog (week.go) says
+// what a week of settled sessions produced; the inbox says what needs a
+// human. Nothing said how the workspace as a whole is running — where the
 // fleet's money went, how much of its time was spent waiting on a
 // person, and, above all, when: which lanes ran, when they ran, and
 // what they were waiting on while the rest ran. That last one is a
 // timeline, and no amount of totals adds up to one.
 //
-// It is a tab and not a board surface for the reason the board is the
+// It is a tab and not a workspace surface for the reason the workspace is the
 // backlog (DESIGN §6): one list on screen at a time, and a reading
 // surface offered among the answers is a row the reader has to rule out
 // every visit. A tab is also the mechanism tabs.go was built around — a
@@ -40,7 +40,7 @@ import (
 // this page's numbers live by: a pass is charged to the window it
 // started in, and the window clock counts an open session to the right
 // edge. The page adds only rendering and the window control; every
-// figure it prints is the fold's, so it cannot disagree with the card's
+// figure it prints is the fold's, so it cannot disagree with the session's
 // own run tab except where the two ask different questions on purpose.
 
 // wsWindows is the window presets the h/l keys zoom through, shortest
@@ -54,7 +54,7 @@ var wsWindows = []time.Duration{
 }
 
 // wsDefaultPreset is the window the tab opens on: a day, because that
-// is the span a running board actually moves in — a week answers "was
+// is the span a running workspace actually moves in — a week answers "was
 // it worth it" (the week dialog's question), not "how is it going".
 const wsDefaultPreset = 1
 
@@ -62,7 +62,7 @@ const wsDefaultPreset = 1
 const wsLanePage = 5
 
 // wsStatsInterval paces the tab's own refresh while it is on screen.
-// The board reloads on events; this page reads the record, so it rides
+// The workspace reloads on events; this page reads the record, so it rides
 // a slow tick instead — a running lane's block grows, a wait is
 // answered, and none of that arrives as an event the tab can hear.
 const wsStatsInterval = 15 * time.Second
@@ -108,19 +108,19 @@ func (m *Shell) ensureWsStats() tea.Cmd {
 }
 
 // measureWsStats reads the workspace's records off the render loop: one
-// workspace-wide event query to find the window's cards, then the same
-// per-card reads the card's run tab and the week view already pay. A
-// window is a bounded set of cards, which is why this is affordable;
-// the all-time column deliberately costs nothing per card (its rows
-// come off the board snapshot).
+// workspace-wide event query to find the window's sessions, then the same
+// per-session reads the session's run tab and the week view already pay. A
+// window is a bounded set of sessions, which is why this is affordable;
+// the all-time column deliberately costs nothing per session (its rows
+// come off the workspace snapshot).
 func (m *Shell) measureWsStats() tea.Cmd {
 	if !m.attached() || m.wsstats == nil {
 		return nil
 	}
 	store := m.store
-	rows := append([]featureRow(nil), m.rows...)
+	rows := append([]sessionRow(nil), m.rows...)
 	children := m.children
-	busy := m.boardBusy()
+	busy := m.workspaceBusy()
 	eng := m.engine
 	v := m.wsstats
 	now := m.now()
@@ -138,19 +138,19 @@ func (m *Shell) measureWsStats() tea.Cmd {
 	}
 }
 
-// buildWsReport gathers the fold's inputs: the window's cards whole
+// buildWsReport gathers the fold's inputs: the window's sessions whole
 // (the fold does its own windowing) and every row's counters for the
 // all-time ledger. Every read degrades to being skipped rather than
 // failing the page: a reader asking how the workspace ran must still
 // get the part of the answer that is readable. It reads running off the
 // record (fleetrun.Input.Busy nil) — its reader wants money, not lanes.
-func buildWsReport(ctx context.Context, store *state.Store, rows []featureRow, children map[domain.FeatureID]domain.Feature, from, now time.Time) (*fleetrun.Report, error) {
+func buildWsReport(ctx context.Context, store *state.Store, rows []sessionRow, children map[domain.SessionID]domain.Session, from, now time.Time) (*fleetrun.Report, error) {
 	return buildFleetReport(ctx, store, rows, children, fleetrun.Window{From: from, To: now}, now, nil, nil)
 }
 
 // curatorRuns is the skill curator's ledger (DESIGN §23.4) as the fold
 // reads it: when each run went and what it spent. Nil with no engine or
-// a ledger that cannot be read — the page still draws the cards, the
+// a ledger that cannot be read — the page still draws the sessions, the
 // rule every read here follows.
 func curatorRuns(eng *engine.Engine) []fleetrun.CuratorRun {
 	if eng == nil {
@@ -169,31 +169,31 @@ func curatorRuns(eng *engine.Engine) []fleetrun.CuratorRun {
 
 // buildFleetReport is buildWsReport over any window, not only one ending
 // now — the web face's fleet route asks for arbitrary ones. now is still
-// the clock an open session is counted to, and busy the board's own
-// reading of which cards are running (boardBusy), nil to read it off the
+// the clock an open session is counted to, and busy the workspace's own
+// reading of which sessions are running (boardBusy), nil to read it off the
 // record. curator is the skill curator's ledger (curatorRuns), whole: the
 // fold windows it.
 //
-// children are the sessions' hidden child cards (Shell.children): never
-// board rows, their spend is folded into their session's (withChildren).
-func buildFleetReport(ctx context.Context, store *state.Store, rows []featureRow, children map[domain.FeatureID]domain.Feature, w fleetrun.Window, now time.Time, busy map[domain.FeatureID]bool, curator []fleetrun.CuratorRun) (*fleetrun.Report, error) {
+// children are the sessions' hidden child sessions (Shell.children): never
+// workspace rows, their spend is folded into their session's (withChildren).
+func buildFleetReport(ctx context.Context, store *state.Store, rows []sessionRow, children map[domain.SessionID]domain.Session, w fleetrun.Window, now time.Time, busy map[domain.SessionID]bool, curator []fleetrun.CuratorRun) (*fleetrun.Report, error) {
 	rows, kids := withChildren(ctx, store, rows, children)
 	from := w.From
 	evs, err := store.WorkspaceEvents(ctx, from)
 	if err != nil {
 		return nil, err
 	}
-	active := map[domain.FeatureID]bool{}
+	active := map[domain.SessionID]bool{}
 	for _, ev := range evs {
-		active[ev.Feature] = true
+		active[ev.Session] = true
 	}
-	// A card can spend in the window without logging an event there: a
-	// freeform card logs none at all (DESIGN §19.3a), and a goal's lead
+	// A session can spend in the window without logging an event there: a
+	// freeform session logs none at all (DESIGN §19.3a), and a goal's lead
 	// or a one-shot books spend beside no stage session. The fold charges
-	// that spend by its row's last sample, or the card's creation for a
-	// counter no row holds (cardrun.Charge), so a card whose row or
+	// that spend by its row's last sample, or the session's creation for a
+	// counter no row holds (cardrun.Charge), so a session whose row or
 	// creation falls in the window is in it too — without that, the lane
-	// could not add up to the card, and a freeform card had no lane.
+	// could not add up to the session, and a freeform session had no lane.
 	for i := range rows {
 		r := &rows[i]
 		if busy[r.F.ID] || (r.F.Spend.Credits > 0 && !r.F.CreatedAt.Before(from)) {
@@ -207,7 +207,7 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []featureRow
 			}
 		}
 	}
-	var cards []fleetrun.Card
+	var sessions []fleetrun.Session
 	for i := range rows {
 		r := rows[i]
 		if !active[r.F.ID] {
@@ -226,11 +226,11 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []featureRow
 				spend = append(spend, bd...)
 			}
 		}
-		cards = append(cards, fleetrun.Card{
-			Feature:  r.F,
+		sessions = append(sessions, fleetrun.Session{
+			Session:  r.F,
 			Landed:   r.F.LandedSHA != "",
 			LandedAt: doneAt(r.History),
-			Run:      cardrun.Report(cardrun.Input{Feature: r.F, Events: log, Spend: spend}),
+			Run:      sessionrun.Report(sessionrun.Input{Session: r.F, Events: log, Spend: spend}),
 			Events:   log,
 			Spend:    spend,
 		})
@@ -238,33 +238,33 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []featureRow
 	all := make([]fleetrun.AllTimeRow, 0, len(rows))
 	for i := range rows {
 		r := rows[i]
-		all = append(all, fleetrun.AllTimeRow{Feature: r.F, Landed: r.F.LandedSHA != "", StageSpend: r.StageSpend})
+		all = append(all, fleetrun.AllTimeRow{Session: r.F, Landed: r.F.LandedSHA != "", StageSpend: r.StageSpend})
 	}
-	rep := fleetrun.Fold(fleetrun.Input{Now: now, Window: w, Cards: cards, Rows: all, Busy: busy, Curator: curator})
+	rep := fleetrun.Fold(fleetrun.Input{Now: now, Window: w, Sessions: sessions, Rows: all, Busy: busy, Curator: curator})
 	return &rep, nil
 }
 
 // withChildren folds every session's hidden children — its workflow runs'
-// step cards, and an old database's crew cards — into the session's row:
+// step sessions, and an old database's crew sessions — into the session's row:
 // what they spent came out of the session's envelope
 // (engine.SessionPoolSpent), so the stats count it under the session, not
 // nowhere. The rows it changes are copies; kids names each session's
-// children, for the window's per-card reads.
-func withChildren(ctx context.Context, store *state.Store, rows []featureRow, children map[domain.FeatureID]domain.Feature) (out []featureRow, kids map[domain.FeatureID][]domain.FeatureID) {
+// children, for the window's per-session reads.
+func withChildren(ctx context.Context, store *state.Store, rows []sessionRow, children map[domain.SessionID]domain.Session) (out []sessionRow, kids map[domain.SessionID][]domain.SessionID) {
 	if len(children) == 0 {
 		return rows, nil
 	}
-	at := make(map[domain.FeatureID]int, len(rows))
+	at := make(map[domain.SessionID]int, len(rows))
 	for i, r := range rows {
 		at[r.F.ID] = i
 	}
-	ids := make([]domain.FeatureID, 0, len(children))
+	ids := make([]domain.SessionID, 0, len(children))
 	for id := range children {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	out = append([]featureRow(nil), rows...)
-	kids = map[domain.FeatureID][]domain.FeatureID{}
+	out = append([]sessionRow(nil), rows...)
+	kids = map[domain.SessionID][]domain.SessionID{}
 	for _, id := range ids {
 		c := children[id]
 		i, ok := at[c.Child.Of]
@@ -275,7 +275,7 @@ func withChildren(ctx context.Context, store *state.Store, rows []featureRow, ch
 		addSpend(&r.F.Spend, c.Spend)
 		if bd, err := store.StageBreakdown(ctx, id); err == nil {
 			// a full slice: the append copies, never writing into the
-			// board's own row
+			// workspace's own row
 			r.StageSpend = append(r.StageSpend[:len(r.StageSpend):len(r.StageSpend)], bd...)
 		}
 		kids[c.Child.Of] = append(kids[c.Child.Of], id)
@@ -283,14 +283,14 @@ func withChildren(ctx context.Context, store *state.Store, rows []featureRow, ch
 	return out, kids
 }
 
-// boardBusy is the board's own set of running cards: every row whose web
-// status is running — the rows the board header's running pill counts
+// boardBusy is the workspace's own set of running sessions: every row whose web
+// status is running — the rows the workspace header's running pill counts
 // (webapi.BoardCounts.Running). The stats headline reads its "running"
 // from this rather than from the record, so the two figures a person
 // sees for the same moment are one count. The map is never nil, so the
-// fold always takes the board's word over the record's.
-func (m *Shell) boardBusy() map[domain.FeatureID]bool {
-	out := map[domain.FeatureID]bool{}
+// fold always takes the workspace's word over the record's.
+func (m *Shell) workspaceBusy() map[domain.SessionID]bool {
+	out := map[domain.SessionID]bool{}
 	for _, r := range m.rows {
 		if m.webRow(r).Status == webapi.StatusRunning {
 			out[r.F.ID] = true
@@ -335,15 +335,15 @@ func (m *Shell) updateWsStats(msg tea.Msg) (tea.Cmd, bool) {
 
 func (m *Shell) wsStatsBindings() []binding {
 	return []binding{
-		{key: "j/k ↓↑", label: "lane", help: "select a card's lane"},
-		{key: "enter", label: "open", help: "open the selected card on the board", bar: true},
+		{key: "j/k ↓↑", label: "lane", help: "select a session's lane"},
+		{key: "enter", label: "open", help: "open the selected session on the workspace", bar: true},
 		{key: "h/l", label: "window", help: "longer / shorter window", bar: true},
 		{key: "f", label: "follow", help: "pin the right edge to now (or let it hold still)"},
 		{key: "r", label: "reload", help: "measure the workspace again", bar: true},
-		{key: "esc", label: "board", help: "back to the board", bar: true},
+		{key: "esc", label: "workspace", help: "back to the workspace", bar: true},
 		{key: "?", label: "help", bar: true},
-		{key: "tab", label: "next tab", help: "cycle the tabs (board, stats, inbox, agent)", bar: true},
-		{key: tabChords, label: "tab", help: "jump straight to board / stats / inbox / agent"},
+		{key: "tab", label: "next tab", help: "cycle the tabs (workspace, stats, inbox, agent)", bar: true},
+		{key: tabChords, label: "tab", help: "jump straight to workspace / stats / inbox / agent"},
 	}
 }
 
@@ -354,7 +354,7 @@ func (m *Shell) wsStatsKey(key string) tea.Cmd {
 	}
 	switch key {
 	case "esc":
-		return m.gotoTab(TabBoard)
+		return m.gotoTab(TabWorkspace)
 	case "j", "down":
 		v.cursor = clamp(v.cursor+1, 0, max(m.wsLaneCount()-1, 0))
 	case "k", "up":
@@ -402,16 +402,16 @@ func (m *Shell) wsLaneCount() int {
 	return len(m.wsstats.rep.Lanes)
 }
 
-// wsJump selects the named card on the board and opens its page — the
+// wsJump selects the named session on the workspace and opens its page — the
 // inbox tab's same move (inboxJump), for the same reason: the evidence
 // lives in the thread, so reading never acts.
-func (m *Shell) wsJump(id domain.FeatureID) tea.Cmd {
-	m.setTab(TabBoard)
+func (m *Shell) wsJump(id domain.SessionID) tea.Cmd {
+	m.setTab(TabWorkspace)
 	for i, r := range m.rows {
 		if r.F.ID == id {
 			m.sel = i
 			m.syncActionFocus()
-			return m.openCard()
+			return m.openSession()
 		}
 	}
 	return nil
@@ -484,9 +484,9 @@ func wsOrigin(rep *fleetrun.Report) time.Time {
 
 // wsHeading is a section rule: a blank row, the section's name, and the
 // clause it qualifies itself by. It is statsHeading's shape (statsview.go)
-// deliberately — the card's own run tab, reached from the same tab bar,
+// deliberately — the session's own run tab, reached from the same tab bar,
 // separates its ledgers this way, and a page that ran WHERE IT WENT, THE
-// CLOCK and TOP CARDS together would be the one surface on the board
+// CLOCK and TOP SESSIONS together would be the one surface on the workspace
 // whose sections a reader has to find by reading them.
 func wsHeading(s *theme.Styles, title, note string) []string {
 	line := " " + s.PaneTitleActive.Render(title)
@@ -550,7 +550,7 @@ func (m *Shell) wsStatsRender(w, h int) string {
 	return strings.Join(out, "\n")
 }
 
-// wsHeaderLine is the tab's title row: the name, the card count, the
+// wsHeaderLine is the tab's title row: the name, the session count, the
 // window pills, and the word for what f is currently doing to the right
 // edge.
 func (m *Shell) wsHeaderLine(w int) string {
@@ -566,8 +566,8 @@ func (m *Shell) wsHeaderLine(w int) string {
 		pills = append(pills, seg)
 	}
 	head := " " + s.PaneTitleActive.Render("stats")
-	if n := m.wsstats.rep.AllTime.Cards; n > 0 {
-		head += s.Faint.Render(fmt.Sprintf(" · %d card%s", n, plural(n)))
+	if n := m.wsstats.rep.AllTime.Sessions; n > 0 {
+		head += s.Faint.Render(fmt.Sprintf(" · %d session%s", n, plural(n)))
 	}
 	line := head + "  " + strings.Join(pills, " ")
 	if m.wsstats.follow {
@@ -603,7 +603,7 @@ func wsWindowLabel(d time.Duration) string {
 
 // wsHeadlineLines is the one line that says how the fleet is doing, and
 // the estimated footnote when there is one. Every clause is conditional:
-// a board with nothing running reads as quiet, not as a row of zeros.
+// a workspace with nothing running reads as quiet, not as a row of zeros.
 // The arithmetic is credits throughout; the money is printed beside it
 // and never instead of it, the same pairing the ledger below uses, so
 // the page never carries a figure in a unit nothing else on it adds up
@@ -611,11 +611,11 @@ func wsWindowLabel(d time.Duration) string {
 func (m *Shell) wsHeadlineLines(rep *fleetrun.Report) []string {
 	s := m.styles
 	var parts []string
-	// The headline is what the workspace spent — its cards and its
+	// The headline is what the workspace spent — its sessions and its
 	// curator (fleetrun.Report.Spent); the ledger below splits the two.
 	if spent := rep.Spent(); spent > 0 {
 		head := usd(spent)
-		parts = append(parts, s.CardTitle.Render(head))
+		parts = append(parts, s.SessionTitle.Render(head))
 		if rep.RateSpan > 0 {
 			parts = append(parts, usd(spent/rep.RateSpan.Hours())+"/h")
 		}
@@ -666,7 +666,7 @@ type wsLegendFlags struct {
 	curator        bool
 }
 
-// wsLaneLines renders the lanes around the cursor: one row per card,
+// wsLaneLines renders the lanes around the cursor: one row per session,
 // the window rasterised one cell per column, and — under a lane with a
 // wait nobody has answered — the clause saying when it started. A lane's
 // own row must never grow past the pane: the band a selected lane wears
@@ -687,8 +687,8 @@ func (m *Shell) wsLaneLines(rep *fleetrun.Report, w, budget int) ([]string, wsLe
 	var flags wsLegendFlags
 	flags.stages = map[domain.Stage]bool{}
 
-	// The curator's lane sits above the cards' and out of the cursor's
-	// walk: it is not a card (DESIGN §23.4), so there is nothing for
+	// The curator's lane sits above the sessions' and out of the cursor's
+	// walk: it is not a session (DESIGN §23.4), so there is nothing for
 	// enter to open, and it holds its row however far the cursor goes.
 	var head []string
 	if rep.Curator.Drawn() {
@@ -768,9 +768,9 @@ func (m *Shell) wsLaneLines(rep *fleetrun.Report, w, budget int) ([]string, wsLe
 		}
 
 		idW := ansi.StringWidth(l.ID.Ref())
-		idStyle := s.CardID
+		idStyle := s.SessionID
 		if l.Kind == domain.KindResearch {
-			idStyle = s.CardIDResearch
+			idStyle = s.SessionIDResearch
 		}
 		left := idStyle.Render(l.ID.Ref()) +
 			s.Faint.Render(" "+clipPlain(l.Title, max(wsLabelWidth-idW-2, 0)))
@@ -944,7 +944,7 @@ func wsTickLabel(span time.Duration, t time.Time) string {
 }
 
 // wsLegendStages is every stage a lane's blocks can carry: the graph's
-// own, plus domain.StageOpen — a freeform card's blocks (freeformBlocks)
+// own, plus domain.StageOpen — a freeform session's blocks (freeformBlocks)
 // are stamped with it, and domain.Stages leaves it out on purpose (it is
 // off the graph), so the legend names it itself rather than silently
 // drawing a stage no key explains.
@@ -952,7 +952,7 @@ var wsLegendStages = append(append([]domain.Stage{}, domain.Stages...), domain.S
 
 // wsStageLabel is a stage's legend word: every graph stage's own name,
 // and "freeform" for domain.StageOpen — its stored value, "open", reads
-// as a card waiting rather than one being worked, which is the one
+// as a session waiting rather than one being worked, which is the one
 // stage this label can't afford to get backwards.
 func wsStageLabel(st domain.Stage) string {
 	if st == domain.StageOpen {
@@ -992,10 +992,10 @@ func (m *Shell) wsLegend(_ *fleetrun.Report, flags wsLegendFlags, width int) str
 }
 
 // wsMoneyLines is where the credits went, two columns of the same
-// shape: what the window's cards spent in it on the left, the
+// shape: what the window's sessions spent in it on the left, the
 // workspace's own counters on the right. One is attributed to a window
 // by a stated rule, the other needs no rule at all (fleetrun's doc owns
-// both sentences) — and a window that holds every card's whole life
+// both sentences) — and a window that holds every session's whole life
 // comes to the right column's total, because the rule charges every
 // credit somewhere.
 func (m *Shell) wsMoneyLines(rep *fleetrun.Report, w int) []string {
@@ -1014,7 +1014,7 @@ func (m *Shell) wsMoneyLines(rep *fleetrun.Report, w int) []string {
 	if len(right) == 0 {
 		right = []string{s.Faint.Render("no spend recorded")}
 	}
-	allTime := s.Faint.Render(fmt.Sprintf("  all-time · %d card%s", rep.AllTime.Cards, plural(rep.AllTime.Cards)))
+	allTime := s.Faint.Render(fmt.Sprintf("  all-time · %d session%s", rep.AllTime.Sessions, plural(rep.AllTime.Sessions)))
 	// Side by side only while a column is wide enough to hold a whole
 	// bucket row. A half-pane narrower than the row it carries does not
 	// shrink the row — the rows are a fixed grid — so the all-time column
@@ -1081,8 +1081,8 @@ func (m *Shell) wsTotalLines(rep *fleetrun.Report, w int) []string {
 	if rep.AllTime.Credits > 0 || !rep.AllTime.Tokens.Zero() {
 		out = append(out, row("all-time", rep.AllTime.Credits, rep.AllTime.Tokens))
 	}
-	// The curator's spend is the workspace's and never a card's (DESIGN
-	// §23.4): its own row, outside both card totals, its window figure in
+	// The curator's spend is the workspace's and never a session's (DESIGN
+	// §23.4): its own row, outside both session totals, its window figure in
 	// the same credits column and its all-time one in the clause.
 	if cu := rep.Curator; cu.AllTimeCredits > 0 || cu.Credits > 0 {
 		line := fmt.Sprintf("  %-10s %s %9s", "curator", strings.Repeat(" ", wsBarWidth), usd(cu.Credits))
@@ -1126,7 +1126,7 @@ const (
 // wsBucketLines is one column's rows: name, a magnitude bar, the
 // figure, its share. One hue per bar — these are shares of one total,
 // the rule statsview's own bars state.
-func wsBucketLines(s *theme.Styles, bs []cardrun.Bucket, total float64) []string {
+func wsBucketLines(s *theme.Styles, bs []sessionrun.Bucket, total float64) []string {
 	var out []string
 	for _, b := range bs {
 		out = append(out, fmt.Sprintf("  %-10s %s %9s  %3.0f%%",
@@ -1188,11 +1188,11 @@ func (m *Shell) wsTopLines(rep *fleetrun.Report, w int) []string {
 	if len(rep.Top) == 0 {
 		return nil
 	}
-	out := wsHeading(s, "TOP CARDS", wsWindowName(rep.Window))
+	out := wsHeading(s, "TOP SESSIONS", wsWindowName(rep.Window))
 	maxCredits := rep.Top[0].Credits
 	for _, l := range rep.Top {
 		bar := wsBar(s, l.Credits, maxCredits, 8)
-		line := "  " + s.CardID.Render(l.ID.Ref()) + "  " + bar +
+		line := "  " + s.SessionID.Render(l.ID.Ref()) + "  " + bar +
 			fmt.Sprintf(" %9s", usd(l.Credits))
 		if l.Note != "" {
 			line += "  " + s.Muted.Render(l.Note)

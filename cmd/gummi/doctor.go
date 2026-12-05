@@ -57,7 +57,7 @@ func runDoctor(fl cliFlags) error {
 // — the workspace is not ready to run.
 //
 // It sits above 1-6 so it cannot be mistaken for the status codes the
-// retired command-line driver used: doctor never drives a card.
+// retired command-line driver used: doctor never drives a session.
 //
 // The report itself is the message and has already been printed, in both
 // output shapes, so this carries no stderr line — it rides the same quiet
@@ -124,7 +124,7 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		add("workspace", statusOK, ".gummi workspace at "+ws.Root, "")
 	} else {
 		ws = state.Workspace{Root: cwd} // path-only fallback for later checks
-		add("workspace", statusWarn, "no .gummi workspace yet", "created automatically the first time `gummi` or `gummi web` opens the board")
+		add("workspace", statusWarn, "no .gummi workspace yet", "created automatically the first time `gummi` or `gummi web` opens the workspace")
 	}
 
 	// 2b. env prerequisites — operator-configured probes reported as
@@ -145,7 +145,7 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 
 	// 3. agent — the backend and model a session starts on when nobody
 	// picked one (config.yaml's agent block, or GUMMI_AGENT), the one
-	// backend the board starts up front. Any other a session picks starts
+	// backend the workspace starts up front. Any other a session picks starts
 	// when it is first asked for.
 	def, model := defaultAgent(wsCfg.Agent)
 	bi := backendInfoFor(def)
@@ -158,12 +158,12 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		add("backend:"+bi.name, statusFail, fmt.Sprintf("%s backend selected but %q is not on PATH", bi.name, bi.bin), bi.installHint(true))
 	}
 	if model == "" {
-		add("agent", statusOK, "sessions start on "+def+" with its own default model", "pick a model from the board's settings to pin one")
+		add("agent", statusOK, "sessions start on "+def+" with its own default model", "pick a model from the workspace's settings to pin one")
 	} else {
 		add("agent", statusOK, "sessions start on "+def+" with "+model, "")
 	}
 
-	// consult — whether a card's consult runs read-only on the backend
+	// consult — whether a session's consult runs read-only on the backend
 	// that answers it, or can write to the checkout.
 	checks = append(checks, consultChecks(def)...)
 
@@ -248,7 +248,7 @@ func reachCheck(ws state.Workspace, bi backendInfo, model string, opts doctorOpt
 			Name:        name,
 			Status:      statusFail,
 			Detail:      fmt.Sprintf("%s is not a model id the %s CLI accepts — it spells versions with dashes", model, bi.name),
-			Remediation: fmt.Sprintf("pick %s in the board's settings (agent.model in .gummi/config.yaml)", suggest),
+			Remediation: fmt.Sprintf("pick %s in the workspace's settings (agent.model in .gummi/config.yaml)", suggest),
 		}
 	}
 	if !opts.Deep {
@@ -288,7 +288,7 @@ func reachCheck(ws state.Workspace, bi backendInfo, model string, opts doctorOpt
 			Name:        name,
 			Status:      statusFail,
 			Detail:      fmt.Sprintf("%s on %s is not servable", shown, bi.name),
-			Remediation: "pick another model in the board's settings, or fix the backend's provider/auth config",
+			Remediation: "pick another model in the workspace's settings, or fix the backend's provider/auth config",
 		}
 	}
 	return doctorCheck{Name: name, Status: statusUnknown, Detail: fmt.Sprintf("could not probe %s on %s", shown, bi.name)}
@@ -307,7 +307,7 @@ func modelIDRefused(bi backendInfo, model string) (string, bool) {
 }
 
 // consultChecks emits the consult:<backend> check for the backend that
-// answers a card's consult. A consult runs in the main checkout, so it is
+// answers a session's consult. A consult runs in the main checkout, so it is
 // read-only only where the backend can strip its own write tools
 // (engine.ConsultConfined); on any other it still runs and can write
 // there, which is worth a warning. A backend gummi has no capabilities for
@@ -348,7 +348,7 @@ func skillPackChecks(ctx context.Context, cfg config.Config, ws state.Workspace,
 		checks = append(checks, doctorCheck{
 			Name: "skills:pack", Status: statusWarn,
 			Detail:      "the skill pack at " + pack.Dir + " has no published revision, so no session gets it",
-			Remediation: "run the curator from the board (E, or Skills on the web page), or point " + skillpack.PublishedRef + " at the pack's tip",
+			Remediation: "run the curator from the workspace (E, or Skills on the web page), or point " + skillpack.PublishedRef + " at the pack's tip",
 		})
 	default:
 		skills, err := pack.Skills(ctx, rev)
@@ -455,7 +455,7 @@ func envelopeCheck() doctorCheck {
 	if v == "" {
 		return doctorCheck{
 			Name: "budget", Status: statusWarn,
-			Detail:      fmt.Sprintf("GUMMI_ENVELOPE is unset — no default spend budget (the board prefills %s; headless runs have none)", domain.FormatDollars(ui.DefaultEnvelopeCredits)),
+			Detail:      fmt.Sprintf("GUMMI_ENVELOPE is unset — no default spend budget (the workspace prefills %s; headless runs have none)", domain.FormatDollars(ui.DefaultEnvelopeCredits)),
 			Remediation: "pass --envelope <dollars> per run, or export GUMMI_ENVELOPE=<dollars> (headless runs refuse to start without a budget)",
 		}
 	}
@@ -477,9 +477,9 @@ func envelopeCheck() doctorCheck {
 }
 
 // lockCheck probes the workspace's exclusive lock and releases it
-// immediately — reporting "busy" when another board host (a TUI or
-// `gummi web`) holds it, so a caller learns a second board would refuse
-// before opening one. Headless drives hold per-card locks (not this
+// immediately — reporting "busy" when another workspace host (a TUI or
+// `gummi web`) holds it, so a caller learns a second workspace would refuse
+// before opening one. Headless drives hold per-session locks (not this
 // one), so a live run does not show up here.
 func lockCheck(ws state.Workspace) doctorCheck {
 	release, err := state.AcquireLock(ws.LockFile())
@@ -495,9 +495,9 @@ func lockCheck(ws state.Workspace) doctorCheck {
 }
 
 // lockHeldCheck is lockCheck's warning for a lock someone else holds,
-// naming the holder from the record the board host keeps beside the lock
-// (state.InstanceHolder): a TUI and `gummi web` are both board hosts, and
-// telling someone to "close the other TUI" while a browser has the board
+// naming the holder from the record the workspace host keeps beside the lock
+// (state.InstanceHolder): a TUI and `gummi web` are both workspace hosts, and
+// telling someone to "close the other TUI" while a browser has the workspace
 // sends them looking for a terminal that does not exist.
 func lockHeldCheck(ws state.Workspace) doctorCheck {
 	h, err := state.ReadInstanceHolder(ws)
@@ -505,20 +505,20 @@ func lockHeldCheck(ws state.Workspace) doctorCheck {
 		// An older gummi, or a holder caught between taking the lock and
 		// writing its record: all that is known is that something has it.
 		return doctorCheck{
-			Name: "lock", Status: statusWarn, Detail: "workspace busy — another gummi board holds it",
-			Remediation: "close the other board (a TUI, or stop gummi web) before opening one here",
+			Name: "lock", Status: statusWarn, Detail: "workspace busy — another gummi workspace holds it",
+			Remediation: "close the other workspace (a TUI, or stop gummi web) before opening one here",
 		}
 	}
 	where := fmt.Sprintf("pid %d", h.PID)
 	if h.Hostname != "" {
 		where += " on " + h.Hostname
 	}
-	// A doctor served by the board that holds the lock — gummi web's own
+	// A doctor served by the workspace that holds the lock — gummi web's own
 	// Doctor view — is looking at itself. Telling it to stop gummi web
 	// before opening the TUI warned the reader about the page they were
-	// reading, as the one non-ok line on an otherwise ready board.
+	// reading, as the one non-ok line on an otherwise ready workspace.
 	if h.PID == os.Getpid() && (h.Hostname == "" || h.Hostname == thisHost()) {
-		detail := "held by this board"
+		detail := "held by this workspace"
 		if h.Host == state.HostWeb {
 			detail += " — gummi web serves it"
 			if h.URL != "" {
@@ -527,21 +527,21 @@ func lockHeldCheck(ws state.Workspace) doctorCheck {
 		}
 		return doctorCheck{
 			Name: "lock", Status: statusOK, Detail: detail + " (" + where + ")",
-			Remediation: "a second board here would be refused while this one runs; status/spec/diff/watch/doctor take no lock",
+			Remediation: "a second workspace here would be refused while this one runs; status/spec/diff/watch/doctor take no lock",
 		}
 	}
 	if h.Host == state.HostWeb {
-		detail := "workspace busy — gummi web serves this board"
-		fix := "open the board in the browser, or stop gummi web before opening the TUI"
+		detail := "workspace busy — gummi web serves this workspace"
+		fix := "open the workspace in the browser, or stop gummi web before opening the TUI"
 		if h.URL != "" {
 			detail += " at " + h.URL
-			fix = "open the board at " + h.URL + ", or stop gummi web before opening the TUI"
+			fix = "open the workspace at " + h.URL + ", or stop gummi web before opening the TUI"
 		}
 		return doctorCheck{Name: "lock", Status: statusWarn, Detail: detail + " (" + where + ")", Remediation: fix}
 	}
 	return doctorCheck{
 		Name: "lock", Status: statusWarn, Detail: "workspace busy — another TUI holds it (" + where + ")",
-		Remediation: "close the other TUI before opening the board",
+		Remediation: "close the other TUI before opening the workspace",
 	}
 }
 

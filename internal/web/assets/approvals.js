@@ -1,8 +1,8 @@
-// approvals.js — devices asking to join the board. A browser paired while
-// another already has the board, with a code `gummi web pair` minted or a
+// approvals.js — devices asking to join the workspace. A browser paired while
+// another already has the workspace, with a code `gummi web pair` minted or a
 // browser asked for, only waits (DESIGN §20.3): anything running as the
-// operator can mint such a code, so a person already at the board lets
-// it in or turns it away. Every page at the board shows each request — who
+// operator can mint such a code, so a person already at the workspace lets
+// it in or turns it away. Every page at the workspace shows each request — who
 // it says it is, its browser, where it came from, which code it used and
 // when — until somebody answers it or it lapses. The answer reaches every
 // page, and the waiting one, over the event stream ("pairing").
@@ -49,8 +49,8 @@ function announce () {
   const el = $('#approvals-live')
   if (!el || !fresh.length) return
   el.textContent = fresh.length === 1
-    ? `${fresh[0].person} on ${fresh[0].device} asks to join this board. Approve or reject it at the top of the page.`
-    : `${fresh.length} new devices ask to join this board. Approve or reject them at the top of the page.`
+    ? `${fresh[0].person} on ${fresh[0].device} asks to join this workspace. Approve or reject it at the top of the page.`
+    : `${fresh.length} new devices ask to join this workspace. Approve or reject them at the top of the page.`
 }
 
 // left is how many seconds a request has before it lapses.
@@ -77,7 +77,7 @@ function render () {
   if (!live.length) return
   box.append(h('section', { class: 'approvals', testid: 'approvals', role: 'region', 'aria-labelledby': 'approvals-title' },
     h('h2', { id: 'approvals-title', class: 'ap-title' },
-      live.length === 1 ? 'A new device asks to join this board' : `${live.length} new devices ask to join this board`),
+      live.length === 1 ? 'A new device asks to join this workspace' : `${live.length} new devices ask to join this workspace`),
     h('p', { class: 'ap-warn' },
       'Approve only a pairing you started yourself. A device you let in can do everything you can here — answer, cross gates, land.'),
     live.map(row)))

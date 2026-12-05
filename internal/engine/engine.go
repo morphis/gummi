@@ -1,13 +1,13 @@
-// Package engine is gummi's orchestrator: it runs each card's agent in the
-// workspace (freeformsession.go), lets a card start, steer, answer and
-// close cards of its own (orchestrate.go, DESIGN §30), fires schedules and
+// Package engine is gummi's orchestrator: it runs each session's agent in the
+// workspace (freeformsession.go), lets a session start, steer, answer and
+// close sessions of its own (orchestrate.go, DESIGN §30), fires schedules and
 // heartbeats, runs the skill curator, routes turns and streams typed
 // activity to the faces.
 //
 // A session runs the moment it is asked to. Nothing caps how many run at
 // once, and nothing queues one behind another: parallelism is the
-// operator's decision. The per-card lock is what keeps two processes from
-// driving the same card. A workflow card left in an old database is read,
+// operator's decision. The per-session lock is what keeps two processes from
+// driving the same session. A workflow session left in an old database is read,
 // never run.
 package engine
 
@@ -81,22 +81,22 @@ type Config struct {
 	// with the same adapter, so lookups by either always resolve.
 	Agents map[string]agent.Agent
 	// StartAgent starts a backend by name for a session that asks for one
-	// this board did not start (DESIGN §19.8): the profiles decide which
-	// backends a board launches, and a person may pick any installed agent
+	// this workspace did not start (DESIGN §19.8): the profiles decide which
+	// backends a workspace launches, and a person may pick any installed agent
 	// for a session. Nil means a session may only name a backend already
 	// in Agents. Backends it starts are the engine's, closed by Close.
 	StartAgent func(name string) (agent.Agent, error)
 	Store      *state.Store
 	Workspace  state.Workspace
-	// CardLocks makes this engine take the workspace's per-card lock for
-	// every card it drives, so a headless run/resume/merge/clean for the
-	// same card is refused instead of racing it (and vice versa). The
-	// board sets it — it is the long-lived process that drives many cards
-	// at once. Nil (the headless driver, which already holds the card's
-	// lock around the whole command, and tests) disables card locking.
-	CardLocks  *state.CardLocks
-	Model      string
-	Permission agent.Permission
+	// CardLocks makes this engine take the workspace's per-session lock for
+	// every session it drives, so a headless run/resume/merge/clean for the
+	// same session is refused instead of racing it (and vice versa). The
+	// workspace sets it — it is the long-lived process that drives many sessions
+	// at once. Nil (the headless driver, which already holds the session's
+	// lock around the whole command, and tests) disables session locking.
+	SessionLocks *state.SessionLocks
+	Model        string
+	Permission   agent.Permission
 	// Sandbox is the workspace-wide confinement mode (enforce|warn|off),
 	// taken from .gummi/config.yaml. Empty means a profile that also omits
 	// a value falls back to the built-in default (warn).
@@ -119,7 +119,7 @@ type Config struct {
 	// Enforcement runs between turns, so smaller caps cannot be held.
 	TurnReserve float64
 	// Instructions are absolute paths to extra instruction files appended
-	// to the workspace environment card, in user-then-workspace order.
+	// to the workspace environment session, in user-then-workspace order.
 	Instructions []string
 	// Curator is the skill curator's configuration (DESIGN §23.4); nil
 	// means no curator runs. The pack itself is delivered either way.
@@ -144,15 +144,15 @@ type Engine struct {
 	mu     sync.Mutex
 	closed bool
 
-	// consult holds every card's consult session, keyed by feature:
-	// OpenConsult is idempotent per card for the engine's whole lifetime
-	// (see consultsession.go), so once a card's entry exists here it is
+	// consult holds every session's consult session, keyed by feature:
+	// OpenConsult is idempotent per session for the engine's whole lifetime
+	// (see consultsession.go), so once a session's entry exists here it is
 	// reused, never replaced, until Close.
-	consult map[domain.FeatureID]*ConsultSession
+	consult map[domain.SessionID]*ConsultSession
 	// consultMu serializes OpenConsult end to end: spawning a backend is
 	// too slow to do under e.mu, so the check-then-act around a released
 	// lock needs a lock of its own or two concurrent callers for the same
-	// card both see "not open yet" and both spawn one. Held only by
+	// session both see "not open yet" and both spawn one. Held only by
 	// OpenConsult, and never while e.mu is also held.
 	consultMu sync.Mutex
 	// consultIdleTimeout bounds how long a ConsultSession's backend stays
@@ -163,19 +163,19 @@ type Engine struct {
 	// value.
 	consultIdleTimeout time.Duration
 
-	// freeform holds every freeform card's session, keyed by feature — the
+	// freeform holds every session's conversation, keyed by feature — the
 	// same shape as consult, and for the same reason: OpenFreeform is
-	// idempotent per card for the engine's whole lifetime, so a card page
+	// idempotent per session for the engine's whole lifetime, so a session page
 	// reopened, or a diff surface sending its comments, reaches the one
-	// session that card has. Unlike consult these sessions WRITE: each
-	// holds its card's worktree, its per-card lock and its envelope (see
+	// session that session has. Unlike consult these sessions WRITE: each
+	// holds its session's worktree, its per-session lock and its envelope (see
 	// freeformsession.go).
-	freeform map[domain.FeatureID]*FreeformSession
-	// freeformClosed keeps the conversation of each freeform card whose
-	// session ended (FreeformHistory), so a closed card still shows what
+	freeform map[domain.SessionID]*FreeformSession
+	// freeformClosed keeps the conversation of each freeform session whose
+	// session ended (FreeformHistory), so a closed session still shows what
 	// was said on it.
-	freeformClosed map[domain.FeatureID]*Conversation
-	// started holds the backends a session asked for that the board did
+	freeformClosed map[domain.SessionID]*Conversation
+	// started holds the backends a session asked for that the workspace did
 	// not start (sessionAgent), keyed by name, closed by Close.
 	startedMu sync.Mutex
 	started   map[string]agent.Agent
@@ -189,7 +189,7 @@ type Engine struct {
 	// holds the one probe per backend under way, closed when it ends.
 	// Probes run on catalogCtx, not on the read that started them, and
 	// Close cancels it and waits (catalogWG): a probe's process group is
-	// killed with the board rather than left to outlive it.
+	// killed with the workspace rather than left to outlive it.
 	catalogMu     sync.Mutex
 	modelCatalog  map[string]modelCatalogEntry
 	catalogAsk    map[string]chan struct{}
@@ -200,7 +200,7 @@ type Engine struct {
 	// the identical check-then-act reason. Held by OpenFreeform and SwitchSessionModel, and
 	// never while e.mu is also held.
 	freeformMu sync.Mutex
-	// freeformIdleTimeout bounds how long a freeform card's backend stays
+	// freeformIdleTimeout bounds how long a freeform session's backend stays
 	// spawned with no turns sent — consultIdleTimeout's twin, a field for
 	// the same test reason.
 	freeformIdleTimeout time.Duration
@@ -223,14 +223,14 @@ type Engine struct {
 	// briefs joins the detached one-shot turns (goBrief: an objective's
 	// audit, a workflow run's end), so Close waits for
 	// every one before the freeform teardown saves the conversation and
-	// drops the card lock.
+	// drops the session lock.
 	briefs sync.WaitGroup
 
 	// mcpSeq is the atomic source of engine-side MCP call ids, so a
 	// session's in-flight dispatches are unique and never collide with a
 	// backend's own tool-call ids (disjoint namespaces).
 	mcpSeq atomic.Uint64
-	// answering holds one *sync.Mutex per card, so a card's answers are
+	// answering holds one *sync.Mutex per session, so a session's answers are
 	// taken one at a time (AnswerAs). Routing an answer can bring a
 	// backend up, which takes a while, and a second answer arriving
 	// meanwhile would find the question still open and bring up another.
@@ -242,13 +242,13 @@ type Engine struct {
 	// resurrect a dropped row.
 	persistMu sync.Mutex
 
-	// pool resolves each card to its repository's manager (see mgr).
+	// pool resolves each session to its repository's manager (see mgr).
 
-	// envOnce reads and caches the workspace environment card once per
-	// Engine lifetime; envCard holds the (possibly truncated) card text.
+	// envOnce reads and caches the workspace environment session once per
+	// Engine lifetime; envCard holds the (possibly truncated) session text.
 	// Editing the file requires an Engine restart.
 	envOnce sync.Once
-	envCard string
+	envNote string
 	// envMu guards envNotices buffered before a session exists to flush
 	// them onto its activity feed. A nil envWarn disables warning
 	// collection (tests); otherwise warnings are emitted at most once per
@@ -258,7 +258,7 @@ type Engine struct {
 	envWarn    func(string)
 
 	// repoCardMu guards repoInstructions.
-	repoCardMu sync.Mutex
+	repoNoteMu sync.Mutex
 
 	// pack is the workspace skill pack (skillpack.go); curator holds the
 	// curator's run state (curator.go).
@@ -267,11 +267,11 @@ type Engine struct {
 	// usageMu serializes the skill usage file's read-modify-write, and
 	// guards skillAsks.
 	usageMu sync.Mutex
-	// skillAsks is, per card, the pack skills its sessions used and
+	// skillAsks is, per session, the pack skills its sessions used and
 	// whether its next turn has asked about each yet (skillstage.go).
 	skillAsks map[string]map[string]bool
 	curator   curatorState
-	// repoInstructions caches the workspace's own instruction card
+	// repoInstructions caches the workspace's own instruction session
 	// (AGENTS.md/CLAUDE.md, quoted) per root, under repoCardMu, for the
 	// Engine's lifetime.
 	repoInstructions map[string]string
@@ -279,7 +279,7 @@ type Engine struct {
 
 // New builds an engine from the config. The caller owns every agent's
 // lifetime. A single-repository config (Worktrees) is wrapped into a
-// one-repo pool so every per-card path resolves uniformly.
+// one-repo pool so every per-session path resolves uniformly.
 func New(cfg Config) *Engine {
 	if cfg.Permission == "" {
 		cfg.Permission = agent.PermissionAllowAll
@@ -293,9 +293,9 @@ func New(cfg Config) *Engine {
 		raw:            make(chan Event, 256),
 		events:         make(chan Event),
 		stopped:        make(chan struct{}),
-		consult:        map[domain.FeatureID]*ConsultSession{},
-		freeform:       map[domain.FeatureID]*FreeformSession{},
-		freeformClosed: map[domain.FeatureID]*Conversation{},
+		consult:        map[domain.SessionID]*ConsultSession{},
+		freeform:       map[domain.SessionID]*FreeformSession{},
+		freeformClosed: map[domain.SessionID]*Conversation{},
 	}
 	e.consultIdleTimeout = consultIdleTimeout
 	e.freeformIdleTimeout = freeformIdleTimeout
@@ -356,7 +356,7 @@ func tailLines(s string, n int) string {
 func (e *Engine) stampSpawnInfo(s *Conversation) {
 	// A session names its own agent and model (DESIGN §19.8); asked
 	// without starting one, since a restore spawns nothing.
-	rc, backend := e.sessionRole(s.Feature)
+	rc, backend := e.sessionRole(s.Session)
 	a := e.knownAgent(backend)
 	name := backend
 	rate := 0.0
@@ -370,35 +370,35 @@ func (e *Engine) stampSpawnInfo(s *Conversation) {
 	s.setByokRate(rate)
 }
 
-// UseCardLocks makes this engine take the workspace's per-card lock for
-// every card it drives, so a headless run/resume/merge/clean for the same
-// card is refused instead of racing it. Call it once, right after New and
-// before anything drives a card: the board does, since it is the process
-// that holds cards for a long time; one-shot commands leave it unset and
-// keep taking the card's lock around the whole command themselves.
-func (e *Engine) UseCardLocks(l *state.CardLocks) { e.cfg.CardLocks = l }
+// UseCardLocks makes this engine take the workspace's per-session lock for
+// every session it drives, so a headless run/resume/merge/clean for the same
+// session is refused instead of racing it. Call it once, right after New and
+// before anything drives a session: the workspace does, since it is the process
+// that holds sessions for a long time; one-shot commands leave it unset and
+// keep taking the session's lock around the whole command themselves.
+func (e *Engine) UseSessionLocks(l *state.SessionLocks) { e.cfg.SessionLocks = l }
 
-// lockCard takes this engine's hold on the workspace's per-card lock,
+// lockCard takes this engine's hold on the workspace's per-session lock,
 // returning the release to hand to the session that will own it. With no
 // CardLocks configured — the headless driver, which already holds the
-// card's lock around the whole command, and tests — it is a no-op that
+// session's lock around the whole command, and tests — it is a no-op that
 // hands back a no-op release, so every call site stays branch-free.
 //
 // Holds inside one process share a single flock and are refcounted, so a
-// second session (or a merge) on a card this engine already drives joins
+// second session (or a merge) on a session this engine already drives joins
 // the lock rather than deadlocking against it; another gummi process is
 // excluded throughout.
-func (e *Engine) lockCard(id domain.FeatureID) (func(), error) {
-	return e.cfg.CardLocks.Acquire(id)
+func (e *Engine) lockSession(id domain.SessionID) (func(), error) {
+	return e.cfg.SessionLocks.Acquire(id)
 }
 
-// scratchFilesDirFor returns the card's scratch-files directory, created
+// scratchFilesDirFor returns the session's scratch-files directory, created
 // best-effort — the shared derivation every session kind that stamps one
 // uses (stage sessions, and the consult and freeform conversations a
 // backend with a redirected-home requirement anchors there). Empty when
 // the workspace has no root or creation fails: callers treat "" as "no
 // anchor", never as an error.
-func (e *Engine) scratchFilesDirFor(id domain.FeatureID) string {
+func (e *Engine) scratchFilesDirFor(id domain.SessionID) string {
 	dir := e.cfg.Workspace.ScratchFilesDir(id)
 	if dir == "" || e.cfg.Workspace.Root == "" {
 		return ""
@@ -410,9 +410,9 @@ func (e *Engine) scratchFilesDirFor(id domain.FeatureID) string {
 }
 
 // locate resolves the directory a session works in: the workspace, the
-// one directory every card shares (DESIGN §30). gummi makes nothing in
-// it: how a card keeps out of another's way is its own business.
-func (e *Engine) locate(_ context.Context, f domain.Feature) (string, error) {
+// one directory every session shares (DESIGN §30). gummi makes nothing in
+// it: how a session keeps out of another's way is its own business.
+func (e *Engine) locate(_ context.Context, f domain.Session) (string, error) {
 	if !f.IsFreeform() {
 		return "", fmt.Errorf("%s is a retired %s, and it no longer runs", f.Name(), f.TypeName())
 	}
@@ -424,7 +424,7 @@ func (e *Engine) locate(_ context.Context, f domain.Feature) (string, error) {
 
 // WorkDir is the directory a session's next turn works in: the workspace.
 // It is where a person's shell starts (the web face's Terminal tab).
-func (e *Engine) WorkDir(ctx context.Context, f domain.Feature) (string, error) {
+func (e *Engine) WorkDir(ctx context.Context, f domain.Session) (string, error) {
 	if !f.IsFreeform() || f.IsChild() {
 		return "", fmt.Errorf("%s is not a session: it has no working directory of its own", f.Name())
 	}
@@ -446,10 +446,10 @@ func (e *Engine) Attachments() *attachment.Store {
 func (e *Engine) checkImageCapable(s *Conversation) error {
 	a := s.agent()
 	if _, ok := a.(agent.ImageSender); !ok {
-		return fmt.Errorf("%s: %w", s.Feature.ID, agent.ErrImagesUnsupported)
+		return fmt.Errorf("%s: %w", s.Session.ID, agent.ErrImagesUnsupported)
 	}
 	if caps, ok := agent.CapabilitiesFor(s.Snapshot().AgentName); ok && !caps.Images {
-		return fmt.Errorf("%s: %w", s.Feature.ID, agent.ErrImagesUnsupported)
+		return fmt.Errorf("%s: %w", s.Session.ID, agent.ErrImagesUnsupported)
 	}
 	return nil
 }
@@ -461,39 +461,39 @@ type imagesSupporter interface {
 	SupportsImages(ctx context.Context, model string) (bool, error)
 }
 
-// SessionTakesImages reports whether the next line a card's composer
+// SessionTakesImages reports whether the next line a session's composer
 // sends can carry images — the composer's attach control reads this,
 // unlike checkImageCapable (SendTurn's own gate), which stays backend-
 // level only so a model-level refusal still surfaces as an error at the
 // adapter rather than needing a live check on every send. The line
-// reaches the session it would be routed to: a freeform card's own
+// reaches the session it would be routed to: a freeform session's own
 // session (never in e.live — OpenFreeform's doc comment on
 // FreeformSession.Conversation), a live stage session (the steer path), or —
-// any other card in the workflow — its consult session.
+// any other session in the workflow — its consult session.
 //
-// The consult path answers even before a session exists: an idle card's
+// The consult path answers even before a session exists: an idle session's
 // first prose line opens one (OpenConsult), and its attach control would
 // otherwise be hidden exactly where a screenshot of the thing being asked
 // about is most wanted. Nothing is spawned to answer; the backend the
 // open would resolve answers structurally, and only the per-model part
 // (copilot's vision flag) stays unknowable until the session is live — a
 // refusal then surfaces at the send, with the line restored. The same
-// structural answer covers a freeform card whose session nothing has
+// structural answer covers a freeform session whose session nothing has
 // opened yet — a restart before its first turn.
-func (e *Engine) SessionTakesImages(ctx context.Context, id domain.FeatureID) bool {
+func (e *Engine) SessionTakesImages(ctx context.Context, id domain.SessionID) bool {
 	if ff := e.Freeform(id); ff != nil {
 		if s := ff.Conversation(); s != nil {
 			return e.imageCapable(ctx, s)
 		}
 	}
-	f, err := e.feature(ctx, id)
+	f, err := e.session(ctx, id)
 	if err != nil {
 		return false
 	}
 	if f.IsFreeform() {
 		if f.Stage == domain.StageDone {
-			// landed: the card's session is closed, and its open refuses
-			// a closed card — the same floor OpenFreeform enforces
+			// landed: the session's conversation is closed, and its open refuses
+			// a closed session — the same floor OpenFreeform enforces
 			return false
 		}
 		_, backend := e.sessionRole(f)
@@ -549,11 +549,11 @@ func (e *Engine) structurallyTakesImages(backend string) bool {
 // it.
 func (e *Engine) deliverTurn(ctx context.Context, s *Conversation, msg string, images []AttachmentRef) error {
 	if s.agent() == nil {
-		return fmt.Errorf("%s is still starting", s.Feature.ID)
+		return fmt.Errorf("%s is still starting", s.Session.ID)
 	}
 	s.setBusy(true)
 	e.persist(s)
-	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventUpdated})
+	e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventUpdated})
 	var err error
 	if len(images) > 0 {
 		turn := agent.Turn{Text: msg, Images: e.turnImages(images)}
@@ -564,7 +564,7 @@ func (e *Engine) deliverTurn(ctx context.Context, s *Conversation, msg string, i
 	if err != nil {
 		// ErrBusy is the backend saying "not now", not "this session is
 		// broken". Failing the run over it is how a second thought typed
-		// while the spinner was up used to kill a stage — and the card
+		// while the spinner was up used to kill a stage — and the session
 		// then reported "plan failed" while the same session went on
 		// answering questions, because failRun leaves an interactive
 		// session running and nothing ever clears the error it set.
@@ -573,7 +573,7 @@ func (e *Engine) deliverTurn(ctx context.Context, s *Conversation, msg string, i
 		}
 		s.setError(err)
 		e.persist(s)
-		e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventError, Err: err})
+		e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventError, Err: err})
 		return err
 	}
 	return nil
@@ -658,18 +658,18 @@ func (e *Engine) imagePathLines(refs []AttachmentRef) string {
 	return strings.Join(lines, "\n")
 }
 
-// Drop forgets a card's persisted session rows (on delete).
-func (e *Engine) Drop(id domain.FeatureID) {
+// Drop forgets a session's persisted session rows (on delete).
+func (e *Engine) Drop(id domain.SessionID) {
 	e.persistDelete(id)
 }
 
-// TopUp durably raises a card's envelope after its session stopped on it —
+// TopUp durably raises a session's envelope after its session stopped on it —
 // the "top up" answer to a budget stop (DESIGN §5.1 layer 3). The raise is
 // persisted, so it survives a restart; RaisedEnvelope sizes it so the
 // session has real multi-turn headroom rather than a sliver. Nothing is
 // resumed here: the session carries on with its next turn.
-func (e *Engine) TopUp(ctx context.Context, id domain.FeatureID) error {
-	f, err := e.cfg.Store.GetFeature(ctx, id)
+func (e *Engine) TopUp(ctx context.Context, id domain.SessionID) error {
+	f, err := e.cfg.Store.GetSession(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -684,7 +684,7 @@ func (e *Engine) TopUp(ctx context.Context, id domain.FeatureID) error {
 		return err
 	}
 	f.Budget.Envelope = int(raised)
-	return e.cfg.Store.UpdateFeature(ctx, &f)
+	return e.cfg.Store.UpdateSession(ctx, &f)
 }
 
 // RaiseEnvelope durably sets a feature's envelope to an explicit credit
@@ -695,8 +695,8 @@ func (e *Engine) TopUp(ctx context.Context, id domain.FeatureID) error {
 // stage cannot gate immediately; any figure above the floor is
 // accepted, so a too-generous envelope can also be tightened. Zero
 // removes the cap.
-func (e *Engine) RaiseEnvelope(ctx context.Context, id domain.FeatureID, to int) error {
-	f, err := e.cfg.Store.GetFeature(ctx, id)
+func (e *Engine) RaiseEnvelope(ctx context.Context, id domain.SessionID, to int) error {
+	f, err := e.cfg.Store.GetSession(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -709,7 +709,7 @@ func (e *Engine) RaiseEnvelope(ctx context.Context, id domain.FeatureID, to int)
 		return err
 	}
 	f.Budget.Envelope = to
-	return e.cfg.Store.UpdateFeature(ctx, &f)
+	return e.cfg.Store.UpdateSession(ctx, &f)
 }
 
 // Close stops every session and closes the event stream.
@@ -727,12 +727,12 @@ func (e *Engine) Close() error {
 	for _, c := range e.consult {
 		consults = append(consults, c)
 	}
-	e.consult = map[domain.FeatureID]*ConsultSession{}
+	e.consult = map[domain.SessionID]*ConsultSession{}
 	freeforms := make([]*FreeformSession, 0, len(e.freeform))
 	for _, ff := range e.freeform {
 		freeforms = append(freeforms, ff)
 	}
-	e.freeform = map[domain.FeatureID]*FreeformSession{}
+	e.freeform = map[domain.SessionID]*FreeformSession{}
 	e.mu.Unlock()
 
 	e.stopCatalogProbes()
@@ -741,13 +741,13 @@ func (e *Engine) Close() error {
 	}
 	// A brief turn canceled above writes its "did not answer" note and any
 	// line it sends from the queue. Both must be on the record before the
-	// teardown below saves the conversation and drops the card lock, so
+	// teardown below saves the conversation and drops the session lock, so
 	// the brief turns are joined here, not after it.
 	e.briefs.Wait()
 	// A freeform session's teardown saves the conversation and drops the
-	// card lock with the backend — so another gummi process can drive the
-	// card once this board is gone, and so the person who comes back finds
-	// the conversation they left. It commits nothing: whatever the card's
+	// session lock with the backend — so another gummi process can drive the
+	// session once this workspace is gone, and so the person who comes back finds
+	// the conversation they left. It commits nothing: whatever the session's
 	// worktree holds stays there, for the agent or the person to commit on
 	// purpose.
 	for _, ff := range freeforms {
@@ -793,7 +793,7 @@ func toolLine(ev agent.Event) string {
 
 // recordUsage folds one usage sample into the store's running totals —
 // the feature's overall spend and its per-(stage, role, model) breakdown
-// — shared by the stage pump (handle's EventUsage case) and a card's
+// — shared by the stage pump (handle's EventUsage case) and a session's
 // consult session (handleConsult), so a question answered outside a
 // stage still lands in the same figures a stage's own spend does. It
 // persists the credit-equivalent (not raw credits): a token-only stage
@@ -807,9 +807,9 @@ func toolLine(ev agent.Event) string {
 // live there, regardless of whether s backs a stage session or a
 // ConsultSession (both are *Session underneath). id/stage/role name what
 // to attribute the sample to: a stage session passes its own
-// Feature.ID/Feature.Stage/Role; handleConsult passes the bound card's
+// Feature.ID/Feature.Stage/Role; handleConsult passes the bound session's
 // id, its stage, and agent.RoleConsult.
-func (e *Engine) recordUsage(s *Conversation, id domain.FeatureID, stage domain.Stage, role agent.Role, u agent.Usage) {
+func (e *Engine) recordUsage(s *Conversation, id domain.SessionID, stage domain.Stage, role agent.Role, u agent.Usage) {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return
 	}
@@ -846,10 +846,10 @@ func (e *Engine) recordUsage(s *Conversation, id domain.FeatureID, stage domain.
 		return
 	}
 	_ = e.cfg.Store.AddSpend(context.Background(), id, credits, estimated, u.InputTokens, u.OutputTokens)
-	// the card's running total moves by exactly what the row just did,
+	// the session's running total moves by exactly what the row just did,
 	// so a render can read the store's figure off the session instead of
-	// the board snapshot it last reloaded.
-	s.addCardSpent(credits)
+	// the workspace snapshot it last reloaded.
+	s.addSessionSpent(credits)
 	// the same sample attributed to (stage, session, model, role) for the
 	// breakdown; same credit-equivalent, so stage_spend sums to
 	// spend_credits. The session key is this generation's, so a stage that
@@ -862,7 +862,7 @@ func (e *Engine) recordUsage(s *Conversation, id domain.FeatureID, stage domain.
 		role = agent.RoleHelper
 	}
 	_ = e.cfg.Store.RecordStageSpend(context.Background(), id, state.SpendSample{
-		Stage: stage, Session: s.generation(), Role: string(role), Model: u.Model,
+		Stage: stage, Pass: s.generation(), Role: string(role), Model: u.Model,
 		Credits: credits, Estimated: estimated,
 		InputTokens: u.InputTokens, CachedTokens: u.CachedTokens, OutputTokens: u.OutputTokens,
 	})

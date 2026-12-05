@@ -51,16 +51,16 @@ func Render(s *theme.Styles, width int) string {
 // program is to the people who build it and nothing at all to the person
 // reading it for the first time: "meta-harness" is not a word, and
 // nothing in the sentence says what happens if you keep going. This
-// screen is shown on an EMPTY board — the reader has no cards and no
+// screen is shown on an EMPTY workspace — the reader has no sessions and no
 // context — so the sentence has to earn the next keystroke by naming the
 // work, in the same three stage words the stage strip will show them
 // thirty seconds later. It is kept under 80 columns so the narrowest
 // terminal anyone drives this on still gets the sentence.
 const tagline = "runs coding agent sessions — and workflows of agents when the work needs one"
 
-// firstStep is the empty board's call to action.
+// firstStep is the empty workspace's call to action.
 //
-// The splash is the whole screen when there are no cards, and it used to
+// The splash is the whole screen when there are no sessions, and it used to
 // carry no instruction of any kind: a wordmark, a phrase and a version
 // string, with the only way forward mentioned in a status bar hint at
 // the bottom of the frame. Naming the key here, next to what the key is

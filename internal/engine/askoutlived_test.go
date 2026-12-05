@@ -60,7 +60,7 @@ func TestAQuestionOutlivesTheCallThatAskedIt(t *testing.T) {
 	}))
 	e := newEngine(t, ag.Fake)
 	ctx := context.Background()
-	f := freeformCard(1, "Dark mode")
+	f := freeformSession(1, "Dark mode")
 	attach(t, e, f)
 	waitFor(t, e, EventQuestion)
 
@@ -76,7 +76,7 @@ func TestAQuestionOutlivesTheCallThatAskedIt(t *testing.T) {
 				t.Fatal("the session reported itself finished with its question unanswered")
 			}
 		case <-deadline:
-			t.Fatalf("the card never said the agent stopped waiting: %+v", s.Snapshot().Transcript)
+			t.Fatalf("the session never said the agent stopped waiting: %+v", s.Snapshot().Transcript)
 		}
 	}
 	snap := s.Snapshot()
@@ -87,7 +87,7 @@ func TestAQuestionOutlivesTheCallThatAskedIt(t *testing.T) {
 		t.Fatalf("state = %s, want the session still open behind its question", snap.State)
 	}
 	if snap.Busy {
-		t.Error("a card waiting on a person shows no spinner")
+		t.Error("a session waiting on a person shows no spinner")
 	}
 
 	if err := e.Answer(ctx, f.ID, "synced"); err != nil {
@@ -125,8 +125,8 @@ func TestABridgedQuestionOutlivesItsCall(t *testing.T) {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "ok"}, {Kind: agent.EventIdle}}
 	}
 	e := newEngine(t, ag)
-	f := freeformCard(1, "Dark mode")
-	seedCard(t, e, f)
+	f := freeformSession(1, "Dark mode")
+	seedSession(t, e, f)
 	s := attach(t, e, f)
 	waitTurn(t, e) // the kickoff turn
 	done := make(chan string, 1)

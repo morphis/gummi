@@ -1,10 +1,10 @@
 import type { Page, Route } from '@playwright/test';
 
 /**
- * Contract-shaped answers (internal/webapi) for the routes a card page reads,
+ * Contract-shaped answers (internal/webapi) for the routes a session page reads,
  * so the page's drawing can be tested before — and independently of — the
- * server filling each route. `mockCard(page, id)` answers thread, live,
- * stats and answer for one card and pins a verify-failed decision on its
+ * server filling each route. `mockSession(page, id)` answers thread, live,
+ * stats and answer for one session and pins a verify-failed decision on its
  * head (the real head is fetched and extended). Returns a handle to steer
  * the next answer's outcome.
  */
@@ -19,13 +19,13 @@ const at = (m: number) => new Date(Date.parse(t0) + m * 60_000).toISOString();
 export const decision = {
   ref: 'dec-7',
   kind: 'verify',
-  question: 'Verify failed on 1 of 3 checks. How should this card continue?',
+  question: 'Verify failed on 1 of 3 checks. How should this session continue?',
   against: { token: 'dec-7@a41c9e2', label: 'verify at 10:03 · branch a41c9e2' },
   options: [
     { id: 'sendback', label: 'Send back to implement with the failure', detail: 'implementer', words: false },
     { id: 'note', label: 'Send back to implement with your note', words: true, relabel: 'Send back to implement with this note' },
     { id: 'excuse', label: 'Excuse the failing check', detail: 'needs a reason', words: true, relabel: 'Excuse the check for this reason' },
-    { id: 'park', label: 'Park the card', detail: 'keeps the branch', words: false },
+    { id: 'park', label: 'Park the session', detail: 'keeps the branch', words: false },
   ],
 };
 
@@ -34,7 +34,7 @@ export function thread() {
     lastSeq: 40,
     items: [
       { key: 's1', seq: 12, t: 'stage', time: at(0), stage: 'plan', role: 'architect', model: 'e2e-architect', verdict: 'approved', credits: 4.5 },
-      { key: 'm1', seq: 3, t: 'message', time: at(1), stage: 'plan', role: 'architect', model: 'e2e-architect', text: 'The repro holds: a card whose `DocPath` is empty reaches **RemoveAll** on the workspace.\n\n- refuse an empty path in `domain`\n- let callers skip the remove\n\nSee [the design](https://example.com/design) and <script>alert(1)</script>.' },
+      { key: 'm1', seq: 3, t: 'message', time: at(1), stage: 'plan', role: 'architect', model: 'e2e-architect', text: 'The repro holds: a session whose `DocPath` is empty reaches **RemoveAll** on the workspace.\n\n- refuse an empty path in `domain`\n- let callers skip the remove\n\nSee [the design](https://example.com/design) and <script>alert(1)</script>.' },
       { key: 't1', seq: 4, t: 'tools', time: at(2), stage: 'plan', tools: [{ tool: 'read', label: 'internal/domain/delete.go', status: 'ok', ms: 12 }, { tool: 'grep', label: 'RemoveAll(', status: 'ok', ms: 40 }, { tool: 'run', label: 'go test ./internal/domain', status: 'fail', ms: 2100 }] },
       { key: 'r1', seq: 5, t: 'receipt', time: at(19), stage: 'plan', receipt: { ok: true, text: 'Design approved', by: 'Yuki' } },
       { key: 's2', seq: 20, t: 'stage', time: at(20), stage: 'implement', role: 'implementer', model: 'e2e-implementer', verdict: 'done', credits: 3.1 },
@@ -79,7 +79,7 @@ export const stats = {
     parks: [{ reason: 'verify failed', detail: '1 of 3 checks failed', at: at(42) }],
   },
   envelope: { credits: 40, left: 29.0 },
-  sessions: [
+  passes: [
     { stage: 'plan', role: 'architect', model: 'e2e-architect', started: at(0), ended: at(11), turns: 3, tools: 4, toolFails: 0, credits: 3.6, tokens: { input: 48_000, cached: 31_000, output: 2_100 }, contextPeak: 41_000, contextLimit: 200_000 },
     { stage: 'plan', role: 'reviewer', flavor: 'critique', model: 'e2e-reviewer', started: at(11), ended: at(14), turns: 1, tools: 0, toolFails: 0, credits: 0.9 },
     { stage: 'implement', role: 'implementer', model: 'e2e-implementer', started: at(20), ended: at(34), turns: 4, tools: 6, toolFails: 1, credits: 3.1, tokens: { input: 9_000, cached: 1_000, output: 500 } },
@@ -87,7 +87,7 @@ export const stats = {
   ],
 };
 
-// A session's stats (the card is freeform, stage open): spend against its
+// A session's stats (the session is freeform, stage open): spend against its
 // envelope and the model table, with the stage/role buckets the session
 // view draws as bars. Sessions have no passes, so there is no hands or
 // judgment to carry.
@@ -101,13 +101,13 @@ export const sessionStats = {
   },
   clock: { agentMs: 90_000, onYouMs: 0, idleMs: 0, elapsedMs: 120_000 },
   envelope: { credits: 500, left: 496.8 },
-  sessions: [],
+  passes: [],
 };
 
-export async function mockCard(page: Page, id: string, opts: { kind?: string; decision?: any; patch?: (card: any) => void } = {}): Promise<MockHandle> {
+export async function mockSession(page: Page, id: string, opts: { kind?: string; decision?: any; patch?: (session: any) => void } = {}): Promise<MockHandle> {
   const m: MockHandle = { answers: [], nextAnswer: null };
-  // A request the page gave up on (a reload, or a card change the board
-  // pushed while the card's own fetch was in flight) is already settled by
+  // A request the page gave up on (a reload, or a session change the workspace
+  // pushed while the session's own fetch was in flight) is already settled by
   // the time its handler answers; answering it again is not the test's
   // failure, so a settled route is let go.
   const json = async (route: Route, body: any, status = 200) => {
@@ -117,22 +117,22 @@ export async function mockCard(page: Page, id: string, opts: { kind?: string; de
       if (!/already handled|Target .*closed|has been closed/.test(String(err))) throw err;
     }
   };
-  const base = `**/api/cards/${id}`;
+  const base = `**/api/sessions/${id}`;
   await page.route(base, async (route) => {
-    let card: any;
+    let session: any;
     try {
-      card = await (await route.fetch()).json();
+      session = await (await route.fetch()).json();
     } catch (err) {
       if (/already handled|Target .*closed|has been closed|Request context disposed/.test(String(err))) return;
       throw err;
     }
-    card.stage = 'verify';
-    if (opts.kind) card.kind = opts.kind;
-    card.decision = opts.decision ?? decision;
-    card.decisionsMore = 0;
-    card.composer = { says: 'answers the pinned decision', route: 'answer' };
-    opts.patch?.(card);
-    await json(route, card);
+    session.stage = 'verify';
+    if (opts.kind) session.kind = opts.kind;
+    session.decision = opts.decision ?? decision;
+    session.decisionsMore = 0;
+    session.composer = { says: 'answers the pinned decision', route: 'answer' };
+    opts.patch?.(session);
+    await json(route, session);
   });
   await page.route(`${base}/thread*`, (r) => json(r, thread()));
   await page.route(`${base}/live`, (r) => json(r, { busy: true, verb: 'reading the failure', spent: 0.4, streaming: 'Looking at `clean_test.go`…', tool: { tool: 'read', label: 'clean_test.go', status: 'running' } }));

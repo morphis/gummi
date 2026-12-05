@@ -110,7 +110,7 @@ func (o *Opencode) NewSession(_ context.Context, opts SessionOpts) (Session, err
 	if err != nil {
 		return nil, fmt.Errorf("opencode adapter: locating own executable: %w", err)
 	}
-	cfg, err := buildOpencodeConfig(opts.WorkDir, opts.MCPSockPath, opts.FeatureID, exe, append(slices.Clone(opts.ExtraReadAllows), opts.SkillDirs...), opts.ReadOnly, append([]string{opts.ScratchDir}, opts.WriteDirs...), opts.Permission)
+	cfg, err := buildOpencodeConfig(opts.WorkDir, opts.MCPSockPath, opts.GummiSessionID, exe, append(slices.Clone(opts.ExtraReadAllows), opts.SkillDirs...), opts.ReadOnly, append([]string{opts.ScratchDir}, opts.WriteDirs...), opts.Permission)
 	if err != nil {
 		return nil, fmt.Errorf("opencode adapter: building session config: %w", err)
 	}
@@ -201,7 +201,7 @@ func (o *Opencode) NewSession(_ context.Context, opts SessionOpts) (Session, err
 		outputTokenMax: opts.OutputTokenMax,
 		configPath:     configPath,
 		hintsPath:      hintsPath,
-		featureID:      opts.FeatureID,
+		gummiSessionID: opts.GummiSessionID,
 		srv:            opencodeServer{base: proc.url, password: password, v2: o.v2},
 		proc:           proc,
 		sctx:           srvCtx,
@@ -247,7 +247,7 @@ func (o *Opencode) Close() error {
 }
 
 // forget drops a closed session from the agent's list, so a long-lived
-// board does not hold every session it ever opened.
+// workspace does not hold every session it ever opened.
 func (o *Opencode) forget(s *opencodeSession) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -296,9 +296,9 @@ type opencodeSession struct {
 	// hintsPath is a 2.x session's instruction file of stage hints, named
 	// by its config and removed with it; "" on 1.x.
 	hintsPath string
-	// featureID mirrors SessionOpts.FeatureID, threaded into the config's
+	// gummiSessionID mirrors SessionOpts.FeatureID, threaded into the config's
 	// mcp.gummi command so the spawned child serves the right feature.
-	featureID string
+	gummiSessionID string
 
 	// srv is the HTTP client for the session's server; proc is that
 	// server's process.
@@ -852,7 +852,7 @@ func (s *opencodeSession) SessionID() string {
 }
 
 // Pid implements OSProcess: the session's server process, so a supervisor
-// outside this process can find and kill what a card's session owns. 0
+// outside this process can find and kill what a session's conversation owns. 0
 // once the server is gone.
 func (s *opencodeSession) Pid() int {
 	s.mu.Lock()
@@ -1310,7 +1310,7 @@ func (s *opencodeSession) dispatch(data []byte) {
 			s.emit(Event{Kind: EventError, Err: errors.New(detail)})
 		}
 	case "permission.asked":
-		// A guarded board's tool-call approval, held server-side until it
+		// A guarded workspace's tool-call approval, held server-side until it
 		// is answered by its request id. Unlike every other bus event this
 		// one is not dropped on a foreign session id — a task child asks
 		// under its own, and its held call holds this session's turn with

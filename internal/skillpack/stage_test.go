@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// A staged write reaches only the staging card's overlay, and the pack is
+// A staged write reaches only the staging session's overlay, and the pack is
 // untouched until the change is taken in.
-func TestStagedChangesReachOnlyTheirCard(t *testing.T) {
+func TestStagedChangesReachOnlyTheirSession(t *testing.T) {
 	ctx := context.Background()
 	p := newPack(t)
 	p.StageDir = t.TempDir()
@@ -53,7 +53,7 @@ func TestStagedChangesReachOnlyTheirCard(t *testing.T) {
 	}
 	other, err := p.Overlay(base, "FF-2")
 	if err != nil || other != base {
-		t.Errorf("another card reads %q (%v), want the published revision itself", other, err)
+		t.Errorf("another session reads %q (%v), want the published revision itself", other, err)
 	}
 	if again, _ := p.Overlay(base, "FF-1"); again != view {
 		t.Errorf("an unchanged stage composed a second view: %s, %s", view, again)
@@ -87,16 +87,16 @@ func TestStagedChangesReachOnlyTheirCard(t *testing.T) {
 		t.Errorf("after review FF-1 holds %+v", list)
 	}
 	if view, _ := p.Overlay(base, "FF-1"); view != base {
-		t.Errorf("a rejected change still reaches the card: %s", view)
+		t.Errorf("a rejected change still reaches the session: %s", view)
 	}
 
-	// A released card's views go; a rejected change it holds stays.
+	// A released session's views go; a rejected change it holds stays.
 	p.ReleaseStage(func(string) bool { return false })
 	if len(p.StagedFor("FF-1")) != 1 {
-		t.Error("release dropped a rejected change the card can still read")
+		t.Error("release dropped a rejected change the session can still read")
 	}
 	if _, err := os.Stat(filepath.Join(p.StageDir, "FF-1", "views")); !os.IsNotExist(err) {
-		t.Errorf("release kept the card's views: %v", err)
+		t.Errorf("release kept the session's views: %v", err)
 	}
 }
 
@@ -113,7 +113,7 @@ func TestStagingRefusesWhatTheCuratorCouldNot(t *testing.T) {
 		t.Error("archiving a skill the pack lacks was staged")
 	}
 	if _, err := p.StageWrite(ctx, "../x", draft("ok", ""), nil); err == nil {
-		t.Error("a card id with a path was accepted")
+		t.Error("a session id with a path was accepted")
 	}
 	if len(p.StagedFor("FF-1")) != 0 {
 		t.Errorf("a refusal staged %+v", p.StagedFor("FF-1"))

@@ -2,7 +2,7 @@ package webapi
 
 import "time"
 
-// Thread is GET /api/cards/{id}/thread?after=<seq>: the card's folded
+// Thread is GET /api/sessions/{id}/thread?after=<seq>: the session's folded
 // conversation, oldest first. With after set, only items whose Seq is newer
 // come back. An item can grow after it was delivered — a tool group gains
 // calls, a stage divider gets its verdict and credits when the stage exits
@@ -10,7 +10,7 @@ import "time"
 // never appends blindly.
 type Thread struct {
 	Items []Item `json:"items"`
-	// Live is the card's running session, when one is.
+	// Live is the session's running session, when one is.
 	Live *Live `json:"live,omitempty"`
 	// LastSeq is the newest item's Seq: the page's next after=.
 	LastSeq int64 `json:"lastSeq"`
@@ -43,7 +43,7 @@ const (
 	ItemNote ItemType = "note"
 )
 
-// Item is one entry in a card's thread.
+// Item is one entry in a session's thread.
 type Item struct {
 	// Key identifies the item for its whole life; Seq is the event log's
 	// sequence number of its newest event, and moves when the item grows.
@@ -120,7 +120,7 @@ type ToolCall struct {
 
 // Receipt is a crossing's outcome line.
 type Receipt struct {
-	// Kind is the event the receipt records: "gate", "ask", "park" (a card
+	// Kind is the event the receipt records: "gate", "ask", "park" (a session
 	// come to rest, or a run someone stopped by hand), "rebase",
 	// "autopilot" (a mode change) or "decision" (superseded unanswered).
 	Kind string `json:"kind,omitempty"`
@@ -152,15 +152,15 @@ type ThreadDecision struct {
 	By       string       `json:"by,omitempty"`
 }
 
-// Live is GET /api/cards/{id}/live: what is happening on the card right
+// Live is GET /api/sessions/{id}/live: what is happening on the session right
 // now that its log does not hold yet — the TUI thread's live block.
 //
-// A stage session writes its turns to the card's log once per turn, so
+// A stage session writes its turns to the session's log once per turn, so
 // while one runs, the thread's items stop at the divider of the stage it
 // is running (Thread leaves the rest out) and Turns carries the session's
 // transcript in their place; Streaming is the message still arriving.
 // Session names the run, so a page can tell the transcript it holds was
-// replaced by another run's. Consult and Freeform are the card's other
+// replaced by another run's. Consult and Freeform are the session's other
 // conversations, which are never in its log; Elsewhere is a run another
 // gummi process owns.
 type Live struct {
@@ -178,13 +178,13 @@ type Live struct {
 	State string `json:"state,omitempty"`
 	// Stage, Role and Model head the live session's block; Session is
 	// when it started, its identity.
-	Stage   string    `json:"stage,omitempty"`
-	Role    string    `json:"role,omitempty"`
-	Model   string    `json:"model,omitempty"`
-	Session time.Time `json:"session,omitzero"`
+	Stage     string    `json:"stage,omitempty"`
+	Role      string    `json:"role,omitempty"`
+	Model     string    `json:"model,omitempty"`
+	StartedAt time.Time `json:"startedAt,omitzero"`
 	// Turns is the live session's settled transcript, oldest first, at
 	// most the newest LiveTurns of it; Omitted counts the turns before
-	// them, which GET /api/cards/{id}/live/earlier serves on request.
+	// them, which GET /api/sessions/{id}/live/earlier serves on request.
 	Turns   []Turn `json:"turns,omitempty"`
 	Omitted int    `json:"omitted,omitempty"`
 	// Err is the session's failure, when it failed.
@@ -202,7 +202,7 @@ const (
 	LiveText  = 32 << 10
 )
 
-// Earlier is GET /api/cards/{id}/live/earlier?conv=stage|freeform&before=N:
+// Earlier is GET /api/sessions/{id}/live/earlier?conv=stage|freeform&before=N:
 // the turns of a live conversation that its block left out, at most
 // LiveTurns of them ending just before turn N. From is the first one's
 // position in the conversation, so a page asks for the ones before it
@@ -232,16 +232,16 @@ type Turn struct {
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
 }
 
-// Conversation is a session that is not a stage run: the card's consult
+// Conversation is a session that is not a stage run: the session's consult
 // (questions asked beside the stage, read-only where the backend can
-// enforce it) or a freeform card's working session.
+// enforce it) or a freeform session's working session.
 type Conversation struct {
 	Busy bool `json:"busy"`
 	// Notice is a consult's warning that the backend it runs on cannot
 	// confine it, in the engine's words; empty when it runs read-only.
 	Notice string `json:"notice,omitempty"`
 	// Role is who speaks for the agent side, as the thread's finished
-	// turns name it ("implementer" on a freeform card), so the turn being
+	// turns name it ("implementer" on a freeform session), so the turn being
 	// written is headed the same way as the ones already written.
 	Role string `json:"role,omitempty"`
 	// Verb is the busy word the TUI shows under it.
@@ -262,7 +262,7 @@ type Conversation struct {
 	Context *AgentContext `json:"context,omitempty"`
 	// Queued is what the person said while the agent was mid-turn, oldest
 	// first, waiting to go to it together as the next turn. Each can be
-	// taken back by its index (POST /api/cards/{id}/queue/{n}/take).
+	// taken back by its index (POST /api/sessions/{id}/queue/{n}/take).
 	Queued []string `json:"queued,omitempty"`
 	// Watches is the session's running gummi watches ("w1 · command"),
 	// each of which reports back to the agent as a turn of its own.
@@ -287,26 +287,26 @@ type Objective struct {
 	Auditing bool `json:"auditing,omitempty"`
 }
 
-// RewindRequest is POST /api/cards/{id}/rewind's body: how many of the
+// RewindRequest is POST /api/sessions/{id}/rewind's body: how many of the
 // person's own messages back to go, 1 being the last.
 type RewindRequest struct {
 	Back int `json:"back"`
 }
 
-// Rewound is POST /api/cards/{id}/rewind's answer: the message the
+// Rewound is POST /api/sessions/{id}/rewind's answer: the message the
 // conversation was taken back to before, for the composer to offer for
 // editing. The branch is never rewound.
 type Rewound struct {
 	Text string `json:"text"`
 }
 
-// Unqueued is POST /api/cards/{id}/queue/{n}/take's answer: the line
+// Unqueued is POST /api/sessions/{id}/queue/{n}/take's answer: the line
 // taken back before it was sent, for the composer to offer for editing.
 type Unqueued struct {
 	Text string `json:"text"`
 }
 
-// Elsewhere is a run of the card another gummi process owns: read-only
+// Elsewhere is a run of the session another gummi process owns: read-only
 // here, answered where it runs.
 type Elsewhere struct {
 	PID     int       `json:"pid"`
@@ -317,7 +317,7 @@ type Elsewhere struct {
 	Since   time.Time `json:"since,omitzero"`
 	Updated time.Time `json:"updated,omitzero"`
 	Busy    bool      `json:"busy"`
-	// Watching is set when this board tails the run's live file, which
+	// Watching is set when this workspace tails the run's live file, which
 	// is what fills Live's Turns and Streaming for it; Note is the TUI's
 	// footer line about it.
 	Watching bool   `json:"watching,omitempty"`

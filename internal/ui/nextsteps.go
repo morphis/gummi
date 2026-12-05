@@ -19,7 +19,7 @@ import (
 // current accelerator; id is the stable semantic identity carried into
 // decision answers, so two options that happen to share a key do not
 // become the same choice.
-// name is how a sentence built from in names another card.
+// name is how a sentence built from in names another session.
 type nextAction struct {
 	id     string // stable option id, matching cardAction.id
 	key    string // the key to press, as shown in the status bar
@@ -53,43 +53,43 @@ type nextInput struct {
 	kind  domain.Kind
 
 	attn attnKind // "" when the feature has no attention item
-	// freeformBusy is the card's session mid-turn.
+	// freeformBusy is the session's conversation mid-turn.
 	freeformBusy bool
-	// cardOpen is whether the reader is on the card page itself rather
-	// than the board, for the actions that would only re-open the surface
+	// cardOpen is whether the reader is on the session page itself rather
+	// than the workspace, for the actions that would only re-open the surface
 	// already under the cursor.
-	cardOpen bool
+	sessionOpen bool
 
-	// agentWired is whether this board can run an agent at all (a nil
-	// engine cannot). It gates the freeform card's model row: a session
+	// agentWired is whether this workspace can run an agent at all (a nil
+	// engine cannot). It gates the freeform session's model row: a session
 	// switch to another agent or model needs a backend to start, and
 	// without one the row would only ever refuse what it offered.
 	agentWired bool
 
-	// --- what a finished card says about itself -------------------------
+	// --- what a finished session says about itself -------------------------
 	//
-	// A done card used to say nothing at all: both the answer set and the
+	// A done session used to say nothing at all: both the answer set and the
 	// narration returned early for it, so the surface that holds every
 	// one of these facts showed none of them at the moment a reader came
 	// looking for exactly this.
 
-	// ending is how the card left gummi, resolved through the card's own
-	// predicate so the block, the board badge and `status` cannot
+	// ending is how the session left gummi, resolved through the session's own
+	// predicate so the block, the workspace badge and `status` cannot
 	// disagree.
 	ending domain.Ending
-	// endedAt is when the card reached done, read from the transition
+	// endedAt is when the session reached done, read from the transition
 	// record rather than from any one ending's stamp — a landing has no
 	// stamp of its own, and the transition is the fact all three share.
 	endedAt time.Time
 	// commit is the squash commit a landing created (LandedSHA). It has
 	// been recorded since the first merge and shown nowhere.
 	commit string
-	// spend is what the card cost.
+	// spend is what the session cost.
 	spend float64
 
-	// names says another card's name in a sentence (Shell.cardName). Nil
-	// in a test scaffold, where name falls back to the card's number.
-	names func(domain.FeatureID) string
+	// names says another session's name in a sentence (Shell.cardName). Nil
+	// in a test scaffold, where name falls back to the session's number.
+	names func(domain.SessionID) string
 
 	// attnText is the attention item's own sentence — for a failure, the
 	// cause, which the decision's question names rather than leaving it
@@ -97,23 +97,23 @@ type nextInput struct {
 	attnText string
 }
 
-// closed reports whether the card has ended: at done by any route. It is the one predicate the three surfaces that used to test
+// closed reports whether the session has ended: at done by any route. It is the one predicate the three surfaces that used to test
 // this inline now share (the answer set, the narration, the decision), so
-// none of them can decide a finished card is finished and another decide
+// none of them can decide a finished session is finished and another decide
 // it is not.
 func (in nextInput) closed() bool {
 	return in.stage == domain.StageDone
 }
 
-// doneAt is when the card reached done, from the transitions table — the
-// LAST such edge, because a card can be closed, adopted back and closed
+// doneAt is when the session reached done, from the transitions table — the
+// LAST such edge, because a session can be closed, adopted back and closed
 // again, and the ending on screen is the current one.
 //
 // It is read from history rather than from an ending's own stamp because
 // only two of the three endings have one: a hand-off stamps HandedOffAt
 // and a drop stamps GoalDroppedAt, while a landing stamps only the
 // commit. The transition is the fact all three share. Zero when the
-// history does not reach done — a landed card still sitting at verify,
+// history does not reach done — a landed session still sitting at verify,
 // or a scaffold with no history at all — and every caller prints the
 // date only when it is non-zero.
 func doneAt(hist []state.TransitionRecord) time.Time {
@@ -126,9 +126,9 @@ func doneAt(hist []state.TransitionRecord) time.Time {
 	return at
 }
 
-// nextInputFor assembles a feature's nextInput from board and session
+// nextInputFor assembles a feature's nextInput from workspace and session
 // state already held in memory.
-func (m *Shell) nextInputFor(r featureRow) nextInput {
+func (m *Shell) nextInputFor(r sessionRow) nextInput {
 	in := nextInput{
 		stage:   r.F.Stage,
 		kind:    r.F.Kind,
@@ -136,15 +136,15 @@ func (m *Shell) nextInputFor(r featureRow) nextInput {
 		commit:  r.F.LandedSHA,
 		spend:   r.F.Spend.Credits,
 		endedAt: doneAt(r.History),
-		names:   m.cardName,
+		names:   m.sessionName,
 	}
 	if it, ok := m.inbox.get(r.F.ID); ok {
 		in.attn, in.attnText = it.Kind, it.Text
 	}
-	// a session's model switch needs an agent to start, and a board with
+	// a session's model switch needs an agent to start, and a workspace with
 	// no engine has none to start (cardactions.go's model row).
 	in.agentWired = m.engine != nil
-	in.cardOpen = m.cardOpen
+	in.sessionOpen = m.sessionOpen
 	if r.F.IsFreeform() && m.engine != nil {
 		if ff := m.engine.Freeform(r.F.ID); ff != nil {
 			in.freeformBusy = ff.Snapshot().Busy
@@ -160,9 +160,9 @@ func nextActions(in nextInput) []nextAction {
 	return stageActions(in)
 }
 
-// stageActions is the card's ANSWER SET: the answers to "what now", and
+// stageActions is the session's ANSWER SET: the answers to "what now", and
 // nothing else — close it, stop a turn, answer a question, top up a
-// budget. Reading surfaces are tabs on the card page, and card
+// budget. Reading surfaces are tabs on the session page, and session
 // housekeeping (the envelope, attach) lives in the action inventory and
 // the "/" menu.
 //
@@ -174,11 +174,11 @@ func stageActions(in nextInput) []nextAction {
 
 // stageAnswers is stageActions' table.
 func stageAnswers(in nextInput) []nextAction {
-	// A card that has ended answers for its ending.
+	// A session that has ended answers for its ending.
 	if in.closed() {
 		return closedActions(in)
 	}
-	// A retired workflow card is read-only: nothing runs it again, and
+	// A retired workflow session is read-only: nothing runs it again, and
 	// deleting it is in the inventory.
 	if in.kind != domain.KindFreeform {
 		return nil
@@ -193,7 +193,7 @@ func stageAnswers(in nextInput) []nextAction {
 			why = "the session errored (" + in.attnText + ") — your next line starts a fresh turn"
 		}
 		// the session has already stopped: this is the answer that leaves
-		// it so, and takes the card off the inbox
+		// it so, and takes the session off the inbox
 		return []nextAction{nextStep("settle", "", "stop here", why)}
 	case attnBudget:
 		// the honest answer to an exhausted envelope, offered where the
@@ -206,7 +206,7 @@ func stageAnswers(in nextInput) []nextAction {
 	}
 
 	// A turn in flight owns the screen. Stopping it is a real answer here:
-	// nothing else on this board would stop an interactive session, and a
+	// nothing else on this workspace would stop an interactive session, and a
 	// reader who can see a turn going the wrong way should not have to pay
 	// it out.
 	if in.freeformBusy {
@@ -219,16 +219,16 @@ func stageAnswers(in nextInput) []nextAction {
 		"close the session — what it left in the workspace stays")}
 }
 
-// closedActions is the answer set for a card that has ended.
+// closedActions is the answer set for a session that has ended.
 //
 // Deleting stays out of it: that verb is in the inventory under D, where
 // the destructive ones live.
 func closedActions(in nextInput) []nextAction {
 	var out []nextAction
-	// The follow-up, on every ending. A landed card that breaks ten
+	// The follow-up, on every ending. A landed session that breaks ten
 	// minutes later is the most ordinary thing that happens after done,
-	// and the answer — a fresh bug card — was reachable only by pressing
-	// n and retyping context this card is already holding.
+	// and the answer — a fresh bug session — was reachable only by pressing
+	// n and retyping context this session is already holding.
 	if in.kind != domain.KindGoal {
 		out = append(out, nextStep("newbug", "", "start a follow-up session", followUpDetail(in.kind)))
 	}
@@ -240,9 +240,9 @@ func closedActions(in nextInput) []nextAction {
 func followUpDetail(k domain.Kind) string {
 	if k == domain.KindFreeform {
 		// a session has no spec to carry
-		return "a fresh session carrying this card's thread"
+		return "a fresh session carrying this session's thread"
 	}
-	return "a fresh session carrying this card's spec and thread"
+	return "a fresh session carrying this session's spec and thread"
 }
 
 // answerIt is the row a pending ask_user gets in the workflow answer set.
@@ -257,11 +257,11 @@ func answerIt() nextAction {
 	return nextStep("run", "enter", "answer it", "the agent asked a question and is blocked on your reply")
 }
 
-// repeatsLastPark reports whether the card's newest park already says
+// repeatsLastPark reports whether the session's newest park already says
 // detail, with no run, crossing or answer since. Each retry of a stage
 // that fails the same way used to append another identical "parked — …"
 // row, so the thread filled with copies of one stop.
-func (m *Shell) repeatsLastPark(id domain.FeatureID, detail string) bool {
+func (m *Shell) repeatsLastPark(id domain.SessionID, detail string) bool {
 	if m.store == nil {
 		return false
 	}

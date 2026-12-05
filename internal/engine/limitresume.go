@@ -18,7 +18,7 @@ const limitResumeLine = "Your usage limit has reset. Please continue where you l
 
 // resumeAfterLimit handles a turn that failed on the backend's usage limit
 // ("You've hit your session limit · resets 3:20am (UTC)"): rather than leave
-// the card failed, it notes when the limit lifts and sets a timer that sends
+// the session failed, it notes when the limit lifts and sets a timer that sends
 // the session a turn then. Reading the message and waiting cost no model
 // call. It reports whether err was a usage limit; the caller then treats the
 // turn as paused, not failed.
@@ -57,6 +57,6 @@ func (ff *FreeformSession) resumeNow(sess *Conversation) {
 	ctx := context.Background()
 	if err := ff.Send(ctx, limitResumeLine); err != nil {
 		sess.appendSystem("could not resume after the usage limit: " + err.Error())
-		ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+		ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	}
 }

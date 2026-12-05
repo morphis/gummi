@@ -5,7 +5,7 @@
 // unlike agent-authored gummi-checks, which the engine does not auto-run in
 // guarded mode, env probes run in all sandbox modes including guarded. The
 // probe source is operator config from outside the worktree; only the working
-// directory is the card's worktree.
+// directory is the session's worktree.
 //
 // Probes run fresh on every `gummi doctor` run — no cache, no TTL. Each probe is bounded by a compiled-in 60s cap; a hung probe
 // is killed by process group so it cannot orphan children.

@@ -15,14 +15,14 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// The card thread: a single scrollable surface a card's page opens onto.
+// The session thread: a single scrollable surface a session's page opens onto.
 // Top to bottom it renders identity + the stage strip, the pinned spec
 // line, one folded line per finished stage session, the live stage (a
 // session boundary naming the fresh context it started, its events, and
 // the streaming activity line while one is running), a pinned open
-// decision when the card needs one, and the input.
+// decision when the session needs one, and the input.
 //
-// What a card decided while running itself is not a region of its own.
+// What a session decided while running itself is not a region of its own.
 // It used to be — a rollup pinned below the live stage — and that was
 // the bug: appended last, it took every arriving line above itself and
 // stayed permanently newer than the conversation it described. Those
@@ -31,7 +31,7 @@ import (
 //
 // The thread never blocks a frame on IO: its per-stage history comes
 // from featureRow.Events, populated lazily and only for the selected
-// card (msgs.go, shell.go's loadCardEvents). With nothing loaded yet it
+// session (msgs.go, shell.go's loadCardEvents). With nothing loaded yet it
 // simply omits the folded receipts and falls back to whatever a live
 // engine session already holds in memory.
 
@@ -45,7 +45,7 @@ import (
 const threadGutter = 2
 
 // composerBlankRows is the thread's own row budget at which the composer
-// keeps the blank row beneath it, and cardCrumbRows is the card page's
+// keeps the blank row beneath it, and cardCrumbRows is the session page's
 // budget at which it keeps its crumb. Both are the same fact counted from
 // different sides: a twelve-row terminal spends one row on the tab bar
 // and one on the status bar, leaving the page ten and the thread — once
@@ -53,7 +53,7 @@ const threadGutter = 2
 // operating rather than reading, and chrome yields to the control.
 const (
 	composerBlankRows = 9
-	cardCrumbRows     = 10
+	sessionCrumbRows  = 10
 )
 
 // headerGap separates the masthead's fields. Two spaces was not enough to
@@ -70,7 +70,7 @@ const headerGap = "   "
 // gives each name air without spending a glyph on it.
 const stageJoin = " ─ "
 
-// cardPageChrome reports how many of the card page's rows go to chrome
+// cardPageChrome reports how many of the session page's rows go to chrome
 // rather than to the thread: the crumb above it, and below it the blank
 // row that stops the composer from reading as part of the status bar —
 // two chrome-coloured rows stacked with nothing between them come across
@@ -85,8 +85,8 @@ const stageJoin = " ─ "
 // crumb counts the rows the way-back line costs: one. The row of air
 // between it and the tab bar is the layout's, which every surface gets
 // (layout.Compute), so the page does not spend one of its own.
-func cardPageChrome(h int) (crumb, blank int) {
-	if h >= cardCrumbRows {
+func sessionPageChrome(h int) (crumb, blank int) {
+	if h >= sessionCrumbRows {
 		crumb = 1
 	}
 	if h-crumb >= composerBlankRows {
@@ -95,7 +95,7 @@ func cardPageChrome(h int) (crumb, blank int) {
 	return crumb, blank
 }
 
-// threadView renders the selected card's thread into the card page.
+// threadView renders the selected session's thread into the session page.
 //
 // The surface is four regions, not one list. The masthead and the pinned
 // spec line hold the top; an open decision and the input hold the bottom;
@@ -104,7 +104,7 @@ func cardPageChrome(h int) (crumb, blank int) {
 // truncated to the window height from the top, so the first thing lost
 // on a small screen was the input box — the one part you always need.
 //
-// The body is anchored to its END, so opening a card lands on the newest
+// The body is anchored to its END, so opening a session lands on the newest
 // event the way a chat does, and threadScroll counts lines back from
 // there rather than forward from the start. Keeping the offset relative
 // to the bottom means arriving output does not shove the view upward
@@ -126,11 +126,11 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	}
 	s := m.styles
 	r := m.rows[m.sel]
-	// Events is populated for the selected card only, lazily (msgs.go's
+	// Events is populated for the selected session only, lazily (msgs.go's
 	// doc comment on featureRow.Events) — apply the cache here rather
 	// than on every row at load time, which would be the unbounded IO
 	// the row snapshot exists to avoid.
-	r.Events = m.cardEvents[r.F.ID]
+	r.Events = m.sessionEvents[r.F.ID]
 	f := r.F
 
 	inner := max(w-threadGutter, 8)
@@ -154,14 +154,14 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	// --- head: pinned to the top, most important row first ---
 	// The order is the order it yields in: composeThread trims the head to
 	// a prefix, so whatever must survive a short terminal has to come
-	// first. That is the card's own identity — being told which card you
+	// first. That is the session's own identity — being told which session you
 	// are deciding about is worth more than the strip, the spec line or
 	// the spacing around them.
 	buildHead := func(sep int) []string {
 		var head []string
 		for i, l := range threadHeader(s, m, r, inner) {
-			// a row between the card's title and its stage strip: they are two
-			// different questions — which card is this, and how far along is it
+			// a row between the session's title and its stage strip: they are two
+			// different questions — which session is this, and how far along is it
 			// — and stacked flush they read as one block of small print.
 			if i > 0 {
 				head = append(head, make([]string, sep)...)
@@ -202,11 +202,11 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	blank := func() { body = append(body, ""); bodyEventAt = append(bodyEventAt, -1) }
 
 	segs := threadfold.Segments(r.Events)
-	// Computed once from the card's whole event log rather than once per
+	// Computed once from the session's whole event log rather than once per
 	// line: stageEventLine only ever sees the one event it is asked to
 	// render, and it needs this set to tell an answered decision_open
 	// (render nothing — DESIGN §6.3) from one superseded before anyone
-	// answered it (render a trace — DESIGN §10.18). A card's history can
+	// answered it (render a trace — DESIGN §10.18). A session's history can
 	// hold many decision_open rows, so re-deriving the set inside the
 	// per-line renderer would redo the same scan of r.Events once per
 	// line for no reason.
@@ -214,7 +214,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	if len(segs) > 1 {
 		spend := threadfold.SpendByStage(r.StageSpend)
 		// how many segments each stage folds to a receipt for — the review
-		// →fix loop can bounce a card through fix four times, and a stage
+		// →fix loop can bounce a session through fix four times, and a stage
 		// with more than one segment can only trust its own stage_exit
 		// payload for its spend (threadfold.ReceiptCredits says why).
 		folded := segs[:len(segs)-1]
@@ -230,10 +230,10 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		// the scribe's check discovery and its baseline, and the backend's
 		// own side-model. They hold a feature rather than a Session, so
 		// they fold to no segment and got no line — and discovery is the
-		// single largest thing most cards buy (95 to 148 credits on the
-		// lxd autopilot drive, 14–25% of each card). The page a person
+		// single largest thing most sessions buy (95 to 148 credits on the
+		// lxd autopilot drive, 14–25% of each session). The page a person
 		// reads to ask "what did this cost me and on what" could not
-		// explain 39% of one card's bill, most of it this.
+		// explain 39% of one session's bill, most of it this.
 		sessionless := threadfold.SessionlessSpend(r.StageSpend, folded)
 		printed := map[domain.Stage]bool{}
 		for _, seg := range folded {
@@ -268,9 +268,9 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	// A freeform card's whole conversation. It is drawn in the same slot
+	// A freeform session's whole conversation. It is drawn in the same slot
 	// the consult exchange uses, and exactly one of the two ever returns
-	// anything: a freeform card has no consult session, and no other kind
+	// anything: a freeform session has no consult session, and no other kind
 	// has a freeform one.
 	if fl := m.freeformBlock(s, r, inner); len(fl) > 0 {
 		for _, l := range fl {
@@ -279,7 +279,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	// The card's consult exchange, if any — appended after the live
+	// The session's consult exchange, if any — appended after the live
 	// stage block, not interleaved with it: the two are logically
 	// separate conversations a line addresses one at a time (arming
 	// decides which), so this always renders last regardless of which
@@ -291,7 +291,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	// todo is exactly the stage where "what is this card about"
+	// todo is exactly the stage where "what is this session about"
 	// is the whole question — with nothing run yet there is no receipt,
 	// live stage or decision to fill the body either, so without this it
 	// was ~25 blank rows between the stage strip and the composer.
@@ -310,13 +310,13 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	// threadScroll by the same amount the body grew keeps the window's
 	// absolute position instead — the fix only applies while scrolled back
 	// (up == 0 already tail-follows correctly) and only against the same
-	// card's own previous frame, so switching cards or the measure pass
+	// session's own previous frame, so switching sessions or the measure pass
 	// never perturbs it.
 	if !measure {
-		if m.threadBodyCard == f.ID && m.threadScroll > 0 && len(body) > m.threadBodyLen {
+		if m.threadBodySession == f.ID && m.threadScroll > 0 && len(body) > m.threadBodyLen {
 			m.threadScroll += len(body) - m.threadBodyLen
 		}
-		m.threadBodyCard = f.ID
+		m.threadBodySession = f.ID
 		m.threadBodyLen = len(body)
 	}
 
@@ -352,9 +352,9 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	if h > 0 && !measure {
 		// One row is reserved for the head before the decision takes the
 		// rest. Without it a tall decision fills a short page entirely and
-		// the card being decided about goes unnamed — at 36×9 the masthead
+		// the session being decided about goes unnamed — at 36×9 the masthead
 		// was the first thing to go and the question the last, which is
-		// backwards: you can answer a question you can see on a card you
+		// backwards: you can answer a question you can see on a session you
 		// cannot identify, but you should not have to. The question and the
 		// highlighted answer still never yield; windowDecisionBlock gives
 		// up unfocused options instead.
@@ -398,7 +398,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	// as "at the top", which is never what a scrolled-back reader sees.
 	if !measure {
 		bodyBudget := bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin, len(body), h)
-		if m.pendingScrollAnchor && m.pendingScrollAnchorCard == f.ID {
+		if m.pendingScrollAnchor && m.pendingScrollAnchorSession == f.ID {
 			m.pendingScrollAnchor = false
 			if target := m.pendingScrollAnchorEvent; target >= 0 {
 				for row, ev := range bodyEventAt {
@@ -639,7 +639,7 @@ func trimTrailingBlanks(lines []string) []string {
 // The badge cluster is measured first and the title is truncated to
 // whatever room is left, rather than the other way round: the title is
 // already shown one row up in the crumb and one keystroke away on the
-// board, but the autopilot mode and the remaining credits are the two
+// workspace, but the autopilot mode and the remaining credits are the two
 // operational facts this row alone carries, and a positional cut blind
 // to field boundaries was losing them first (BG-049). Below the width
 // where even a minimal title fits beside the full badge cluster, badges
@@ -660,7 +660,7 @@ func trimTrailingBlanks(lines []string) []string {
 // again. Keeping id, title and badges on the single row that
 // composeThread's height trim never has reason to cut is what makes
 // that row's survival cover the badges too.
-func threadHeader(s *theme.Styles, m *Shell, r featureRow, inner int) []string {
+func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 	f := r.F
 
 	id := s.Title.Render(f.ID.Ref())
@@ -673,7 +673,7 @@ func threadHeader(s *theme.Styles, m *Shell, r featureRow, inner int) []string {
 		pooled.Spend = sp
 		budget = headerGap + s.Faint.Render(budgetSummary(pooled, live))
 	} else if !sp.Zero() {
-		budget = headerGap + s.Faint.Render(featureSpend(sp))
+		budget = headerGap + s.Faint.Render(sessionSpend(sp))
 	}
 	badges := func() string { return budget }
 
@@ -682,14 +682,14 @@ func threadHeader(s *theme.Styles, m *Shell, r featureRow, inner int) []string {
 	return []string{id + " " + ansi.Truncate(title, room, "…") + badges(), strip}
 }
 
-// stageStrip renders every stage of this card's own workflow in order,
+// stageStrip renders every stage of this session's own workflow in order,
 // picking the current one out with its StagePill.
 //
 // The strip windows itself around the current stage rather than trusting
 // the page's generic right-side clip: a plain left-to-right join truncates
 // from the right, and threadfold.StageSequence always runs todo→done, so "cut from
 // the right" and "cut the stages closest to done" are the same operation —
-// exactly wrong, since a card spends the second half of its life in those
+// exactly wrong, since a session spends the second half of its life in those
 // stages. The lit stage is the one thing this row exists to show, so it is
 // the last thing dropped, never the first: try the full sequence, then a
 // window of the lit stage plus one neighbour either side, then the lit
@@ -698,13 +698,13 @@ func threadHeader(s *theme.Styles, m *Shell, r featureRow, inner int) []string {
 // down, the same generic right-side truncation this function otherwise
 // exists to route around, but is safe here because the pill's own text
 // is always its first (and often only) content.
-func stageStrip(s *theme.Styles, f domain.Feature, width int) string {
-	// A freeform card is in no sequence (DESIGN §19), so there is no
+func stageStrip(s *theme.Styles, f domain.Session, width int) string {
+	// A freeform session is in no sequence (DESIGN §19), so there is no
 	// position to draw: the five stages faint with none of them lit would
-	// say the card is somewhere in the workflow, which is the one thing
+	// say the session is somewhere in the workflow, which is the one thing
 	// that is not true of it. Its branch goes here instead — the fact a
 	// reader of this row actually wants, since it is what they will check
-	// out, and the closest thing a freeform card has to "how far along".
+	// out, and the closest thing a freeform session has to "how far along".
 	if f.IsFreeform() {
 		pill := s.StagePill(f.Stage).Render("session")
 		return pill
@@ -755,12 +755,12 @@ func stageStrip(s *theme.Styles, f domain.Feature, width int) string {
 }
 
 // threadEmptyLine is the body's one line when nothing else fills it: a
-// card's own one-liner from the creation form, or a plain admission that
+// session's own one-liner from the creation form, or a plain admission that
 // no session has run yet. It only ever shows up alongside an absent
 // pinned spec line (todo has no natural section to pin), which is why
 // the body cannot just stay empty — todo is the one stage where a
-// reader has nothing else on the page telling them what the card is.
-func threadEmptyLine(s *theme.Styles, f domain.Feature) string {
+// reader has nothing else on the page telling them what the session is.
+func threadEmptyLine(s *theme.Styles, f domain.Session) string {
 	if f.OneLiner != "" {
 		return s.Base.Render(f.OneLiner)
 	}
@@ -824,10 +824,10 @@ func foldedReceiptLine(s *theme.Styles, seg threadfold.Segment, spend map[domain
 // is mid-turn. It
 // prefers a live engine.Conversation's Snapshot
 // (freshest, and the only place an open ask_user question lives); a
-// watched card another process drives renders its followed stream
+// watched session another process drives renders its followed stream
 // read-only instead; with neither, the last reconstructed segment from
-// the event log stands in, so a card between runs still shows what its
-// last session did. A card another process drives without an open tail
+// the event log stands in, so a session between runs still shows what its
+// last session did. A session another process drives without an open tail
 // has only that fallback either way — watching it is what opens the tail
 // (follow.go's watchForeign, via enter).
 // evAt tags each returned line with the index (into r.Events) of the
@@ -839,20 +839,20 @@ func foldedReceiptLine(s *theme.Styles, seg threadfold.Segment, spend map[domain
 // return a nil evAt. A resize (BG-057) uses it to find whichever event
 // was at the top of the scrolled window before the reflow, so it can ask
 // for that same event again after.
-func (m *Shell) liveStageBlock(s *theme.Styles, r featureRow, segs []threadfold.Segment, w int, answered map[string]bool) (lines []string, evAt []int) {
+func (m *Shell) liveStageBlock(s *theme.Styles, r sessionRow, segs []threadfold.Segment, w int, answered map[string]bool) (lines []string, evAt []int) {
 	f := r.F
-	// an open tail is the freshest thing this board has for this card, so
+	// an open tail is the freshest thing this workspace has for this session, so
 	// it renders whether or not the foreign-drive probe still reports the
-	// card as driven abroad — a run that ended between probes is what the
+	// session as driven abroad — a run that ended between probes is what the
 	// footer's "dropped" says, and falling back to the event log instead
 	// would silently swap the stream for a staler copy of it.
-	if m.follow != nil && m.follow.feature == f.ID {
+	if m.follow != nil && m.follow.session == f.ID {
 		snap := m.follow.fl.Snapshot()
 		at := time.Time{}
 		if len(segs) > 0 {
 			at = segs[len(segs)-1].EnterAt
 		}
-		stage := snap.Feature.Stage
+		stage := snap.Session.Stage
 		if stage == "" {
 			stage = r.F.Stage
 		}
@@ -904,15 +904,15 @@ func (m *Shell) liveStageBlock(s *theme.Styles, r featureRow, segs []threadfold.
 	return lines, evAt
 }
 
-// consultBlock renders the card's consult exchange, if any, as its own
+// consultBlock renders the session's consult exchange, if any, as its own
 // visually distinct, captioned segment — keeping a consult exchange
 // recognizably not the stage's. It never spawns a session by being
-// drawn: m.consultFor is a lookup only, so a card nobody has asked
+// drawn: m.consultFor is a lookup only, so a session nobody has asked
 // anything renders nothing here at all.
-func (m *Shell) consultBlock(s *theme.Styles, r featureRow, w int) []string {
-	// A freeform card's conversation is its freeform session, drawn by
+func (m *Shell) consultBlock(s *theme.Styles, r sessionRow, w int) []string {
+	// A freeform session's conversation is its freeform session, drawn by
 	// freeformBlock. It never has a consult session — the composer routes
-	// its lines to the session that can actually act on the card — and
+	// its lines to the session that can actually act on the session — and
 	// both blocks read the same in-flight marker, so without this the line
 	// on its way would be drawn twice.
 	if r.F.IsFreeform() {
@@ -923,7 +923,7 @@ func (m *Shell) consultBlock(s *theme.Styles, r featureRow, w int) []string {
 	if c == nil {
 		if asking == "" {
 			// No session in this process — a restart, or a consult asked
-			// from another board — but the card's log keeps what was asked
+			// from another workspace — but the session's log keeps what was asked
 			// and answered (EventConsult), so the exchange is still drawn,
 			// in the same slot, from there.
 			return m.recordedConsultLines(s, r, w)
@@ -971,10 +971,10 @@ func consultHead(s *theme.Styles, snap engine.Snapshot, notice string, w int) []
 	return append(lines, "")
 }
 
-// recordedConsultLines is the consult exchange as the card's log recorded
-// it, for a card with no consult session in this process: the same
+// recordedConsultLines is the consult exchange as the session's log recorded
+// it, for a session with no consult session in this process: the same
 // caption and the same transcript rendering, over the recorded turns.
-func (m *Shell) recordedConsultLines(s *theme.Styles, r featureRow, w int) []string {
+func (m *Shell) recordedConsultLines(s *theme.Styles, r sessionRow, w int) []string {
 	var tr []engine.Message
 	for _, ev := range r.Events {
 		if ev.Kind != state.EventConsult {
@@ -994,22 +994,22 @@ func (m *Shell) recordedConsultLines(s *theme.Styles, r featureRow, w int) []str
 	return append(lines, transcriptLines(s, snap, w, m.threadOutputs)...)
 }
 
-// freeformBlock renders a freeform card's conversation — the whole of its
-// thread, since such a card has no stages to fold into receipts and no
+// freeformBlock renders a freeform session's conversation — the whole of its
+// thread, since such a session has no stages to fold into receipts and no
 // event log of crossings to draw. consultBlock's shape, for the same
 // reason: both are non-stage conversations that render from a session
-// snapshot rather than from the card's history.
+// snapshot rather than from the session's history.
 //
 // It never spawns a session by being drawn. Engine.Freeform is a lookup,
-// so a card whose page is merely open costs nothing, and the session is
-// started by an action instead — creating the card, typing a line, or
+// so a session whose page is merely open costs nothing, and the session is
+// started by an action instead — creating the session, typing a line, or
 // sending the diff's comments.
-func (m *Shell) freeformBlock(s *theme.Styles, r featureRow, w int) []string {
+func (m *Shell) freeformBlock(s *theme.Styles, r sessionRow, w int) []string {
 	if !r.F.IsFreeform() {
 		return nil
 	}
-	// The engine check guards the LOOKUP, not the block: a detached board
-	// (no agent configured) still has to tell the reader what this card is
+	// The engine check guards the LOOKUP, not the block: a detached workspace
+	// (no agent configured) still has to tell the reader what this session is
 	// and where its work is, which is the one thing they cannot work out
 	// from a page with nothing on it.
 	var ff *engine.FreeformSession
@@ -1045,7 +1045,7 @@ func (m *Shell) conversationLines(s *theme.Styles, snap engine.Snapshot, w int, 
 	if sending != "" && !delivered(snap, sending) {
 		lines = append(lines, m.askingLines(s, sending, w)...)
 	}
-	// an objective's audit is not the card's own session working, so the
+	// an objective's audit is not the session's own session working, so the
 	// busy word names it rather than the bare "working"
 	if snap.Auditing && !snap.Busy {
 		lines = append(lines, "  "+s.Info.Render(m.spinner()+" "+engine.ObjectiveAuditing+"…"))
@@ -1055,14 +1055,14 @@ func (m *Shell) conversationLines(s *theme.Styles, snap engine.Snapshot, w int, 
 	return lines
 }
 
-// freeformAbsentLines is what a freeform card's thread says when no
+// freeformAbsentLines is what a freeform session's thread says when no
 // conversation is on screen. There are two ways to get here and they need
-// different sentences, because one is a card nobody has started and the
+// different sentences, because one is a session nobody has started and the
 // other is one whose work is real and whose transcript simply did not
-// outlive the board that held it (a freeform session is not persisted —
+// outlive the workspace that held it (a freeform session is not persisted —
 // see Engine.persist). Saying nothing in the second case is what would
-// read as "my card is gone".
-func (m *Shell) freeformAbsentLines(s *theme.Styles, r featureRow, w int) []string {
+// read as "my session is gone".
+func (m *Shell) freeformAbsentLines(s *theme.Styles, r sessionRow, w int) []string {
 	if r.F.Stage == domain.StageDone {
 		return nil // the closing block already says how it ended
 	}
@@ -1105,7 +1105,7 @@ func (m *Shell) askingLines(s *theme.Styles, text string, w int) []string {
 // boundary marks a fresh context in the same conversation; this marks a
 // second, entirely separate one. mode is what the consult may do —
 // "read-only" or "not confined" for a live session, which knows; empty
-// for one drawn from the card's log, which does not record it.
+// for one drawn from the session's log, which does not record it.
 func consultCaption(s *theme.Styles, snap engine.Snapshot, mode string, w int) string {
 	label := "asked"
 	if mode != "" {
@@ -1159,7 +1159,7 @@ func boundaryRule(s *theme.Styles, stage, role, model string, at time.Time, w in
 	return s.Faint.Render(head + strings.Repeat("─", fill) + tail)
 }
 
-// stageEventLines renders one logged card event as lines, the event-log
+// stageEventLines renders one logged session event as lines, the event-log
 // counterpart to a live session's transcript (transcript.go): one line
 // for most events, plus the captured output beneath a tool call — a
 // failure's tail always, everything with alt+o. The single-line
@@ -1173,7 +1173,7 @@ func boundaryRule(s *theme.Styles, stage, role, model string, at time.Time, w in
 // tells the caller to drop the event entirely rather than forwarding a
 // one-element slice holding an empty string, which liveStageBlock would
 // otherwise indent into a visible blank line.
-func stageEventLines(s *theme.Styles, ev state.CardEvent, w int, showOutput bool, role string, answered map[string]bool) []string {
+func stageEventLines(s *theme.Styles, ev state.SessionEvent, w int, showOutput bool, role string, answered map[string]bool) []string {
 	line := stageEventLine(s, ev, w, role, answered)
 	if line == "" {
 		return nil
@@ -1198,16 +1198,16 @@ func stageEventLines(s *theme.Styles, ev state.CardEvent, w int, showOutput bool
 	return append(lines, toolOutputLines(s, status, ev.Output, w, showOutput)...)
 }
 
-// stageEventLine renders one logged card event as a single line, the
+// stageEventLine renders one logged session event as a single line, the
 // event-log counterpart to a live session's tool ticker (transcript.go's
 // transcriptLines).
 //
-// answered is the set of decision ids this card's log has already
+// answered is the set of decision ids this session's log has already
 // answered (threadfold.AnsweredDecisions, computed once per render in threadRender
 // and threaded down through liveStageBlock/stageEventLines) — it is what
 // the EventDecisionOpen case below needs to tell an answered decision
 // from a superseded one.
-func stageEventLine(s *theme.Styles, ev state.CardEvent, w int, role string, answered map[string]bool) string {
+func stageEventLine(s *theme.Styles, ev state.SessionEvent, w int, role string, answered map[string]bool) string {
 	switch ev.Kind {
 	case state.EventTool:
 		var p state.ToolPayload
@@ -1293,13 +1293,13 @@ func stageEventLine(s *theme.Styles, ev state.CardEvent, w int, role string, ans
 			// row renders nothing at all once it has one.
 			return ""
 		}
-		// DESIGN §10.18: nothing may block a card without leaving a row.
+		// DESIGN §10.18: nothing may block a session without leaving a row.
 		// A decision that was opened and then superseded — a later run
 		// raised a different decision before a human got to this one —
 		// was never answered, so it has no gate/ask row to collapse into.
 		// The pinned open-decision control only ever shows the *current*
 		// decision, so without this line a superseded-but-unanswered
-		// decision would have no trace anywhere in the card's history.
+		// decision would have no trace anywhere in the session's history.
 		return s.Faint.Render(ansi.Truncate(threadfold.SupersededLine(p), max(w-2, 8), "…"))
 	case state.EventAutopilot:
 		var p state.AutopilotPayload
@@ -1311,7 +1311,7 @@ func stageEventLine(s *theme.Styles, ev state.CardEvent, w int, role string, ans
 		}
 		// Event == "" is appendAutopilotEvent's shape (state/cardevents.go):
 		// every SetGateApproval mode change, human or driver, gets a row
-		// here regardless of whether the card is under autopilot at all —
+		// here regardless of whether the session is under autopilot at all —
 		// this is not a boundary crossing, just the stored mode changing to
 		// p.Mode, and it renders as exactly that one fact (threadfold.ModeLine
 		// says how an old spelling reads).

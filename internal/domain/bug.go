@@ -3,7 +3,7 @@ package domain
 import "strings"
 
 // Bugs are the second kind of work item (KindBug). They share the store,
-// engine, worktree, and board with features but run a diagnosis-driven
+// engine, worktree, and workspace with features but run a diagnosis-driven
 // workflow (triage → diagnose → fix → review → verify) and carry a bug
 // report instead of a spec. The types here are the structured input a
 // bug source (GitHub, manual, …) produces — proposals, not yet minted
@@ -79,7 +79,7 @@ type BugProposal struct {
 	Report      BugReport
 	// State and Labels are what the source said about the issue — "open",
 	// its label names — carried for a surface to show beside the
-	// reference. Neither is persisted on the card: the labels are
+	// reference. Neither is persisted on the session: the labels are
 	// reported to the person, never applied for them.
 	State  string
 	Labels []string

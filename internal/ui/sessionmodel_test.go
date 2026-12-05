@@ -22,11 +22,11 @@ type namedBackendAgent struct {
 
 func (n namedBackendAgent) Name() string { return n.name }
 
-// sessionPickerBoard is a board whose claude agent stages its own model
-// catalog, whose profiles run one claude model, and whose selected card
+// sessionPickerBoard is a workspace whose claude agent stages its own model
+// catalog, whose profiles run one claude model, and whose selected session
 // is a freeform session already running on that pair. The opencode probe
 // is pointed at a binary no test ships, so no test reaches the real CLI.
-func sessionPickerBoard(t *testing.T) (*Shell, featureRow) {
+func sessionPickerWorkspace(t *testing.T) (*Shell, sessionRow) {
 	t.Helper()
 	t.Setenv("GUMMI_OPENCODE_BIN", filepath.Join(t.TempDir(), "no-opencode-here"))
 	// the agent tier's availability must not depend on what this host
@@ -42,55 +42,55 @@ func sessionPickerBoard(t *testing.T) (*Shell, featureRow) {
 	m, _ := agentWorkspaceWith(t, named, func(c *engine.Config) { c.Backend, c.Model = "claude", "claude-sonnet-5-5" })
 	r := freeformRow(9, "drop the leaked pty fd", true)
 	r.F.SessionBackend, r.F.SessionModel = "claude", "claude-sonnet-5-5"
-	if err := m.store.CreateFeature(context.Background(), &r.F); err != nil {
+	if err := m.store.CreateSession(context.Background(), &r.F); err != nil {
 		t.Fatal(err)
 	}
-	m.rows = []featureRow{r}
+	m.rows = []sessionRow{r}
 	m.sel = 0
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
 	return model.(*Shell), r
 }
 
 // TestAFreeformCardOffersTheModelSwitch: the row exists exactly for an
-// open session on a board with an agent, never for a card in the
-// workflow and never on a board with no engine — the same conditions the
+// open session on a workspace with an agent, never for a session in the
+// workflow and never on a workspace with no engine — the same conditions the
 // web face's picker lives under.
-func TestAFreeformCardOffersTheModelSwitch(t *testing.T) {
-	m, r := sessionPickerBoard(t)
-	acts := cardActionsFor(m.nextInputFor(r), r)
+func TestAFreeformSessionOffersTheModelSwitch(t *testing.T) {
+	m, r := sessionPickerWorkspace(t)
+	acts := sessionActionsFor(m.nextInputFor(r), r)
 	if !containsAction(acts, "model") {
 		t.Errorf("the open session's menu has no model row: %+v", acts)
 	}
 
-	// a card in the workflow never gets one
+	// a session in the workflow never gets one
 	detached := freeformShell(t, 120, 34, true)
-	if containsAction(cardActionsFor(detached.nextInputFor(detached.rows[1]), detached.rows[1]), "model") {
-		t.Errorf("a freeform card on an engine-less board offered the model switch")
+	if containsAction(sessionActionsFor(detached.nextInputFor(detached.rows[1]), detached.rows[1]), "model") {
+		t.Errorf("a freeform session on an engine-less workspace offered the model switch")
 	}
 	work := row(42, "dark mode", domain.StageImplement, "thrifty", true)
-	if containsAction(cardActionsFor(m.nextInputFor(work), work), "model") {
-		t.Errorf("a card in the workflow offered the model switch")
+	if containsAction(sessionActionsFor(m.nextInputFor(work), work), "model") {
+		t.Errorf("a session in the workflow offered the model switch")
 	}
 
 	// and no profile row at the Shell layer either — the model row
 	// replaces it (DESIGN §19.8)
-	l := m.cardActions()
+	l := m.sessionActions()
 	if containsAction(l.actions, "profile") {
 		t.Errorf("a session's inventory still offers the profile switch: %+v", l.actions)
 	}
 	if !containsAction(l.actions, "model") {
 		t.Errorf("a session's inventory has no model row: %+v", l.actions)
 	}
-	m.cardOpen = true
+	m.sessionOpen = true
 	for _, c := range m.globalCommands() {
 		if c.id == "profile" {
-			t.Errorf("a session's command menu still offers the card's profile row")
+			t.Errorf("a session's command menu still offers the session's profile row")
 		}
 	}
 	m.rows = append(m.rows, work)
 	m.sel = len(m.rows) - 1
-	if containsAction(m.cardActions().actions, "model") {
-		t.Errorf("a card in the workflow grew a model row")
+	if containsAction(m.sessionActions().actions, "model") {
+		t.Errorf("a session in the workflow grew a model row")
 	}
 }
 
@@ -99,9 +99,9 @@ func TestAFreeformCardOffersTheModelSwitch(t *testing.T) {
 // offers what the agent itself provides merged with the workspace's
 // profile ids, the running pair marked.
 func TestTheSessionModelPickerOffersTheAgentsCatalog(t *testing.T) {
-	m, _ := sessionPickerBoard(t)
+	m, _ := sessionPickerWorkspace(t)
 
-	m.openCardModelPicker()
+	m.openSessionModelPicker()
 	menu, ok := m.Overlay.Top().(*commandMenu)
 	if !ok {
 		t.Fatalf("the model action did not open the agent tier: %T", m.Overlay.Top())
@@ -155,12 +155,12 @@ func TestTheSessionModelPickerOffersTheAgentsCatalog(t *testing.T) {
 	}
 }
 
-// TestTheSessionPickerOpensFromBothMenuPaths: the card menu's invoke
+// TestTheSessionPickerOpensFromBothMenuPaths: the session menu's invoke
 // paths — the space menu's "model" row and the action list's — reach the
-// same agent tier, and on a board with no engine the dispatch says so
+// same agent tier, and on a workspace with no engine the dispatch says so
 // rather than opening a picker nothing can answer.
 func TestTheSessionPickerOpensFromBothMenuPaths(t *testing.T) {
-	m, r := sessionPickerBoard(t)
+	m, r := sessionPickerWorkspace(t)
 
 	m.runCommand("model")
 	if _, ok := m.Overlay.Top().(*commandMenu); !ok {
@@ -168,18 +168,18 @@ func TestTheSessionPickerOpensFromBothMenuPaths(t *testing.T) {
 	}
 	m.Overlay.Pop()
 
-	m.runCardAction(cardAction{id: "model", label: "model"})
+	m.runSessionAction(sessionAction{id: "model", label: "model"})
 	if _, ok := m.Overlay.Top().(*commandMenu); !ok {
 		t.Fatalf("the action list's model row did not open the agent tier: %T", m.Overlay.Top())
 	}
 
-	// a board with no engine has no agent to start: the row is withheld
+	// a workspace with no engine has no agent to start: the row is withheld
 	// from the list, and a dispatch that reaches it anyway says so
 	detached := freeformShell(t, 120, 34, true)
 	detached.sel = 1
-	detached.runCardAction(cardAction{id: "model", label: "model"})
+	detached.runSessionAction(sessionAction{id: "model", label: "model"})
 	if detached.Overlay.Len() != 0 {
-		t.Errorf("an engine-less board opened a picker (%d open)", detached.Overlay.Len())
+		t.Errorf("an engine-less workspace opened a picker (%d open)", detached.Overlay.Len())
 	}
 	if !detached.notice.isErr || !strings.Contains(detached.notice.text, "no agent") {
 		t.Errorf("the engine-less dispatch is silent: %q", detached.notice.text)
@@ -192,9 +192,9 @@ func TestTheSessionPickerOpensFromBothMenuPaths(t *testing.T) {
 // the menu up, the same visible-but-not-offered rule every other command
 // row follows.
 func TestTheSessionModelPickerRefusesAnAbsentAgent(t *testing.T) {
-	m, _ := sessionPickerBoard(t)
+	m, _ := sessionPickerWorkspace(t)
 
-	m.openCardModelPicker()
+	m.openSessionModelPicker()
 	menu := m.Overlay.Top().(*commandMenu)
 	for i, c := range menu.cmds {
 		if c.id != "session-backend:opencode" {
@@ -213,17 +213,17 @@ func TestTheSessionModelPickerRefusesAnAbsentAgent(t *testing.T) {
 }
 
 // TestTheModelWordDegradesToTheMenuOnASession: "/model" typed on a
-// freeform card's composer is a setting, not an answer — it opens the
-// menu pre-filtered to the card's own model row, one enter from the
-// picker. The same word on the board's composer is the agent tab's own
-// switch; the pre-filter cannot mix them up, because the card's row only
-// exists on a card page.
+// freeform session's composer is a setting, not an answer — it opens the
+// menu pre-filtered to the session's own model row, one enter from the
+// picker. The same word on the workspace's composer is the agent tab's own
+// switch; the pre-filter cannot mix them up, because the session's row only
+// exists on a session page.
 func TestTheModelWordDegradesToTheMenuOnASession(t *testing.T) {
-	m, r := sessionPickerBoard(t)
-	m.cardOpen = true
+	m, r := sessionPickerWorkspace(t)
+	m.sessionOpen = true
 
 	if m.verbOnScreen(r, "model") {
-		t.Fatal("the model switch is in the answer set — it is a card setting, not an answer")
+		t.Fatal("the model switch is in the answer set — it is a session setting, not an answer")
 	}
 	if !m.verbDegrades(r, "model") {
 		t.Fatal("/model does not degrade to the menu")
@@ -237,7 +237,7 @@ func TestTheModelWordDegradesToTheMenuOnASession(t *testing.T) {
 	if cm.filter.Value() != "model" {
 		t.Fatalf("menu filter = %q, want the verb", cm.filter.Value())
 	}
-	// the card's own row answers to the word, and choosing it opens the
+	// the session's own row answers to the word, and choosing it opens the
 	// agent tier — the same two-tier picker the action list's row opens
 	pos := -1
 	for i, idx := range cm.visible() {
@@ -246,23 +246,23 @@ func TestTheModelWordDegradesToTheMenuOnASession(t *testing.T) {
 		}
 	}
 	if pos < 0 {
-		t.Fatalf("the menu has no model row for the card")
+		t.Fatalf("the menu has no model row for the session")
 	}
 	cm.setCursor(pos)
 	_, cmd := cm.HandleKey(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = pump(t, m, cmd)
 	if _, ok := m.Overlay.Top().(*commandMenu); !ok {
-		t.Fatalf("choosing the card's model row did not open the agent tier: %T", m.Overlay.Top())
+		t.Fatalf("choosing the session's model row did not open the agent tier: %T", m.Overlay.Top())
 	}
 }
 
-// TestTheSessionModelPickerSwitches: a pick stores the pair on the card —
+// TestTheSessionModelPickerSwitches: a pick stores the pair on the session —
 // the engine's own refusal (mid-turn) is the only thing left between the
 // pick and the next turn running on it.
 func TestTheSessionModelPickerSwitches(t *testing.T) {
-	m, r := sessionPickerBoard(t)
+	m, r := sessionPickerWorkspace(t)
 
-	m.openCardModelPicker()
+	m.openSessionModelPicker()
 	menu := m.Overlay.Top().(*commandMenu)
 	m = pump(t, m, menu.onRun("session-backend:claude"))
 	tier2 := m.Overlay.Top().(*commandMenu)
@@ -277,13 +277,13 @@ func TestTheSessionModelPickerSwitches(t *testing.T) {
 // refuse is refused in the backend's own words, in the notice where the
 // picker was.
 func TestTheSessionModelPickerTakesATypedId(t *testing.T) {
-	m, r := sessionPickerBoard(t)
+	m, r := sessionPickerWorkspace(t)
 
 	// openModelTier re-opens both tiers: a pick (including a refused
 	// one) closes the picker, the way the web face's popover closes
 	// under its toast
 	openTier2 := func(m *Shell) *commandMenu {
-		m.openCardModelPicker()
+		m.openSessionModelPicker()
 		menu := m.Overlay.Top().(*commandMenu)
 		m = pump(t, m, menu.onRun("session-backend:claude"))
 		return m.Overlay.Top().(*commandMenu)
@@ -323,9 +323,9 @@ func TestTheSessionModelPickerTakesATypedId(t *testing.T) {
 // rides the same install check the listed ids do, so an agent this host
 // cannot start is refused before anything is stored.
 func TestTheSessionModelTierOfAnAgentThatNeedsAModel(t *testing.T) {
-	m, r := sessionPickerBoard(t)
+	m, r := sessionPickerWorkspace(t)
 
-	m.openCardModelPicker()
+	m.openSessionModelPicker()
 	menu := m.Overlay.Top().(*commandMenu)
 	m = pump(t, m, menu.onRun("session-backend:opencode"))
 	tier2 := m.Overlay.Top().(*commandMenu)
@@ -349,13 +349,13 @@ func TestTheSessionModelTierOfAnAgentThatNeedsAModel(t *testing.T) {
 	}
 }
 
-// TestTheSessionPickerSurvivesACardGone: the probe lands after the card
+// TestTheSessionPickerSurvivesACardGone: the probe lands after the session
 // ended — the model tier opens on nothing rather than on a menu that
-// cannot change the card it named.
-func TestTheSessionPickerSurvivesACardGone(t *testing.T) {
-	m, r := sessionPickerBoard(t)
+// cannot change the session it named.
+func TestTheSessionPickerSurvivesASessionGone(t *testing.T) {
+	m, r := sessionPickerWorkspace(t)
 
-	m.openCardModelPicker()
+	m.openSessionModelPicker()
 	menu := m.Overlay.Top().(*commandMenu)
 	m = pump(t, m, menu.onRun("session-backend:claude"))
 	tier2, ok := m.Overlay.Top().(*commandMenu)
@@ -370,7 +370,7 @@ func TestTheSessionPickerSurvivesACardGone(t *testing.T) {
 	m.rows = nil
 	m.handleSessionModelsMsg(sessionModelsMsg{id: r.F.ID, backend: "claude", models: []string{"claude-haiku-4-5"}})
 	if m.Overlay.Top().(*commandMenu) != tier2 || m.Overlay.Len() != depth {
-		t.Errorf("a gone card's probe pushed another picker (%d open, was %d)", m.Overlay.Len(), depth)
+		t.Errorf("a gone session's probe pushed another picker (%d open, was %d)", m.Overlay.Len(), depth)
 	}
 }
 
@@ -379,7 +379,7 @@ func TestTheSessionPickerSurvivesACardGone(t *testing.T) {
 // workspace's profile ids — so the two faces cannot disagree about what
 // a session can run on. The row appears once: the inventory is one list.
 func TestTheWebSessionPickerOffersTheSameList(t *testing.T) {
-	m, r := sessionPickerBoard(t)
+	m, r := sessionPickerWorkspace(t)
 	acts := m.webActions(r)
 	n := 0
 	for _, a := range acts {
@@ -408,17 +408,17 @@ func TestTheWebSessionPickerOffersTheSameList(t *testing.T) {
 	}
 }
 
-// sessionModelOf is the pair card id's session runs on, read from the
-// store's row — the switch writes the card, not the test's stale copy.
-func (m *Shell) sessionModelOf(f domain.Feature) (backend, model string) {
-	if fresh, err := m.store.GetFeature(context.Background(), f.ID); err == nil {
+// sessionModelOf is the pair session id's session runs on, read from the
+// store's row — the switch writes the session, not the test's stale copy.
+func (m *Shell) sessionModelOf(f domain.Session) (backend, model string) {
+	if fresh, err := m.store.GetSession(context.Background(), f.ID); err == nil {
 		f = fresh
 	}
 	return m.engine.SessionModel(f)
 }
 
 // containsAction reports whether the action list carries id.
-func containsAction(acts []cardAction, id string) bool {
+func containsAction(acts []sessionAction, id string) bool {
 	for _, a := range acts {
 		if a.id == id {
 			return true
@@ -441,7 +441,7 @@ func equalStrings(got, want []string) bool {
 }
 
 func TestTheSessionPickersLeaveOutASignedOutAgent(t *testing.T) {
-	m, _ := sessionPickerBoard(t)
+	m, _ := sessionPickerWorkspace(t)
 	agentInstalled = func(string) bool { return true }
 	agentSignedOut = func(name string) bool { return name == "copilot" }
 	for _, a := range m.webSessionModels().Agents {

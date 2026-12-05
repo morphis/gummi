@@ -11,11 +11,11 @@ import (
 	"tailscale.com/tsnet"
 )
 
-// Tailnet puts the board on your tailnet as well as on loopback
+// Tailnet puts the workspace on your tailnet as well as on loopback
 // (DESIGN §20.4).
 //
 // gummi embeds the Tailscale node rather than requiring `tailscale serve`:
-// a tsnet listener is its own node with its own name, so the board is
+// a tsnet listener is its own node with its own name, so the workspace is
 // reachable from a phone on mobile data with no port forwarding, no public
 // listener, and no dependency on the host running tailscaled. Nothing else
 // about the web face changes — pairing still gates every request, because
@@ -41,7 +41,7 @@ type Tailnet struct {
 type TailnetOptions struct {
 	// Hostname is the node name on your tailnet; empty is "gummi".
 	Hostname string
-	// StateDir holds the node's identity between runs, so the board keeps
+	// StateDir holds the node's identity between runs, so the workspace keeps
 	// the same tailnet name and does not ask you to log in again.
 	StateDir string
 	// Port is the port to listen on; 0 picks 443 with TLS, 7878 without.
@@ -180,7 +180,7 @@ func ListenTailnet(ctx context.Context, o TailnetOptions) (*Tailnet, error) {
 	return t, nil
 }
 
-// URL is where a browser on your tailnet reaches the board.
+// URL is where a browser on your tailnet reaches the workspace.
 func (t *Tailnet) URL() string {
 	scheme, host := "http", t.DNSName
 	if t.TLS {

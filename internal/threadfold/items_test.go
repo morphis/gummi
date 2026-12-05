@@ -14,55 +14,55 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// cardLog builds a card's event log one row at a time, in the payload
+// cardLog builds a session's event log one row at a time, in the payload
 // shapes the engine writes (persist.go's mirrorEvents, the ask tool, the
 // gate and park writers), numbering rows the way Store.Events does.
-type cardLog struct {
-	evs []state.CardEvent
+type sessionLog struct {
+	evs []state.SessionEvent
 	at  time.Time
 }
 
-func newLog() *cardLog { return &cardLog{at: time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)} }
+func newLog() *sessionLog { return &sessionLog{at: time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)} }
 
-func (l *cardLog) add(stage domain.Stage, kind, status string, payload any, output string) *cardLog {
+func (l *sessionLog) add(stage domain.Stage, kind, status string, payload any, output string) *sessionLog {
 	l.at = l.at.Add(time.Minute)
 	raw, _ := json.Marshal(payload)
-	l.evs = append(l.evs, state.CardEvent{
-		Seq: int64(len(l.evs) + 1), Feature: "FD-001", Stage: stage, Kind: kind,
+	l.evs = append(l.evs, state.SessionEvent{
+		Seq: int64(len(l.evs) + 1), Session: "FD-001", Stage: stage, Kind: kind,
 		Status: status, At: l.at, Payload: string(raw), Output: output,
 	})
 	return l
 }
 
-func (l *cardLog) enter(stage domain.Stage, role, flavor string) *cardLog {
+func (l *sessionLog) enter(stage domain.Stage, role, flavor string) *sessionLog {
 	return l.add(stage, state.EventStageEnter, "", StageEnterPayload{Role: role, Model: "m-1", Flavor: flavor}, "")
 }
 
-func (l *cardLog) exit(stage domain.Stage, verdict string, credits float64) *cardLog {
+func (l *sessionLog) exit(stage domain.Stage, verdict string, credits float64) *sessionLog {
 	return l.add(stage, state.EventStageExit, "", StageExitPayload{Verdict: verdict, Credits: credits}, "")
 }
 
-func (l *cardLog) say(stage domain.Stage, author, content string) *cardLog {
+func (l *sessionLog) say(stage domain.Stage, author, content string) *sessionLog {
 	return l.add(stage, state.EventMessage, "", MessagePayload{Author: author, Content: content}, "")
 }
 
-func (l *cardLog) tool(stage domain.Stage, label, status, output string) *cardLog {
+func (l *sessionLog) tool(stage domain.Stage, label, status, output string) *sessionLog {
 	return l.add(stage, state.EventTool, status, state.ToolPayload{Label: label}, output)
 }
 
-func (l *cardLog) decision(stage domain.Stage, id, kind, q string) *cardLog {
+func (l *sessionLog) decision(stage domain.Stage, id, kind, q string) *sessionLog {
 	return l.add(stage, state.EventDecisionOpen, "", state.DecisionPayload{ID: id, Kind: kind, Question: q}, "")
 }
 
-func (l *cardLog) gate(stage domain.Stage, from, to domain.Stage, actor, id string) *cardLog {
+func (l *sessionLog) gate(stage domain.Stage, from, to domain.Stage, actor, id string) *sessionLog {
 	return l.add(stage, state.EventGate, "", state.GatePayload{From: string(from), To: string(to), Actor: actor, ID: id}, "")
 }
 
-func (l *cardLog) ask(stage domain.Stage, id, q, answer, by string) *cardLog {
+func (l *sessionLog) ask(stage domain.Stage, id, q, answer, by string) *sessionLog {
 	return l.add(stage, state.EventAsk, "", state.AskPayload{Question: q, Answer: answer, Actor: by, By: by, ID: id}, "")
 }
 
-func (l *cardLog) park(stage domain.Stage, reason, detail string) *cardLog {
+func (l *sessionLog) park(stage domain.Stage, reason, detail string) *sessionLog {
 	return l.add(stage, state.EventPark, "", state.ParkPayload{Reason: reason, Detail: detail}, "")
 }
 
@@ -102,7 +102,7 @@ func TestItems(t *testing.T) {
 	plan, impl, verify := domain.StagePlan, domain.StageImplement, domain.StageVerify
 	tests := []struct {
 		name string
-		log  *cardLog
+		log  *sessionLog
 		opt  Options
 		want []string
 	}{
@@ -110,7 +110,7 @@ func TestItems(t *testing.T) {
 			name: "a plan, its critique pass and the gate a person crossed",
 			log: newLog().
 				enter(plan, "architect", "stage").
-				say(plan, "system", "Design this card.").
+				say(plan, "system", "Design this session.").
 				say(plan, "assistant", "The repro holds: `DocPath` is empty.").
 				add(plan, state.EventTool, state.StatusOK, state.ToolPayload{Label: "Read  internal/domain/delete.go", Tool: "Read", Detail: "internal/domain/delete.go", MS: 12}, "").
 				tool(plan, "Bash  go test ./internal/domain", state.StatusFail, "--- FAIL: TestDelete").
@@ -122,7 +122,7 @@ func TestItems(t *testing.T) {
 				gate(plan, plan, impl, "user", "g1"),
 			want: []string{
 				`stage plan · architect · stage · exited=true verdict="" credits=12 mark="ok"`,
-				"message gummi: Design this card.",
+				"message gummi: Design this session.",
 				"message architect: The repro holds: `DocPath` is empty.",
 				`tools Read|internal/domain/delete.go|ok, Bash|go test ./internal/domain|fail`,
 				`stage plan · reviewer · critique · exited=true verdict="pass" credits=3 mark="ok"`,
@@ -283,18 +283,18 @@ func TestItemsReadTheStoresOwnLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	id, _ := domain.NewFeatureID(7)
+	id, _ := domain.NewSessionID(7)
 	now := time.Now().UTC()
-	f := &domain.Feature{ID: id, Num: 7, Title: "Thread fold", Slug: "thread-fold", Stage: domain.StageImplement, CreatedAt: now, UpdatedAt: now}
-	if err := store.CreateFeature(ctx, f); err != nil {
+	f := &domain.Session{ID: id, Num: 7, Title: "Thread fold", Slug: "thread-fold", Stage: domain.StageImplement, CreatedAt: now, UpdatedAt: now}
+	if err := store.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	impl := domain.StageImplement
 	pl := func(v any) string { b, _ := json.Marshal(v); return string(b) }
-	if err := store.AppendEvents(ctx, []state.CardEvent{
-		{Feature: id, Stage: impl, Kind: state.EventStageEnter, At: now, Payload: pl(StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
-		{Feature: id, Stage: impl, Kind: state.EventTool, At: now, Payload: pl(state.ToolPayload{Label: "Bash  make test", Tool: "Bash", Detail: "make test", Call: "c1"})},
-		{Feature: id, Stage: impl, Kind: state.EventToolResult, Status: state.StatusFail, At: now, Output: "exit 2", Payload: pl(state.ToolPayload{Call: "c1", MS: 950})},
+	if err := store.AppendEvents(ctx, []state.SessionEvent{
+		{Session: id, Stage: impl, Kind: state.EventStageEnter, At: now, Payload: pl(StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
+		{Session: id, Stage: impl, Kind: state.EventTool, At: now, Payload: pl(state.ToolPayload{Label: "Bash  make test", Tool: "Bash", Detail: "make test", Call: "c1"})},
+		{Session: id, Stage: impl, Kind: state.EventToolResult, Status: state.StatusFail, At: now, Output: "exit 2", Payload: pl(state.ToolPayload{Call: "c1", MS: 950})},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestItemsReadTheStoresOwnLog(t *testing.T) {
 }
 
 // A line a named person typed is headed with their name, and the
-// terminal's own lines with none, so a shared board never shows one
+// terminal's own lines with none, so a shared workspace never shows one
 // person's words under another's name (or under the viewer's own).
 func TestAYouLineCarriesWhoTypedIt(t *testing.T) {
 	plan := domain.StagePlan
@@ -332,7 +332,7 @@ func TestAYouLineCarriesWhoTypedIt(t *testing.T) {
 }
 
 // TestItemsCarryAttachments asserts that a you line's attachments (a
-// steer's images, mirrored onto the card log) reach the folded item.
+// steer's images, mirrored onto the session log) reach the folded item.
 func TestItemsCarryAttachments(t *testing.T) {
 	plan := domain.StagePlan
 	ref := state.AttachmentRef{ID: strings.Repeat("a", 64), Name: "shot.png", MediaType: "image/png", Size: 4096}
@@ -353,7 +353,7 @@ func TestItemsCarryAttachments(t *testing.T) {
 // TestToolCallCarriesItsSubagentParent: the fold hands a stored call's
 // subagent parent on to the faces.
 func TestToolCallCarriesItsSubagentParent(t *testing.T) {
-	c := toolCall(state.ToolPayload{Label: "Bash  ls /", Tool: "Bash", Call: "toolu_B", Parent: "toolu_A"}, state.CardEvent{Status: state.StatusOK})
+	c := toolCall(state.ToolPayload{Label: "Bash  ls /", Tool: "Bash", Call: "toolu_B", Parent: "toolu_A"}, state.SessionEvent{Status: state.StatusOK})
 	if c.Parent != "toolu_A" {
 		t.Errorf("folded parent = %q, want toolu_A", c.Parent)
 	}

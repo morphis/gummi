@@ -3,7 +3,7 @@
 // button beside Send (session.js), and the curator's and a schedule's form
 // (pairField). The catalog is webapi.SessionModels: the agents this host
 // can run, the models each says it provides merged with the ids the
-// workspace already runs, and the pairs sessions on the board use.
+// workspace already runs, and the pairs sessions in the workspace use.
 
 import { h, clear, append, setVars } from './dom.js?v=__ASSET_V__'
 
@@ -26,7 +26,7 @@ export function closePop () {
 // field near the top of a view.
 export function openPop (kind, anchor, el, { alignLeft = false } = {}) {
   closePop()
-  // the composer redraws its buttons on every card and connection change:
+  // the composer redraws its buttons on every session and connection change:
   // one replaced while the form loaded is gone from the page, and a
   // popover placed against it would hang off the top of the window
   if (!anchor.isConnected && anchor.dataset.testid) anchor = document.querySelector(`[data-testid="${anchor.dataset.testid}"]`)

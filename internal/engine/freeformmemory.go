@@ -17,13 +17,13 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// Project memory for freeform cards — session memory and global memory,
+// Project memory for freeform sessions — session memory and global memory,
 // plain markdown under .gummi/memory/ that a freeform session reads at
 // spawn and fills as it works: the offrun.dev idea translated to gummi's
 // runtime. Where offrun hands every agent its conventions at session
-// start and has each one write back as it goes, a freeform card's spawn
+// start and has each one write back as it goes, a freeform session's spawn
 // inlines what memory holds (memoryCard) and offers two gummi tools to
-// read all of it and fill the card's own. The tiers are named for their
+// read all of it and fill the session's own. The tiers are named for their
 // scope, not their content:
 //
 //   - Global memory (.gummi/memory/global.md) is every freeform session's
@@ -32,14 +32,14 @@ import (
 //     it is the later, separate feature; a session that learned
 //     something the others should start with records it in its own
 //     session memory.
-//   - Session memory (.gummi/memory/<card>/memory.md and dead-ends.md) is
-//     one card's own: the working plan, kept current, and the dead ends,
+//   - Session memory (.gummi/memory/<session>/memory.md and dead-ends.md) is
+//     one session's own: the working plan, kept current, and the dead ends,
 //     recorded. What they hold is what the next backend of the same
 //     conversation starts from — whether it can resume its predecessor's
-//     own transcript or not. A card whose memory still sits in the
+//     own transcript or not. A session whose memory still sits in the
 //     former plan.md is migrated on first touch (Workspace.LegacyPlanRename).
 //
-// Nothing distills one tier into the other: memory that outlives a card
+// Nothing distills one tier into the other: memory that outlives a session
 // is a later, separate feature. And none of it is required — no section
 // is demanded, no gate reads it, and no stage session is ever offered
 // the tools: a stage's durable context carrier is the spec, and this is
@@ -49,9 +49,9 @@ const (
 	memoryWriteToolName = "memory_write"
 
 	// The three files, as the tools' which argument names them: the
-	// workspace's global memory, and a card's own session memory. The
+	// workspace's global memory, and a session's own session memory. The
 	// working-notes file was which "plan" (plan.md) until the tier
-	// carried one name end to end; a card still holding the old name is
+	// carried one name end to end; a session still holding the old name is
 	// migrated on first touch.
 	memoryGlobal   = "global"
 	memoryMemory   = "memory"
@@ -74,7 +74,7 @@ func memoryReadTool() agent.ToolDef {
 		Name: memoryReadToolName,
 		Description: "Read one project-memory file. \"global\" is the workspace's global " +
 			"memory, shared by every freeform session here; \"memory\" and \"dead-ends\" are " +
-			"this card's own session memory. Returns the file's content, or a note that " +
+			"this session's own session memory. Returns the file's content, or a note that " +
 			"nothing has been written yet.",
 		Parameters: map[string]any{
 			"type": "object",
@@ -92,9 +92,9 @@ func memoryReadTool() agent.ToolDef {
 func memoryWriteTool() agent.ToolDef {
 	return agent.ToolDef{
 		Name: memoryWriteToolName,
-		Description: "Fill one of this card's own project-memory files — the same " +
+		Description: "Fill one of this session's own project-memory files — the same " +
 			"two memory_read reads that are yours: \"memory\" — your working " +
-			"notes for this card, replace to rewrite them or append to add — and " +
+			"notes for this session, replace to rewrite them or append to add — and " +
 			"\"dead-ends\" — " +
 			"what you tried that failed, appended so the attempts stay listed. " +
 			"\"global\" is not writable through this tool: it is filled elsewhere " +
@@ -126,11 +126,11 @@ func memoryWriteTool() agent.ToolDef {
 // session told only that it has a memory opens by reading it, paying a
 // tool call for what its own prompt already carries.
 const freeformMemoryHint = `You also have gummi's memory tools, memory_read and memory_write: this
-card's project memory, plain files under .gummi/memory/ — gummi's own,
+session's project memory, plain files under .gummi/memory/ — gummi's own,
 so reach them only through the tools. What memory holds as
 this session starts is already in this prompt, so do not open with a
 memory_read: read a file only where it is shown truncated. Session memory —
-"memory" and "dead-ends" — is this card's own and yours to write: keep
+"memory" and "dead-ends" — is this session's own and yours to write: keep
 memory current as you work (the next backend of this conversation starts
 from it, in place of turns it cannot replay), and record a dead end when
 you hit one, so no later turn pays for it twice. Global memory is
@@ -141,17 +141,17 @@ curator reads every session's memory and dead-ends to write the skills
 later sessions start with, so write a lesson as the rule to follow, not
 the story of how it was learned. None of
 it is required — no gate reads it and no section is demanded; this is
-not the spec process the workflow cards run.`
+not the spec process the workflow sessions run.`
 
-// memoryCardEmpty is the whole memory card while nothing has been
+// memoryCardEmpty is the whole memory session while nothing has been
 // written: the answer to the read a fresh session would otherwise make.
-const memoryCardEmpty = "Project memory is empty as this session starts: global memory and this\n" +
-	"card's own memory and dead-ends hold nothing yet, so there is nothing to read.\n"
+const memorySessionEmpty = "Project memory is empty as this session starts: global memory and this\n" +
+	"session's own memory and dead-ends hold nothing yet, so there is nothing to read.\n"
 
 // memoryPath maps a which argument to its file. ok is false for anything
 // the tools do not serve; the refusal lists the three, which is the
 // second time the tool's description taught them.
-func memoryPath(w state.Workspace, id domain.FeatureID, which string) (path string, ok bool) {
+func memoryPath(w state.Workspace, id domain.SessionID, which string) (path string, ok bool) {
 	switch which {
 	case memoryGlobal:
 		return w.GlobalMemoryFile(), true
@@ -164,7 +164,7 @@ func memoryPath(w state.Workspace, id domain.FeatureID, which string) (path stri
 	}
 }
 
-// memoryPathChecked resolves a which argument against this card's
+// memoryPathChecked resolves a which argument against this session's
 // workspace, refusing a which the tools do not serve and an engine
 // without a workspace — a memory that lives nowhere serves nobody.
 func (ff *FreeformSession) memoryPathChecked(which string) (string, error) {
@@ -183,15 +183,15 @@ func (ff *FreeformSession) memoryPathChecked(which string) (string, error) {
 // handleMemoryTool answers memory_read and memory_write for a freeform
 // session; a stage session has neither — its durable context carrier is
 // the spec, and a second, ungated record beside it is what the freeform
-// kind exists to be for the cards that have no spec. Every answer here
+// kind exists to be for the sessions that have no spec. Every answer here
 // resolves at once (file reads and writes, no human in the loop), so the
 // tool is dispatched the way resolve_annotation is.
 func (e *Engine) handleMemoryTool(s *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}
-	ff := e.Freeform(s.Feature.ID)
-	if ff == nil || s.Feature.Stage != domain.StageOpen {
+	ff := e.Freeform(s.Session.ID)
+	if ff == nil || s.Session.Stage != domain.StageOpen {
 		e.resolveNow(s, tc.ID, tc.Name+" is only available in a freeform session")
 		return
 	}
@@ -223,7 +223,7 @@ func (e *Engine) handleMemoryTool(s *Conversation, tc *agent.ToolCall) {
 
 // readMemory returns a memory file's content. A file nothing has written
 // yet is a normal state, not an error — the tools are how the first write
-// happens — so it reads back as a note. A card's session memory is
+// happens — so it reads back as a note. A session's memory is
 // migrated off its former name before the read; the rename needs no
 // lock, because it never replaces an existing target.
 func (ff *FreeformSession) readMemory(which string) (string, error) {
@@ -250,7 +250,7 @@ func (ff *FreeformSession) readMemory(which string) (string, error) {
 	}
 }
 
-// writeMemory fills one memory file. memory and dead-ends are the card's
+// writeMemory fills one memory file. memory and dead-ends are the session's
 // own and take either form; global is not a session's to write at all —
 // the person fills it by hand and a later distillation pass owns what
 // goes into it, so the tool refuses it before anything touches a file.
@@ -280,14 +280,14 @@ func (ff *FreeformSession) writeMemory(which, content string, addTo bool) (strin
 	if len(content)+1 > maxMemoryFile {
 		return "", fmt.Errorf("a memory file is capped at %d bytes — rewrite it tighter", maxMemoryFile)
 	}
-	// one writer at a time, per card: an MCP backend may issue two
+	// one writer at a time, per session: an MCP backend may issue two
 	// memory_write calls in parallel (mcpsock dispatches each in its own
 	// goroutine), and a rename-based replace racing an append would drop
 	// the append onto the replaced inode. Writes serialize; reads stay
 	// free to race them.
 	ff.writeMu.Lock()
 	defer ff.writeMu.Unlock()
-	// the card's session memory may still sit under its former name:
+	// the session's memory may still sit under its former name:
 	// migrate before this write lands under the current one
 	if which == memoryMemory {
 		if _, err := ff.engine.cfg.Workspace.LegacyPlanRename(ff.id); err != nil {
@@ -345,30 +345,30 @@ func (ff *FreeformSession) appendMemory(path, which, content string) (string, er
 	return "appended to " + which, nil
 }
 
-// ensureMemoryDir creates a memory file's card directory and the memory
+// ensureMemoryDir creates a memory file's session directory and the memory
 // directory above it, each through state.MkdirChecked: a repo that ships
 // .gummi committed could carry a symlink pointing outside the checkout,
 // and a bare MkdirAll would follow it.
 func ensureMemoryDir(path string) error {
-	cardDir := filepath.Dir(path)
-	if err := state.MkdirChecked(filepath.Dir(cardDir), 0o750); err != nil {
+	sessionDir := filepath.Dir(path)
+	if err := state.MkdirChecked(filepath.Dir(sessionDir), 0o750); err != nil {
 		return err
 	}
-	return state.MkdirChecked(cardDir, 0o750)
+	return state.MkdirChecked(sessionDir, 0o750)
 }
 
-// memoryCard is the read half at spawn: what global and this card's
+// memoryCard is the read half at spawn: what global and this session's
 // session memory hold, inlined into the system hints so a backend starts
 // oriented without paying a read — the "read at the start" half of the
-// deal, and the reason a respawn or a restart of the board starts where
+// deal, and the reason a respawn or a restart of the workspace starts where
 // the conversation left off even when the backend cannot replay its own
 // turns. Nothing is inlined for files that are empty or absent, and an
 // empty memory is still said in a line (memoryCardEmpty): a session that
 // is shown nothing cannot tell an empty memory from one it was not shown,
 // and spends its first tool call finding out. Contents are capped per
-// file with the cap noted, because the card rides every system prompt
+// file with the cap noted, because the session rides every system prompt
 // this session spawns.
-func (e *Engine) memoryCard(id domain.FeatureID) string {
+func (e *Engine) memorySession(id domain.SessionID) string {
 	w := e.cfg.Workspace
 	if w.Root == "" {
 		return ""
@@ -382,7 +382,7 @@ func (e *Engine) memoryCard(id domain.FeatureID) string {
 	mem, mCut := readMemoryInline(memPath, maxSessionMemoryInline)
 	dead, dCut := readMemoryInline(filepath.Join(w.SessionMemoryDir(id), "dead-ends.md"), maxSessionMemoryInline)
 	if global == "" && mem == "" && dead == "" {
-		return memoryCardEmpty
+		return memorySessionEmpty
 	}
 	var b strings.Builder
 	b.WriteString("Project memory: plain files under .gummi/memory/ that you read through\n" +
@@ -397,7 +397,7 @@ func (e *Engine) memoryCard(id domain.FeatureID) string {
 		b.WriteString("\n")
 	}
 	if mem != "" || dead != "" {
-		fmt.Fprintf(&b, "\nSession memory, this card's own (%s):\n", id)
+		fmt.Fprintf(&b, "\nSession memory, this session's own (%s):\n", id)
 		if mem != "" {
 			fmt.Fprintf(&b, "\nMemory:\n\n%s", mem)
 			if mCut {

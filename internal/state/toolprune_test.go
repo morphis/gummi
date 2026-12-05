@@ -12,12 +12,12 @@ import (
 // toolCall appends a call row and, when status is non-empty, the result
 // row that settles it — the two-row shape the mirror writes for an
 // agent's tool call.
-func toolCall(t *testing.T, s *Store, id domain.FeatureID, stage domain.Stage, call, tool, detail, status, output string) {
+func toolCall(t *testing.T, s *Store, id domain.SessionID, stage domain.Stage, call, tool, detail, status, output string) {
 	t.Helper()
 	ctx := context.Background()
 	p, _ := json.Marshal(ToolPayload{Label: tool + "  " + detail, Tool: tool, Detail: detail, Call: call})
-	if err := s.AppendEvent(ctx, CardEvent{
-		Feature: id, Stage: stage, Kind: EventTool, At: time.Now(),
+	if err := s.AppendEvent(ctx, SessionEvent{
+		Session: id, Stage: stage, Kind: EventTool, At: time.Now(),
 		Payload: string(p), Dedupe: call + ":call",
 	}); err != nil {
 		t.Fatal(err)
@@ -26,8 +26,8 @@ func toolCall(t *testing.T, s *Store, id domain.FeatureID, stage domain.Stage, c
 		return
 	}
 	rp, _ := json.Marshal(ToolPayload{Label: tool + "  " + detail, Call: call, MS: 120})
-	if err := s.AppendEvent(ctx, CardEvent{
-		Feature: id, Stage: stage, Kind: EventToolResult, Status: status, At: time.Now(),
+	if err := s.AppendEvent(ctx, SessionEvent{
+		Session: id, Stage: stage, Kind: EventToolResult, Status: status, At: time.Now(),
 		Payload: string(rp), Output: output, Dedupe: call + ":result",
 	}); err != nil {
 		t.Fatal(err)
@@ -38,13 +38,13 @@ func toolCall(t *testing.T, s *Store, id domain.FeatureID, stage domain.Stage, c
 // that has gone by keeps every event, keeps the name, outcome and
 // duration of every call it made, and keeps the arguments and output only
 // of the calls that failed. Nothing a metric is computed from decays;
-// what a long-lived card accumulates is bounded by how much of it went
+// what a long-lived session accumulates is bounded by how much of it went
 // wrong rather than by how much of it happened.
 func TestPruneStageKeepsTheRecordAndDropsTheBulk(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "noisy stage")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,12 +113,12 @@ func TestPruneStageKeepsTheRecordAndDropsTheBulk(t *testing.T) {
 	}
 }
 
-// A result whose call is not in the log describes something this card
+// A result whose call is not in the log describes something this session
 // cannot show, so folding drops it rather than leaving a headless row a
 // reader would have to invent a meaning for.
 func TestFoldToolResultsDropsOrphans(t *testing.T) {
 	p, _ := json.Marshal(ToolPayload{Call: "gone", MS: 5})
-	evs := []CardEvent{
+	evs := []SessionEvent{
 		{Kind: EventMessage, Payload: `{"author":"user","content":"hi"}`},
 		{Kind: EventToolResult, Status: StatusOK, Payload: string(p)},
 	}
@@ -129,10 +129,10 @@ func TestFoldToolResultsDropsOrphans(t *testing.T) {
 }
 
 // A log with no results at all comes back as itself — the common case on
-// a card whose backend never reports outcomes, and the one where copying
+// a session whose backend never reports outcomes, and the one where copying
 // would be pure waste.
 func TestFoldToolResultsPassesThroughWithoutResults(t *testing.T) {
-	evs := []CardEvent{{Kind: EventTool, Payload: `{"label":"Bash  ls","tool":"Bash","call":"c1"}`}}
+	evs := []SessionEvent{{Kind: EventTool, Payload: `{"label":"Bash  ls","tool":"Bash","call":"c1"}`}}
 	got := FoldToolResults(evs)
 	if len(got) != 1 || got[0].Status != "" {
 		t.Fatalf("folded = %+v, want the unsettled call left exactly as it is", got)

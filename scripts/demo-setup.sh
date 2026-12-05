@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the demo workspace the recording runs against: a shallow clone of
 # canonical/lxd with a .gummi workspace, a headless profile pointed at
-# scripts/demo-agent.py, and a board seeded with a few sessions: one
+# scripts/demo-agent.py, and a workspace seeded with a few sessions: one
 # finished, one waiting on its person's answer. The hero session is NOT
 # seeded -- the recording creates it live.
 #
@@ -80,7 +80,7 @@ profiles:
     scribe: { model: demo-scribe }
 YAML
 
-# --- seed the board -----------------------------------------------------
+# --- seed the workspace -----------------------------------------------------
 export GUMMI_AGENT=headless
 export GUMMI_AGENT_CMD="$agent"
 export GUMMI_NOTIFY=off
@@ -94,14 +94,14 @@ seed() { # seed <prompt>: a session driven headlessly until it stops
         echo "    (stopped on a question -- fine for a seed)"
 }
 
-echo "seeding the board…"
+echo "seeding the workspace…"
 
 # A finished session, with a commit on its branch.
 seed "lxc cluster list: show each member's failure domain"
 # A session parked on its person's answer: the demo agent asks first
 # whenever a title ends in a question mark.
 seed "Warn when a profile is applied across projects?"
-# Another finished one, so the board is not two cards long.
+# Another finished one, so the workspace is not two sessions long.
 seed "lxc storage volume: --format json misses snapshot expiry"
 
 echo

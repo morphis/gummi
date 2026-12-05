@@ -1,4 +1,4 @@
-// decision.js — the card's pinned decision: its question, the revision it
+// decision.js — the session's pinned decision: its question, the revision it
 // was raised against, and numbered answers (options are the server's,
 // regenerated on every read; the page never invents one). Answering sends
 // the decision's ref, the option id (several, comma-separated, for a
@@ -9,20 +9,20 @@
 // own treatment rather than a bare error:
 //
 //   answered  someone else got there first: say who, and what they said
-//   moved     the card moved under the page: say so, and show it as it is
+//   moved     the session moved under the page: say so, and show it as it is
 //   confirm   the flow stops at a question the TUI would ask (y/n): ask it
 //             here — the server's words — and send the same answer again with
 //             the token the question came with
 //   needs     the answer needs words it did not carry: say what, and put
 //             the reader in the composer
-//   newcard   the words read as separate work: open the new-card form
+//   newsession   the words read as separate work: open the new-session form
 //   busy      the agent is mid-turn: the words go back in the composer
 //
 // Also here: the "also needs you" chip shown after an answer, and the
 // phone's docked decision bar.
 
-import { $, h, clear, decisionWord, decisionColor, needsColor, isMobile, plural, cardName } from './dom.js?v=__ASSET_V__'
-import { post, cardPath } from './api.js?v=__ASSET_V__'
+import { $, h, clear, decisionWord, decisionColor, needsColor, isMobile, plural, sessionName } from './dom.js?v=__ASSET_V__'
+import { post, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state, rows, row } from './store.js?v=__ASSET_V__'
 import { toast, hush } from './toast.js?v=__ASSET_V__'
 import { openView } from './views.js?v=__ASSET_V__'
@@ -37,9 +37,9 @@ let answering = false
 const SETTLE_MS = 800
 let shownAt = 0
 // replacedAt: when a press's own answer last replaced the decision on the
-// open card (its reply, or the stop that came a moment after it). A press
+// open session (its reply, or the stop that came a moment after it). A press
 // arriving that soon is the second click of a double click, aimed at the
-// answer before it. A decision that arrived any other way — the card just
+// answer before it. A decision that arrived any other way — the session just
 // opened, a chip raised by a line sent — answers at once.
 let replacedAt = 0
 let pressed = { busy: false, done: 0 }
@@ -54,10 +54,10 @@ const EXPLAINED_MS = 10000
 
 export function initDecision (c) {
   ctx = c
-  on(['card', 'hi', 'conn', 'sel', 'picked', 'decNote', 'decConfirm', 'decAll'], renderDecision)
-  on(['showNext', 'board', 'sel'], renderNext)
-  on(['card', 'hi', 'conn', 'view', 'mdecOpen', 'sel', 'picked', 'decNote', 'decConfirm', 'showNext', 'board'], renderMdec)
-  // a note is about the card it was said on
+  on(['session', 'hi', 'conn', 'sel', 'picked', 'decNote', 'decConfirm', 'decAll'], renderDecision)
+  on(['showNext', 'workspace', 'sel'], renderNext)
+  on(['session', 'hi', 'conn', 'view', 'mdecOpen', 'sel', 'picked', 'decNote', 'decConfirm', 'showNext', 'workspace'], renderMdec)
+  // a note is about the session it was said on
   on(['sel'], () => { explained = null; set({ decNote: null, decConfirm: null, picked: [], hiUser: false }) })
   // a different decision (or none) drops what was picked for the last one,
   // and the highlight goes back to its first answer as the TUI's cursor
@@ -68,46 +68,46 @@ export function initDecision (c) {
   // page, and the token names both
   let ref = null
   let token = null
-  let refCard = null
-  on(['card'], () => {
+  let refSession = null
+  on(['session'], () => {
     const d = openDecision()
     const r = d?.ref || null
     const t = d?.against?.token || null
     if (r !== ref || (r !== null && t !== token)) {
       // a decision that changed under an answer the person had chosen is
       // said, not silently swapped: what they chose was for the old one
-      const sameCard = refCard === state.sel
-      const same = ref !== null && sameCard && !answering
+      const sameSession = refSession === state.sel
+      const same = ref !== null && sameSession && !answering
       const chose = same && state.hiUser
       // words typed for the old decision are aimed at whichever answer
       // takes words in the new one: a reply to a question someone else
       // answered would go as a rework of the plan, say, unannounced
       const wrote = same && !chose && !!state.draft.trim()
-      replacedAt = ref !== null && sameCard && (pressed.busy || Date.now() - pressed.done < SETTLE_MS) ? Date.now() : 0
+      replacedAt = ref !== null && sameSession && (pressed.busy || Date.now() - pressed.done < SETTLE_MS) ? Date.now() : 0
       ref = r
       token = t
-      refCard = state.sel
+      refSession = state.sel
       shownAt = Date.now()
       // a refusal that already said what happened (who answered first, or
-      // that the card moved) is not covered by a second, vaguer note
-      const told = !!explained && explained.card === state.sel && Date.now() - explained.at < EXPLAINED_MS
+      // that the session moved) is not covered by a second, vaguer note
+      const told = !!explained && explained.session === state.sel && Date.now() - explained.at < EXPLAINED_MS
       // the row the person chose is not moved onto another answer of the
       // new set (the same place in a new list is a different answer):
       // nothing is highlighted until they choose again, so enter cannot
       // give an answer they never picked
       set({ picked: [], decConfirm: null, decAll: false, hi: chose || told ? -1 : 0, hiUser: false })
-      if (chose && !told) note(`${cardName(state.sel)} moved while you were choosing — read it again, then answer.`, { tone: 'warn', testid: 'decision-moved' })
-      else if (wrote && !told) note(`${cardName(state.sel)} moved while you were writing — read it again; your words are still here.`, { tone: 'warn', testid: 'decision-moved' })
-      // kept across the card's next moves (it may run a while before its
-      // next decision), dropped with the card
-      held = wrote || (held && sameCard)
+      if (chose && !told) note(`${sessionName(state.sel)} moved while you were choosing — read it again, then answer.`, { tone: 'warn', testid: 'decision-moved' })
+      else if (wrote && !told) note(`${sessionName(state.sel)} moved while you were writing — read it again; your words are still here.`, { tone: 'warn', testid: 'decision-moved' })
+      // kept across the session's next moves (it may run a while before its
+      // next decision), dropped with the session
+      held = wrote || (held && sameSession)
     }
   })
   on(['draft'], () => { if (!state.draft.trim()) held = false })
   window.addEventListener('resize', () => { renderDecision(); renderMdec() })
 }
 
-export function openDecision () { return state.card?.decision || null }
+export function openDecision () { return state.session?.decision || null }
 
 // highlight moves the highlight. by is 'user' for a person's own choice
 // (a click, an arrow, a digit) and anything else for the page's aim (the
@@ -189,7 +189,7 @@ function onOption (i, compact) {
   const chose = state.hi === i && state.hiUser
   set({ hi: i, hiUser: true })
   if (!chose && Date.now() - replacedAt < SETTLE_MS) {
-    note(`${cardName(state.sel)} has a new decision — read it, then ${compact ? 'tap' : 'press'} “${o.label}” again.`, { tone: 'warn', testid: 'decision-fresh' })
+    note(`${sessionName(state.sel)} has a new decision — read it, then ${compact ? 'tap' : 'press'} “${o.label}” again.`, { tone: 'warn', testid: 'decision-fresh' })
     return
   }
   pressed = { busy: true, done: 0 }
@@ -275,14 +275,14 @@ function drawDecision (box) {
   clear(box)
   box.append(noteEl(false) || '')
   const d = openDecision()
-  // a card that pins no decision (a session between turns) can still stop
-  // on the board's own question — a composer command's yes — and that
+  // a session that pins no decision (a session between turns) can still stop
+  // in the workspace's own question — a composer command's yes — and that
   // question has to be drawn somewhere
   if (!d) {
     box.append(confirmEl(false) || '')
     return
   }
-  const stage = state.card.stage
+  const stage = state.session.stage
   const offline = state.conn !== 'live'
   box.append(h('section', {
     class: ['decision', offline && 'paused', answering && 'sending', brief(d) && 'brief'],
@@ -294,13 +294,13 @@ function drawDecision (box) {
   },
   h('header', null, decisionWord(d, stage),
     h('span', { class: 'more' },
-      state.card.decisionsMore ? h('span', { testid: 'decision-more' }, `${state.card.decisionsMore} more after this`) : null,
+      state.session.decisionsMore ? h('span', { testid: 'decision-more' }, `${state.session.decisionsMore} more after this`) : null,
       // what the answer is given against, as one token: the sentence
       // around it is its tooltip and what a screen reader hears
       h('span', { class: ['against', offline && 'off'], testid: 'decision-against' }, offline
-        ? 'Reconnecting. Answers wait until the board is back.'
+        ? 'Reconnecting. Answers wait until the workspace is back.'
         : [h('span', { class: 'sr-only' }, 'You are answering against '),
-            h('span', { class: 'mono', title: 'What you are answering against: the card as you read it. An answer to a card that has moved since is refused.' }, d.against?.label || d.against?.token || 'the card as shown'),
+            h('span', { class: 'mono', title: 'What you are answering against: the session as you read it. An answer to a session that has moved since is refused.' }, d.against?.label || d.against?.token || 'the session as shown'),
             d.multi ? h('span', null, isMobile() ? ' · pick any, then Answer' : ' · pick any, then enter') : '']))),
   h('div', { class: 'q', testid: 'decision-question' }, d.question),
   optionButtons(d, false),
@@ -324,17 +324,17 @@ function drawDecision (box) {
   }
 }
 
-// nextRow is the card the "also needs you" chip offers, while it still
+// nextRow is the session the "also needs you" chip offers, while it still
 // does.
 function nextRow () {
   const nx = state.showNext && row(state.showNext)
   return nx && nx.status === 'needs' && nx.id !== state.sel ? nx : null
 }
 
-// needsLine is what the chip says the next card waits on, worded the way
+// needsLine is what the chip says the next session waits on, worded the way
 // the rail heads it: a question is quoted (its "asks:" prefix, which only
-// some of the board's stops carry, dropped — the word already says it is
-// one), and any other stop is named by its word and the card's title, not
+// some of the workspace's stops carry, dropped — the word already says it is
+// one), and any other stop is named by its word and the session's title, not
 // the stop's raw park line, which can be a run's CLI wording.
 function needsLine (nx) {
   const n = nx.needs || {}
@@ -347,7 +347,7 @@ function nextChip (nx) {
     class: 'nextup', type: 'button', testid: 'nextup',
     style: { '--dc': needsColor(nx.needs, nx.stage) },
     onclick: () => ctx.select(nx.id)
-  }, h('span', { class: 'dotc' }), h('span', { class: 'nl' }, h('b', null, cardName(nx.id)), ` also needs you${needsLine(nx) ? ' · ' + needsLine(nx) : ''}`),
+  }, h('span', { class: 'dotc' }), h('span', { class: 'nl' }, h('b', null, sessionName(nx.id)), ` also needs you${needsLine(nx) ? ' · ' + needsLine(nx) : ''}`),
   h('span', { class: 'go' }, 'Open ', h('kbd', null, 'n')))
 }
 
@@ -365,9 +365,9 @@ function renderMdec () {
 
 function drawMdec (box) {
   const d = openDecision()
-  // the bar follows the card into its documents only: over the cards it
-  // would pin one card's decision under a list of every card that has one.
-  // It also carries the next card waiting after an answer — the chip in
+  // the bar follows the session into its documents only: over the sessions it
+  // would pin one session's decision under a list of every session that has one.
+  // It also carries the next session waiting after an answer — the chip in
   // the dock sits with the composer, out of sight from a document tab —
   // and, with no decision left, what the answer left to say
   const nx = state.view !== 'panel' ? null : nextRow()
@@ -381,10 +381,10 @@ function drawMdec (box) {
     box.append(noteEl(true) || '', confirmEl(true) || '', nx ? h('div', { class: 'mnext' }, nextChip(nx)) : '')
     return
   }
-  box.style.setProperty('--dc', decisionColor(d, state.card.stage))
+  box.style.setProperty('--dc', decisionColor(d, state.session.stage))
   box.classList.toggle('open', state.mdecOpen)
   box.append(h('button', { class: 'sum', type: 'button', testid: 'mdec-toggle', 'aria-expanded': String(state.mdecOpen), onclick: () => set({ mdecOpen: !state.mdecOpen }) },
-    h('span', { class: 'k' }, decisionWord(d, state.card.stage)),
+    h('span', { class: 'k' }, decisionWord(d, state.session.stage)),
     h('span', { class: 'q' }, d.question),
     h('span', { class: 'chev', 'aria-hidden': 'true' }, '▴')))
   // the lead answer is one press from a document too; the rest open above
@@ -448,15 +448,15 @@ export function enterSays (d) {
 export async function answer ({ picked = false } = {}) {
   const d = openDecision()
   if (!d || answering) return
-  if (state.conn !== 'live') { toast('Answers wait until the board reconnects'); return }
+  if (state.conn !== 'live') { toast('Answers wait until the workspace reconnects'); return }
   if (held && !picked && state.draft.trim()) {
     held = false
-    note(`${cardName(state.sel)} moved while you were writing — enter again sends your words as “${enterSays(d)}”.`, { tone: 'warn', testid: 'decision-moved' })
+    note(`${sessionName(state.sel)} moved while you were writing — enter again sends your words as “${enterSays(d)}”.`, { tone: 'warn', testid: 'decision-moved' })
     return
   }
   held = false
   if (!picked && !state.hiUser && !state.draft.trim() && Date.now() - shownAt < SETTLE_MS) {
-    note(`${cardName(state.sel)} has a new decision — read it, then press enter again.`, { tone: 'warn', testid: 'decision-fresh' })
+    note(`${sessionName(state.sel)} has a new decision — read it, then press enter again.`, { tone: 'warn', testid: 'decision-fresh' })
     return
   }
   let o = chosen(d)
@@ -467,7 +467,7 @@ export async function answer ({ picked = false } = {}) {
     o = d.options[w]
   }
   if (!o) {
-    note(`Nothing is highlighted on ${cardName(state.sel)}'s decision — ${isMobile() ? 'tap an answer' : 'pick one with ↑↓ or its number, then press enter'}.`, { testid: 'decision-pick' })
+    note(`Nothing is highlighted on ${sessionName(state.sel)}'s decision — ${isMobile() ? 'tap an answer' : 'pick one with ↑↓ or its number, then press enter'}.`, { testid: 'decision-pick' })
     return
   }
   if (o.chat && !text) {
@@ -490,11 +490,11 @@ async function send (id, body, label, tookWords, danger) {
   answering = true
   set({ decNote: null, decConfirm: null })
   try {
-    const card = await post(cardPath(id, 'answer'), body)
+    const session = await post(sessionPath(id, 'answer'), body)
     if (tookWords) ctx.clearComposer()
     const next = rows().find(r => r.status === 'needs' && r.id !== id)
-    if (state.sel === id) set({ card: card && card.id ? card : state.card, hi: 0, picked: [], mdecOpen: false, showNext: next ? next.id : null })
-    // "waits on …" answers nothing: the board says what the card waits
+    if (state.sel === id) set({ session: session && session.id ? session : state.session, hi: 0, picked: [], mdecOpen: false, showNext: next ? next.id : null })
+    // "waits on …" answers nothing: the workspace says what the session waits
     // for in a toast of its own, and "Answered" would claim it moved
     if (body.option !== 'wait') toast(`Answered: ${label}`)
     ctx.refresh(id)
@@ -520,15 +520,15 @@ function refused (id, err, body, label, tookWords, danger) {
   const e = err.data || {}
   switch (e.error) {
     case 'answered':
-      // the dialog was about a card that is no longer the one it was:
+      // the dialog was about a session that is no longer the one it was:
       // close it, and say what happened where the decision is
       unchoose(id)
-      note(`Answered by ${e.by || 'someone else'}${e.receipt ? ` — ${e.by && e.receipt.startsWith(e.by + ' ') ? e.receipt.slice(e.by.length + 1) : e.receipt}` : ''}. Here is the card as it stands now.`, { tone: 'warn', testid: 'decision-answered' })
+      note(`Answered by ${e.by || 'someone else'}${e.receipt ? ` — ${e.by && e.receipt.startsWith(e.by + ' ') ? e.receipt.slice(e.by.length + 1) : e.receipt}` : ''}. Here is the session as it stands now.`, { tone: 'warn', testid: 'decision-answered' })
       ctx.refresh(id)
       return
     case 'moved':
       unchoose(id)
-      note(`${cardName(id)} moved since you read it${e.text ? ` (${e.text.replace(/^the card moved since you read it\s*[—-]\s*/, '')})` : ''}. Read it again, then answer if it still holds.`, { tone: 'warn', testid: 'decision-moved' })
+      note(`${sessionName(id)} moved since you read it${e.text ? ` (${e.text.replace(/^the session moved since you read it\s*[—-]\s*/, '')})` : ''}. Read it again, then answer if it still holds.`, { tone: 'warn', testid: 'decision-moved' })
       ctx.refresh(id)
       return
     case 'confirm':
@@ -545,9 +545,9 @@ function refused (id, err, body, label, tookWords, danger) {
       }
       note(sentence(e.text) || 'This answer needs more from you.', { tone: 'info', testid: 'decision-needs' })
       return
-    case 'newcard':
-      note('That reads as separate work — start it as its own card.', { testid: 'decision-newcard' })
-      openView('newcard', { text: e.text })
+    case 'newsession':
+      note('That reads as separate work — start it as its own session.', { testid: 'decision-newsession' })
+      openView('newsession', { text: e.text })
       return
     case 'busy':
       if (e.text) ctx.restoreComposer?.(e.text)
@@ -558,12 +558,12 @@ function refused (id, err, body, label, tookWords, danger) {
   ctx.refresh(id)
 }
 
-// unchoose drops the highlight after an answer the board refused because
+// unchoose drops the highlight after an answer the workspace refused because
 // the decision changed under it: the row pressed was for the old one, and
 // whatever now sits in its place is not the person's choice. The change
 // arriving after this keeps the refusal's note (explained).
 function unchoose (id) {
-  explained = { card: id, at: Date.now() }
+  explained = { session: id, at: Date.now() }
   if (state.sel === id) set({ hi: -1, hiUser: false, picked: [] })
 }
 

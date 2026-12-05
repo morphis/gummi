@@ -13,7 +13,7 @@ func TestCheckBaselineRoundTrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Dark mode")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -51,7 +51,7 @@ func TestCheckBaselineRoundTrip(t *testing.T) {
 
 	// a feature without a baseline reads empty, not an error
 	f2 := feat(2, "No baseline")
-	if err := s.CreateFeature(ctx, f2); err != nil {
+	if err := s.CreateSession(ctx, f2); err != nil {
 		t.Fatal(err)
 	}
 	if got, err = s.CheckBaseline(ctx, f2.ID); err != nil || len(got) != 0 {

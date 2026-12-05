@@ -25,8 +25,8 @@ import (
 // as a subscription, which is true immediately (no 530ms wait needed) and
 // was false before updateThreadInput tagged it.
 func TestThreadInputKeystrokeCommandIsSubscription(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the card page
+	m := attachedWorkspace(t, 120, 34)
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the session page
 	if !m.threadInput.Focused() {
 		t.Fatal("composer is not focused — this test needs a live keystroke into it")
 	}

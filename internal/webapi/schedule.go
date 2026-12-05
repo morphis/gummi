@@ -3,7 +3,7 @@ package webapi
 import "time"
 
 // Schedule is one row of GET /api/schedules: a timed trigger for
-// freeform sessions (DESIGN §19.9) — a mint that starts a new card on a
+// freeform sessions (DESIGN §19.9) — a mint that starts a new session on a
 // cron cadence, or a heartbeat that sends a recurring turn into one
 // existing session. Enabled is off until it is switched on; a definition
 // edit forces it off again.
@@ -13,7 +13,7 @@ type Schedule struct {
 	// Kind is "mint" or "heartbeat"; "run" is an old database's workflow
 	// schedule, which is turned off at its next fire.
 	Kind string `json:"kind"`
-	// Target is the heartbeat's one freeform card.
+	// Target is the heartbeat's one freeform session.
 	Target string `json:"target,omitempty"`
 	// Cron is the canonical 5-field expression — presets compile before
 	// they are stored, so what a page shows and what fires agree.
@@ -24,12 +24,12 @@ type Schedule struct {
 	// its target's session and carries neither.
 	Backend string `json:"backend,omitempty"`
 	Model   string `json:"model,omitempty"`
-	// Envelope is the minted card's brake in credits; a heartbeat's
+	// Envelope is the minted session's brake in credits; a heartbeat's
 	// target's envelope is the brake there, so this stays zero.
 	Envelope int `json:"envelope,omitempty"`
 
 	Enabled bool `json:"enabled"`
-	// RunRequested is a pending run-now: the CLI asked the running board
+	// RunRequested is a pending run-now: the CLI asked the running workspace
 	// for one off-cadence fire.
 	RunRequested bool `json:"runRequested,omitempty"`
 
@@ -38,11 +38,11 @@ type Schedule struct {
 
 	LastStatus string `json:"lastStatus,omitempty"`
 	LastDetail string `json:"lastDetail,omitempty"`
-	// LastCard is the last fire's card, for display; OrphanCard names a
-	// card this schedule minted whose kickoff failed and whose next fire
+	// LastCard is the last fire's session, for display; OrphanCard names a
+	// session this schedule minted whose kickoff failed and whose next fire
 	// retries it.
-	LastCard   string `json:"lastCard,omitempty"`
-	OrphanCard string `json:"orphanCard,omitempty"`
+	LastSession   string `json:"lastSession,omitempty"`
+	OrphanSession string `json:"orphanSession,omitempty"`
 
 	CreatedAt time.Time `json:"createdAt"`
 }
@@ -115,7 +115,7 @@ type SchedulePreview struct {
 }
 
 // ScheduleFire is one fire's recorded result, as POST
-// /api/schedules/{id}/run and the board's poll report it.
+// /api/schedules/{id}/run and the workspace's poll report it.
 type ScheduleFire struct {
 	ID     string `json:"id"`
 	Name   string `json:"name,omitempty"`
@@ -125,9 +125,9 @@ type ScheduleFire struct {
 	// disabled-target-closed or failed.
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
-	// Card is the card the fire minted or retried; Orphan the one a
+	// Session is the session the fire minted or retried; Orphan the one a
 	// failed kickoff left for the next fire to retry.
-	Card   string    `json:"card,omitempty"`
-	Orphan string    `json:"orphan,omitempty"`
-	At     time.Time `json:"at,omitzero"`
+	Session string    `json:"session,omitempty"`
+	Orphan  string    `json:"orphan,omitempty"`
+	At      time.Time `json:"at,omitzero"`
 }

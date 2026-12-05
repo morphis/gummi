@@ -1,7 +1,7 @@
 import { expect, GummiServer, test } from '../fixtures/test';
 
 // These prove the harness, not the web UI: the scripted agent, the seeding
-// helpers, all through the workspace's seeding board. No browser.
+// helpers, all through the workspace's seeding workspace. No browser.
 
 test.describe.configure({ mode: 'serial' });
 
@@ -9,39 +9,39 @@ test("a session's turn edits its tree", async ({ workspace: ws }) => {
   const id = await ws.seedSession('Add a wave helper');
   expect(id).toMatch(/^FF-\d+$/);
 
-  const c = await ws.card(id);
+  const c = await ws.session(id);
   expect(c.kind).toBe('freeform');
   expect(c.status).not.toBe('running');
-  expect(await ws.git('-C', ws.cardDir(id), 'status', '--porcelain')).toContain('NOTES.md');
+  expect(await ws.git('-C', ws.sessionDir(id), 'status', '--porcelain')).toContain('NOTES.md');
 });
 
 test('a ready session has its work committed', async ({ workspace: ws }) => {
   const id = await ws.seedReady('Add a bow helper');
-  expect(await ws.git('-C', ws.cardDir(id), 'status', '--porcelain')).toBe('');
-  expect(await ws.git('-C', ws.cardDir(id), 'log', '-1', '--format=%s')).toContain('feat: add a bow helper');
+  expect(await ws.git('-C', ws.sessionDir(id), 'status', '--porcelain')).toBe('');
+  expect(await ws.git('-C', ws.sessionDir(id), 'log', '-1', '--format=%s')).toContain('feat: add a bow helper');
 });
 
 test('[ask] stops on an open question, and the answer reaches the session', async ({ workspace: ws }) => {
   const ask = await ws.seedAsk('Add a choosy helper');
   expect(ask.question).toBe('Which way?');
   expect(ask.options).toEqual(['Left', 'Right']);
-  expect((await ws.card(ask.id)).decision?.kind).toBe('ask');
+  expect((await ws.session(ask.id)).decision?.kind).toBe('ask');
 
   await ws.answer(ask.id, 'Right');
   expect(ws.agentLog()).toContain('Right');
-  expect((await ws.card(ask.id)).decision?.kind).not.toBe('ask');
+  expect((await ws.session(ask.id)).decision?.kind).not.toBe('ask');
 });
 
-test('a closed card is done', async ({ workspace: ws }) => {
+test('a closed session is done', async ({ workspace: ws }) => {
   const id = await ws.seedClosed('Add a nod helper');
-  expect((await ws.card(id)).stage).toBe('done');
+  expect((await ws.session(id)).stage).toBe('done');
 });
 
-test('session cards', async ({ workspace: ws }) => {
+test('seeded sessions', async ({ workspace: ws }) => {
   const sessions = await ws.seedSessions(['Add a wave helper', 'Add a shrug helper']);
   expect(sessions).toHaveLength(2);
   for (const id of sessions) {
-    const c = await ws.card(id);
+    const c = await ws.session(id);
     expect(c.kind).toBe('freeform');
     expect(c.status).not.toBe('running');
   }
@@ -67,8 +67,8 @@ test('gummi web serves, pairs and refuses a second instance', async ({ workspace
   try {
     // the code is printed just after the server starts answering
     await expect.poll(() => server.code ?? '').toMatch(/^\d{6}$/);
-    const session = await (await fetch(`${server.url}/api/session`)).json();
-    expect(session.authed).toBe(false);
+    const identity = await (await fetch(`${server.url}/api/identity`)).json();
+    expect(identity.authed).toBe(false);
 
     const res = await fetch(`${server.url}/api/pair`, {
       method: 'POST',

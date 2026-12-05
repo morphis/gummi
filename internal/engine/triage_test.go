@@ -19,7 +19,7 @@ func triageSession(t *testing.T, on bool, verdict string) (ff *FreeformSession, 
 	return ff, worked, triaged
 }
 
-// triageSessionTitled is triageSession on a card titled title, handing
+// triageSessionTitled is triageSession on a session titled title, handing
 // back its engine too.
 func triageSessionTitled(t *testing.T, on bool, verdict, title string) (ff *FreeformSession, e *Engine, worked, triaged func() []string) {
 	t.Helper()
@@ -38,8 +38,8 @@ func triageSessionTitled(t *testing.T, on bool, verdict, title string) (ff *Free
 	ws, store := newRepo(t)
 	e = New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Triage: on})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, title)
-	createFeature(t, store, f)
+	f := freeformSession(1, title)
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +50,7 @@ func triageSessionTitled(t *testing.T, on bool, verdict, title string) (ff *Free
 	return ff, e, snap(&work), snap(&asks)
 }
 
-const bigAsk = "add a state to every session spec, store it, and show it on the board, the web page and the CLI"
+const bigAsk = "add a state to every session spec, store it, and show it on the workspace, the web page and the CLI"
 
 // TestTriageSkipsShortLinesAndCommands: a short line and a command are
 // never triaged, and do not use up the first request.
@@ -74,7 +74,7 @@ func TestTriageNamesTheSession(t *testing.T) {
 	ctx := context.Background()
 	ff, e, worked, _ := triageSessionTitled(t, true, "TRIAGE: here — small\nNAME: Session spec states", domain.DeriveTitle(bigAsk))
 	say(t, ff, bigAsk)
-	f, err := e.feature(ctx, ff.id)
+	f, err := e.session(ctx, ff.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestTriageNamesTheSession(t *testing.T) {
 
 	ff2, e2, worked2, _ := triageSessionTitled(t, true, "TRIAGE: here — small\nNAME: Session spec states", "add spec states")
 	say(t, ff2, bigAsk)
-	if f, _ := e2.feature(ctx, ff2.id); f.Title != "add spec states" {
+	if f, _ := e2.session(ctx, ff2.id); f.Title != "add spec states" {
 		t.Fatalf("a chosen title was replaced by %q", f.Title)
 	}
 	if w := worked2(); len(w) != 1 || w[0] != bigAsk {

@@ -10,10 +10,10 @@ import "github.com/morphis/gummi/internal/domain"
 // stays one. A sentence that disagrees with the rows below it is a bug in
 // this file, never a reason to re-rank them.
 
-// cardNarration builds the paragraph for a card: a closed card's receipt,
+// cardNarration builds the paragraph for a session: a closed session's receipt,
 // or why an open one stopped for a person. Empty is the ordinary answer
-// for a card with nothing to say.
-func (m *Shell) cardNarration(in nextInput) []string {
+// for a session with nothing to say.
+func (m *Shell) sessionNarration(in nextInput) []string {
 	if in.closed() {
 		return closingSentences(in)
 	}
@@ -23,8 +23,8 @@ func (m *Shell) cardNarration(in nextInput) []string {
 	return nil
 }
 
-// closingSentences is a finished card's receipt: how it ended, what it
-// became, and what it cost. Each one is the card's own record.
+// closingSentences is a finished session's receipt: how it ended, what it
+// became, and what it cost. Each one is the session's own record.
 func closingSentences(in nextInput) []string {
 	var out []string
 	if s := endingSentence(in); s != "" {
@@ -38,8 +38,8 @@ func closingSentences(in nextInput) []string {
 
 // endingSentence names the ending and what happened to the branch. The
 // branch's fate is the half a reader cannot see from anywhere else: a
-// landed card may or may not still have its worktree, and the two read
-// identically on the board once the badge is the only difference.
+// landed session may or may not still have its worktree, and the two read
+// identically on the workspace once the badge is the only difference.
 func endingSentence(in nextInput) string {
 	when := ""
 	if !in.endedAt.IsZero() {
@@ -55,16 +55,16 @@ func endingSentence(in nextInput) string {
 	case domain.EndingHandedOff:
 		return "Handed off" + when + " — nothing landed."
 	}
-	// Done, with no ending any record can name: a card closed before the
-	// stamps existed, or a research card, which never had a branch to end
+	// Done, with no ending any record can name: a session closed before the
+	// stamps existed, or a research session, which never had a branch to end
 	// one way or the other.
 	if in.kind == domain.KindResearch {
-		return "Closed" + when + ". A research card delivers its document, not a branch."
+		return "Closed" + when + ". A research session delivers its document, not a branch."
 	}
 	return "Closed" + when + "."
 }
 
-// costSentence is the second half of the receipt: what the card cost.
+// costSentence is the second half of the receipt: what the session cost.
 func costSentence(in nextInput) string {
 	if in.spend <= 0 {
 		return ""
@@ -82,7 +82,7 @@ func shortSHA(sha string) string {
 	return sha
 }
 
-// whyItStopped is the sentence for an open card stopped on a person. Its
+// whyItStopped is the sentence for an open session stopped on a person. Its
 // order of precedence is the one decisionQuestion and stageActions read
 // the state in, so the three can never describe different stops.
 func whyItStopped(in nextInput) string {
@@ -94,10 +94,10 @@ func whyItStopped(in nextInput) string {
 	case attnBudget:
 		// No stage to name, and nothing to pick back up: what a reader
 		// needs is the one thing that would let the conversation carry on.
-		return "This card has spent its budget — its work is committed to its branch. Top it up and carry on, or land what is there."
+		return "This session has spent its budget — its work is committed to its branch. Top it up and carry on, or land what is there."
 	}
 	if !in.closed() && in.kind != domain.KindFreeform {
-		return "This is a retired workflow card: gummi no longer runs it. Hand it off to keep its branch, or land it on your read of its diff."
+		return "This is a retired workflow session: gummi no longer runs it. Hand it off to keep its branch, or land it on your read of its diff."
 	}
 	return ""
 }

@@ -18,7 +18,7 @@ func TestRenameCommandRetitlesTheSession(t *testing.T) {
 	if err := e.RenameCommand(ctx, ff.id, "Session spec states"); err != nil {
 		t.Fatal(err)
 	}
-	f, err := e.feature(ctx, ff.id)
+	f, err := e.session(ctx, ff.id)
 	if err != nil {
 		t.Fatal(err)
 	}

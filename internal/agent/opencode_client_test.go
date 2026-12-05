@@ -406,7 +406,7 @@ func runCleanTurn(t *testing.T, f *ocFake, sess *opencodeSession) {
 func TestOpencodeServerSpawn(t *testing.T) {
 	f, spawns := stubServeOpencode(t)
 	wt := t.TempDir()
-	sess := ocSession(t, SessionOpts{WorkDir: wt, Model: "opencode/x", FeatureID: "FD-011"})
+	sess := ocSession(t, SessionOpts{WorkDir: wt, Model: "opencode/x", GummiSessionID: "FD-011"})
 	if n := len(*spawns); n != 1 {
 		t.Fatalf("spawns = %d, want one at NewSession", n)
 	}
@@ -744,7 +744,7 @@ func TestOpencodeServerModelCatalog(t *testing.T) {
 	}
 }
 
-// TestOpencodeServerPermissionEvents: a guarded board's held tool call
+// TestOpencodeServerPermissionEvents: a guarded workspace's held tool call
 // surfaces as an EventPermission named by the server's request id, and
 // the answer goes to the server's permission reply endpoint — "once" for
 // approve, "reject" for deny.
@@ -805,7 +805,7 @@ func TestOpencodeServerPermissionEvents(t *testing.T) {
 
 // TestOpencodeServerPermissionFromChildSession: a task tool's child
 // session asks under its own session id. The foreign ask still surfaces
-// as the card's decision, not dropped like every other foreign-session
+// as the session's decision, not dropped like every other foreign-session
 // bus event, and its answer reaches the server by request id.
 func TestOpencodeServerPermissionFromChildSession(t *testing.T) {
 	f, _ := stubServeOpencode(t)
@@ -1313,7 +1313,7 @@ func TestOpencodeServerWaitReadyFailsFastWhenTheServerExits(t *testing.T) {
 	}
 }
 
-// A closed session leaves the agent's list, so a long-lived board does
+// A closed session leaves the agent's list, so a long-lived workspace does
 // not hold every session it ever opened.
 func TestOpencodeForgetsClosedSessions(t *testing.T) {
 	stubServeOpencode(t)

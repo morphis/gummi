@@ -6,9 +6,9 @@
 // ~~strikethrough~~, lists (nested by indent; a bullet run and a numbered run
 // are two lists) with `- [ ]` / `- [x]` task items, block quotes, rules, pipe
 // tables and links (http and https only, opened with rel=noopener).
-// With opts.files (a card's webapi.Files) a path under the card's directory,
+// With opts.files (a session's webapi.Files) a path under the session's directory,
 // as an agent names a file it wrote, links to the server's copy of it — by
-// its absolute path anywhere, or relative to the card's directory in a code span.
+// its absolute path anywhere, or relative to the session's directory in a code span.
 // Lines starting with `%%` are review notes and prompts; the spec view shows
 // notes on their own, so they are dropped here.
 
@@ -28,7 +28,7 @@ const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 let files = null
 
 // Headings are levelled against the page they land in, not the source:
-// an agent's "#### Detail" under a card's h1 would skip two levels, which
+// an agent's "#### Detail" under a session's h1 would skip two levels, which
 // is how a screen reader's heading list loses its way. A fragment's first
 // heading is at most opts.headingBase (default 2, under a page's h1; the
 // spec passes 3, under its section h2), and none is more than one deeper
@@ -252,7 +252,7 @@ function paths (s) {
   return out
 }
 
-// REL_PATH is a code span that reads as a path relative to the card's directory, as
+// REL_PATH is a code span that reads as a path relative to the session's directory, as
 // most agents name the files they touched: `notes/out.txt`, `README.md:12`.
 // It must hold a slash or end in a file extension with a letter in it, so a
 // word or a version in code (`ls`, `true`, `1.2.3`) is not one.
@@ -260,7 +260,7 @@ const REL_PATH = /^(?:\.\/)?\.?[\w@+-][\w.@+-]*(?:\/[\w.@+-]+)*(?::\d+){0,2}$/
 const FILE_EXT = /\.(?=[A-Za-z0-9]{0,7}[A-Za-z])[A-Za-z0-9]{1,8}$/
 
 // codePath is a code span's text as the path fileLink reads: a relative
-// path is taken under the card's directory, anything else is left as it is.
+// path is taken under the session's directory, anything else is left as it is.
 function codePath (p) {
   if (!files || !REL_PATH.test(p) || /(^|\/)\.\.(\/|$)/.test(p)) return p
   const bare = p.replace(/(?::\d+){1,2}$/, '')
@@ -269,7 +269,7 @@ function codePath (p) {
 }
 
 // fileLink is kids linked to the served copy of p when p is a file under
-// the card's directory (a trailing :line or :line:col is dropped), else kids.
+// the session's directory (a trailing :line or :line:col is dropped), else kids.
 function fileLink (p, kids) {
   if (!files || !p.startsWith(files.dir + '/')) return kids
   const rel = p.slice(files.dir.length + 1).replace(/(?::\d+){1,2}$/, '')
@@ -281,9 +281,9 @@ function fileLink (p, kids) {
 const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|svg)$/i
 
 // workspaceImage is the image at p drawn inline when p names an image file
-// under the card's directory (absolute, or relative to it), else null. The
+// under the session's directory (absolute, or relative to it), else null. The
 // served copy is the only source it ever uses, so the page still fetches
-// nothing from outside the card's own files route.
+// nothing from outside the session's own files route.
 function workspaceImage (p, alt) {
   if (!files) return null
   if (!p.startsWith('/') && !/^[a-z][a-z0-9+.-]*:/i.test(p)) p = files.dir + '/' + p.replace(/^\.\//, '')
@@ -334,7 +334,7 @@ function lightbox (href, alt) {
 }
 
 // otherImage reads a `![alt](dest)` that is not an attachment: an image of
-// the card's directory, or else the `!` as text and the rest as an ordinary link.
+// the session's directory, or else the `!` as text and the rest as an ordinary link.
 function otherImage (dest, alt) {
   let p = dest
   try { p = decodeURI(dest) } catch { p = dest }

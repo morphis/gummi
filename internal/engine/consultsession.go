@@ -48,29 +48,29 @@ func ConsultNotice(backend string) string {
 // deterministically instead of waiting out the golden value.
 const consultIdleTimeout = 20 * time.Minute
 
-// ConsultSession is a card-scoped read-only conversation beside a card's
+// ConsultSession is a session-scoped read-only conversation beside a session's
 // stage sessions: an engine.Conversation wrapped the same way as every other,
 // with its own absences — no lockCard, no attention-pool slot, no
 // live-file binding, no checkpoint, no store row, no MaxCredits. Its tool
 // surface is the read-only card_status (card_status),
-// each call implicitly scoped to its own bound card.
+// each call implicitly scoped to its own bound session.
 //
-// One ConsultSession exists per card for this engine's whole lifetime
-// (OpenConsult is idempotent per card) — but the backend it holds is not
+// One ConsultSession exists per session for this engine's whole lifetime
+// (OpenConsult is idempotent per session) — but the backend it holds is not
 // as long-lived: an idle timeout closes it after 20 minutes of no turns,
 // and the next question respawns one, carrying the consult session's own
 // transcript over. sess is therefore swapped, not fixed, across that
 // session's lifetime; mu guards the swap.
 type ConsultSession struct {
 	engine *Engine
-	id     domain.FeatureID
-	// stage is the card's stage at OpenConsult time, stamped once and
+	id     domain.SessionID
+	// stage is the session's stage at OpenConsult time, stamped once and
 	// used to attribute recorded spend (Store.RecordStageSpend) for as
 	// long as this ConsultSession lives — a consult conversation outlives
 	// any one stage, but the spend it costs still has to land somewhere.
 	stage domain.Stage
 	// rc/backend are resolved once, at OpenConsult, and reused by every
-	// respawn — a card's profile does not change mid-conversation, so
+	// respawn — a session's profile does not change mid-conversation, so
 	// there is nothing to re-resolve.
 	rc      agentChoice
 	backend string
@@ -85,24 +85,24 @@ type ConsultSession struct {
 	idleMu    sync.Mutex
 	idleTimer *time.Timer
 
-	// recMu orders the card's record of a turn: a question is recorded
+	// recMu orders the session's record of a turn: a question is recorded
 	// only once its send has succeeded, and without this a quick reply
 	// was written to the log ahead of the question it answers.
 	recMu sync.Mutex
 }
 
-// OpenConsult starts (or reuses) the card's consult session. The first
-// call for a card in this engine's lifetime spawns a backend, seeded
-// from that card's live stage session's transcript (if one exists, in
+// OpenConsult starts (or reuses) the session's consult session. The first
+// call for a session in this engine's lifetime spawns a backend, seeded
+// from that session's live stage session's transcript (if one exists, in
 // any state — done, paused, restored) so a finished autonomous stage's
 // "best conversation available" carries into the read-only channel
 // rather than being lost. Every later call — another question, reopening
-// the card page — returns the identical *ConsultSession: reopening while
+// the session page — returns the identical *ConsultSession: reopening while
 // one is already live returns it as-is.
-func (e *Engine) OpenConsult(ctx context.Context, f domain.Feature) (*ConsultSession, error) {
+func (e *Engine) OpenConsult(ctx context.Context, f domain.Session) (*ConsultSession, error) {
 	// Serialized end to end: spawning a backend is too slow to do under
 	// e.mu, so a check-then-act around a released lock would let two
-	// concurrent callers for the same card both see "not open yet" and
+	// concurrent callers for the same session both see "not open yet" and
 	// both spawn one.
 	e.consultMu.Lock()
 	defer e.consultMu.Unlock()
@@ -133,15 +133,15 @@ func (e *Engine) OpenConsult(ctx context.Context, f domain.Feature) (*ConsultSes
 	}
 	e.consult[f.ID] = c
 	e.mu.Unlock()
-	e.send(Event{Feature: f.ID, Kind: EventUpdated})
+	e.send(Event{Session: f.ID, Kind: EventUpdated})
 	return c, nil
 }
 
-// Consult looks up a card's consult session without ever spawning one —
+// Consult looks up a session's consult session without ever spawning one —
 // the read path a render uses (thread.go's consultBlock) to show
 // whatever exists without accidentally opening a backend just by
-// visiting the card page.
-func (e *Engine) Consult(id domain.FeatureID) *ConsultSession {
+// visiting the session page.
+func (e *Engine) Consult(id domain.SessionID) *ConsultSession {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.consult[id]
@@ -166,14 +166,14 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 		notice = ConsultNotice(ag.Name())
 	}
 
-	// The same two-way wiring a card's stage session gets, scoped to this
+	// The same two-way wiring a session's stage session gets, scoped to this
 	// conversation: native client tools (Tools, answered via
 	// dispatchConsultClientTool) for a ClientTools backend, or a dedicated
 	// per-open MCP endpoint (startConsultMCPEndpoint — never a stage
 	// session's own mcpSockPath, to keep this session's tool surface
-	// pinned to the read-only card_status and this one card) for an MCPTools
+	// pinned to the read-only card_status and this one session) for an MCPTools
 	// backend. A backend with neither capability gets no tools at all: it
-	// can still converse, just without reading the card.
+	// can still converse, just without reading the session.
 	var tools []agent.ToolDef
 	var mcpPath string
 	var mcpTeardown func()
@@ -215,16 +215,16 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 		// Read-only wherever the backend can enforce it: a consult runs in
 		// the main checkout with no worktree and no cage of its own, so
 		// only the stripped tool surface keeps it from writing there.
-		ReadOnly:    readOnly,
-		Tools:       tools,
-		FeatureID:   string(c.id),
-		MCPSockPath: mcpPath,
-		ScratchDir:  e.scratchFilesDirFor(c.id),
+		ReadOnly:       readOnly,
+		Tools:          tools,
+		GummiSessionID: string(c.id),
+		MCPSockPath:    mcpPath,
+		ScratchDir:     e.scratchFilesDirFor(c.id),
 		// No ArtifactPath, no MaxCredits: a consult session has no spec
 		// prompt to seed (card_spec answers that on demand instead) and no
 		// budget to enforce. An MCP-reaching backend here always dials in
 		// --feature <id> mode (FeatureID above) — this endpoint is scoped
-		// to the one card it serves.
+		// to the one session it serves.
 	})
 	if err != nil {
 		if mcpTeardown != nil {
@@ -279,11 +279,11 @@ func (c *ConsultSession) ensureBackend(ctx context.Context) (*Conversation, erro
 	return sess, nil
 }
 
-// Send delivers a user turn to the card's consult session, respawning
+// Send delivers a user turn to the session's consult session, respawning
 // its backend first if the last one idled out. No budget nudge (no
 // budget), no persist (no store row backs a consult session — its spend
 // still lands in the feature's own totals, via recordUsage, and its turns
-// in the card's log, via recordConsult, but the session itself has
+// in the session's log, via recordConsult, but the session itself has
 // nothing to write).
 func (c *ConsultSession) Send(ctx context.Context, msg string) error {
 	return c.SendTurn(ctx, msg, nil)
@@ -309,7 +309,7 @@ func (c *ConsultSession) SendTurn(ctx context.Context, msg string, images []Atta
 	sess.appendUserImages(msg, actorOf(ctx), images)
 	sess.setBusy(true)
 	c.armIdleTimer()
-	c.engine.send(Event{Feature: c.id, Kind: EventUpdated})
+	c.engine.send(Event{Session: c.id, Kind: EventUpdated})
 	c.recMu.Lock()
 	defer c.recMu.Unlock()
 	var sendErr error
@@ -328,28 +328,28 @@ func (c *ConsultSession) SendTurn(ctx context.Context, msg string, images []Atta
 			// has actually succeeded, so there is nothing to undo there —
 			// only the live transcript's echo.
 			sess.dropUnsentUser(msg)
-			c.engine.send(Event{Feature: c.id, Kind: EventUpdated})
+			c.engine.send(Event{Session: c.id, Kind: EventUpdated})
 			return sendErr
 		}
 		sess.setError(sendErr)
-		c.engine.send(Event{Feature: c.id, Kind: EventUpdated})
+		c.engine.send(Event{Session: c.id, Kind: EventUpdated})
 		return sendErr
 	}
 	// Recorded only now: a turn the backend refused must never show up in
-	// the card's log as something that was sent.
+	// the session's log as something that was sent.
 	c.engine.recordConsult(c.id, AuthorUser, msg, actorOf(ctx), images...)
 	return nil
 }
 
-// recordConsult writes one consult turn to the card's log (state.
+// recordConsult writes one consult turn to the session's log (state.
 // EventConsult): the question a person asked, or the answer the consult
 // agent gave. The consult session itself still has no store row — it is
 // a read-only side conversation — but what was asked and answered is part
-// of the card's history: without this it was drawn only from the live
+// of the session's history: without this it was drawn only from the live
 // session, below everything else on the page however early it was asked,
 // and was gone after a restart. The turns seeded from a stage session are
 // never recorded here; they are that stage's, and its own log has them.
-func (e *Engine) recordConsult(id domain.FeatureID, author Author, content, by string, images ...AttachmentRef) {
+func (e *Engine) recordConsult(id domain.SessionID, author Author, content, by string, images ...AttachmentRef) {
 	if !e.cfg.Persist || e.cfg.Store == nil || strings.TrimSpace(content) == "" {
 		return
 	}
@@ -362,8 +362,8 @@ func (e *Engine) recordConsult(id domain.FeatureID, author Author, content, by s
 	if err != nil {
 		return
 	}
-	ev := state.CardEvent{Feature: id, Kind: state.EventConsult, At: e.now(), Payload: string(payload)}
-	if f, err := e.cfg.Store.GetFeature(context.Background(), id); err == nil {
+	ev := state.SessionEvent{Session: id, Kind: state.EventConsult, At: e.now(), Payload: string(payload)}
+	if f, err := e.cfg.Store.GetSession(context.Background(), id); err == nil {
 		ev.Stage = f.Stage
 	}
 	_ = e.cfg.Store.AppendEvent(context.Background(), ev)
@@ -400,12 +400,12 @@ func (c *ConsultSession) Notice() string {
 	return c.notice
 }
 
-// Close permanently ends the card's consult session: stops its current
+// Close permanently ends the session's consult session: stops its current
 // backend, cancels its idle timer, and clears the engine's reference so
-// a later OpenConsult for this card starts fresh rather than reusing a
+// a later OpenConsult for this session starts fresh rather than reusing a
 // dead session (there is no resume across this — Out of scope's
 // durability section — so a fresh OpenConsult after Close carries no
-// seed at all, the same as a card asked about for the first time).
+// seed at all, the same as a session asked about for the first time).
 func (c *ConsultSession) Close() error {
 	c.stopBackend()
 	c.engine.mu.Lock()
@@ -495,7 +495,7 @@ func (e *Engine) pumpConsult(c *ConsultSession, sess *Conversation, ag agent.Ses
 			if !ok {
 				if !sess.finalizedState() {
 					sess.setError(errConversationDied)
-					e.send(Event{Feature: c.id, Kind: EventError, Err: errConversationDied})
+					e.send(Event{Session: c.id, Kind: EventError, Err: errConversationDied})
 					sess.stop()
 				}
 				return
@@ -553,14 +553,14 @@ func (e *Engine) handleConsult(c *ConsultSession, sess *Conversation, ev agent.E
 		// Not gummi's envelope — a consult session has none — but the
 		// backend's own cap (see handleBoard's identical case for the
 		// full reasoning: this is copilot's SessionLimitsExhausted,
-		// reachable here the same way it is for a board session).
+		// reachable here the same way it is for a workspace session).
 		sess.appendSystem("the backend reported its credit cap was reached — " +
 			"this conversation cannot continue until the cap is raised on its side")
 		sess.setBusy(false)
 	default:
 		return
 	}
-	e.send(Event{Feature: c.id, Kind: EventUpdated})
+	e.send(Event{Session: c.id, Kind: EventUpdated})
 }
 
 // dispatchConsultClientTool answers a consult session's client-tool call
@@ -574,7 +574,7 @@ func (e *Engine) dispatchConsultClientTool(c *ConsultSession, sess *Conversation
 		return
 	}
 	sess.appendToolCall(tc.ID, "", tc.Name, tc.Name, "")
-	e.send(Event{Feature: c.id, Kind: EventUpdated})
+	e.send(Event{Session: c.id, Kind: EventUpdated})
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
@@ -587,6 +587,6 @@ func (e *Engine) dispatchConsultClientTool(c *ConsultSession, sess *Conversation
 		if r, isResolver := sess.agent().(agent.ToolResolver); isResolver {
 			_ = r.Resolve(context.Background(), tc.ID, result)
 		}
-		e.send(Event{Feature: c.id, Kind: EventUpdated})
+		e.send(Event{Session: c.id, Kind: EventUpdated})
 	}()
 }

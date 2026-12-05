@@ -32,7 +32,7 @@ const maxPendingDelta = 8 << 10
 // events mirror and pid files are.
 const fileMode = 0o600
 
-// Writer appends Records to one card's live file.
+// Writer appends Records to one session's live file.
 //
 // Emit never blocks and never fails: the live file is a view for other
 // processes, and the run it mirrors must not stall (or die) because a
@@ -59,7 +59,7 @@ type Writer struct {
 // Create opens path for a new session, truncating whatever the previous
 // session left there, and writes hdr as the file's first record.
 //
-// Truncation is the point: the live file answers "what is this card doing
+// Truncation is the point: the live file answers "what is this session doing
 // now", so it holds one session, and a follower that sees the file shrink
 // knows to discard what it accumulated. History belongs to the state
 // store, which is untouched by any of this.

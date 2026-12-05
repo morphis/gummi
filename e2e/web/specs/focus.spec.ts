@@ -20,13 +20,13 @@ const inside = (page: Page, tid: string) => page.evaluate((t) => {
 
 async function open(page: Page, server: { url: string }) {
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 }
 
 test('an action dialog makes the page behind it inert and keeps Tab inside', async ({ pairedPage: page, server }) => {
   await open(page, server);
-  await page.getByTestId('card-actions').click();
+  await page.getByTestId('session-actions').click();
   await page.getByTestId('action-rename').click();
   const dialog = page.getByTestId('action-dialog');
   await expect(dialog).toBeVisible();
@@ -44,7 +44,7 @@ test('an action dialog makes the page behind it inert and keeps Tab inside', asy
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('app')).toHaveJSProperty('inert', false);
   // focus is back on what opened it
-  await expect(page.getByTestId('card-actions')).toBeFocused();
+  await expect(page.getByTestId('session-actions')).toBeFocused();
 });
 
 test('a view that redraws keeps focus, and escape closes it from anywhere', async ({ pairedPage: page, server }) => {

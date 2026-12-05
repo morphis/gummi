@@ -10,9 +10,9 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/morphis/gummi/internal/cardrun"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/fleetrun"
+	"github.com/morphis/gummi/internal/sessionrun"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
@@ -25,15 +25,15 @@ func wsTestWindow() fleetrun.Window {
 	return fleetrun.Window{From: wsTestBase, To: wsTestBase.Add(24 * time.Hour)}
 }
 
-func wsTestCard(num int, title string) fleetrun.Card {
-	id, _ := domain.NewFeatureID(num)
-	return fleetrun.Card{
-		Feature: domain.Feature{ID: id, Num: num, Title: title, Slug: "x", Stage: domain.StageImplement},
+func wsTestSession(num int, title string) fleetrun.Session {
+	id, _ := domain.NewSessionID(num)
+	return fleetrun.Session{
+		Session: domain.Session{ID: id, Num: num, Title: title, Slug: "x", Stage: domain.StageImplement},
 	}
 }
 
-func wsTestEvent(c fleetrun.Card, stage domain.Stage, kind, payload string, at time.Time) state.CardEvent {
-	return state.CardEvent{Feature: c.Feature.ID, Stage: stage, Kind: kind, Payload: payload, At: at}
+func wsTestEvent(c fleetrun.Session, stage domain.Stage, kind, payload string, at time.Time) state.SessionEvent {
+	return state.SessionEvent{Session: c.Session.ID, Stage: stage, Kind: kind, Payload: payload, At: at}
 }
 
 func wsEnter(role string) string {
@@ -56,41 +56,41 @@ func wsDecision(id string) string {
 	return string(b)
 }
 
-// wsTestReport builds the fold two lanes wide: one card that ran and
+// wsTestReport builds the fold two lanes wide: one session that ran and
 // settled, one that is still running and parked on an unanswered
 // decision. It is the shape the page's sections all have something to
 // say about.
 func wsTestReport() *fleetrun.Report {
 	w := wsTestWindow()
-	ran := wsTestCard(1, "dark mode")
+	ran := wsTestSession(1, "dark mode")
 	ran.Events = append(ran.Events,
 		wsTestEvent(ran, domain.StageImplement, state.EventStageEnter, wsEnter("implementer"), wsTestBase),
 		wsTestEvent(ran, domain.StageImplement, state.EventStageExit, wsExit(42), wsTestBase.Add(2*time.Hour)),
 	)
 	ran.LandedAt = wsTestBase.Add(3 * time.Hour)
-	ran.Run = cardrun.Report(cardrun.Input{Feature: ran.Feature, Events: ran.Events})
+	ran.Run = sessionrun.Report(sessionrun.Input{Session: ran.Session, Events: ran.Events})
 
-	parked := wsTestCard(2, "csv export")
+	parked := wsTestSession(2, "csv export")
 	parked.Events = append(parked.Events,
 		wsTestEvent(parked, domain.StageImplement, state.EventStageEnter, wsEnter("implementer"), wsTestBase.Add(30*time.Minute)),
 		wsTestEvent(parked, domain.StageImplement, state.EventDecisionOpen, wsDecision("d1"), wsTestBase.Add(2*time.Hour)),
 	)
-	parked.Run = cardrun.Report(cardrun.Input{Feature: parked.Feature, Events: parked.Events})
+	parked.Run = sessionrun.Report(sessionrun.Input{Session: parked.Session, Events: parked.Events})
 
 	rep := fleetrun.Fold(fleetrun.Input{
-		Now:    w.To,
-		Window: w,
-		Cards:  []fleetrun.Card{ran, parked},
+		Now:      w.To,
+		Window:   w,
+		Sessions: []fleetrun.Session{ran, parked},
 		Rows: []fleetrun.AllTimeRow{
-			{Feature: ran.Feature, Landed: true},
-			{Feature: parked.Feature},
+			{Session: ran.Session, Landed: true},
+			{Session: parked.Session},
 		},
 	})
 	return &rep
 }
 
 // TestTheStatsTabDrawsTheTimeline walks the rendered page and asserts
-// its sections: a lane per card, the running lane's block, the parked
+// its sections: a lane per session, the running lane's block, the parked
 // lane's clause, and the three ledgers the fold produced. The page is
 // the tab's contract; these are the lines that must survive any
 // restyling.
@@ -100,17 +100,17 @@ func TestTheStatsTabDrawsTheTimeline(t *testing.T) {
 	out := stripANSI(m.wsStatsRender(120, 40))
 
 	for _, want := range []string{
-		"THE TIMELINE", "WHERE IT WENT", "THE CLOCK", "TOP CARDS",
+		"THE TIMELINE", "WHERE IT WENT", "THE CLOCK", "TOP SESSIONS",
 		"#1", "#2", "$0.42", "parked on you since 12:00",
-		"█", "✔", "all-time", "2 cards",
+		"█", "✔", "all-time", "2 sessions",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered page lacks %q:\n%s", want, out)
 		}
 	}
-	// The parked lane's session is open on the record, but the card is
-	// waiting on you — the board says it needs you, not that it runs, and
-	// the headline counts the way the board's header does.
+	// The parked lane's session is open on the record, but the session is
+	// waiting on you — the workspace says it needs you, not that it runs, and
+	// the headline counts the way the workspace's header does.
 	if strings.Contains(out, "⬤ 1 running") {
 		t.Errorf("headline counts a lane parked on you as running:\n%s", out)
 	}
@@ -125,7 +125,7 @@ func TestTheStatsTabDrawsTheTimeline(t *testing.T) {
 	}
 }
 
-// TestTheStatsTabSaysNothingWhenTheWorkspaceIsQuiet: a board that never
+// TestTheStatsTabSaysNothingWhenTheWorkspaceIsQuiet: a workspace that never
 // ran anything gets the sentence, not a page of empty sections.
 func TestTheStatsTabSaysNothingWhenTheWorkspaceIsQuiet(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
@@ -192,14 +192,14 @@ func TestStatsTabKeysWalkTheLanes(t *testing.T) {
 	m2.wsStatsKey("enter")
 }
 
-// TestStatsTabEscReturnsToTheBoard and enter goes to a card — the two
+// TestStatsTabEscReturnsToTheBoard and enter goes to a session — the two
 // ways the tab hands the reader back to the evidence.
-func TestStatsTabEscReturnsToTheBoard(t *testing.T) {
+func TestStatsTabEscReturnsToTheWorkspace(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
 	m.wsstats = &wsStatsView{preset: wsDefaultPreset, follow: true, rep: wsTestReport()}
 	m.wsStatsKey("esc")
-	if m.tab != TabBoard {
-		t.Fatalf("esc left tab = %v, want the board", m.tab)
+	if m.tab != TabWorkspace {
+		t.Fatalf("esc left tab = %v, want the workspace", m.tab)
 	}
 }
 
@@ -219,86 +219,86 @@ func TestStatsTabTickHoldsStillOffTheTab(t *testing.T) {
 
 // TestTheStatsTabReadsTheRecord walks the real path — store to
 // buildWsReport to fold — over a throwaway workspace, so the wiring the
-// pure tests cannot see (the query, the row snapshot, the per-card
+// pure tests cannot see (the query, the row snapshot, the per-session
 // reads) is exercised once.
 func TestTheStatsTabReadsTheRecord(t *testing.T) {
 	_, store := uiRepo(t)
 	ctx := context.Background()
 
-	f := mkFeature(t, store, 1, "wired", domain.StageDone)
+	f := mkSession(t, store, 1, "wired", domain.StageDone)
 	at := wsTestBase
-	for _, ev := range []state.CardEvent{
-		{Feature: f.ID, Stage: domain.StageImplement, Kind: state.EventStageEnter, At: at, Payload: wsEnter("implementer")},
-		{Feature: f.ID, Stage: domain.StageImplement, Kind: state.EventStageExit, At: at.Add(time.Hour), Payload: wsExit(9)},
+	for _, ev := range []state.SessionEvent{
+		{Session: f.ID, Stage: domain.StageImplement, Kind: state.EventStageEnter, At: at, Payload: wsEnter("implementer")},
+		{Session: f.ID, Stage: domain.StageImplement, Kind: state.EventStageExit, At: at.Add(time.Hour), Payload: wsExit(9)},
 	} {
 		if err := store.AppendEvent(ctx, ev); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	rows := []featureRow{{F: f}}
+	rows := []sessionRow{{F: f}}
 	rep, err := buildWsReport(ctx, store, rows, nil, wsTestBase.Add(-time.Minute), wsTestBase.Add(2*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(rep.Lanes) != 1 {
-		t.Fatalf("lanes = %d, want the one card that ran", len(rep.Lanes))
+		t.Fatalf("lanes = %d, want the one session that ran", len(rep.Lanes))
 	}
 	if rep.Credits != 9 {
 		t.Errorf("credits = %.2f, want the exited pass's 9", rep.Credits)
 	}
-	if rep.AllTime.Cards != 1 {
-		t.Errorf("all-time cards = %d, want the row the board holds", rep.AllTime.Cards)
+	if rep.AllTime.Sessions != 1 {
+		t.Errorf("all-time sessions = %d, want the row the workspace holds", rep.AllTime.Sessions)
 	}
 
-	// The window is what makes the lane: the same card measured against
+	// The window is what makes the lane: the same session measured against
 	// a window its life falls outside of draws nothing.
 	empty, err := buildWsReport(ctx, store, rows, nil, wsTestBase.Add(48*time.Hour), wsTestBase.Add(72*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(empty.Lanes) != 0 {
-		t.Errorf("a card outside the window drew %d lanes, want none", len(empty.Lanes))
+		t.Errorf("a session outside the window drew %d lanes, want none", len(empty.Lanes))
 	}
-	if empty.AllTime.Cards != 1 {
-		t.Errorf("all-time lost the quiet card: %d cards", empty.AllTime.Cards)
+	if empty.AllTime.Sessions != 1 {
+		t.Errorf("all-time lost the quiet session: %d sessions", empty.AllTime.Sessions)
 	}
 }
 
-// TestTheStatsTabCountsASessionsRuns: a workflow step's card is never a
-// board row, but what it spent came out of its session's envelope. The
+// TestTheStatsTabCountsASessionsRuns: a workflow step's session is never a
+// workspace row, but what it spent came out of its session's envelope. The
 // stats fold it into the session — its lane, the window and the all-time
-// total — without counting the step as a card of its own; and the
-// session's own figure on the board says the same.
+// total — without counting the step as a session of its own; and the
+// session's own figure on the workspace says the same.
 func TestTheStatsTabCountsASessionsRuns(t *testing.T) {
 	_, store := uiRepo(t)
 	ctx := context.Background()
-	spend := func(f domain.Feature, credits float64) domain.Feature {
+	spend := func(f domain.Session, credits float64) domain.Session {
 		t.Helper()
 		if err := store.AddSpend(ctx, f.ID, credits, 0, 100, 10); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.RecordStageSpend(ctx, f.ID, state.SpendSample{
-			Stage: domain.StageImplement, Session: "gen-" + string(f.ID), Role: "implementer", Model: "m",
+			Stage: domain.StageImplement, Pass: "gen-" + string(f.ID), Role: "implementer", Model: "m",
 			Credits: credits, InputTokens: 100, OutputTokens: 10,
 		}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := store.GetFeature(ctx, f.ID)
+		got, err := store.GetSession(ctx, f.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	sess := spend(mkFeature(t, store, 1, "session", domain.StageImplement), 10)
-	step := spend(mkFeature(t, store, 2, "step", domain.StageImplement), 30)
+	sess := spend(mkSession(t, store, 1, "session", domain.StageImplement), 10)
+	step := spend(mkSession(t, store, 2, "step", domain.StageImplement), 30)
 	step.Child = domain.ChildLink{Of: sess.ID, Seq: 1, Node: "one"}
-	children := map[domain.FeatureID]domain.Feature{step.ID: step}
+	children := map[domain.SessionID]domain.Session{step.ID: step}
 	bd, err := store.StageBreakdown(ctx, sess.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := []featureRow{{F: sess, StageSpend: bd}}
+	rows := []sessionRow{{F: sess, StageSpend: bd}}
 	now := time.Now()
 	w := fleetrun.Window{From: now.Add(-time.Hour), To: now.Add(time.Hour)}
 	rep, err := buildFleetReport(ctx, store, rows, children, w, now, nil, nil)
@@ -308,12 +308,12 @@ func TestTheStatsTabCountsASessionsRuns(t *testing.T) {
 	if len(rep.Lanes) != 1 || rep.Lanes[0].ID != sess.ID || rep.Lanes[0].Credits != 40 {
 		t.Errorf("lanes = %+v, want the session's one, at its own 10 and its step's 30", rep.Lanes)
 	}
-	if rep.Credits != 40 || rep.AllTime.Credits != 40 || rep.AllTime.Cards != 1 {
-		t.Errorf("window %.2f, all-time %.2f over %d cards; want 40 over the one session",
-			rep.Credits, rep.AllTime.Credits, rep.AllTime.Cards)
+	if rep.Credits != 40 || rep.AllTime.Credits != 40 || rep.AllTime.Sessions != 1 {
+		t.Errorf("window %.2f, all-time %.2f over %d sessions; want 40 over the one session",
+			rep.Credits, rep.AllTime.Credits, rep.AllTime.Sessions)
 	}
 	if rows[0].F.Spend.Credits != 10 || len(rows[0].StageSpend) != len(bd) {
-		t.Error("the fold wrote into the board's own row")
+		t.Error("the fold wrote into the workspace's own row")
 	}
 
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
@@ -324,29 +324,29 @@ func TestTheStatsTabCountsASessionsRuns(t *testing.T) {
 }
 
 // TestTheStatsTabCountsSpendThatLogsNoEvent walks the real path for a
-// card that spends without logging an event — a freeform card logs none
+// session that spends without logging an event — a freeform session logs none
 // (DESIGN §19.3a), and a goal's lead books spend beside no session. The
-// card used to have no lane at all, so the window never came to the
-// board's total; now its lane is its counter, and running is the
-// board's set (boardBusy), not the record's.
+// session used to have no lane at all, so the window never came to the
+// workspace's total; now its lane is its counter, and running is the
+// workspace's set (boardBusy), not the record's.
 func TestTheStatsTabCountsSpendThatLogsNoEvent(t *testing.T) {
 	_, store := uiRepo(t)
 	ctx := context.Background()
 
-	f := mkFeature(t, store, 1, "no events", domain.StageImplement)
-	quiet := mkFeature(t, store, 2, "quiet", domain.StageImplement)
+	f := mkSession(t, store, 1, "no events", domain.StageImplement)
+	quiet := mkSession(t, store, 2, "quiet", domain.StageImplement)
 	for _, credits := range []float64{36, 12} {
 		if err := store.AddSpend(ctx, f.ID, credits, 0, 100, 10); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.RecordStageSpend(ctx, f.ID, state.SpendSample{
-			Stage: domain.StageImplement, Session: "gen-" + strconv.FormatFloat(credits, 'f', 0, 64),
+			Stage: domain.StageImplement, Pass: "gen-" + strconv.FormatFloat(credits, 'f', 0, 64),
 			Role: "implementer", Model: "m", Credits: credits, InputTokens: 100, OutputTokens: 10,
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	f, err := store.GetFeature(ctx, f.ID)
+	f, err := store.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,18 +354,18 @@ func TestTheStatsTabCountsSpendThatLogsNoEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := []featureRow{{F: f, StageSpend: bd}, {F: quiet}}
+	rows := []sessionRow{{F: f, StageSpend: bd}, {F: quiet}}
 	now := time.Now()
 	w := fleetrun.Window{From: now.Add(-time.Hour), To: now.Add(time.Hour)}
-	rep, err := buildFleetReport(ctx, store, rows, nil, w, now, map[domain.FeatureID]bool{f.ID: true}, nil)
+	rep, err := buildFleetReport(ctx, store, rows, nil, w, now, map[domain.SessionID]bool{f.ID: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(rep.Lanes) != 1 || rep.Lanes[0].ID != f.ID {
-		t.Fatalf("lanes = %+v, want the card that spent", rep.Lanes)
+		t.Fatalf("lanes = %+v, want the session that spent", rep.Lanes)
 	}
 	if l := rep.Lanes[0]; l.Credits != 48 || !l.Running {
-		t.Errorf("lane = %.2f credits, running %v; want its counter's 48, running by the board's word", l.Credits, l.Running)
+		t.Errorf("lane = %.2f credits, running %v; want its counter's 48, running by the workspace's word", l.Credits, l.Running)
 	}
 	if rep.Credits != rep.AllTime.Credits || rep.Running != 1 {
 		t.Errorf("window %.2f, all-time %.2f, running %d; want the two totals equal and one running",
@@ -381,7 +381,7 @@ func TestStatsTabArrivesMeasured(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.Attach(store, ws)
 	m.now = func() time.Time { return wsTestBase.Add(24 * time.Hour) }
-	m.rows = []featureRow{} // no cards yet: the measure returns an empty fold
+	m.rows = []sessionRow{} // no sessions yet: the measure returns an empty fold
 
 	if cmd := m.ensureWsStats(); cmd == nil {
 		t.Fatal("first arrival did not mount the tab and fire a measure")
@@ -404,26 +404,26 @@ func TestStatsTabArrivesMeasured(t *testing.T) {
 }
 
 // TestTheStatsTabPrintsCostAndTokens: the ledger has to answer what the
-// board cost in money and what it spent in tokens, for the window and
+// workspace cost in money and what it spent in tokens, for the window and
 // for all time. Credits alone are a unit nobody is billed in, and a
 // token figure without its cache share overstates what was paid for.
 func TestTheStatsTabPrintsCostAndTokens(t *testing.T) {
 	w := wsTestWindow()
-	c := wsTestCard(1, "dark mode")
+	c := wsTestSession(1, "dark mode")
 	c.Events = append(c.Events,
 		wsTestEvent(c, domain.StageImplement, state.EventStageEnter, wsEnter("implementer"), wsTestBase),
 		wsTestEvent(c, domain.StageImplement, state.EventStageExit, wsExit(120), wsTestBase.Add(2*time.Hour)),
 	)
 	rows := []state.StageSpend{{
-		Stage: domain.StageImplement, Session: "s1", Role: "implementer", Model: "fake-model",
+		Stage: domain.StageImplement, Pass: "s1", Role: "implementer", Model: "fake-model",
 		Credits: 120, InputTokens: 600_000, CachedTokens: 400_000, OutputTokens: 50_000,
 		UpdatedAt: wsTestBase,
 	}}
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events, Spend: rows})
-	c.Feature.Spend = domain.Spend{Credits: 120}
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events, Spend: rows})
+	c.Session.Spend = domain.Spend{Credits: 120}
 	rep := fleetrun.Fold(fleetrun.Input{
-		Now: w.To, Window: w, Cards: []fleetrun.Card{c},
-		Rows: []fleetrun.AllTimeRow{{Feature: c.Feature, StageSpend: rows}},
+		Now: w.To, Window: w, Sessions: []fleetrun.Session{c},
+		Rows: []fleetrun.AllTimeRow{{Session: c.Session, StageSpend: rows}},
 	})
 
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
@@ -456,14 +456,14 @@ func TestTheLedgerSaysNothingAboutACacheItWasNeverTold(t *testing.T) {
 }
 
 // TestTheStatsTabRulesItsSections: every section on the page is
-// preceded by a blank row, the rule statsHeading gives the card's own
+// preceded by a blank row, the rule statsHeading gives the session's own
 // run tab. Without it the three ledgers run together and a reader has
 // to find the headings by reading them.
 func TestTheStatsTabRulesItsSections(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
 	m.wsstats = &wsStatsView{preset: wsDefaultPreset, follow: true, rep: wsTestReport()}
 	lines := strings.Split(stripANSI(m.wsStatsRender(120, 40)), "\n")
-	for _, title := range []string{"THE TIMELINE", "WHERE IT WENT", "THE CLOCK", "TOP CARDS"} {
+	for _, title := range []string{"THE TIMELINE", "WHERE IT WENT", "THE CLOCK", "TOP SESSIONS"} {
 		at := -1
 		for i, l := range lines {
 			if strings.Contains(l, title) {
@@ -515,7 +515,7 @@ func TestTheStatsTabStacksItsLedgersWhenTheColumnsWouldCollide(t *testing.T) {
 		if strings.Contains(l, "window") && strings.Contains(l, "all-time") {
 			t.Errorf("the two ledgers share a row on a narrow pane: %q", l)
 		}
-		if strings.TrimSpace(l) == "all-time · 2 cards" {
+		if strings.TrimSpace(l) == "all-time · 2 sessions" {
 			stacked = true
 		}
 	}
@@ -526,7 +526,7 @@ func TestTheStatsTabStacksItsLedgersWhenTheColumnsWouldCollide(t *testing.T) {
 	paired := false
 	wide := strings.Split(stripANSI(m.wsStatsRender(140, 40)), "\n")
 	for _, l := range wide {
-		if strings.Contains(l, "window") && strings.Contains(l, "all-time · 2 cards") {
+		if strings.Contains(l, "window") && strings.Contains(l, "all-time · 2 sessions") {
 			paired = true
 		}
 	}

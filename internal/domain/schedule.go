@@ -9,15 +9,15 @@ import (
 
 // Schedules and heartbeats (DESIGN §19.9): two time-driven primitives
 // that put freeform sessions on a clock. A schedule mints a NEW freeform
-// card on a cron cadence and kicks it off with a stored prompt; a
+// session on a cron cadence and kicks it off with a stored prompt; a
 // heartbeat sends a recurring turn into ONE existing freeform session so
-// the same conversation reassesses and continues. Both are rows the board
-// fires from its update loop — nothing fires while no board is running,
+// the same conversation reassesses and continues. Both are rows the workspace
+// fires from its update loop — nothing fires while no workspace is running,
 // and missed fires coalesce into one catch-up fire.
 //
 // A schedule is an operator surface, and a narrow one by design: it only
-// ever mints freeform cards, never crosses a gate, and never acts
-// board-wide. Its envelope is the brake — a scheduled card mints with
+// ever mints freeform sessions, never crosses a gate, and never acts
+// workspace-wide. Its envelope is the brake — a scheduled session mints with
 // one, and an exhausted heartbeat target pauses the schedule rather than
 // raising anything.
 
@@ -31,7 +31,7 @@ type ScheduleID string
 type ScheduleKind string
 
 const (
-	// ScheduleMint mints a new freeform card each fire and kicks it off
+	// ScheduleMint mints a new freeform session each fire and kicks it off
 	// with the stored prompt.
 	ScheduleMint ScheduleKind = "mint"
 	// ScheduleHeartbeat sends the stored prompt as a turn into one
@@ -72,19 +72,19 @@ func (s ScheduleStatus) Disables() bool {
 }
 
 // ScheduleOutcome is one fire's result, recorded on the row in a single
-// write. Orphan names a card this schedule minted whose kickoff then
-// failed — the next fire retries that card instead of minting another
+// write. Orphan names a session this schedule minted whose kickoff then
+// failed — the next fire retries that session instead of minting another
 // beside it — and is always overwritten, so every outcome that is not
 // "minted, then kickoff failed" clears it.
 type ScheduleOutcome struct {
 	At     time.Time
 	Status ScheduleStatus
 	Detail string
-	// Card is the card this fire minted or retried, for display; empty
+	// Session is the session this fire minted or retried, for display; empty
 	// leaves the stored last_card unchanged.
-	Card FeatureID
+	Session SessionID
 	// Orphan overwrites orphan_card unconditionally.
-	Orphan FeatureID
+	Orphan SessionID
 	// Disable turns the schedule off in the same write — the
 	// paused-exhausted and disabled-target-closed outcomes, plus the
 	// defensive zero-next-run failure. It is engine-internal instruction,
@@ -99,8 +99,8 @@ type Schedule struct {
 	ID   ScheduleID
 	Name string
 	Kind ScheduleKind
-	// Target is the heartbeat's one freeform card. Empty on a mint.
-	Target FeatureID
+	// Target is the heartbeat's one freeform session. Empty on a mint.
+	Target SessionID
 	// Cron is the canonical 5-field expression. Its validity is enforced
 	// at the store's write boundary (which can call the cron package);
 	// this type cannot, because the cron package imports this one.
@@ -112,34 +112,34 @@ type Schedule struct {
 	// Spec is the run schedule's spec on its agent; 0 on the other kinds.
 	Spec int
 	// Backend and Model are the mint's session backend and model (the
-	// same pair a hand-minted freeform card can name); empty is the
+	// same pair a hand-minted freeform session can name); empty is the
 	// profile's implementer. A heartbeat spends its target's session and
 	// carries neither.
 	Backend string
 	Model   string
-	// Envelope is the minted card's brake, in credits. A mint must carry
+	// Envelope is the minted session's brake, in credits. A mint must carry
 	// one > 0; a heartbeat has none of its own — its target's envelope
 	// is the brake, and exhaustion pauses the schedule.
 	Envelope     int
 	Enabled      bool
-	RunRequested bool // a CLI run-now waiting on the board's next tick
+	RunRequested bool // a CLI run-now waiting on the workspace's next tick
 	LastRun      time.Time
 	NextRun      time.Time
 	LastStatus   ScheduleStatus
 	LastDetail   string
-	// LastCard is the last fire's card, for display. It is never retried:
-	// the orphan pointer below is the only card a fire reuses.
-	LastCard FeatureID
-	// OrphanCard names a card this schedule minted whose kickoff then
+	// LastCard is the last fire's session, for display. It is never retried:
+	// the orphan pointer below is the only session a fire reuses.
+	LastSession SessionID
+	// OrphanCard names a session this schedule minted whose kickoff then
 	// failed, and nothing else. The next fire retries it while it exists
-	// and is not closed; a card from an earlier good fire never receives
+	// and is not closed; a session from an earlier good fire never receives
 	// a second opening turn.
-	OrphanCard FeatureID
-	CreatedAt  time.Time
+	OrphanSession SessionID
+	CreatedAt     time.Time
 }
 
 // maxScheduleNameLen caps a schedule's display name at the same length a
-// card title gets: it has to fit on one board row.
+// session title gets: it has to fit on one workspace row.
 const maxScheduleNameLen = 100
 
 // Validate reports whether the definition is well formed. It is
@@ -172,10 +172,10 @@ func (s *Schedule) Validate() error {
 	switch s.Kind {
 	case ScheduleHeartbeat:
 		if s.Target == "" {
-			return fmt.Errorf("schedule %s: a heartbeat names the freeform card it sends turns to", s.ID)
+			return fmt.Errorf("schedule %s: a heartbeat names the freeform session it sends turns to", s.ID)
 		}
 		if !isFreeformID(s.Target) {
-			return fmt.Errorf("schedule %s: heartbeat target %s is not a freeform card", s.ID, s.Target)
+			return fmt.Errorf("schedule %s: heartbeat target %s is not a freeform session", s.ID, s.Target)
 		}
 		if s.Backend != "" || s.Model != "" {
 			return fmt.Errorf("schedule %s: a heartbeat spends its target's session and names no backend or model", s.ID)
@@ -195,10 +195,10 @@ func (s *Schedule) Validate() error {
 		}
 	case ScheduleMint:
 		if s.Target != "" {
-			return fmt.Errorf("schedule %s: a mint mints fresh cards and names no target", s.ID)
+			return fmt.Errorf("schedule %s: a mint mints fresh sessions and names no target", s.ID)
 		}
 		if s.Envelope <= 0 {
-			return fmt.Errorf("schedule %s: a scheduled card always mints with a brake — give it an envelope above zero", s.ID)
+			return fmt.Errorf("schedule %s: a scheduled session always mints with a brake — give it an envelope above zero", s.ID)
 		}
 	}
 	return nil
@@ -218,8 +218,8 @@ func lastStatusKnown(v ScheduleStatus) bool {
 	return false
 }
 
-// isFreeformID reports whether id parses as a freeform card's id.
-func isFreeformID(id FeatureID) bool {
+// isFreeformID reports whether id parses as a freeform session's id.
+func isFreeformID(id SessionID) bool {
 	return id != "" && id.Kind() == KindFreeform
 }
 

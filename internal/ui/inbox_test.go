@@ -16,7 +16,7 @@ func TestInboxOps(t *testing.T) {
 	if b.len() != 2 {
 		t.Fatalf("len = %d, want 2", b.len())
 	}
-	if got := b.list(); got[0].Feature != "FD-001" || got[1].Feature != "FD-002" {
+	if got := b.list(); got[0].Session != "FD-001" || got[1].Session != "FD-002" {
 		t.Errorf("order wrong: %+v", got)
 	}
 	if b.items["FD-001"].Text != "plan ready v2" {
@@ -33,7 +33,7 @@ func TestInboxOps(t *testing.T) {
 		t.Errorf("next(unknown) = %s, want first", n)
 	}
 	b.remove("FD-001")
-	if b.len() != 1 || b.list()[0].Feature != "FD-002" {
+	if b.len() != 1 || b.list()[0].Session != "FD-002" {
 		t.Errorf("after remove: %+v", b.list())
 	}
 	b.remove("FD-404") // no-op

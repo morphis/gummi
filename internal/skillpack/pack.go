@@ -30,7 +30,7 @@ const PublishedRef = "refs/gummi/published"
 type Pack struct {
 	Dir   string // .gummi/skills
 	Cache string // .gummi/state/skillpacks
-	// StageDir holds each card's staged changes (stage.go).
+	// StageDir holds each session's staged changes (stage.go).
 	StageDir string // .gummi/state/skillstage
 	// Missing, when set, names the paths of paths that the base branch of
 	// the repository a scope names does not have: the grounding lint. A
@@ -57,7 +57,7 @@ var identity = []string{"-c", "user.name=gummi", "-c", "user.email=gummi@localho
 
 // lock holds the pack for one write, against this process's other
 // goroutines and against every other gummi process on the workspace (a
-// board and a CLI's pin or revert), and returns its release.
+// workspace and a CLI's pin or revert), and returns its release.
 func (p *Pack) lock() func() {
 	p.mu.Lock()
 	release := flock(p.Dir + ".lock")
@@ -516,9 +516,9 @@ const pinsFile = "pins.json"
 
 // revPin is the revision one conversation was given, and whose it is.
 type revPin struct {
-	Rev  string    `json:"rev"`
-	Card string    `json:"card"`
-	At   time.Time `json:"at"`
+	Rev     string    `json:"rev"`
+	Session string    `json:"session"`
+	At      time.Time `json:"at"`
 }
 
 func (p *Pack) readPins() map[string]revPin {
@@ -542,11 +542,11 @@ func (p *Pack) writePins(pins map[string]revPin) error {
 
 // SessionDir returns the materialized pack a conversation reads, and its
 // revision. key names the conversation (it outlives one backend process:
-// a reopen, a resume, a switch of backend), card is whose it is. A
+// a reopen, a resume, a switch of backend), session is whose it is. A
 // conversation that is continuing keeps the revision it was first given;
 // a new one is given the published revision, which it then keeps. "" is
 // a pack that has not been made.
-func (p *Pack) SessionDir(ctx context.Context, key, card string, continuing bool) (dir, rev string, err error) {
+func (p *Pack) SessionDir(ctx context.Context, key, session string, continuing bool) (dir, rev string, err error) {
 	unlock := p.lock()
 	pins := p.readPins()
 	pin, ok := pins[key]
@@ -555,7 +555,7 @@ func (p *Pack) SessionDir(ctx context.Context, key, card string, continuing bool
 			unlock()
 			return "", "", nil
 		}
-		pins[key] = revPin{Rev: rev, Card: card, At: time.Now()}
+		pins[key] = revPin{Rev: rev, Session: session, At: time.Now()}
 		if err := p.writePins(pins); err != nil {
 			unlock()
 			return "", "", err
@@ -568,16 +568,16 @@ func (p *Pack) SessionDir(ctx context.Context, key, card string, continuing bool
 	return dir, rev, err
 }
 
-// Release drops the pins of every card live does not hold (finished or
+// Release drops the pins of every session live does not hold (finished or
 // gone), then removes each materialized revision no pin reads and that is
 // not published: a revision stays on disk exactly while a conversation
 // may still read it.
-func (p *Pack) Release(ctx context.Context, live func(card string) bool) {
+func (p *Pack) Release(ctx context.Context, live func(session string) bool) {
 	defer p.lock()()
 	pins := p.readPins()
 	changed := false
 	for key, pin := range pins {
-		if !live(pin.Card) {
+		if !live(pin.Session) {
 			delete(pins, key)
 			changed = true
 		}

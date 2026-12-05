@@ -8,14 +8,14 @@
 // command, a line for the menu — is sent as a line.
 //
 // A sent line can come back: "busy" (the agent is mid-turn) puts it back in
-// the field with a note, "menu" opens the card's actions, "newcard" opens
-// the new-card form seeded with it.
+// the field with a note, "menu" opens the session's actions, "newsession" opens
+// the new-session form seeded with it.
 //
-// With a session draft open (session.js) there is no card yet: the line is
+// With a session draft open (session.js) there is no session yet: the line is
 // the session's first message, and sending it creates the session.
 
-import { h, $, clear, cardName } from './dom.js?v=__ASSET_V__'
-import { post, cardPath, uploadAttachment } from './api.js?v=__ASSET_V__'
+import { h, $, clear, sessionName } from './dom.js?v=__ASSET_V__'
+import { post, sessionPath, uploadAttachment } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { answer, openDecision, wordsOption, highlight, enterSays, sentence, togglePick, NONE } from './decision.js?v=__ASSET_V__'
@@ -25,7 +25,7 @@ import { startSession, draftTakesImages } from './session.js?v=__ASSET_V__'
 import { sendOut, sendTaken, sendFailed } from './selection.js?v=__ASSET_V__'
 
 let classify = true // POST …/composer is answered by this server
-let said = null // { id, text, says, route } for the open card
+let said = null // { id, text, says, route } for the open session
 let timer = 0
 let sending = false
 // enter was pressed again while a line was still being sent
@@ -108,8 +108,8 @@ export function initComposer (ctx) {
     if (files.length) { e.preventDefault(); addFiles(files) }
   })
   on(['sel'], () => { clearComposer(); said = null; setNote('') })
-  on(['card', 'hi', 'conn', 'picked', 'sessionDraft'], renderSays)
-  on(['card', 'sessionDraft'], renderAttachButton)
+  on(['session', 'hi', 'conn', 'picked', 'sessionDraft'], renderSays)
+  on(['session', 'sessionDraft'], renderAttachButton)
   ctx.clearComposer = clearComposer
   ctx.restoreComposer = restore
   // a line enter would otherwise have given to an answer that takes no
@@ -132,13 +132,13 @@ export function clearComposer () {
 // renderAttachButton shows the paperclip only when the turn this line
 // would produce can take images — a control the backend would refuse is
 // worse than none, since it invites a line that comes straight back. On
-// a card that is its agent's live answer (Composer.Images). With a
-// session draft open there is no card yet, and the first message is what
+// a session that is its agent's live answer (Composer.Images). With a
+// session draft open there is no session yet, and the first message is what
 // mints one: the draft's pair answers structurally (draftTakesImages),
 // and an agent that cannot take the images natively still gets each one
 // by its path, so nothing is refused here.
 function renderAttachButton () {
-  $('#composer-attach').hidden = !state.card?.composer?.images && !draftTakesImages()
+  $('#composer-attach').hidden = !state.session?.composer?.images && !draftTakesImages()
 }
 
 // addFiles uploads each file (POST /api/attachments) and tracks it as a
@@ -229,7 +229,7 @@ function ask () {
 async function classifyNow (id, text) {
   if (said && said.id === id && said.text === text) return said
   try {
-    const c = await post(cardPath(id, 'composer'), { text })
+    const c = await post(sessionPath(id, 'composer'), { text })
     if (state.sel === id && state.draft === text) said = { id, text, ...c }
     return { id, text, ...c }
   } catch (err) {
@@ -240,7 +240,7 @@ async function classifyNow (id, text) {
 
 // current is what the server said about the line in the field, if it has.
 function current () {
-  if (!state.draft.trim()) return state.card?.composer || null
+  if (!state.draft.trim()) return state.session?.composer || null
   return said && said.id === state.sel && said.text === state.draft ? said : null
 }
 
@@ -276,7 +276,7 @@ function renderCompletions (c) {
   if (pick >= offered.length) pick = 0
   clear(box)
   box.hidden = offered.length === 0
-  const GROUP = { session: 'Session', project: 'Project', agent: 'Agent', card: 'Card' }
+  const GROUP = { session: 'Session', project: 'Project', agent: 'Agent' }
   offered.forEach((o, i) => {
     // a heading where the kind of command changes
     if (GROUP[o.group] && o.group !== offered[i - 1]?.group) box.append(h('div', { class: 'cgroup', 'aria-hidden': 'true' }, GROUP[o.group]))
@@ -301,10 +301,10 @@ function renderSays () {
   renderCompletions(state.draft.trim() ? c : { completions: [] })
   box.classList.remove('blocked', 'said')
   box.dataset.route = c?.route || ''
-  btn.disabled = offline || sending || (!state.card && !state.sessionDraft)
+  btn.disabled = offline || sending || (!state.session && !state.sessionDraft)
   $('#composer-input').placeholder = placeholder()
   if (offline) {
-    says.textContent = 'answers and messages wait until the board reconnects'
+    says.textContent = 'answers and messages wait until the workspace reconnects'
     return
   }
   if (state.sessionDraft) {
@@ -335,14 +335,14 @@ function renderSays () {
 // session is one agent and the person picked it.
 function placeholder () {
   if (state.sessionDraft) return 'What should it do? The first message starts the session'
-  const s = state.card?.session
-  if (s && state.card.stage === 'open') return `Message ${s.backend || 'the agent'} — / for commands, @ for files`
+  const s = state.session?.model
+  if (s && state.session.stage === 'open') return `Message ${s.backend || 'the agent'} — / for commands, @ for files`
   return 'Message the agent — / for commands, @ for files'
 }
 
 async function submitDraft (text, atts = []) {
   if (!text || sending) return
-  if (state.conn !== 'live') { toast('Messages wait until the board reconnects'); return }
+  if (state.conn !== 'live') { toast('Messages wait until the workspace reconnects'); return }
   sending = true
   renderSays()
   try {
@@ -358,7 +358,7 @@ async function submitDraft (text, atts = []) {
 }
 
 // unknownCommand is the word of a "/word" line that names nothing here:
-// no entry of the card's menu starts with it (by id or label, the match
+// no entry of the session's menu starts with it (by id or label, the match
 // the menu itself ranks by) and the server, asked about the line (c),
 // offered no command it could become — its completions carry the verbs'
 // other names ("/land" for merge) and a session's project commands. ''
@@ -368,7 +368,7 @@ function unknownCommand (text, c) {
   const m = /^\/(\S+)$/.exec(String(text).trim())
   if (!m || !c) return ''
   const word = m[1].toLowerCase()
-  const menu = (state.card?.actions || []).some(a => a.id.toLowerCase().startsWith(word) || a.label.toLowerCase().startsWith(word))
+  const menu = (state.session?.actions || []).some(a => a.id.toLowerCase().startsWith(word) || a.label.toLowerCase().startsWith(word))
   const offered = (c.completions || []).some(o => o.text.trim().toLowerCase().startsWith('/' + word))
   return menu || offered ? '' : m[1]
 }
@@ -380,13 +380,13 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
   if (attachments.some((a) => a.pending)) { setNote('Still uploading an image — wait a moment and send again.', 'info'); return }
   if (attachments.some((a) => a.error)) { setNote('Remove the failed attachment before sending.', 'err'); return }
   if (state.sessionDraft) return submitDraft(text, attachments.map((a) => a.id))
-  // the button's own rule: no card on screen (deleted, or not loaded
+  // the button's own rule: no session on screen (deleted, or not loaded
   // yet), nothing to send it to — the line stays where it is
-  if (!text || !state.sel || !state.card) return
+  if (!text || !state.sel || !state.session) return
   // enter on a line typed while the last one is still on its way: it goes
   // once that one has answered, rather than being dropped
   if (sending) { again = true; return }
-  if (state.conn !== 'live') { toast('Messages wait until the board reconnects'); return }
+  if (state.conn !== 'live') { toast('Messages wait until the workspace reconnects'); return }
   const id = state.sel
   if (d && !asLine) {
     // enter was pressed before the line was classified: ask now
@@ -409,32 +409,32 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
   if (!text.startsWith('/')) sendOut(id, text)
   try {
     // sent against the stop the page shows: a line meant for it is not
-    // routed at another the card has moved to since (409 "moved")
+    // routed at another the session has moved to since (409 "moved")
     const body = { text }
     if (d?.against?.token) body.against = d.against.token
     if (attachments.length) body.attachments = attachments.map((a) => a.id)
     if (confirm) body.confirm = confirm
-    const r = await post(cardPath(id, 'send'), body)
+    const r = await post(sessionPath(id, 'send'), body)
     sendTaken(['freeform', 'steer', 'consult'].includes(r?.route))
     if (r?.route === 'menu') {
-      // the line names something in the card's menu: hand it over — the
+      // the line names something in the session's menu: hand it over — the
       // menu opens on the entries the line names, the composer lets the
       // line go (the TUI's own "/" does the same), and enter again on the
       // focused entry runs it
-      if (r.card && state.sel === id) set({ card: r.card })
-      // a "/word" that names nothing on this card is said: the menu opens
+      if (r.session && state.sel === id) set({ session: r.session })
+      // a "/word" that names nothing on this session is said: the menu opens
       // on everything it offers, which is no answer to the word typed
       const word = unknownCommand(text, asked)
       if (!openActions(text)) return
       clearSent(text, body.attachments)
-      if (word) setNote(`/${word} is not a command on ${cardName(id)} — the card's menu shows what is.`, 'info')
+      if (word) setNote(`/${word} is not a command on ${sessionName(id)} — the session's menu shows what is.`, 'info')
       return
     }
     // what was sent leaves the composer; a line typed since stays in it
     clearSent(text, body.attachments)
     setNote('')
-    if (r?.card && state.sel === id) set({ card: r.card })
-    const where = { steer: 'Steered the agent', consult: 'Asked a consult session', freeform: 'Sent to the session', verb: 'Ran the command', answer: 'Answered', read: 'Sent — the board reads it to place it' }[r?.route]
+    if (r?.session && state.sel === id) set({ session: r.session })
+    const where = { steer: 'Steered the agent', consult: 'Asked a consult session', freeform: 'Sent to the session', verb: 'Ran the command', answer: 'Answered', read: 'Sent — the workspace reads it to place it' }[r?.route]
     if (where) toast(where)
     ctxRef.refresh?.(id)
   } catch (err) {
@@ -445,14 +445,14 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
     if (err.status === 409 && e.error === 'busy') {
       if (!state.draft.trim() || state.draft.trim() === text) restore(e.text || text)
       setNote('The agent is mid-turn — your line is back here. Send it again when this turn ends.')
-    } else if (err.status === 409 && e.error === 'newcard') {
-      setNote('That reads as separate work — it is in the new-card form.', 'info')
-      openView('newcard', { text: e.text || text })
+    } else if (err.status === 409 && e.error === 'newsession') {
+      setNote('That reads as separate work — it is in the new-session form.', 'info')
+      openView('newsession', { text: e.text || text })
     } else if (err.status === 409 && e.error === 'moved') {
-      setNote(`${cardName(id)} moved since you read it — your line is still here. Read it again, then send it if it still holds.`)
+      setNote(`${sessionName(id)} moved since you read it — your line is still here. Read it again, then send it if it still holds.`)
       ctxRef.refresh?.(id)
     } else if (err.status === 409 && e.error === 'confirm' && e.confirm) {
-      // the board's own question, answered where decisions' are: its yes
+      // the workspace's own question, answered where decisions' are: its yes
       // sends the same line again with the token
       set({ decConfirm: { question: sentence(e.text) || `${text}?`, yes: `Yes, ${text.replace(/^\//, '')}`, go: () => submit({ asLine: true, confirm: e.confirm }) } })
     } else if (err.status === 409 && (e.error === 'needs' || e.error === 'confirm')) {

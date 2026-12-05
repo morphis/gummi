@@ -1,5 +1,5 @@
 #!/bin/bash
-# Puts gummi's web board in place as a systemd service. Meant to be piped
+# Puts gummi's web workspace in place as a systemd service. Meant to be piped
 # to bash as root, so every question reads the terminal, not stdin.
 set -eu
 
@@ -59,7 +59,7 @@ else
 	if ask "Enable the in-browser terminal (--terminal)? Every paired device can then run commands as '$user'"; then
 		flags="$flags --terminal"
 	fi
-	if ask "Serve the board on your tailnet (--tailscale)?"; then
+	if ask "Serve the workspace on your tailnet (--tailscale)?"; then
 		flags="$flags --tailscale"
 		read -r -p "Node name on the tailnet [gummi]: " host </dev/tty >/dev/tty 2>&1 || host=""
 		[ -z "$host" ] || flags="$flags --ts-hostname $host"
@@ -73,7 +73,7 @@ fi
 
 cat >"$UNIT" <<UNIT_EOF
 [Unit]
-Description=gummi web board for the LXD developer workspace
+Description=gummi web workspace for the LXD developer workspace
 After=network-online.target
 
 [Service]

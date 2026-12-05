@@ -18,15 +18,15 @@ import (
 // room by truncating the pill row from its right edge — which is the
 // notice, cut from its tail, where the sentence says what happened. The
 // user pressed a key and read "RS-006: no diff — …" for "no diff —
-// research cards carry no branch", while the ambient counts beside it
+// research sessions carry no branch", while the ambient counts beside it
 // survived in full.
 //
-// The card page reaches this constantly, because a card showing an open
+// The session page reaches this constantly, because a session showing an open
 // decision marks its enter row Sticky, so shedding stops early and the
 // truncation branch is where a tight bar lands.
 func TestBG084NoticeSurvivesATightBar(t *testing.T) {
 	s := theme.New(theme.GummiDark())
-	const notice = "RS-006: no diff — research cards carry no branch"
+	const notice = "RS-006: no diff — research sessions carry no branch"
 	pills := []Pill{
 		{Text: "gummi", Kind: KindMode},
 		{Text: "1 todo · 2 active · 1 research · 2 in review · attended 0/1 · unattended 0/2", Kind: KindNeutral},

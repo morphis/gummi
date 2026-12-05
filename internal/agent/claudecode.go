@@ -199,7 +199,7 @@ func (c *ClaudeCode) NewSession(_ context.Context, opts SessionOpts) (Session, e
 	if foreign, provider := ForeignModel(opts.Model); foreign {
 		return nil, fmt.Errorf("claude backend cannot drive model %q (looks like a %s model); "+
 			"the Claude Code CLI only routes to Anthropic models — pick a claude-* "+
-			"model, or run this card on a different backend", opts.Model, provider)
+			"model, or run this session on a different backend", opts.Model, provider)
 	}
 	// A dotted id (claude-opus-4.8) is another backend's spelling of an
 	// Anthropic model: the CLI 404s it at the first turn and the stage
@@ -217,7 +217,7 @@ func (c *ClaudeCode) NewSession(_ context.Context, opts SessionOpts) (Session, e
 		// engine's budget check would only move at turn ends.
 		"--verbose", "--include-partial-messages",
 		// The CLI otherwise tells the model to sign every commit with its own
-		// Co-Authored-By trailer, which lands on the card's branch. Both keys:
+		// Co-Authored-By trailer, which lands on the session's branch. Both keys:
 		// attribution is the current spelling, includeCoAuthoredBy the one
 		// older builds read.
 		"--settings", claudeSessionSettings,
@@ -244,11 +244,11 @@ func (c *ClaudeCode) NewSession(_ context.Context, opts SessionOpts) (Session, e
 	if len(opts.SystemHints) > 0 {
 		args = append(args, "--append-system-prompt", strings.Join(opts.SystemHints, "\n\n"))
 	}
-	// With an MCP socket and a feature id to bind it to — the per-card
+	// With an MCP socket and a feature id to bind it to — the per-session
 	// stage session — hand claude the full MCP server config inline so its
 	// tool calls reach gummi's tools over stdio. The config is added to
 	// the person's own servers (~/.claude.json, a project .mcp.json, an
-	// installed plugin's), not put in their place: a card session loads
+	// installed plugin's), not put in their place: a session loads
 	// what the CLI run by hand would (DESIGN §4.1a), and the CLI marks a
 	// server that fails to start rather than failing the session. Only a
 	// ReadOnly research session takes --strict-mcp-config: its surface is
@@ -257,12 +257,12 @@ func (c *ClaudeCode) NewSession(_ context.Context, opts SessionOpts) (Session, e
 	// MCP flags at all — that is the one case this gate must not change,
 	// since it's what a transient/unbound session has always gotten
 	// (mirrors opencode).
-	if opts.MCPSockPath != "" && opts.FeatureID != "" {
+	if opts.MCPSockPath != "" && opts.GummiSessionID != "" {
 		exe, err := claudeExecPath()
 		if err != nil {
 			return nil, fmt.Errorf("claude adapter: locating own executable: %w", err)
 		}
-		cfg := buildGummiMCPServerConfig(exe, opts.FeatureID, opts.MCPSockPath)
+		cfg := buildGummiMCPServerConfig(exe, opts.GummiSessionID, opts.MCPSockPath)
 		if opts.ReadOnly {
 			args = append(args, "--strict-mcp-config")
 		}
@@ -540,7 +540,7 @@ func (s *claudeSession) stopping() bool {
 // engine reads as a failed stage, not as "start fresh instead". A resume
 // is an optimization (it saves a session the tool calls it would spend
 // re-reading what the last one had open); it must never be the reason a
-// card fails. So this fails CLOSED: anything it cannot confirm — an
+// session fails. So this fails CLOSED: anything it cannot confirm — an
 // unreadable config dir, a layout it does not recognize, a transcript the
 // CLI has since cleaned up — means no --resume, and the session opens
 // exactly as it did before this existed.

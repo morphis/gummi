@@ -15,16 +15,16 @@ import (
 
 // newLiveSession returns a session bound to a live file at path, with the
 // header a live file carries.
-func newLiveConversation(t *testing.T, path string, f domain.Feature) *Conversation {
+func newLiveConversation(t *testing.T, path string, f domain.Session) *Conversation {
 	t.Helper()
 	w, err := livelog.Create(path, livelog.Record{
-		Feature: string(f.ID), Stage: string(f.Stage), Role: string(agent.RoleImplementer),
+		Session: string(f.ID), Stage: string(f.Stage), Role: string(agent.RoleImplementer),
 		Agent: "fake", Model: "test-model",
 	})
 	if err != nil {
 		t.Fatalf("create live file: %v", err)
 	}
-	s := &Conversation{Feature: f, Role: agent.RoleImplementer, done: make(chan struct{})}
+	s := &Conversation{Session: f, Role: agent.RoleImplementer, done: make(chan struct{})}
 	s.live = w
 	return s
 }
@@ -48,7 +48,7 @@ func collect(t *testing.T, path string, fl *Follower) {
 // reconstructs the transcript the owning session holds in memory — the
 // streamed prose, the tool calls and their outcomes, in order.
 func TestFollowerReconstructsTranscript(t *testing.T) {
-	f := domain.Feature{ID: "FD-100", Stage: domain.StageImplement, Title: "live view"}
+	f := domain.Session{ID: "FD-100", Stage: domain.StageImplement, Title: "live view"}
 	path := filepath.Join(t.TempDir(), "FD-100.jsonl")
 	s := newLiveConversation(t, path, f)
 
@@ -94,13 +94,13 @@ func TestFollowerReconstructsTranscript(t *testing.T) {
 }
 
 // The header's stage and backend identity reach the follower, which has
-// only the store's copy of the card to start from.
+// only the store's copy of the session to start from.
 func TestFollowerTakesIdentityFromHeader(t *testing.T) {
-	f := domain.Feature{ID: "FD-101", Stage: domain.StagePlan, Title: "identity"}
+	f := domain.Session{ID: "FD-101", Stage: domain.StagePlan, Title: "identity"}
 	path := filepath.Join(t.TempDir(), "FD-101.jsonl")
 	// the live session is further along than the store's copy the
 	// follower was seeded with.
-	s := newLiveConversation(t, path, domain.Feature{ID: "FD-101", Stage: domain.StageImplement})
+	s := newLiveConversation(t, path, domain.Session{ID: "FD-101", Stage: domain.StageImplement})
 	s.setState(StateRunning)
 	s.setBusy(true)
 	s.stop()
@@ -109,11 +109,11 @@ func TestFollowerTakesIdentityFromHeader(t *testing.T) {
 	collect(t, path, fl)
 
 	snap := fl.Snapshot()
-	if snap.Feature.Title != "identity" {
-		t.Errorf("title = %q, want the caller's card metadata preserved", snap.Feature.Title)
+	if snap.Session.Title != "identity" {
+		t.Errorf("title = %q, want the caller's session metadata preserved", snap.Session.Title)
 	}
-	if snap.Feature.Stage != domain.StageImplement {
-		t.Errorf("stage = %q, want the live header's %q", snap.Feature.Stage, domain.StageImplement)
+	if snap.Session.Stage != domain.StageImplement {
+		t.Errorf("stage = %q, want the live header's %q", snap.Session.Stage, domain.StageImplement)
 	}
 	if snap.AgentName != "fake" || snap.Model != "test-model" {
 		t.Errorf("backend = %s/%s, want fake/test-model", snap.AgentName, snap.Model)
@@ -123,10 +123,10 @@ func TestFollowerTakesIdentityFromHeader(t *testing.T) {
 	}
 }
 
-// A second session on the same card truncates the file; the follower
+// A second session on the same session truncates the file; the follower
 // discards the first session's transcript rather than concatenating them.
 func TestFollowerResetsOnNewSession(t *testing.T) {
-	f := domain.Feature{ID: "FD-102", Stage: domain.StagePlan}
+	f := domain.Session{ID: "FD-102", Stage: domain.StagePlan}
 	path := filepath.Join(t.TempDir(), "FD-102.jsonl")
 
 	first := newLiveConversation(t, path, f)
@@ -156,7 +156,7 @@ func TestFollowerResetsOnNewSession(t *testing.T) {
 // A watcher sees the agent's open question, but only as a question: it
 // carries no options, because a follower can never answer one.
 func TestFollowerShowsAskReadOnly(t *testing.T) {
-	f := domain.Feature{ID: "FD-103", Stage: domain.StagePlan}
+	f := domain.Session{ID: "FD-103", Stage: domain.StagePlan}
 	path := filepath.Join(t.TempDir(), "FD-103.jsonl")
 	s := newLiveConversation(t, path, f)
 	s.setPendingAsk(&Ask{CallID: "ask-1", Question: "Postgres or SQLite?", Options: []AskOption{{Label: "Postgres"}}})
@@ -183,9 +183,9 @@ func TestFollowerShowsAskReadOnly(t *testing.T) {
 
 // A session with no live writer works exactly as before: the nil Writer
 // swallows every emit, so an engine with no workspace (tests, transient
-// board helpers) is unaffected.
+// workspace helpers) is unaffected.
 func TestSessionWithoutLiveWriter(t *testing.T) {
-	s := &Conversation{Feature: domain.Feature{ID: "FD-105"}, done: make(chan struct{})}
+	s := &Conversation{Session: domain.Session{ID: "FD-105"}, done: make(chan struct{})}
 	s.appendSystem("no writer bound")
 	s.appendDelta("still fine")
 	s.finishAssistant("still fine")
@@ -198,11 +198,11 @@ func TestSessionWithoutLiveWriter(t *testing.T) {
 // The follower must not duplicate a message whose completion arrives
 // after something else was appended — the same defect Session had, and
 // the same fix, because a follower renders another process's session
-// (`gummi watch`, the board's view of a card driven elsewhere) and would
+// (`gummi watch`, the workspace's view of a session driven elsewhere) and would
 // otherwise show the paragraph twice while the session that produced it
 // shows it once.
 func TestFollowerFinalizesAcrossInterleavedActivity(t *testing.T) {
-	f := domain.Feature{ID: "FD-101", Stage: domain.StagePlan, Title: "interleaved"}
+	f := domain.Session{ID: "FD-101", Stage: domain.StagePlan, Title: "interleaved"}
 	path := filepath.Join(t.TempDir(), "FD-101.jsonl")
 	s := newLiveConversation(t, path, f)
 

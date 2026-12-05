@@ -18,9 +18,9 @@ const (
 	PushFile  = "push.json"
 )
 
-// Push is the board's Web Push: the server's VAPID key, the devices
+// Push is the workspace's Web Push: the server's VAPID key, the devices
 // subscribed to it, and the notifier that delivers to them. It is the
-// board's attention notifier (ui.Shell.AddAttentionNotifier) — a card
+// workspace's attention notifier (ui.Shell.AddAttentionNotifier) — a session
 // that starts needing a person is a notification on every subscribed
 // device — beside or instead of the terminal bell.
 type Push struct {
@@ -58,9 +58,9 @@ func (p *Push) CheckEndpoint(ctx context.Context, endpoint string) error {
 func (p *Push) Key() string { return p.Sender.VAPID().PublicKey() }
 
 // NeedsYou posts "<ID> needs you" to every subscribed device, the
-// question as its body; tapping it opens the card. It never blocks: the
-// board calls it from its own loop.
-func (p *Push) NeedsYou(id domain.FeatureID, text string) {
+// question as its body; tapping it opens the session. It never blocks: the
+// workspace calls it from its own loop.
+func (p *Push) NeedsYou(id domain.SessionID, text string) {
 	p.Notifier.Post(push.Message{
 		Title: string(id) + " needs you",
 		Body:  text,

@@ -10,7 +10,7 @@ test.use({ seed: { run: async (ws) => { id = await ws.seedReady('Add a noticed h
 
 test('a notice stands low at the right, clear of the dock and the head', async ({ pairedPage: page }, info) => {
   test.skip(info.project.name === 'phone', 'the phone docks a folded decision bar');
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 10_000 });
 
   const dockTop = async () => (await page.locator('.dock').boundingBox())!.y;
@@ -26,8 +26,8 @@ test('a notice stands low at the right, clear of the dock and the head', async (
   const at = (await toast.boundingBox())!;
   const top = (await page.locator('.top').boundingBox())!;
   expect(at.y, 'under the top bar').toBeGreaterThanOrEqual(top.y + top.height);
-  const head = (await page.getByTestId('card-head').boundingBox())!;
-  expect(at.y, 'below the card head').toBeGreaterThanOrEqual(head.y + head.height);
+  const head = (await page.getByTestId('session-head').boundingBox())!;
+  expect(at.y, 'below the session head').toBeGreaterThanOrEqual(head.y + head.height);
   expect(at.x + at.width, 'at the right').toBeGreaterThan(page.viewportSize()!.width - 40);
   await shot(page, info, 'toast-above-dock');
 

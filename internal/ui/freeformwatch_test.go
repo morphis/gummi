@@ -11,9 +11,9 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// watchingCard opens a freeform card whose agent starts a Monitor watch and
+// watchingCard opens a freeform session whose agent starts a Monitor watch and
 // ends its turn, then waits until the turn is over with the watch still open.
-func watchingCard(t *testing.T) (*Shell, featureRow) {
+func watchingSession(t *testing.T) (*Shell, sessionRow) {
 	t.Helper()
 	ag := &agent.Fake{Responder: func(_ agent.SessionOpts, _ string) []agent.Event {
 		return []agent.Event{
@@ -26,10 +26,10 @@ func watchingCard(t *testing.T) (*Shell, featureRow) {
 	m, eng := agentWorkspace(t, ag)
 	r := freeformRow(9, "watch the build", true)
 	ctx := context.Background()
-	if err := m.store.CreateFeature(ctx, &r.F); err != nil {
+	if err := m.store.CreateSession(ctx, &r.F); err != nil {
 		t.Fatal(err)
 	}
-	m.rows = []featureRow{r}
+	m.rows = []sessionRow{r}
 	ff, err := eng.OpenFreeform(ctx, r.F)
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +47,8 @@ func watchingCard(t *testing.T) (*Shell, featureRow) {
 	return m, r
 }
 
-// webRowStatus is the board row's status for card id, or "" when absent.
-func webRowStatus(b webapi.Board, id string) webapi.RowStatus {
+// webRowStatus is the workspace row's status for session id, or "" when absent.
+func webRowStatus(b webapi.Workspace, id string) webapi.RowStatus {
 	for _, row := range b.Rows {
 		if row.ID == id {
 			return row.Status
@@ -57,17 +57,17 @@ func webRowStatus(b webapi.Board, id string) webapi.RowStatus {
 	return ""
 }
 
-// An idle freeform card whose agent has a watch open reads as watching on
-// the TUI board row and on the web board row, and the thread lists the
+// An idle freeform session whose agent has a watch open reads as watching on
+// the TUI workspace row and on the web workspace row, and the thread lists the
 // watch by its command.
-func TestAnOpenWatchShowsOnTheIdleCard(t *testing.T) {
-	m, r := watchingCard(t)
+func TestAnOpenWatchShowsOnTheIdleSession(t *testing.T) {
+	m, r := watchingSession(t)
 
-	if line := m.cardLine(r, 1, false, false, 100); !strings.Contains(line, "watching") {
-		t.Errorf("TUI board row = %q, want the open watch named", line)
+	if line := m.sessionLine(r, 1, false, false, 100); !strings.Contains(line, "watching") {
+		t.Errorf("TUI workspace row = %q, want the open watch named", line)
 	}
-	if got := webRowStatus(m.WebBoard(), string(r.F.ID)); got != webapi.StatusWatching {
-		t.Errorf("web board row status = %q, want %q", got, webapi.StatusWatching)
+	if got := webRowStatus(m.WebWorkspace(), string(r.F.ID)); got != webapi.StatusWatching {
+		t.Errorf("web workspace row status = %q, want %q", got, webapi.StatusWatching)
 	}
 	if conv := m.webFreeform(r); conv == nil || !containsLine(conv.Watches, "tail build.log") {
 		t.Errorf("web conversation watches = %v, want the Monitor listed", conv)
@@ -84,19 +84,19 @@ func TestAnOpenWatchShowsOnTheIdleCard(t *testing.T) {
 	}
 }
 
-// A card with no watch open reads as plainly idle on both faces.
-func TestAnIdleCardWithoutAWatchReadsIdle(t *testing.T) {
+// A session with no watch open reads as plainly idle on both faces.
+func TestAnIdleSessionWithoutAWatchReadsIdle(t *testing.T) {
 	ag := &agent.Fake{Responder: func(_ agent.SessionOpts, _ string) []agent.Event {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "done"}, {Kind: agent.EventIdle}}
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
 	m, eng := agentWorkspace(t, ag)
-	r := freeformRow(10, "plain card", true)
+	r := freeformRow(10, "plain session", true)
 	ctx := context.Background()
-	if err := m.store.CreateFeature(ctx, &r.F); err != nil {
+	if err := m.store.CreateSession(ctx, &r.F); err != nil {
 		t.Fatal(err)
 	}
-	m.rows = []featureRow{r}
+	m.rows = []sessionRow{r}
 	ff, err := eng.OpenFreeform(ctx, r.F)
 	if err != nil {
 		t.Fatal(err)
@@ -112,11 +112,11 @@ func TestAnIdleCardWithoutAWatchReadsIdle(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	if line := m.cardLine(r, 1, false, false, 100); strings.Contains(line, "watching") {
-		t.Errorf("TUI board row = %q, an idle card must not read as watching", line)
+	if line := m.sessionLine(r, 1, false, false, 100); strings.Contains(line, "watching") {
+		t.Errorf("TUI workspace row = %q, an idle session must not read as watching", line)
 	}
-	if got := webRowStatus(m.WebBoard(), string(r.F.ID)); got == webapi.StatusWatching {
-		t.Errorf("web board row status = %q for a card with no watch", got)
+	if got := webRowStatus(m.WebWorkspace(), string(r.F.ID)); got == webapi.StatusWatching {
+		t.Errorf("web workspace row status = %q for a session with no watch", got)
 	}
 }
 

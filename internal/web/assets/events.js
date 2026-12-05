@@ -1,15 +1,15 @@
-// events.js — the board's event stream (GET /api/events). Events are
-// invalidations: "board", "card <id>", "live <id>" name a JSON route to
+// events.js — the workspace's event stream (GET /api/events). Events are
+// invalidations: "workspace", "session <id>", "live <id>" name a JSON route to
 // refetch; "toast" and "viewers" carry their small values; and "resync"
 // says the server cannot tell what this page missed, so it refetches
 // everything it shows. "hello" opens a stream with its name, by which the
-// page says which card it shows; a "live" event about that card then
+// page says which session it shows; a "live" event about that session then
 // carries the live block itself (webapi.Change.Live), and is not refetched.
 //
 // While the browser retries the same EventSource it sends Last-Event-ID
 // itself and the server replays what was missed. A stream the page opens
-// itself names the id to resume from (?since=): the board read's own
-// (webapi.Board.EventID) for the first, the last event seen for one that
+// itself names the id to resume from (?since=): the workspace read's own
+// (webapi.Workspace.EventID) for the first, the last event seen for one that
 // replaces a dead stream. The server replays from there, or sends a
 // "resync" when it cannot (the id is too old, or from a server since
 // restarted). Only a stream with no id to name is treated as a resync
@@ -19,7 +19,7 @@
 import { set, state } from './store.js?v=__ASSET_V__'
 
 // a device asking to join is "pairing" (approvals.js)
-const KINDS = ['hello', 'board', 'card', 'live', 'toast', 'viewers', 'pairing']
+const KINDS = ['hello', 'workspace', 'session', 'live', 'toast', 'viewers', 'pairing']
 const listeners = new Map()
 
 let es = null
@@ -44,7 +44,7 @@ function dispatch (kind, data) {
   }
 }
 
-// readAt notes the event id a board read began at, before the stream is
+// readAt notes the event id a workspace read began at, before the stream is
 // open: the stream resumes from the earliest, so a change made while any
 // first read was under way is still told.
 export function readAt (id) {
@@ -53,7 +53,7 @@ export function readAt (id) {
 }
 
 // connect opens the stream. resync: what the page drew may predate every
-// id readAt was given (a card read before the board's), so the first
+// id readAt was given (a session read before the workspace's), so the first
 // stream refetches everything rather than resuming.
 export function connect (h, { resync = false } = {}) {
   handlers = h

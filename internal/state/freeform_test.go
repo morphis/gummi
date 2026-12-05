@@ -8,11 +8,11 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-func freeformFeat(num int, title string) *domain.Feature {
+func freeformFeat(num int, title string) *domain.Session {
 	id, _ := domain.NewID(domain.KindFreeform, num)
 	slug, _ := domain.Slugify(title)
 	now := time.Now().UTC()
-	return &domain.Feature{
+	return &domain.Session{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug,
 		Stage: domain.StageOpen, CreatedAt: now, UpdatedAt: now,
 	}
@@ -24,25 +24,25 @@ func TestCloseFreeformIsTheOnlyWayOutOfStageOpen(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := freeformFeat(1, "poke at the pty leak")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
-	closed, err := s.CloseCard(ctx, f.ID, "t")
+	closed, err := s.CloseSession(ctx, f.ID, "t")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if closed.Stage != domain.StageDone {
 		t.Errorf("stage after close = %q, want %q", closed.Stage, domain.StageDone)
 	}
-	got, err := s.GetFeature(ctx, f.ID)
+	got, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Stage != domain.StageDone {
 		t.Errorf("stored stage = %q, want %q", got.Stage, domain.StageDone)
 	}
-	// The card's own history records the crossing, so a freeform ending is
+	// The session's own history records the crossing, so a freeform ending is
 	// as auditable as any other.
 	ts, err := s.History(ctx, f.ID)
 	if err != nil {
@@ -59,50 +59,50 @@ func TestCloseFreeformIsTheOnlyWayOutOfStageOpen(t *testing.T) {
 	}
 	// Closing again is a no-op rather than an error: a landing and a
 	// hand-off can both reach it.
-	if _, err := s.CloseCard(ctx, f.ID, "t"); err != nil {
-		t.Errorf("closing an already-closed freeform card failed: %v", err)
+	if _, err := s.CloseSession(ctx, f.ID, "t"); err != nil {
+		t.Errorf("closing an already-closed freeform session failed: %v", err)
 	}
 }
 
-// TestCloseCardPutsALegacyCardAway: a retired workflow card is never run
+// TestCloseCardPutsALegacyCardAway: a retired workflow session is never run
 // again, and closing it is how a person puts it away — at whatever stage
 // it was left.
-func TestCloseCardPutsALegacyCardAway(t *testing.T) {
+func TestCloseSessionPutsALegacySessionAway(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(2, "a real feature")
 	f.Stage = domain.StageImplement
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	closed, err := s.CloseCard(ctx, f.ID, "t")
+	closed, err := s.CloseSession(ctx, f.ID, "t")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if closed.Stage != domain.StageDone {
 		t.Errorf("stage after close = %q, want %q", closed.Stage, domain.StageDone)
 	}
-	got, err := s.GetFeature(ctx, f.ID)
+	got, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Stage != domain.StageDone {
-		t.Errorf("the stored card is at %q after its close", got.Stage)
+		t.Errorf("the stored session is at %q after its close", got.Stage)
 	}
 }
 
 // TestASessionKeepsTheModelItWasGiven: the agent and model a person chose
-// for a freeform card's session are the card's, read back as written and
+// for a session's conversation are the session's, read back as written and
 // changeable afterwards — the switch a session offers mid-conversation.
 func TestASessionKeepsTheModelItWasGiven(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := freeformFeat(1, "tidy the cli help text")
 	f.SessionBackend, f.SessionModel = "opencode", "openai/gpt-5"
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetFeature(ctx, f.ID)
+	got, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,10 +110,10 @@ func TestASessionKeepsTheModelItWasGiven(t *testing.T) {
 		t.Fatalf("read back %q/%q, want opencode/openai/gpt-5", got.SessionBackend, got.SessionModel)
 	}
 	got.SessionBackend, got.SessionModel = "claude", "claude-sonnet-5-5"
-	if err := s.UpdateFeature(ctx, &got); err != nil {
+	if err := s.UpdateSession(ctx, &got); err != nil {
 		t.Fatal(err)
 	}
-	again, err := s.GetFeature(ctx, f.ID)
+	again, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,18 +124,18 @@ func TestASessionKeepsTheModelItWasGiven(t *testing.T) {
 
 // TestASessionRecordsTheSpecItWentOnAs: writing a spec from a session
 // records the spec on the session, read back from the row, and only a
-// freeform card can carry it.
+// freeform session can carry it.
 func TestASessionRecordsTheSpecItWentOnAs(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	ff := freeformFeat(3, "continue me")
-	if err := s.CreateFeature(ctx, ff); err != nil {
+	if err := s.CreateSession(ctx, ff); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetContinuedAs(ctx, ff.ID, "FD-004"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetFeature(ctx, ff.ID)
+	got, err := s.GetSession(ctx, ff.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,10 +144,10 @@ func TestASessionRecordsTheSpecItWentOnAs(t *testing.T) {
 	}
 
 	f := feat(5, "a real feature")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetContinuedAs(ctx, f.ID, "FD-006"); err == nil {
-		t.Error("a feature card recorded a spec it went on as")
+		t.Error("a feature session recorded a spec it went on as")
 	}
 }

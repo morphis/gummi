@@ -2,21 +2,21 @@ import { expect, test } from '../fixtures/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// A freeform card is a conversation: one enter sends a line as a turn, the
-// agent's reply lands in the thread, and when the turn ends the card stops
+// A freeform session is a conversation: one enter sends a line as a turn, the
+// agent's reply lands in the thread, and when the turn ends the session stops
 // offering to stop it — without a reload.
 test('a freeform turn is sent by one enter and ends on the page when it ends', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the rounding' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Poke at the rounding' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
-  // the card's opening turn runs and ends
+  // the session's opening turn runs and ends
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
   const posts: string[] = [];
-  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/cards\/[^/]+\/(send|answer)$/.test(r.url())) posts.push(r.url().split('/').pop()!) });
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/sessions\/[^/]+\/(send|answer)$/.test(r.url())) posts.push(r.url().split('/').pop()!) });
   const input = page.getByTestId('composer-input');
   await input.click();
   await input.fill('make the week view sum before rounding');
@@ -25,7 +25,7 @@ test('a freeform turn is sent by one enter and ends on the page when it ends', a
   await expect(input).toHaveValue('');
   await expect.poll(() => posts).toEqual(['send']);
 
-  // the reply arrives, and the card is no longer working
+  // the reply arrives, and the session is no longer working
   await expect(page.getByTestId('thread')).toContainText('Done: noted it in NOTES.md.', { timeout: 30_000 });
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 10_000 });
   await expect(page.getByTestId('decision-question').filter({ hasText: 'working on a turn' })).toHaveCount(0);
@@ -38,35 +38,35 @@ test('a freeform turn is sent by one enter and ends on the page when it ends', a
   await activity.locator(':scope > summary').click();
   await expect(activity.getByTestId('thought-row')).toContainText('The ask belongs in NOTES.md');
   await expect(activity.getByTestId('tool-row').first()).toBeVisible();
-  const live = (await api('GET', `/api/cards/${id}/live`)).json;
+  const live = (await api('GET', `/api/sessions/${id}/live`)).json;
   const turns = JSON.stringify(live.freeform?.turns ?? []);
   expect(turns).toContain('"author":"thinking"');
   expect(turns).toContain('"status":"ok"');
-  const card = (await api('GET', `/api/cards/${id}`)).json;
-  expect(JSON.stringify(card.decision ?? {})).not.toContain('working on a turn');
+  const session = (await api('GET', `/api/sessions/${id}`)).json;
+  expect(JSON.stringify(session.decision ?? {})).not.toContain('working on a turn');
 });
 
-// A freeform card walks no stages, so once it is closed it has none to
+// A freeform session walks no stages, so once it is closed it has none to
 // have passed: the head and the rail must not tick a plan, an implement and
 // a verify it never had.
-test('a closed freeform card claims no stages', async ({ pairedPage: page, server, api }, info) => {
+test('a closed freeform session claims no stages', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
-  const id = String((await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the padding' })).json?.id);
+  const id = String((await api('POST', '/api/sessions', { kind: 'freeform', title: 'Poke at the padding' })).json?.id);
   // an idle session pins no decision: its closing is its menu's close
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.actions?.some((a: any) => a.id === 'close'), { timeout: 30_000 }).toBe(true);
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.status, { timeout: 30_000 }).not.toBe('running');
-  expect((await api('GET', `/api/cards/${id}`)).json.decision).toBeUndefined();
-  let r = await api('POST', `/api/cards/${id}/actions/close`, {});
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.actions?.some((a: any) => a.id === 'close'), { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.status, { timeout: 30_000 }).not.toBe('running');
+  expect((await api('GET', `/api/sessions/${id}`)).json.decision).toBeUndefined();
+  let r = await api('POST', `/api/sessions/${id}/actions/close`, {});
   for (let i = 0; i < 3 && r.json?.confirm; i++) {
-    r = await api('POST', `/api/cards/${id}/actions/close`, { confirm: r.json.confirm });
+    r = await api('POST', `/api/sessions/${id}/actions/close`, { confirm: r.json.confirm });
   }
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.stage, { timeout: 30_000 }).toBe('done');
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.stage, { timeout: 30_000 }).toBe('done');
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
-  await expect(page.getByTestId('card-stages')).toContainText('closed');
-  await expect(page.getByTestId('card-stages')).not.toContainText('verify');
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-stages')).toContainText('closed');
+  await expect(page.getByTestId('session-stages')).not.toContainText('verify');
   await expect(page.getByTestId('stage-verify')).toHaveCount(0);
-  if (info.project.name === 'phone') await page.getByTestId('card-back').click();
+  if (info.project.name === 'phone') await page.getByTestId('session-back').click();
   await expect(page.getByTestId(`rail-row-${id}`)).toContainText('closed');
 });
 
@@ -75,10 +75,10 @@ test('a closed freeform card claims no stages', async ({ pairedPage: page, serve
 // goes to the agent once the turn ends.
 test('a line sent mid-turn is queued and can be taken back', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: '[slow] Queue behind a turn' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: '[slow] Queue behind a turn' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('live-freeform')).toBeVisible({ timeout: 30_000 });
 
@@ -107,15 +107,15 @@ test('a line sent mid-turn is queued and can be taken back', async ({ pairedPage
 test('a line sent while the last is still on its way is not lost', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
   test.skip(info.project.name !== 'desktop', 'the composer’s rule is the same at every width');
-  const id = String((await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the rounding' })).json?.id);
+  const id = String((await api('POST', '/api/sessions', { kind: 'freeform', title: 'Poke at the rounding' })).json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
   // hold the first send's answer until the second line has been typed
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r });
-  await page.route(`**/api/cards/${id}/send`, async (route) => {
+  await page.route(`**/api/sessions/${id}/send`, async (route) => {
     await held;
     await route.continue();
   }, { times: 1 });
@@ -139,10 +139,10 @@ test('a line sent while the last is still on its way is not lost', async ({ pair
 // and the session says so.
 test('a freeform conversation can be rewound to before a message', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the rewind' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Poke at the rewind' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
@@ -152,7 +152,7 @@ test('a freeform conversation can be rewound to before a message', async ({ pair
   await page.keyboard.press('Enter');
   // the turn has run and ended: the reply to it is in, and nothing is busy
   await expect.poll(async () => {
-    const f = (await api('GET', `/api/cards/${id}/live`)).json?.freeform;
+    const f = (await api('GET', `/api/sessions/${id}/live`)).json?.freeform;
     const turns = f?.turns ?? [];
     const mine = turns.findIndex((t: { text?: string }) => t.text === 'round the totals instead');
     return !f?.busy && mine >= 0 && turns.slice(mine + 1).some((t: { author: string }) => t.author !== 'you' && t.author !== 'tool');
@@ -161,18 +161,18 @@ test('a freeform conversation can be rewound to before a message', async ({ pair
   await page.getByTestId('turn-rewind').last().click();
   await expect(input).toHaveValue('round the totals instead');
   await expect(page.getByTestId('thread')).toContainText('The workspace was not rewound');
-  const live = (await api('GET', `/api/cards/${id}/live`)).json;
+  const live = (await api('GET', `/api/sessions/${id}/live`)).json;
   const yours = (live.freeform?.turns ?? []).filter((t: { author: string }) => t.author === 'you').map((t: { text: string }) => t.text);
   expect(yours).not.toContain('round the totals instead');
 });
 
-// A half-typed "/word" on a freeform card offers the repository's own
+// A half-typed "/word" on a freeform session offers the repository's own
 // commands that it could become, and tab takes the highlighted one.
 test('a project command is offered while its name is typed', async ({ pairedPage: page, server, api, workspace }, info) => {
   test.setTimeout(90_000);
-  const id = String((await api('POST', '/api/cards', { kind: 'freeform', title: 'Offer the commands' })).json?.id);
+  const id = String((await api('POST', '/api/sessions', { kind: 'freeform', title: 'Offer the commands' })).json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
   const dir = path.join(workspace.repo, '.claude', 'commands');
@@ -186,7 +186,7 @@ test('a project command is offered while its name is typed', async ({ pairedPage
   await input.fill('/re');
   await expect(offer).toBeVisible();
   // the session's own commands, then the repository's command files, then
-  // the card's own words
+  // the session's own words
   await expect(offer.getByRole('option')).toHaveText([
     /\/rename\s*retitle this session/,
     /\/retry\s*take back your last message/,
@@ -203,15 +203,15 @@ test('a project command is offered while its name is typed', async ({ pairedPage
   await expect(offer).toBeHidden();
   // a word naming nothing offers nothing
   await input.fill('/nosuch');
-  await expect(page.getByTestId('composer-says')).toContainText('opens the card\'s menu');
+  await expect(page.getByTestId('composer-says')).toContainText('opens the session\'s menu');
   await expect(offer).toBeHidden();
   // and on a session a menu word is handed over the same way: the menu
   // opens and the line leaves the field, never looping back
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('card-actions-menu')).toBeVisible();
+  await expect(page.getByTestId('session-actions-menu')).toBeVisible();
   await expect(input).toHaveValue('');
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('card-actions-menu')).toBeHidden();
+  await expect(page.getByTestId('session-actions-menu')).toBeHidden();
   await expect(input).toHaveValue('');
 
   // the completed command sends as a turn: the session hears the command
@@ -227,14 +227,14 @@ test('a project command is offered while its name is typed', async ({ pairedPage
 });
 
 // A question the session's agent asks is answered in the person's own words
-// from the composer, as on a stage card. The reported failure was a 409: the
+// from the composer, as on a retired workflow session. The reported failure was a 409: the
 // words went out as a turn to an agent that was blocked inside its ask.
 test('a question asked in a session is answered in your words', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the persistence' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Poke at the persistence' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
@@ -245,7 +245,7 @@ test('a question asked in a session is answered in your words', async ({ pairedP
   await expect(page.getByTestId('decision')).toHaveAttribute('data-kind', 'ask', { timeout: 30_000 });
 
   const posts: string[] = [];
-  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/cards\/[^/]+\/(send|answer)$/.test(r.url())) posts.push(r.url().split('/').pop()!) });
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/sessions\/[^/]+\/(send|answer)$/.test(r.url())) posts.push(r.url().split('/').pop()!) });
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await page.getByTestId('decision-option-chat').click();
   await expect(page.getByTestId('decision-needs')).toContainText('Type your answer');
@@ -257,5 +257,5 @@ test('a question asked in a session is answered in your words', async ({ pairedP
   await expect(input).toHaveValue('');
   await expect.poll(() => posts).toEqual(['answer']);
   await expect(page.getByTestId('thread')).toContainText('You said: Go up the middle', { timeout: 30_000 });
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.decision?.kind).not.toBe('ask');
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.decision?.kind).not.toBe('ask');
 });

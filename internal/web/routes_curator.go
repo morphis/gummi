@@ -11,7 +11,7 @@ import (
 func (s *Server) curatorRoutes() {
 	s.api("GET /api/curator", s.handleCurator)
 	s.api("GET /api/curator/skills/{name}", s.handleCuratorDoc)
-	s.api("GET /api/curator/staged/{card}/{name}", s.handleCuratorDoc)
+	s.api("GET /api/curator/staged/{session}/{name}", s.handleCuratorDoc)
 	s.api("PUT /api/curator/config", s.handleSetCurator)
 	s.api("DELETE /api/curator/config", s.handleClearCurator)
 	s.api("POST /api/curator/run", s.handleRunCurator)
@@ -23,7 +23,7 @@ func (s *Server) curatorRoutes() {
 // handleCurator is GET /api/curator: the curator's configuration, the
 // pack's skills and the curator's runs, newest first.
 func (s *Server) handleCurator(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.Curator(r.Context())
+	out, err := s.opt.Workspace.Curator(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -32,9 +32,9 @@ func (s *Server) handleCurator(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleCuratorDoc is GET /api/curator/skills/{name} and GET
-// /api/curator/staged/{card}/{name}: one SKILL.md for a person to review.
+// /api/curator/staged/{session}/{name}: one SKILL.md for a person to review.
 func (s *Server) handleCuratorDoc(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.CuratorDoc(r.Context(), r.PathValue("card"), r.PathValue("name"))
+	out, err := s.opt.Workspace.CuratorDoc(r.Context(), r.PathValue("session"), r.PathValue("name"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -43,7 +43,7 @@ func (s *Server) handleCuratorDoc(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSetCurator is PUT /api/curator/config: the curator block written
-// to the workspace config and live at the board's next tick. A block the
+// to the workspace config and live at the workspace's next tick. A block the
 // curator could not run on is a bad request.
 func (s *Server) handleSetCurator(w http.ResponseWriter, r *http.Request) {
 	var req webapi.CuratorConfig
@@ -61,7 +61,7 @@ func (s *Server) handleClearCurator(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) curatorConfigAnswer(w http.ResponseWriter, r *http.Request, req *webapi.CuratorConfig) {
-	out, err := s.opt.Board.SetCurator(r.Context(), req)
+	out, err := s.opt.Workspace.SetCurator(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -69,11 +69,11 @@ func (s *Server) curatorConfigAnswer(w http.ResponseWriter, r *http.Request, req
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleRunCurator is POST /api/curator/run: the board runs the curator
+// handleRunCurator is POST /api/curator/run: the workspace runs the curator
 // at its next tick. Refused when no curator is configured or one is
 // already running.
 func (s *Server) handleRunCurator(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.RunCuratorNow(r.Context())
+	out, err := s.opt.Workspace.RunCuratorNow(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -84,7 +84,7 @@ func (s *Server) handleRunCurator(w http.ResponseWriter, r *http.Request) {
 // handleRevertCuratorRun is POST /api/curator/runs/{id}/revert: the run
 // undone in one commit and published.
 func (s *Server) handleRevertCuratorRun(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.RevertCuratorRun(r.Context(), r.PathValue("id"))
+	out, err := s.opt.Workspace.RevertCuratorRun(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -95,7 +95,7 @@ func (s *Server) handleRevertCuratorRun(w http.ResponseWriter, r *http.Request) 
 // handlePinSkill is POST /api/curator/skills/{name}/pin and …/unpin.
 func (s *Server) handlePinSkill(pinned bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		out, err := s.opt.Board.PinSkill(r.Context(), r.PathValue("name"), pinned)
+		out, err := s.opt.Workspace.PinSkill(r.Context(), r.PathValue("name"), pinned)
 		if err != nil {
 			s.fail(w, err)
 			return

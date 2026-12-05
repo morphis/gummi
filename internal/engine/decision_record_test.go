@@ -10,7 +10,7 @@ import (
 )
 
 // TestAskOpensItsDecisionRow: the moment an agent puts a question to the
-// user, a decision_open row goes down (§10.18 — nothing may block a card
+// user, a decision_open row goes down (§10.18 — nothing may block a session
 // without leaving a row). It is OpenDecisions' open record until the
 // answer event correlates to it.
 func TestAskOpensItsDecisionRow(t *testing.T) {
@@ -23,8 +23,8 @@ func TestAskOpensItsDecisionRow(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "fake-model"})
 
-	f := freeformCard(1, "Dark mode")
-	createFeature(t, store, f)
+	f := freeformSession(1, "Dark mode")
+	createSession(t, store, f)
 	attach(t, e, f)
 	waitFor(t, e, EventQuestion)
 
@@ -59,8 +59,8 @@ func TestAskDecisionClosesOnAnswer(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "fake-model"})
 
-	f := freeformCard(1, "Dark mode")
-	createFeature(t, store, f)
+	f := freeformSession(1, "Dark mode")
+	createSession(t, store, f)
 	attach(t, e, f)
 	waitFor(t, e, EventQuestion)
 

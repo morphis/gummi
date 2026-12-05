@@ -1,10 +1,10 @@
-// thread.js — the card's conversation. Items arrive from the server already
+// thread.js — the session's conversation. Items arrive from the server already
 // folded (internal/threadfold) and are upserted by key, so an item that grew
 // (a tool group gaining calls, a stage divider getting its verdict) is
 // redrawn in place rather than appended twice. Items group under the stage
 // divider before them; earlier stages fold into one line each and the
 // current one stays open. A foldable row a person has toggled keeps their
-// open state across those redraws: the toggle is remembered per card and
+// open state across those redraws: the toggle is remembered per session and
 // each builder re-applies it, for the page session only. So does a row a
 // person unclamped ("show more", "+N more"). The thread follows its newest
 // line only while the reader is at it: scrolling up, or opening a row near
@@ -13,20 +13,20 @@
 // polite live region, so a screen reader hears new items and not every
 // streamed token.
 
-import { $, h, clear, clock, dur, cr, ROLE, decisionWord, decisionColor, plural, ref, cardName } from './dom.js?v=__ASSET_V__'
+import { $, h, clear, clock, dur, cr, ROLE, decisionWord, decisionColor, plural, ref, sessionName } from './dom.js?v=__ASSET_V__'
 import { markdown } from './markdown.js?v=__ASSET_V__'
 import { on, state, row } from './store.js?v=__ASSET_V__'
 import { draftHero, newSession } from './session.js?v=__ASSET_V__'
-import { attachmentURL, get, post, cardPath } from './api.js?v=__ASSET_V__'
+import { attachmentURL, get, post, sessionPath } from './api.js?v=__ASSET_V__'
 import { restoreComposer } from './composer.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { shows } from './selection.js?v=__ASSET_V__'
 
 const nodes = new Map() // item key -> { sig, el }
 const groups = new Map() // group key -> { el, body, summary }
-const folds = new Map() // '<card id> <row key>' -> the person's last-set open state
+const folds = new Map() // '<session id> <row key>' -> the person's last-set open state
 const foldSet = new WeakMap() // details element -> the open state the page last set on it
-const unclamped = new Set() // '<card id> <row key>' the person asked to see whole
+const unclamped = new Set() // '<session id> <row key>' the person asked to see whole
 let shownFor = null
 // following: the reader is at the newest line, and a redraw that adds to
 // the thread keeps them there. It is what the reader last did that says
@@ -35,11 +35,11 @@ let shownFor = null
 let following = true
 
 export function initThread () {
-  on(['thread', 'sel', 'card', 'sessionDraft'], render)
-  // a board opened with nothing selected changes none of those: draw the
+  on(['thread', 'sel', 'session', 'sessionDraft'], render)
+  // a workspace opened with nothing selected changes none of those: draw the
   // empty column once now
   queueMicrotask(render)
-  on(['live', 'card', 'board', 'thread', 'outgoing'], renderLive)
+  on(['live', 'session', 'workspace', 'thread', 'outgoing'], renderLive)
   const sc = $('#thread')
   const follow = () => { following = atEnd(sc) }
   // a row the person opened or unclamped near the bottom grew under them:
@@ -61,7 +61,7 @@ export function initThread () {
 // open state across every later redraw for the rest of the page session:
 // rows are rebuilt wholesale when their content changes, and a rebuilt
 // <details> starts closed, so each builder re-applies the remembered state.
-// The memory is scoped per card and lives only in this page — a reload
+// The memory is scoped per session and lives only in this page — a reload
 // forgets.
 function foldKey (key) { return `${state.sel} ${key}` }
 
@@ -112,7 +112,7 @@ function render () {
     clear(box); nodes.clear(); groups.clear()
     shownFor = state.sel
     following = true
-    // the log falls quiet while another card's whole thread fills it (not
+    // the log falls quiet while another session's whole thread fills it (not
     // news to announce), and speaks again once that fill has landed
     box.setAttribute('aria-live', 'off')
   } else if (state.thread && box.getAttribute('aria-live') === 'off') {
@@ -128,7 +128,7 @@ function render () {
   if (!state.sel) {
     placeholder(box, h('div', { class: 'empty start', testid: 'thread-none' },
       h('b', null, 'Nothing open'),
-      'A session is an agent working in this workspace while you talk to it. Start one, or pick a card from the list.',
+      'A session is an agent working in this workspace while you talk to it. Start one, or pick a session from the list.',
       h('button', { class: 'btn pri', type: 'button', testid: 'thread-new-session', onclick: () => newSession() }, 'New session')))
     return
   }
@@ -136,19 +136,19 @@ function render () {
   if (!items.length) {
     if (t.gone) {
       placeholder(box, h('div', { class: 'empty', testid: 'thread-gone' }, h('b', null, `${ref(state.sel)} was deleted`),
-        state.draft.trim() ? 'What you were writing is still in the composer. Pick another card from the list.' : 'Pick another card from the list.'))
+        state.draft.trim() ? 'What you were writing is still in the composer. Pick another session from the list.' : 'Pick another session from the list.'))
     } else if (t.unavailable) {
-      placeholder(box, h('div', { class: 'empty', testid: 'thread-unavailable' }, h('b', null, 'The thread is not available yet'), 'This board’s server does not serve a card’s conversation yet. The head, the decision and the panel still work.'))
+      placeholder(box, h('div', { class: 'empty', testid: 'thread-unavailable' }, h('b', null, 'The thread is not available yet'), 'This workspace’s server does not serve a session’s conversation yet. The head, the decision and the panel still work.'))
     } else if (t.err) {
       placeholder(box, h('div', { class: 'empty err', testid: 'thread-error' }, h('b', null, 'The thread did not load'), t.err.message))
     } else if (talking(state.live) || items.length !== t.items.length) {
-      // a conversation with no stage history (a freeform card, a consult)
+      // a conversation with no stage history (a freeform session, a consult)
       // is the live block's to draw; "nothing has happened" would be wrong
       placeholder(box, null)
     } else {
-      const r = state.card || row(state.sel)
-      placeholder(box, h('div', { class: 'empty', testid: 'thread-empty' }, h('b', null, `${cardName(state.sel)} has not started`),
-        r?.waits?.length ? `It waits on ${r.waits.join(', ')}, which has to land first.` : 'Nothing has happened on this card yet.'))
+      const r = state.session || row(state.sel)
+      placeholder(box, h('div', { class: 'empty', testid: 'thread-empty' }, h('b', null, `${sessionName(state.sel)} has not started`),
+        r?.waits?.length ? `It waits on ${r.waits.join(', ')}, which has to land first.` : 'Nothing has happened on this session yet.'))
     }
     return
   }
@@ -170,19 +170,19 @@ function render () {
   // "gate:FD-001:plan:<ns>", and its log line — "stopped early at …" — is
   // not the pinned question, so the ref is matched as a prefix)
   //
-  // The log's open decision is the stop the card waits on now (threadfold
-  // places only that one), so one raised at the card's current stage is
+  // The log's open decision is the stop the session waits on now (threadfold
+  // places only that one), so one raised at the session's current stage is
   // the pinned stop even when the log words it differently ("reached the
   // landing gate" under "verification passed"). A chip pinned over a stop
   // is a question of its own, and leaves the stop's raising where it is.
-  const pinned = state.card?.decision
+  const pinned = state.session?.decision
   if (pinned) {
     const same = (id) => !!id && (id === pinned.ref || id.startsWith(pinned.ref + ':'))
     const stop = pinned.kind !== 'confirm' && pinned.kind !== 'ask'
     for (const grp of gs) {
       grp.items = grp.items.filter(it => !(it.t === 'decision' && !it.decision?.answer &&
         (same(it.decision?.id) || it.decision?.question === pinned.question ||
-          (stop && it.decision?.kind !== 'ask' && it.stage === state.card.stage))))
+          (stop && it.decision?.kind !== 'ask' && it.stage === state.session.stage))))
     }
   }
 
@@ -248,7 +248,7 @@ function groupNode (grp, last) {
   const bits = last
     ? [st.role && st.role !== st.stage ? st.role : (st.role ? '' : ROLE[st.stage] || ''), st.model, st.exited && verdict ? verdict : null].filter(Boolean)
     : [plural(count, 'event'), verdict || receipt?.receipt?.text || receipt?.text, st.credits ? cr(st.credits) : null].filter(Boolean)
-  // a freeform card's one conversation is headed as its live block is
+  // a freeform session's one conversation is headed as its live block is
   const stageName = st.stage === 'open' ? 'session' : st.stage
   const name = st.flavor && !/^(stage|work)$/.test(st.flavor) ? `${stageName} · ${st.flavor}` : stageName
   // the summary is drawn again only when what it says moved: a summary
@@ -276,7 +276,7 @@ function groupNode (grp, last) {
 
 function itemNode (it, live = false) {
   live = live && it.t === 'activity'
-  const sig = `${it.seq}|${it.t}|${it.decision?.answer || ''}|${state.card?.files?.url || ''}|${live}`
+  const sig = `${it.seq}|${it.t}|${it.decision?.answer || ''}|${state.session?.files?.url || ''}|${live}`
   const have = nodes.get(it.key)
   if (have && have.sig === sig) return have.el
   const el = itemEl(it, live)
@@ -307,9 +307,9 @@ function firstLine (text) {
   return l.length > 110 ? l.slice(0, 108) + '…' : l
 }
 
-// md renders a message, linking the paths it names under the card's
+// md renders a message, linking the paths it names under the session's
 // directory to the server's copy (webapi.Files).
-function md (text) { return markdown(text, { files: state.card?.files }) }
+function md (text) { return markdown(text, { files: state.session?.files }) }
 
 function avatarFor (role) { return (role || 'ag').slice(0, 2).toUpperCase() }
 
@@ -365,7 +365,7 @@ function copyButton (text, title, testid) {
 // you is a line a person typed. It is headed with the name it was sent
 // with, and "you" when it came with none (the terminal's own lines) —
 // never with the viewer's own name, which would put one person's words
-// in another's mouth on a board several people share. A turn a workflow
+// in another's mouth in a workspace several people share. A turn a workflow
 // run sent (its report, DESIGN §25.7) — or an old crew — is gummi's, never
 // the person's: it is drawn on the other side, headed as the workflow.
 function you (it) {
@@ -545,7 +545,7 @@ function lastStep (t) {
 function receipt (it) {
   const r = it.receipt || { ok: true, text: it.text }
   const by = r.by || it.by
-  // a park stopped the card where it was: it was neither done nor sent
+  // a park stopped the session where it was: it was neither done nor sent
   // back, and says so with a mark of its own
   const park = r.kind === 'park'
   return h('div', { class: 'receipt', testid: 'receipt' },
@@ -583,7 +583,7 @@ function verify (it) {
 
 function decision (it) {
   const d = it.decision || { kind: 'gate', question: it.text }
-  const stage = it.stage || state.card?.stage
+  const stage = it.stage || state.session?.stage
   return h('div', { class: 'ev-dec', style: { '--dc': decisionColor(d, stage) }, testid: 'thread-decision' },
     h('span', { class: 'k' }, decisionWord(d, stage)),
     h('span', null, d.question),
@@ -591,12 +591,12 @@ function decision (it) {
 }
 
 // ---- the live block ----
-// What the card's log does not hold yet: the running stage session's
+// What the session's log does not hold yet: the running stage session's
 // transcript (turns), the message still streaming, the tool in flight, and
-// the card's other conversations (consult, freeform), which never reach the
+// the session's other conversations (consult, freeform), which never reach the
 // log. Every part is kept by key and drawn again only when what it says
 // moved, and the block is reconciled in place rather than refilled: a
-// streaming delta redraws only the tail, and a board change elsewhere
+// streaming delta redraws only the tail, and a workspace change elsewhere
 // redraws nothing — a part that was taken out and put back would lose the
 // reader's selection in it and the scroll of its output.
 const turnNodes = new Map()
@@ -612,7 +612,7 @@ const fetching = new Set() // kinds with an earlier read on the way
 
 function renderLive () {
   const box = $('#thread-live')
-  const r = state.card || row(state.sel)
+  const r = state.session || row(state.sel)
   const l = state.live
   if (turnsFor !== state.sel) { turnNodes.clear(); earlier.clear(); turnsFor = state.sel }
   const parts = []
@@ -623,9 +623,9 @@ function renderLive () {
     if (l?.elsewhere) {
       const e = l.elsewhere
       parts.push(cached('elsewhere', JSON.stringify(e), () => h('div', { class: 'live', testid: 'live-elsewhere' }, e.busy ? h('span', { class: 'spinner' }) : idleMark(),
-        h('span', null, e.note || `Another gummi (pid ${e.pid}) is running ${[e.stage, e.role].filter(Boolean).join(' · ')}; this board watches it.`))))
+        h('span', null, e.note || `Another gummi (pid ${e.pid}) is running ${[e.stage, e.role].filter(Boolean).join(' · ')}; this workspace watches it.`))))
     } else if (!l && r.elsewhere) {
-      parts.push(cached('elsewhere', '', () => h('div', { class: 'live', testid: 'live-elsewhere' }, idleMark(), h('span', null, 'Another gummi is driving this card; this board watches it.'))))
+      parts.push(cached('elsewhere', '', () => h('div', { class: 'live', testid: 'live-elsewhere' }, idleMark(), h('span', null, 'Another gummi is driving this session; this workspace watches it.'))))
     }
     if (l) {
       parts.push(...conversation('stage', l, role, stage))
@@ -636,7 +636,7 @@ function renderLive () {
       }
       // a failure the pinned decision already states (a failed stage's
       // stop quotes it) is not said a second time under the thread
-      if (l.err && !String(state.card?.decision?.question || '').includes(l.err.trim())) parts.push(cached('stage:err', l.err, () => h('div', { class: 'live badc', testid: 'live-error' }, l.err)))
+      if (l.err && !String(state.session?.decision?.question || '').includes(l.err.trim())) parts.push(cached('stage:err', l.err, () => h('div', { class: 'live badc', testid: 'live-error' }, l.err)))
       for (const k of ['consult', 'freeform']) {
         const c = l[k]
         if (!c || !(c.turns?.length || c.streaming || c.busy || c.sending || c.err)) continue
@@ -675,8 +675,8 @@ function renderLive () {
 // turns, the line on its way to it,
 // the working line while it works — what it is doing, the call in flight,
 // what it has cost and how full it is — and its error. own marks the
-// card's own session, whose watches, objective and queued lines are the
-// card's to act on.
+// session's own session, whose watches, objective and queued lines are the
+// session's to act on.
 function talk (key, c, { role, stage, busy, own = false }) {
   const parts = conversation(key, c, role, stage)
   if (c.sending) parts.push(cached(`${key}:sending`, c.sending, () => you({ text: c.sending, via: 'sending' })))
@@ -713,7 +713,7 @@ function busyLine (testid, key, words, spent) {
 }
 
 // idleMark stands where a spinner would for a watched run with nothing in
-// flight (a parked or waiting card another gummi drives): a still ring
+// flight (a parked or waiting session another gummi drives): a still ring
 // reads as a spinner that froze.
 function idleMark () {
   return h('span', { class: 'idle', 'aria-hidden': 'true' }, '◦')
@@ -724,7 +724,7 @@ function idleMark () {
 // keeps what changed since, and the session says so.
 async function rewind (id, back) {
   try {
-    const r = await post(cardPath(id, 'rewind'), { back })
+    const r = await post(sessionPath(id, 'rewind'), { back })
     restoreComposer(r.text)
     toast('Rewound — edit and send. What it changed in the workspace stays.')
   } catch (e) { toast(e.message) }
@@ -735,7 +735,7 @@ async function rewind (id, back) {
 function queued (id, lines) {
   const take = async (i, edit) => {
     try {
-      const r = await post(cardPath(id, `queue/${i}/take`))
+      const r = await post(sessionPath(id, `queue/${i}/take`))
       if (edit) restoreComposer(r.text)
     } catch (e) { toast(e.message) }
   }
@@ -752,7 +752,7 @@ function queued (id, lines) {
 function objectiveStrip (id, o) {
   const act = async verb => {
     try {
-      await post(cardPath(id, 'actions/objective'), { message: verb })
+      await post(sessionPath(id, 'actions/objective'), { message: verb })
     } catch (e) { toast(e.message) }
   }
   const verbs = o.state === 'active' ? ['pause', 'stop', 'clear'] : o.state === 'paused' ? ['resume', 'clear'] : ['clear']
@@ -796,14 +796,14 @@ function earlierFor (kind, c) {
   const e = earlier.get(kind)
   if (!e) return null
   const omitted = c.omitted || 0
-  if (e.session !== sessionOf(kind) || omitted <= e.from) { earlier.delete(kind); return null }
+  if (e.startedAt !== startedAtOf(kind) || omitted <= e.from) { earlier.delete(kind); return null }
   const to = e.from + e.turns.length
   if (to > omitted) e.turns = e.turns.slice(0, omitted - e.from)
   if (to < omitted) { loadEarlier(kind, omitted); return null }
   return e
 }
 
-function sessionOf (kind) { return kind === 'stage' ? state.live?.session || '' : '' }
+function startedAtOf (kind) { return kind === 'stage' ? state.live?.startedAt || '' : '' }
 
 // loadEarlier reads the turns of conversation kind before turn before:
 // the window above what is drawn, which a person asked for (asked), or
@@ -814,16 +814,16 @@ async function loadEarlier (kind, before, asked = false) {
   fetching.add(kind)
   if (asked) renderLive() // the button says it is loading
   const id = state.sel
-  const session = sessionOf(kind)
+  const startedAt = startedAtOf(kind)
   const sc = $('#thread')
   let grew = false
   try {
-    const r = await get(cardPath(id, `live/earlier?conv=${encodeURIComponent(kind)}&before=${before}`))
-    if (state.sel !== id || sessionOf(kind) !== session) return
+    const r = await get(sessionPath(id, `live/earlier?conv=${encodeURIComponent(kind)}&before=${before}`))
+    if (state.sel !== id || startedAtOf(kind) !== startedAt) return
     const e = earlier.get(kind)
     const to = e ? e.from + e.turns.length : 0
     if (!e) {
-      earlier.set(kind, { from: r.from, turns: r.turns || [], session })
+      earlier.set(kind, { from: r.from, turns: r.turns || [], startedAt })
       grew = true
     } else if (before === e.from) {
       e.turns = (r.turns || []).concat(e.turns)
@@ -896,7 +896,7 @@ function conversation (kind, c, role, stage) {
     }
     // back moves with every line sent after this one and with the busy
     // flag: it is set on the bubble's button rather than drawing it again
-    const sig = `${t.author}|${(t.text || '').length}|${(t.attachments || []).length}|${state.card?.files?.url || ''}|${c.model || ''}`
+    const sig = `${t.author}|${(t.text || '').length}|${(t.attachments || []).length}|${state.session?.files?.url || ''}|${c.model || ''}`
     const mkey = `${kind}:${first + i}`
     const el = cached(mkey, sig, () => t.author === 'you'
       ? you({ text: t.text, by: t.by, time: t.time, attachments: t.attachments, key: mkey, rewind: kind === 'freeform' ? (e) => rewind(state.sel, Number(e.currentTarget.dataset.back)) : null })

@@ -16,7 +16,7 @@ const (
 	// a distinct research round kind.
 	RoundKindReview RoundKind = "review"
 	// RoundKindCorrective is the unified budget for everything that
-	// bounces a card back for another automatic pass once it is past the
+	// bounces a session back for another automatic pass once it is past the
 	// design gates: review→fix rounds, verify bounces, and conflict
 	// handoffs. It is deliberately one shared counter rather than three —
 	// they are all "the loop tried again" — and it is distinct from

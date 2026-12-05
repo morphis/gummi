@@ -23,11 +23,11 @@ const (
 	// title/summary call the CLI makes on its own model) in the per-stage
 	// breakdown, keeping it out of the working role's row.
 	RoleHelper Role = "helper"
-	// RoleConsult is a card-scoped, read-only conversation held alongside
-	// (never instead of) a card's stage sessions — engine.ConsultSession.
+	// RoleConsult is a session-scoped, read-only conversation held alongside
+	// (never instead of) a session's stage sessions — engine.ConsultSession.
 	// It is not a stage role: no workflow stage resolves to it, but the
 	// transcript renderer still needs a name to label a consult reply
-	// with instead of borrowing whatever role the card's last stage
+	// with instead of borrowing whatever role the session's last stage
 	// session happened to run under.
 	RoleConsult Role = "consult"
 	// RolePlanner is a workflow's planner step (DESIGN §25.4), which may
@@ -156,16 +156,16 @@ type SessionOpts struct {
 	// tools via `gummi __mcp`. Adapters that do not know how to consume it
 	// (all real ones, until a transport consumer lands) ignore it.
 	MCPSockPath string
-	// FeatureID is the feature this session serves, as a plain string. The
-	// engine stringifies it from domain.FeatureID at construction so this
+	// GummiSessionID is the feature this session serves, as a plain string. The
+	// engine stringifies it from domain.GummiSessionID at construction so this
 	// package stays free of a domain import. Adapters that do not need it
 	// ignore it.
-	FeatureID string
+	GummiSessionID string
 	// ExtraReadAllows are absolute file paths the session is allowed to
 	// read outside WorkDir. Adapters without a per-file allowlist (or
 	// without a cage of any kind) ignore it.
 	ExtraReadAllows []string
-	// ScratchDir is the card's own directory for throwaway files, outside
+	// ScratchDir is the session's own directory for throwaway files, outside
 	// WorkDir on purpose (a stage's checkpoint commits whatever the
 	// worktree holds). The stage hints send the session there, so a cage
 	// that denies it turns a followed instruction into a refused call.
@@ -197,7 +197,7 @@ type SessionOpts struct {
 	// it read-write; the engine also gates on the capability before
 	// constructing one.
 	ReadOnly bool
-	// Watch marks a session that outlives its turns — a freeform card's —
+	// Watch marks a session that outlives its turns — a freeform session's —
 	// and so may start work that reports after the turn ends: the
 	// backend's own watch (Capabilities.NativeWatch) and backgrounded
 	// commands. A stage session leaves it false: the engine closes it at
@@ -278,7 +278,7 @@ type Capabilities struct {
 	// addition to what it discovers itself. copilot takes an SDK field,
 	// opencode a config key and claude a generated plugin
 	// (claude_skills.go). The pack reaches these three only (DESIGN
-	// §23.2); the others run cards without it.
+	// §23.2); the others run sessions without it.
 	SkillDirs bool
 	// SkillNamespace reports that the backend names the pack's skills
 	// apart from the person's own by itself: claude's plugin calls them

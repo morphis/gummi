@@ -1,5 +1,5 @@
 // Package attachment is the content-addressed store for images (PNG, JPEG,
-// GIF, WebP, SVG) a person attaches through the web page — a card
+// GIF, WebP, SVG) a person attaches through the web page — a session
 // description or a
 // thread turn. Every accepted image is written once under a workspace's
 // gitignored .gummi/attachments, keyed by the hex sha256 of its bytes, so
@@ -28,7 +28,7 @@ import (
 const MaxSize = 5 * 1024 * 1024
 
 // MaxPerRequest is the most attachment ids Resolve accepts in one
-// message, spec note, or card description.
+// message, spec note, or session description.
 const MaxPerRequest = 8
 
 var (
@@ -78,7 +78,7 @@ type Ref struct {
 }
 
 // Store is a workspace's attachment directory, rooted under its
-// gitignored .gummi so images never land in a card's worktree or branch.
+// gitignored .gummi so images never land in a session's worktree or branch.
 type Store struct {
 	// Dir is the store's root, e.g. <workspace>/.gummi/attachments.
 	Dir string
@@ -231,7 +231,7 @@ func (s *Store) Resolve(ids []string) ([]Ref, error) {
 	return refs, nil
 }
 
-// Link renders the markdown image-link grammar a spec (a card description,
+// Link renders the markdown image-link grammar a spec (a session description,
 // a spec note) uses to anchor ref: ![name](.gummi/attachments/<id>.<ext>).
 // A name containing ']' or a newline would break that grammar's own
 // alt-text capture (here and in markdown.js's matching regex, which also

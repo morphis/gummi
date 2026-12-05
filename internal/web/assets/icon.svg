@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" role="img" aria-label="gummi">
   <rect width="192" height="192" rx="44" fill="#16161d"/>
-  <!-- three cards on a board, the middle one in flight -->
+  <!-- three sessions in a workspace, the middle one in flight -->
   <rect x="34" y="46" width="34" height="100" rx="8" fill="#2c2c38"/>
   <rect x="79" y="46" width="34" height="100" rx="8" fill="#2c2c38"/>
   <rect x="124" y="46" width="34" height="100" rx="8" fill="#2c2c38"/>

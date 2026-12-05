@@ -57,10 +57,10 @@ func inboxOldestFirst(items []attnItem) []attnItem {
 	return sorted
 }
 
-// inboxJump switches to the board tab with the named feature selected and
-// opens the card page: the decision is pinned above the composer there
+// inboxJump switches to the workspace tab with the named feature selected and
+// opens the session page: the decision is pinned above the composer there
 // (decision.go's openDecisionBlock), so opening the page is opening the
-// card at its decision — the inbox dialog's old onJump callback (openInbox,
+// session at its decision — the inbox dialog's old onJump callback (openInbox,
 // pre-tab), now called directly by the tab's own enter handler instead of
 // through a pushed-dialog closure.
 //
@@ -68,7 +68,7 @@ func inboxOldestFirst(items []attnItem) []attnItem {
 // pinned decision makes the queue row redundant — true while the reader is
 // on the page, false the moment they press esc. Round 3 §1.2 walked it:
 // enter on an unanswered question, read it, esc to think about it, and the
-// board row carried no marker, the status bar said "running" and the inbox
+// workspace row carried no marker, the status bar said "running" and the inbox
 // said "nothing needs you" while the agent sat blocked on a human. That is
 // verbatim the state shell.go's EventAsk arm says must never happen; that
 // fix closed the raise path and this one reopened it a keypress later.
@@ -78,20 +78,20 @@ func inboxOldestFirst(items []attnItem) []attnItem {
 // (decision.go), a budget on the top-up (shell.go's topUpBudget), a failure
 // on the retry — so the row now survives until the thing it is asking about
 // is actually done. x is still there for "not now".
-func (m *Shell) inboxJump(id domain.FeatureID) tea.Cmd {
-	m.setTab(TabBoard)
+func (m *Shell) inboxJump(id domain.SessionID) tea.Cmd {
+	m.setTab(TabWorkspace)
 	for i, r := range m.rows {
 		if r.F.ID == id {
 			m.sel = i
 			m.syncActionFocus()
-			return m.openCard()
+			return m.openSession()
 		}
 	}
 	return nil
 }
 
 // inboxKey answers the inbox tab's own keys: j/k walk the queue, enter
-// jumps to a card, x dismisses it, and u tops up a budget item in place
+// jumps to a session, x dismisses it, and u tops up a budget item in place
 // — nextsteps.go's budget suggestion ("top up (u) ... from there") names
 // this exact key. tab, the tab chords and ? never reach here: handleKey
 // answers them above every surface.
@@ -109,7 +109,7 @@ func (m *Shell) inboxKey(key string) tea.Cmd {
 		m.setTab(TabInbox)
 	case "enter":
 		if m.inboxSel < len(items) {
-			return m.inboxJump(items[m.inboxSel].Feature)
+			return m.inboxJump(items[m.inboxSel].Session)
 		}
 	case "x":
 		// A dismissed row is only cleared from memory: if its decision is
@@ -119,12 +119,12 @@ func (m *Shell) inboxKey(key string) tea.Cmd {
 		// dismissal on purpose (DESIGN §10.18); x is for "not now", not
 		// "forget this ever happened".
 		if m.inboxSel < len(items) {
-			m.inbox.remove(items[m.inboxSel].Feature)
+			m.inbox.remove(items[m.inboxSel].Session)
 			m.clampInboxSel(len(items) - 1)
 		}
 	case "u":
 		if m.inboxSel < len(items) && items[m.inboxSel].Kind == attnBudget {
-			return m.topUpBudget(items[m.inboxSel].Feature)
+			return m.topUpBudget(items[m.inboxSel].Session)
 		}
 	default:
 		return m.inboxSuggestedKey(key, items)
@@ -136,23 +136,23 @@ func (m *Shell) inboxKey(key string) tea.Cmd {
 // key pressed is the key that row advertises.
 //
 // The ↳ line under the selected row is rendered from the same nextAction
-// the card page builds, key column included — "g approve — moves the card
+// the session page builds, key column included — "g approve — moves the session
 // into implement", "g land on main — verify passed". Those keys worked on
-// the card page and nowhere else, so the inbox spent a line telling the
+// the session page and nowhere else, so the inbox spent a line telling the
 // reader to press something that did nothing at all: no movement, no
 // notice, not even a refusal (round 3 §2.1). Rather than strip the key
 // from the hint — it is the most useful thing on the row — the surface
 // now honours whatever it printed, by construction: the same suggestFor
 // the renderer reads decides what the key does, so the two cannot drift.
 //
-// The card is selected first because runCardAction (boardactions.go)
-// works against the board's selection, the way it does when the same row
-// is activated from the card page.
+// The session is selected first because runCardAction (boardactions.go)
+// works against the workspace's selection, the way it does when the same row
+// is activated from the session page.
 func (m *Shell) inboxSuggestedKey(key string, items []attnItem) tea.Cmd {
 	if key == "" || m.inboxSel >= len(items) {
 		return nil
 	}
-	id := items[m.inboxSel].Feature
+	id := items[m.inboxSel].Session
 	acts := m.suggestFor(id)
 	if len(acts) == 0 || acts[0].key != key {
 		return nil
@@ -164,7 +164,7 @@ func (m *Shell) inboxSuggestedKey(key string, items []attnItem) tea.Cmd {
 		m.sel = i
 		m.syncActionFocus()
 		a := acts[0]
-		return m.runCardAction(cardAction{
+		return m.runSessionAction(sessionAction{
 			id: a.id, key: a.key, label: a.label, why: a.detail, danger: a.danger,
 		})
 	}
@@ -177,10 +177,10 @@ func (m *Shell) inboxSuggestedKey(key string, items []attnItem) tea.Cmd {
 func (m *Shell) inboxBindings() []binding {
 	return []binding{
 		{key: "j/k ↓↑", label: "select", help: "select item", bar: true},
-		{key: "enter", label: "go", help: "open the card at its decision, clearing this item", bar: true},
+		{key: "enter", label: "go", help: "open the session at its decision, clearing this item", bar: true},
 		{key: "x", label: "dismiss", help: "clear this item without acting on it", bar: true},
 		{key: "u", label: "top up", help: "raise the budget and resume (budget items only)"},
-		{key: tabChords, label: "tab", help: "jump straight to board / stats / inbox / agent"},
+		{key: tabChords, label: "tab", help: "jump straight to workspace / stats / inbox / agent"},
 		{key: "i", label: "inbox", help: "stay on the needs-attention queue"},
 		// The inbox is a tab, not a modal, so cycling away IS its way out —
 		// there is no esc to hold the position. It therefore goes last, for
@@ -188,17 +188,17 @@ func (m *Shell) inboxBindings() []binding {
 		// the second-to-last backwards, so whatever a surface puts last is
 		// the row that survives (statusbar.Render).
 		{key: "?", label: "help", bar: true},
-		{key: "tab", label: "next tab", help: "cycle the tabs (board, stats, inbox, agent)", bar: true},
+		{key: "tab", label: "next tab", help: "cycle the tabs (workspace, stats, inbox, agent)", bar: true},
 		{key: "q", label: "quit"},
 	}
 }
 
-// inboxRowLabel names the stop a row is waiting on: the card's current
+// inboxRowLabel names the stop a row is waiting on: the session's current
 // stage plus a word for the kind. Derived at render time rather than
 // stored on the item, so a live-raised item — which carries no label of
 // its own, only a kind — reads exactly like a seeded one the moment
-// m.stageOf can name the card's stage. An unknown stage (the card left
-// the board mid-flight) drops the missing half rather than rendering a
+// m.stageOf can name the session's stage. An unknown stage (the session left
+// the workspace mid-flight) drops the missing half rather than rendering a
 // stray leading space.
 func inboxRowLabel(stage domain.Stage, kind attnKind) string {
 	word := "gate"
@@ -220,7 +220,7 @@ func inboxRowLabel(stage domain.Stage, kind attnKind) string {
 // "open" is where it holds for its whole life rather than a stop on the
 // way — "open question" reads as an adjective, and trimming "open " off
 // the front of its question would eat a word the question meant.
-func (m *Shell) inboxStage(id domain.FeatureID) domain.Stage {
+func (m *Shell) inboxStage(id domain.SessionID) domain.Stage {
 	if st := m.stageOf(id); st != domain.StageOpen {
 		return st
 	}
@@ -229,7 +229,7 @@ func (m *Shell) inboxStage(id domain.FeatureID) domain.Stage {
 
 // inboxRowText is a row's question with the stage its own label just
 // named trimmed off the front. The recorded question has to be
-// self-describing everywhere else it is read — the card's history, the
+// self-describing everywhere else it is read — the session's history, the
 // driver's NDJSON, a notification — so it names its stage there; here
 // the label column has already said it, and printing "implement gate
 // implement finished — review & advance" spends the row's width saying
@@ -245,7 +245,7 @@ func inboxRowText(stage domain.Stage, text string) string {
 }
 
 // inboxView renders the needs-attention queue full width: a header naming
-// the count, one row per item (icon, card id, stage+kind label, question,
+// the count, one row per item (icon, session id, stage+kind label, question,
 // right-hand HH:MM), oldest first, and — under the selected row only —
 // the suggestion line m.suggestFor derives for it, mirroring backlogView's
 // chrome (backlog.go) so the two tabs read as the same surface.
@@ -281,16 +281,16 @@ func (m *Shell) inboxView(w, _ int) string {
 	labelW := 0
 	labels := make([]string, len(items))
 	for i, it := range items {
-		labels[i] = inboxRowLabel(m.inboxStage(it.Feature), it.Kind)
+		labels[i] = inboxRowLabel(m.inboxStage(it.Session), it.Kind)
 		labelW = max(labelW, ansi.StringWidth(labels[i]))
 	}
 
-	// so is the card: named by its title, cut short, since a queue row has
+	// so is the session: named by its title, cut short, since a queue row has
 	// a question to carry too.
 	nameW := 0
 	names := make([]string, len(items))
 	for i, it := range items {
-		names[i] = ansi.Truncate(m.cardTitle(it.Feature), inboxNameWidth, "…")
+		names[i] = ansi.Truncate(m.sessionTitle(it.Session), inboxNameWidth, "…")
 		nameW = max(nameW, ansi.StringWidth(names[i]))
 	}
 
@@ -303,12 +303,12 @@ func (m *Shell) inboxView(w, _ int) string {
 			row = s.Subtle
 		}
 		icon := attnIcon(s, it.Kind)
-		stage := m.inboxStage(it.Feature)
+		stage := m.inboxStage(it.Session)
 		label := padRight(labels[i], labelW)
 		ts := it.At.Format("15:04")
 		// The label and time are never truncated — only the question
 		// gives up width when the row is tight (DESIGN's row-shape rule).
-		prefix := cursor + icon + " " + s.CardID.Render(padRight(names[i], nameW)) + "  " + s.Faint.Render(label) + "  "
+		prefix := cursor + icon + " " + s.SessionID.Render(padRight(names[i], nameW)) + "  " + s.Faint.Render(label) + "  "
 		prefixW := ansi.StringWidth(prefix)
 		tsW := ansi.StringWidth(ts)
 		text := ansi.Truncate(sanitize(inboxRowText(stage, it.Text)), max(w-prefixW-tsW-1, 6), "…")
@@ -319,7 +319,7 @@ func (m *Shell) inboxView(w, _ int) string {
 		}
 		b.WriteString(l + "\n")
 		if sel {
-			if acts := m.suggestFor(it.Feature); len(acts) > 0 {
+			if acts := m.suggestFor(it.Session); len(acts) > 0 {
 				a := acts[0]
 				line("  " + s.Faint.Render("↳ ") + s.KeyHint.Render(a.key) + " " +
 					s.Subtle.Render(a.label) + s.Faint.Render(" — "+sanitize(a.detail)))
@@ -329,5 +329,5 @@ func (m *Shell) inboxView(w, _ int) string {
 	return b.String()
 }
 
-// inboxNameWidth is how much of a card's title a queue row carries.
+// inboxNameWidth is how much of a session's title a queue row carries.
 const inboxNameWidth = 24

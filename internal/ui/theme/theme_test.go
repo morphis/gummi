@@ -39,7 +39,7 @@ func TestStyleSwatch(t *testing.T) {
 	line("panetitle", s.PaneTitle.Render("IN PROGRESS"))
 	line("keyhint", s.KeyHint.Render("enter")+" "+s.KeyLabel.Render("attach"))
 	line("selection", s.Selection.Render(" FD-042 dark mode "))
-	line("cardid", s.CardID.Render("FD-042")+" "+s.CardTitle.Render("Dark mode")+" "+s.ProfileTag.Render("[thrifty]"))
+	line("cardid", s.SessionID.Render("FD-042")+" "+s.SessionTitle.Render("Dark mode")+" "+s.ProfileTag.Render("[thrifty]"))
 	line("pill-mode", s.PillMode.Render("gummi"))
 	line("pill", s.Pill.Render("2 paused"))
 	line("pill-alert", s.PillAlert.Render("✉ 2 need you"))

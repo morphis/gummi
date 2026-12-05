@@ -11,10 +11,10 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// Nothing on a headless board can see a dialog, so one no intent is
+// Nothing on a headless workspace can see a dialog, so one no intent is
 // answering is closed rather than left to sit on the stack.
-func TestHeadlessBoardClosesDialogsNobodyAnswers(t *testing.T) {
-	b, _, _, _, _ := headlessBoard(t, agent.NewFake("ok"))
+func TestHeadlessWorkspaceClosesDialogsNobodyAnswers(t *testing.T) {
+	b, _, _, _, _ := headlessWorkspace(t, agent.NewFake("ok"))
 	ctx := context.Background()
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
 		m.Overlay.Push(&confirmDialog{id: "stray", question: "?", onConfirm: func() tea.Cmd { return nil }})
@@ -27,7 +27,7 @@ func TestHeadlessBoardClosesDialogsNobodyAnswers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if open != 0 {
-		t.Errorf("%d dialogs left open on a headless board", open)
+		t.Errorf("%d dialogs left open on a headless workspace", open)
 	}
 }
 
@@ -35,10 +35,10 @@ func TestHeadlessBoardClosesDialogsNobodyAnswers(t *testing.T) {
 // another command, and so on — and reports the error it ended on, the
 // way the status bar would have said it.
 func TestAnIntentFollowsItsCommandsToTheEnd(t *testing.T) {
-	b, _, _, _, _ := headlessBoard(t, agent.NewFake("ok"))
+	b, _, _, _, _ := headlessWorkspace(t, agent.NewFake("ok"))
 	ctx := context.Background()
-	waitBoard(t, b, func(bd webapi.Board) bool { return len(bd.Rows) == 1 })
-	out, err := b.intent(ctx, "FD-001", webInput{}, func(m *Shell, r featureRow) (tea.Cmd, error) {
+	waitWorkspace(t, b, func(bd webapi.Workspace) bool { return len(bd.Rows) == 1 })
+	out, err := b.intent(ctx, "FD-001", webInput{}, func(m *Shell, r sessionRow) (tea.Cmd, error) {
 		return tea.Sequence(
 			func() tea.Msg { return noticeMsg{text: "first"} },
 			tea.Batch(func() tea.Msg {

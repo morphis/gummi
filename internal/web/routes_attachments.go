@@ -23,8 +23,8 @@ func (s *Server) attachmentRoutes() {
 // handlePutAttachment is POST /api/attachments: the raw image body, with
 // its filename in X-Filename and its media type in Content-Type (sniffed
 // from the bytes regardless — the header is display only). Upload is
-// independent of any card, so the new-card form can attach before its
-// card exists.
+// independent of any session, so the new-session form can attach before its
+// session exists.
 func (s *Server) handlePutAttachment(w http.ResponseWriter, r *http.Request) {
 	// percent-encoded by the page (api.js's uploadAttachment): header
 	// values must stay ASCII, and a pasted screenshot's name is whatever
@@ -35,7 +35,7 @@ func (s *Server) handlePutAttachment(w http.ResponseWriter, r *http.Request) {
 		name = decoded
 	}
 	body := http.MaxBytesReader(w, r.Body, attachmentBodyLimit)
-	ref, err := s.opt.Board.PutAttachment(body, name)
+	ref, err := s.opt.Workspace.PutAttachment(body, name)
 	if err == nil {
 		writeJSON(w, http.StatusCreated, ref)
 		return
@@ -64,7 +64,7 @@ func isMaxBytesError(err error) bool {
 // response never changes for a given id — cached accordingly.
 func (s *Server) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	path, mediaType, err := s.opt.Board.AttachmentPath(id)
+	path, mediaType, err := s.opt.Workspace.AttachmentPath(id)
 	if err != nil {
 		if errors.Is(err, attachment.ErrUnknown) {
 			writeError(w, http.StatusNotFound, "unknown attachment")

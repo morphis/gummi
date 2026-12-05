@@ -2,9 +2,9 @@ package ui
 
 // Schedules for the web face (DESIGN §19.9, §20). A schedule row is a
 // store fact; the one thing a web write needs beyond the store is the
-// board's pair check (before anything is stored) and, for a forced fire,
-// the engine — the board's,
-// since this process is the board. Reads are projections off the loop;
+// workspace's pair check (before anything is stored) and, for a forced fire,
+// the engine — the workspace's,
+// since this process is the workspace. Reads are projections off the loop;
 // writes run off it and report back as the notice they would have
 // toasted.
 
@@ -29,7 +29,7 @@ func (b *Bridge) Schedules(ctx context.Context) (webapi.Schedules, error) {
 	return webLoad(ctx, b, func(m *Shell) (func(context.Context) (webapi.Schedules, error), error) {
 		store := m.store
 		if store == nil {
-			return nil, webErr(WebUnavailable, "this board has no store to keep schedules in")
+			return nil, webErr(WebUnavailable, "this workspace has no store to keep schedules in")
 		}
 		return func(ctx context.Context) (webapi.Schedules, error) {
 			rows, err := store.ListSchedules(ctx)
@@ -54,7 +54,7 @@ func webSchedule(sc domain.Schedule) webapi.Schedule {
 		Enabled: sc.Enabled, RunRequested: sc.RunRequested,
 		LastRun: sc.LastRun, NextRun: sc.NextRun,
 		LastStatus: string(sc.LastStatus), LastDetail: sc.LastDetail,
-		LastCard: string(sc.LastCard), OrphanCard: string(sc.OrphanCard),
+		LastSession: string(sc.LastSession), OrphanSession: string(sc.OrphanSession),
 		CreatedAt: sc.CreatedAt,
 	}
 	return out
@@ -65,7 +65,7 @@ func webScheduleFire(f engine.ScheduleFire) webapi.ScheduleFire {
 	return webapi.ScheduleFire{
 		ID: string(f.ID), Name: f.Name, Kind: string(f.Kind), Forced: f.Forced,
 		Status: string(f.Outcome.Status), Detail: f.Outcome.Detail,
-		Card: string(f.Outcome.Card), Orphan: string(f.Outcome.Orphan), At: f.Outcome.At,
+		Session: string(f.Outcome.Session), Orphan: string(f.Outcome.Orphan), At: f.Outcome.At,
 	}
 }
 
@@ -142,7 +142,7 @@ func scheduleNameFor(req webapi.ScheduleRequest) string {
 }
 
 // scheduleFromForm validates a request-shaped definition against what
-// this board runs, before anything is stored: the cadence compiles (the
+// this workspace runs, before anything is stored: the cadence compiles (the
 // write boundary's own precedence — a cron named beside a preset wins),
 // the store's structural rules run on the definition the write will
 // receive, and the pair a
@@ -153,7 +153,7 @@ func scheduleNameFor(req webapi.ScheduleRequest) string {
 // closing it and naming the store's refusal as a notice after the fact.
 // It is the shared front door of the web routes and the terminal's
 // dialog; the store's own checks re-run behind it. It runs on the loop:
-// the session check reads the board's model.
+// the session check reads the workspace's model.
 func (m *Shell) scheduleFromForm(req webapi.ScheduleRequest) (*domain.Schedule, error) {
 	sc, err := scheduleFromRequest(req)
 	if err != nil {
@@ -175,9 +175,9 @@ func (m *Shell) scheduleFromForm(req webapi.ScheduleRequest) (*domain.Schedule, 
 		target, ok := m.heartbeatTarget(sc.Target)
 		switch {
 		case !ok:
-			return nil, webErr(WebConflict, "%s is not a card on this board — a heartbeat needs an open session to send to", sc.Target)
+			return nil, webErr(WebConflict, "%s is not a session on this workspace — a heartbeat needs an open session to send to", sc.Target)
 		case !target.IsFreeform():
-			return nil, webErr(WebConflict, "heartbeat target %s is not a freeform card", sc.Target)
+			return nil, webErr(WebConflict, "heartbeat target %s is not a freeform session", sc.Target)
 		case target.Stage == domain.StageDone:
 			return nil, webErr(WebConflict, "%s is closed — a heartbeat needs an open session to send to", sc.Target)
 		}
@@ -189,21 +189,21 @@ func (m *Shell) scheduleFromForm(req webapi.ScheduleRequest) (*domain.Schedule, 
 	return sc, nil
 }
 
-// heartbeatTarget finds the card a heartbeat names: the board's row, or
-// — for a card minted since the rows were last read — the store's.
-func (m *Shell) heartbeatTarget(id domain.FeatureID) (domain.Feature, bool) {
+// heartbeatTarget finds the session a heartbeat names: the workspace's row, or
+// — for a session minted since the rows were last read — the store's.
+func (m *Shell) heartbeatTarget(id domain.SessionID) (domain.Session, bool) {
 	if row, ok := m.rowByID(id); ok {
 		return row.F, true
 	}
 	if m.store == nil {
-		return domain.Feature{}, false
+		return domain.Session{}, false
 	}
-	f, err := m.store.GetFeature(context.Background(), id)
+	f, err := m.store.GetSession(context.Background(), id)
 	return f, err == nil
 }
 
 // scheduleHandles grabs, on the loop, what a schedule write needs off it:
-// the store and the board's now. The pair check runs inside scheduleFromForm, which every write calls on the loop.
+// the store and the workspace's now. The pair check runs inside scheduleFromForm, which every write calls on the loop.
 func (m *Shell) scheduleHandles() (*state.Store, time.Time) {
 	return m.store, m.now()
 }
@@ -227,7 +227,7 @@ func (b *Bridge) CreateSchedule(ctx context.Context, req webapi.ScheduleRequest)
 		return webapi.Schedule{}, werr
 	}
 	if store == nil {
-		return webapi.Schedule{}, webErr(WebUnavailable, "this board has no store to keep schedules in")
+		return webapi.Schedule{}, webErr(WebUnavailable, "this workspace has no store to keep schedules in")
 	}
 	if _, err := store.Schedule(ctx, sc.ID); err == nil {
 		// the store's own refusal names the CLI's rm; the page has a
@@ -266,7 +266,7 @@ func (b *Bridge) UpdateSchedule(ctx context.Context, id string, req webapi.Sched
 		return webapi.Schedule{}, werr
 	}
 	if store == nil {
-		return webapi.Schedule{}, webErr(WebUnavailable, "this board has no store to keep schedules in")
+		return webapi.Schedule{}, webErr(WebUnavailable, "this workspace has no store to keep schedules in")
 	}
 	current, err := store.Schedule(ctx, domain.ScheduleID(id))
 	if err != nil {
@@ -277,7 +277,7 @@ func (b *Bridge) UpdateSchedule(ctx context.Context, id string, req webapi.Sched
 	}
 	// The identity is not what an edit changes: the row's id and kind
 	// stay, and a heartbeat keeps its target unless the request names
-	// another freeform card.
+	// another freeform session.
 	sc.ID = current.ID
 	sc.Kind = current.Kind
 	sc.CreatedAt = current.CreatedAt
@@ -313,7 +313,7 @@ func (b *Bridge) EnableSchedule(ctx context.Context, id string) (webapi.Schedule
 		return webapi.Schedule{}, err
 	}
 	if store == nil {
-		return webapi.Schedule{}, webErr(WebUnavailable, "this board has no store to keep schedules in")
+		return webapi.Schedule{}, webErr(WebUnavailable, "this workspace has no store to keep schedules in")
 	}
 	sc, err := store.Schedule(ctx, domain.ScheduleID(id))
 	if err != nil {
@@ -346,7 +346,7 @@ func (b *Bridge) DisableSchedule(ctx context.Context, id string) (webapi.Schedul
 		return webapi.Schedule{}, err
 	}
 	if store == nil {
-		return webapi.Schedule{}, webErr(WebUnavailable, "this board has no store to keep schedules in")
+		return webapi.Schedule{}, webErr(WebUnavailable, "this workspace has no store to keep schedules in")
 	}
 	sc, err := store.Schedule(ctx, domain.ScheduleID(id))
 	if err != nil {
@@ -366,14 +366,14 @@ func (b *Bridge) DisableSchedule(ctx context.Context, id string) (webapi.Schedul
 }
 
 // RunScheduleNow is POST /api/schedules/{id}/run: the forced fire, the
-// board's engine running it — the same path the TUI's run-now key takes.
-// The fire's outcome is the answer, and the board toasts it like any
+// workspace's engine running it — the same path the TUI's run-now key takes.
+// The fire's outcome is the answer, and the workspace toasts it like any
 // other fire (a busy skip says nothing: it is recorded, not announced).
 func (b *Bridge) RunScheduleNow(ctx context.Context, id string) (webapi.ScheduleFire, error) {
 	return webLoad(ctx, b, func(m *Shell) (func(context.Context) (webapi.ScheduleFire, error), error) {
 		eng := m.engine
 		if eng == nil {
-			return nil, webErr(WebUnavailable, "this board has no agent to fire")
+			return nil, webErr(WebUnavailable, "this workspace has no agent to fire")
 		}
 		return func(ctx context.Context) (webapi.ScheduleFire, error) {
 			fire, err := eng.RunSchedule(ctx, domain.ScheduleID(id), time.Now())
@@ -393,15 +393,15 @@ func (b *Bridge) RunScheduleNow(ctx context.Context, id string) (webapi.Schedule
 	})
 }
 
-// DeleteSchedule is DELETE /api/schedules/{id}: the row goes; the cards
-// it minted stay on the board like any freeform card.
+// DeleteSchedule is DELETE /api/schedules/{id}: the row goes; the sessions
+// it minted stay on the workspace like any freeform session.
 func (b *Bridge) DeleteSchedule(ctx context.Context, id string) (WebOutcome, error) {
 	var store *state.Store
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd { store = m.store; return nil }); err != nil {
 		return WebOutcome{}, err
 	}
 	if store == nil {
-		return WebOutcome{}, webErr(WebUnavailable, "this board has no store to keep schedules in")
+		return WebOutcome{}, webErr(WebUnavailable, "this workspace has no store to keep schedules in")
 	}
 	if err := store.DeleteSchedule(ctx, domain.ScheduleID(id)); err != nil {
 		return WebOutcome{}, webScheduleErr(err)
@@ -421,7 +421,7 @@ func (m *Shell) scheduleNotice(text string) tea.Cmd {
 }
 
 // webScheduleErr classes a schedule refusal: a missing row is not found,
-// anything else is the board or the store saying no.
+// anything else is the workspace or the store saying no.
 func webScheduleErr(err error) error {
 	if err == nil {
 		return nil
@@ -463,7 +463,7 @@ func scheduleEnvelopeHint(eng *engine.Engine, backend, model string) string {
 // schedulePreview answers a preview request: the cadence inputs read the
 // way the write boundary reads them, plus the envelope hint for the pair
 // the form picked. It runs on the loop — pure over the schedule package
-// beside the board's now and the engine's rate read, none of which may
+// beside the workspace's now and the engine's rate read, none of which may
 // race a render — and costs no IO.
 func (m *Shell) schedulePreview(req webapi.SchedulePreviewRequest) webapi.SchedulePreview {
 	if req.Cron == "" && req.Every == "" {
@@ -493,7 +493,7 @@ func (b *Bridge) SchedulePreview(ctx context.Context, req webapi.SchedulePreview
 
 // ScheduleCatalog is GET /api/schedules/catalog: the session picker's
 // catalog, for the schedule forms' backend and model pickers — the same
-// rows a freeform card's picker offers, with the pair a mint names
+// rows a freeform session's picker offers, with the pair a mint names
 // checked against the same refusals at save.
 func (b *Bridge) ScheduleCatalog(ctx context.Context) (webapi.SessionModels, error) {
 	var out webapi.SessionModels

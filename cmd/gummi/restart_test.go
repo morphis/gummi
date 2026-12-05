@@ -19,7 +19,7 @@ func TestRestartOnSignalMarksAndQuits(t *testing.T) {
 	select {
 	case <-quit:
 	case <-time.After(5 * time.Second):
-		t.Fatal("SIGUSR1 did not quit the board")
+		t.Fatal("SIGUSR1 did not quit the workspace")
 	}
 	if !restartRequested.Load() {
 		t.Fatal("SIGUSR1 did not mark the restart")

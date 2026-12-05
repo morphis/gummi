@@ -11,9 +11,9 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// attachedBoard is the same fixture board on a real workspace — the
-// board's keys are refused while detached, so key routing needs one.
-func attachedBoard(t *testing.T, w, h int) *Shell {
+// attachedBoard is the same fixture workspace on a real workspace — the
+// workspace's keys are refused while detached, so key routing needs one.
+func attachedWorkspace(t *testing.T, w, h int) *Shell {
 	t.Helper()
 	m := populatedShell(w, h)
 	ws, store := uiRepo(t)
@@ -23,23 +23,23 @@ func attachedBoard(t *testing.T, w, h int) *Shell {
 
 func key(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Text: string(r)} }
 
-func TestBacklogCardPage120(t *testing.T) {
+func TestBacklogSessionPage120(t *testing.T) {
 	m := populatedShell(120, 34)
-	m.openCard()
+	m.openSession()
 	golden.RequireEqual(t, []byte(m.View().Content))
 }
 
-// TestSwitchingTabKeepsTheCardPage: the card page is a board surface
+// TestSwitchingTabKeepsTheCardPage: the session page is a workspace surface
 // like the spec view and the diff, and the rule for all of them is that
 // leaving the tab hides them and coming back restores them — never
 // discards (DESIGN §6). It used to be the one exception, which made a
-// glance at the inbox cost you your place: the card you were reading was
+// glance at the inbox cost you your place: the session you were reading was
 // closed behind you, draft and all, and had to be found again.
-func TestSwitchingTabKeepsTheCardPage(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+func TestSwitchingTabKeepsTheSessionPage(t *testing.T) {
+	m := attachedWorkspace(t, 120, 34)
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !m.cardOpen {
-		t.Fatal("enter should open the card page")
+	if !m.sessionOpen {
+		t.Fatal("enter should open the session page")
 	}
 	open := m.rows[m.sel].F.ID
 	m = typeString(t, m, "a draft I have not sent")
@@ -48,50 +48,50 @@ func TestSwitchingTabKeepsTheCardPage(t *testing.T) {
 	if m.tab != TabStats {
 		t.Fatalf("tab should move to the stats tab, got %v", m.tab)
 	}
-	// hidden, not closed: the board's own surfaces are not drawn or
+	// hidden, not closed: the workspace's own surfaces are not drawn or
 	// listening while another tab is up, which boardSurfacesLive answers
 	// for all of them at once.
-	if m.boardSurfacesLive() {
-		t.Error("the board's surfaces should not be live on the stats tab")
+	if m.workspaceSurfacesLive() {
+		t.Error("the workspace's surfaces should not be live on the stats tab")
 	}
 
 	// all the way round and back
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
-	if m.tab != TabBoard {
-		t.Fatalf("cycling should return to the board tab, got %v", m.tab)
+	if m.tab != TabWorkspace {
+		t.Fatalf("cycling should return to the workspace tab, got %v", m.tab)
 	}
-	if !m.cardOpen {
-		t.Fatal("coming back to the board dropped the open card page")
+	if !m.sessionOpen {
+		t.Fatal("coming back to the workspace dropped the open session page")
 	}
 	if got := m.rows[m.sel].F.ID; got != open {
-		t.Errorf("came back to %s, want the card that was open (%s)", got, open)
+		t.Errorf("came back to %s, want the session that was open (%s)", got, open)
 	}
 	if got := m.threadInput.Value(); got != "a draft I have not sent" {
 		t.Errorf("draft = %q, want the unsent line still there", got)
 	}
 }
 
-// TestThreadDraftScopedPerCard is F5: a line typed on one card must not
-// show up on another's, whichever way the two cards were reached —
+// TestThreadDraftScopedPerCard is F5: a line typed on one session must not
+// show up on another's, whichever way the two sessions were reached —
 // stepCard (alt+j/alt+k), closeCard+openCard (esc, then re-selecting a
 // different row), and the tab round-trip TestSwitchingTabKeepsTheCardPage
-// already covers for a single card. Each card keeps its own unsent line;
+// already covers for a single session. Each session keeps its own unsent line;
 // leaving hides it (like the page itself), never discards it.
-func TestThreadDraftScopedPerCard(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+func TestThreadDraftScopedPerSession(t *testing.T) {
+	m := attachedWorkspace(t, 120, 34)
 	a := m.rows[m.sel].F.ID
 
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open card A
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open session A
 	m = typeString(t, m, "kickoff note for A")
 
 	m = press(t, m, tea.KeyPressMsg{Code: 'j', Mod: tea.ModAlt}) // step to B
 	b := m.rows[m.sel].F.ID
 	if b == a {
-		t.Fatal("precondition: alt+j should have moved to a different card")
+		t.Fatal("precondition: alt+j should have moved to a different session")
 	}
 	if got := m.threadInput.Value(); got != "" {
-		t.Fatalf("card B opened with A's draft still in the box: %q", got)
+		t.Fatalf("session B opened with A's draft still in the box: %q", got)
 	}
 	m = typeString(t, m, "a different note for B")
 
@@ -106,8 +106,8 @@ func TestThreadDraftScopedPerCard(t *testing.T) {
 	// leave the page entirely (closeCard) and come back through the
 	// backlog list rather than stepCard, landing on B this time
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.cardOpen {
-		t.Fatal("esc should have closed the card page")
+	if m.sessionOpen {
+		t.Fatal("esc should have closed the session page")
 	}
 	selectRow(t, m, b)
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // openCard on B
@@ -125,53 +125,53 @@ func TestThreadDraftScopedPerCard(t *testing.T) {
 	}
 }
 
-// TestBacklogEnterOpensAndEscCloses is the board tab's whole navigation
+// TestBacklogEnterOpensAndEscCloses is the workspace tab's whole navigation
 // contract: one keystroke in, one keystroke out.
 func TestBacklogEnterOpensAndEscCloses(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+	m := attachedWorkspace(t, 120, 34)
 	sel := m.rows[m.sel].F.Title
 
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !m.cardOpen {
-		t.Fatal("enter on the backlog should open the card page")
+	if !m.sessionOpen {
+		t.Fatal("enter on the backlog should open the session page")
 	}
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(view, sel) {
-		t.Errorf("card page does not show the selected card %s:\n%s", sel, view)
+		t.Errorf("session page does not show the selected session %s:\n%s", sel, view)
 	}
-	// "esc board" — the breadcrumb and this page's own status bar used to
+	// "esc workspace" — the breadcrumb and this page's own status bar used to
 	// disagree about the name of the screen behind it (round 3 §5.4).
-	if !strings.Contains(view, "esc board") {
-		t.Errorf("card page has no way back in its breadcrumb:\n%s", view)
+	if !strings.Contains(view, "esc workspace") {
+		t.Errorf("session page has no way back in its breadcrumb:\n%s", view)
 	}
 
 	// the composer owns the keyboard on arrival and keeps it, so leaving
 	// is one press: esc no longer blurs into an accelerator layer that
 	// has nothing on screen to show for itself
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.cardOpen {
-		t.Fatal("esc on the card page should return to the backlog in one press")
+	if m.sessionOpen {
+		t.Fatal("esc on the session page should return to the backlog in one press")
 	}
 	// The header used to print "BACKLOG" while the tab that opens this
-	// screen is labelled "board" and its own help overlay titles itself
-	// "keys · board" — one screen, three names (round 2 UX drive, §6).
-	// BOARD is now the one the header prints too.
-	if !strings.Contains(ansi.Strip(m.View().Content), "BOARD") {
-		t.Error("esc did not land back on the board list")
+	// screen is labelled "workspace" and its own help overlay titles itself
+	// "keys · workspace" — one screen, three names (round 2 UX drive, §6).
+	// WORKSPACE is now the one the header prints too.
+	if !strings.Contains(ansi.Strip(m.View().Content), "WORKSPACE") {
+		t.Error("esc did not land back on the workspace list")
 	}
 }
 
 // TestCardPageArrowsDriveTheActionList: the page has one list, so ↑↓ move
 // it without anything first having to be focused with →.
-func TestCardPageArrowsDriveTheActionList(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+func TestSessionPageArrowsDriveTheActionList(t *testing.T) {
+	m := attachedWorkspace(t, 120, 34)
 	// a session with work offers its close and the folded rest
 	m.rows = append(m.rows, freeformRow(60, "a session", true))
 	m.sel = len(m.rows) - 1
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = toKeys(t, m)
 	if !m.actionsOwnArrows() {
-		t.Fatal("the card page's action list should own the arrow keys on arrival")
+		t.Fatal("the session page's action list should own the arrow keys on arrival")
 	}
 	if m.actionCursor != 0 {
 		t.Fatalf("action cursor should start at the recommendation, got %d", m.actionCursor)
@@ -185,25 +185,25 @@ func TestCardPageArrowsDriveTheActionList(t *testing.T) {
 		t.Fatalf("k should move it back, got %d", m.actionCursor)
 	}
 	if m.sel != len(m.rows)-1 {
-		t.Fatalf("j/k must not move the card selection on the card page, sel=%d", m.sel)
+		t.Fatalf("j/k must not move the session selection on the session page, sel=%d", m.sel)
 	}
 }
 
-// TestCardPageJKStepsCards: scanning several cards should not mean a trip
+// TestCardPageJKStepsCards: scanning several sessions should not mean a trip
 // back to the list for each one.
-func TestCardPageJKStepsCards(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+func TestSessionPageJKStepsSessions(t *testing.T) {
+	m := attachedWorkspace(t, 120, 34)
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = toKeys(t, m)
 	first := m.rows[m.sel].F.ID
 
 	m = press(t, m, key('J'))
-	if !m.cardOpen {
-		t.Fatal("J should stay on the card page")
+	if !m.sessionOpen {
+		t.Fatal("J should stay on the session page")
 	}
 	next := m.rows[m.sel].F.ID
 	if next == first {
-		t.Fatal("J did not move to another card")
+		t.Fatal("J did not move to another session")
 	}
 	if !strings.Contains(ansi.Strip(m.View().Content), next.Ref()) {
 		t.Errorf("the page still shows %s after stepping to %s", first, next)
@@ -218,14 +218,14 @@ func TestCardPageJKStepsCards(t *testing.T) {
 // TestBacklogListMovesSelection: j/k belong to the list at list level —
 // the same keys that drive the action list one level in.
 func TestBacklogListMovesSelection(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+	m := attachedWorkspace(t, 120, 34)
 	start := m.sel
 	m = press(t, m, key('j'))
 	if m.sel == start {
 		t.Fatal("j should move the backlog selection")
 	}
-	if m.cardOpen {
-		t.Fatal("j should not open a card")
+	if m.sessionOpen {
+		t.Fatal("j should not open a session")
 	}
 	m = press(t, m, key('k'))
 	if m.sel != start {
@@ -235,8 +235,8 @@ func TestBacklogListMovesSelection(t *testing.T) {
 
 // TestBacklogKeepsTheCardVerbs: every verb still answers from the list,
 // so muscle memory survives whichever tab it's read from.
-func TestBacklogKeepsTheCardVerbs(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+func TestBacklogKeepsTheSessionVerbs(t *testing.T) {
+	m := attachedWorkspace(t, 120, 34)
 	m = press(t, m, key('n'))
 	if m.draft == nil {
 		t.Error("n should still open a new session's draft from the backlog list")
@@ -244,26 +244,26 @@ func TestBacklogKeepsTheCardVerbs(t *testing.T) {
 }
 
 // TestBacklogScrollsToTheSelection: the column never scrolled (it could
-// not outgrow a third of the screen without the board being unusable
-// anyway); a full-width backlog is meant to hold more cards than fit.
+// not outgrow a third of the screen without the workspace being unusable
+// anyway); a full-width backlog is meant to hold more sessions than fit.
 func TestBacklogScrollsToTheSelection(t *testing.T) {
 	m := populatedShell(120, 20)
 	m.rows = nil
 	for i := 1; i <= 40; i++ {
-		m.rows = append(m.rows, row(i, "card "+itoa(i), domain.StageTodo, "thrifty", false))
+		m.rows = append(m.rows, row(i, "session "+itoa(i), domain.StageTodo, "thrifty", false))
 	}
 	m.sel = 39
 	m.syncActionFocus()
 
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "card 40") {
-		t.Errorf("the selected card scrolled off the backlog:\n%s", view)
+	if !strings.Contains(view, "session 40") {
+		t.Errorf("the selected session scrolled off the backlog:\n%s", view)
 	}
 	if !strings.Contains(view, "more") {
 		t.Errorf("a clipped backlog should say how much is off-screen:\n%s", view)
 	}
 	// the window is bounded by the pane: a 20-row terminal cannot be
-	// showing the first card and the fortieth at once.
+	// showing the first session and the fortieth at once.
 	if strings.Contains(view, "FD-001 ") {
 		t.Errorf("the backlog rendered past the bottom of the pane:\n%s", view)
 	}
@@ -275,48 +275,48 @@ func TestBacklogScrollsToTheSelection(t *testing.T) {
 func TestBacklogBindingsMatchTheLevel(t *testing.T) {
 	m := populatedShell(120, 34)
 
-	// The surface is named "board" — the same word the tab, the page
+	// The surface is named "workspace" — the same word the tab, the page
 	// header and the ? overlay's title now use. It answered "backlog"
-	// while the header said BACKLOG and the tab said board, which was
+	// while the header said BACKLOG and the tab said workspace, which was
 	// three names for one screen (round 2 UX drive §5, §6).
 	name, bs := m.activeSurface()
-	if name != "board" {
-		t.Fatalf("active surface = %q, want board", name)
+	if name != "workspace" {
+		t.Fatalf("active surface = %q, want workspace", name)
 	}
 	assertNoKey(t, bs, "→")
-	assertLabel(t, bs, "enter", "open card")
+	assertLabel(t, bs, "enter", "open session")
 
-	// a card opens with its composer holding the keyboard, so the bar
-	// teaches the line's keys first. FD-042, a retired card, has no
+	// a session opens with its composer holding the keyboard, so the bar
+	// teaches the line's keys first. FD-042, a retired session, has no
 	// decision open, so enter sends the line.
-	m.openCard()
+	m.openSession()
 	name, bs = m.activeSurface()
-	if name != "card" {
-		t.Fatalf("active surface = %q, want card", name)
+	if name != "session" {
+		t.Fatalf("active surface = %q, want session", name)
 	}
 	assertNoKey(t, bs, "→")
 	assertLabel(t, bs, "enter", "send")
 	// esc leaves the page from the line — there is no accelerator layer
 	// between the composer and the backlog any more
-	assertLabel(t, bs, "esc", "board")
+	assertLabel(t, bs, "esc", "workspace")
 	assertLabel(t, bs, "alt+j/k", "prev/next")
 
-	// that layer still exists for a card another process drives, which
-	// withholds the composer; blurring is how such a card arrives
+	// that layer still exists for a session another process drives, which
+	// withholds the composer; blurring is how such a session arrives
 	m.blurThreadInput()
 	_, bs = m.activeSurface()
 	assertNoKey(t, bs, "→")
 	assertLabel(t, bs, "enter", "run action")
-	assertLabel(t, bs, "esc", "board")
+	assertLabel(t, bs, "esc", "workspace")
 	assertLabel(t, bs, "J/K", "prev/next")
 
-	// a DONE card carries a decision of its own now — the closing block —
+	// a DONE session carries a decision of its own now — the closing block —
 	// so enter names that block's first row rather than "send". The rule
 	// is unchanged and this is the rule applying: the bar says where enter
-	// actually goes, and on a finished card it goes to the follow-up,
+	// actually goes, and on a finished session it goes to the follow-up,
 	// which is the row the composer's line feeds (decision.go's
-	// wordConsumer). A finished card is not a card with nothing waiting on
-	// a person; it is a card whose last question is "and now?".
+	// wordConsumer). A finished session is not a session with nothing waiting on
+	// a person; it is a session whose last question is "and now?".
 	m.threadInput.Focus()
 	m.sel = 5 // FD-039, done
 	_, bs = m.activeSurface()

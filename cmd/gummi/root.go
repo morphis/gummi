@@ -7,7 +7,7 @@ import (
 
 // rootCmd is the cobra command tree root. Every top-level command is
 // registered as a child in init() (and each command file wires its own
-// flags). With no subcommand the root launches the TUI board, preserving
+// flags). With no subcommand the root launches the TUI workspace, preserving
 // the default behavior of the old hand-rolled dispatch.
 var rootCmd = &cobra.Command{
 	Use: "gummi",
@@ -18,12 +18,12 @@ var rootCmd = &cobra.Command{
 	// say what the program does instead.
 	Short: "Drives coding agents through plan, implement and verify",
 	Long: `gummi drives coding agents through a spec-driven workflow: each piece of
-work is a card, and every card is planned, implemented and verified on its
+work is a session, and every session is planned, implemented and verified on its
 own git branch before you decide whether to land it.
 
-Run 'gummi' with no arguments to launch the board in the terminal, or
+Run 'gummi' with no arguments to launch the workspace in the terminal, or
 'gummi web' to serve it to a browser. 'gummi doctor' checks the setup.`,
-	RunE: runBoardCobra,
+	RunE: runWorkspaceCobra,
 }
 
 func init() {
@@ -47,12 +47,12 @@ func init() {
 
 // runBoardCobra is the root command's RunE. --version/-v short-circuits to
 // the version stamp; every other invocation (including no args) launches
-// the TUI board.
-func runBoardCobra(cmd *cobra.Command, _ []string) error {
+// the TUI workspace.
+func runWorkspaceCobra(cmd *cobra.Command, _ []string) error {
 	if v, _ := cmd.Flags().GetBool("version"); v {
 		return runVersion(nil)
 	}
-	return runBoard()
+	return runWorkspace()
 }
 
 // resetFlags restores a command tree's flags to their declared defaults.

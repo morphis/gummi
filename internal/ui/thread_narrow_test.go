@@ -14,8 +14,8 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// foldedStagesShell is a card page whose thread carries several finished
-// sessions above its current stage — the shape every real card has after
+// foldedStagesShell is a session page whose thread carries several finished
+// sessions above its current stage — the shape every real session has after
 // a few runs, and the one no golden covered until this file. The design
 // stage ran three times (a conversation, a rewrite, then a re-run), and
 // the last of those deliberately records no message turns: an artifact
@@ -36,7 +36,7 @@ func foldedStagesShell(t *testing.T, w, h int) *Shell {
 		p, _ := json.Marshal(map[string]string{"author": author, "content": content})
 		return string(p)
 	}
-	m.cardEvents[id] = []state.CardEvent{
+	m.sessionEvents[id] = []state.SessionEvent{
 		{Kind: state.EventStageEnter, Stage: domain.StagePlan, At: at, Payload: enter("architect")},
 		{Kind: state.EventMessage, Stage: domain.StagePlan, At: at, Payload: msg("user", "where should it live?")},
 		{Kind: state.EventMessage, Stage: domain.StagePlan, At: at, Payload: msg("architect", "at the theme layer.")},
@@ -53,11 +53,11 @@ func foldedStagesShell(t *testing.T, w, h int) *Shell {
 
 		{Kind: state.EventStageEnter, Stage: domain.StageImplement, At: at.Add(16 * time.Minute), Payload: enter("implementer")},
 	}
-	m.cardOpen = true
+	m.sessionOpen = true
 	return m
 }
 
-// TestFoldedStagesGolden is the review surface for a card's folded
+// TestFoldedStagesGolden is the review surface for a session's folded
 // history: several finished stages, each one row, above the stage that is
 // still open. Nothing covered this before — every prior golden showed at
 // most the pinned spec line's own ⌄.
@@ -86,7 +86,7 @@ func TestFoldedReceiptOmitsZeroTurns(t *testing.T) {
 
 // TestThreadNarrowDecisionGolden is the 36×9 frame — the width the design
 // says the thread is actually driven at, and one no golden covered. What
-// must survive here is the card's identity, the question, the highlighted
+// must survive here is the session's identity, the question, the highlighted
 // answer and the line to type on; what yields is the crumb, the composer's
 // blank row, and the body.
 func TestThreadNarrowDecisionGolden(t *testing.T) {
@@ -105,12 +105,12 @@ func TestNarrowKeepsTheQuestionWhole(t *testing.T) {
 	m.rows[1] = freeformRow(42, "dark mode", true)
 	m.sel = 1
 	m.inbox.add(m.rows[1].F.ID, attnBudget, budgetAttentionText(domain.StageOpen, false))
-	m.openCard()
+	m.openSession()
 	view := ansi.Strip(m.View().Content)
 	// the question wraps onto its own rows rather than being cut short, so
 	// it is checked in the pieces the wrap leaves — the point is that none
 	// of it was dropped, not which column it broke at
-	for _, part := range []string{"This card has spent its"} {
+	for _, part := range []string{"This session has spent its"} {
 		if !strings.Contains(view, part) {
 			t.Errorf("the question lost %q at 36 columns:\n%s", part, view)
 		}
@@ -118,7 +118,7 @@ func TestNarrowKeepsTheQuestionWhole(t *testing.T) {
 	if strings.Contains(view, "spent i…") {
 		t.Errorf("the question was truncated rather than wrapped:\n%s", view)
 	}
-	// the crumb yields so the card's identity can stay. Matched on the
+	// the crumb yields so the session's identity can stay. Matched on the
 	// crumb's own "N of M" counter rather than on "esc backlog": the
 	// status bar carries that same phrase as a key hint, and at this width
 	// it now survives where it used to be shed — so the looser match
@@ -127,7 +127,7 @@ func TestNarrowKeepsTheQuestionWhole(t *testing.T) {
 		t.Errorf("the crumb held its row on a nine-row terminal:\n%s", view)
 	}
 	if !strings.Contains(view, "#42") {
-		t.Errorf("the card's own identity is missing at 36×9:\n%s", view)
+		t.Errorf("the session's own identity is missing at 36×9:\n%s", view)
 	}
 }
 
@@ -161,10 +161,10 @@ func TestWideKeepsTheQuestionBesideTheTitle(t *testing.T) {
 // and a clamp measured against a different budget pages to the wrong
 // place (the reason threadRender takes the real height even when
 // measuring).
-func TestCardPageChromeYieldsInOrder(t *testing.T) {
+func TestSessionPageChromeYieldsInOrder(t *testing.T) {
 	prev := -1
 	for h := range 60 {
-		crumb, blank := cardPageChrome(h)
+		crumb, blank := sessionPageChrome(h)
 		if crumb < 0 || crumb > 2 || blank < 0 || blank > 1 {
 			t.Fatalf("h=%d: crumb=%d blank=%d, outside the rows either can take", h, crumb, blank)
 		}
@@ -180,7 +180,7 @@ func TestCardPageChromeYieldsInOrder(t *testing.T) {
 
 	// the frame the design says the thread is driven at spends nothing on
 	// chrome: at 36×9 the page gets seven rows and keeps all of them
-	if crumb, blank := cardPageChrome(9 - 2); crumb != 0 || blank != 0 {
+	if crumb, blank := sessionPageChrome(9 - 2); crumb != 0 || blank != 0 {
 		t.Errorf("the 36×9 page spent rows on chrome: crumb=%d blank=%d", crumb, blank)
 	}
 }

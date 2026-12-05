@@ -11,13 +11,13 @@ import (
 )
 
 // TestAProjectCommandOnAFreeformCardIsATurn: "/review" names one of the
-// repository's own command files, so on a freeform card it is a turn for
+// repository's own command files, so on a freeform session it is a turn for
 // the session to expand — not a word for the "/" menu to filter by — and
 // the menu offers it too. A word that names nothing still opens the menu.
-func TestAProjectCommandOnAFreeformCardIsATurn(t *testing.T) {
+func TestAProjectCommandOnAFreeformSessionIsATurn(t *testing.T) {
 	m, eng := agentWorkspace(t, &agent.Fake{})
 	r := freeformRow(7, "tidy the parser", true)
-	if err := m.store.CreateFeature(context.Background(), &r.F); err != nil {
+	if err := m.store.CreateSession(context.Background(), &r.F); err != nil {
 		t.Fatal(err)
 	}
 	ff, err := eng.OpenFreeform(context.Background(), r.F)
@@ -45,7 +45,7 @@ func TestAProjectCommandOnAFreeformCardIsATurn(t *testing.T) {
 	m.rows = append(m.rows, r)
 	m.sel = len(m.rows) - 1
 	var labels []string
-	for _, c := range m.cardCommands(nil) {
+	for _, c := range m.sessionCommands(nil) {
 		labels = append(labels, c.label)
 	}
 	if !strings.Contains(strings.Join(labels, "\n"), "/review — review the diff") {
@@ -70,13 +70,13 @@ func TestAProjectCommandOnAFreeformCardIsATurn(t *testing.T) {
 
 // TestCompactIsOfferedWhenTheBackendCompacts: "/compact" is the one
 // command a freeform session offers that no file defines, and the
-// composer completes it when the card's backend can compact — the same
+// composer completes it when the session's backend can compact — the same
 // condition the turn itself is routed by.
 func TestCompactIsOfferedWhenTheBackendCompacts(t *testing.T) {
 	ag := &agent.Fake{Caps: agent.Capabilities{Compact: true}}
 	m, eng := agentWorkspace(t, ag)
 	r := freeformRow(7, "tidy the parser", true)
-	if err := m.store.CreateFeature(context.Background(), &r.F); err != nil {
+	if err := m.store.CreateSession(context.Background(), &r.F); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := eng.OpenFreeform(context.Background(), r.F); err != nil {

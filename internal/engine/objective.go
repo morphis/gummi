@@ -1,6 +1,6 @@
 package engine
 
-// A freeform card's objective (DESIGN §19.11): after each turn, a fresh
+// A freeform session's objective (DESIGN §19.11): after each turn, a fresh
 // tool-less auditor judges the work against what the person asked for,
 // and gummi sends the next turn itself until it is met, stuck or out of
 // money. The decision is domain.Objective.Next; this file runs the audit,
@@ -34,7 +34,7 @@ const (
 	auditReplyMax = 8000
 )
 
-// EventObjective fires once when a card's objective settles (met, stuck,
+// EventObjective fires once when a session's objective settles (met, stuck,
 // exhausted, capped, failed): the one notification a running objective
 // gives, in place of a ping for every turn.
 const EventObjective EventKind = "objective"
@@ -43,8 +43,8 @@ const EventObjective EventKind = "objective"
 // between turns, in place of "working".
 const ObjectiveAuditing = "auditing"
 
-// Objective is a card's objective, nil when it has none.
-func (e *Engine) Objective(ctx context.Context, id domain.FeatureID) (*domain.Objective, error) {
+// Objective is a session's objective, nil when it has none.
+func (e *Engine) Objective(ctx context.Context, id domain.SessionID) (*domain.Objective, error) {
 	if ff := e.Freeform(id); ff != nil {
 		o, _ := ff.objectiveView()
 		return o, nil
@@ -55,11 +55,11 @@ func (e *Engine) Objective(ctx context.Context, id domain.FeatureID) (*domain.Ob
 	return e.cfg.Store.Objective(ctx, id)
 }
 
-// SetObjective sets a freeform card's objective, replacing any it had,
+// SetObjective sets a freeform session's objective, replacing any it had,
 // and starts it: a session with nothing in flight is sent the objective
 // as its next turn; one mid-turn takes it up when that turn ends. check is
 // optional: a command that must exit 0 for the auditor's MET to count.
-func (e *Engine) SetObjective(ctx context.Context, id domain.FeatureID, text, check string) error {
+func (e *Engine) SetObjective(ctx context.Context, id domain.SessionID, text, check string) error {
 	ff, err := e.objectiveSession(ctx, id)
 	if err != nil {
 		return err
@@ -69,7 +69,7 @@ func (e *Engine) SetObjective(ctx context.Context, id domain.FeatureID, text, ch
 
 // PauseObjective pauses a running objective. The turn in flight, if any,
 // finishes; nothing more is sent for the objective until it is resumed.
-func (e *Engine) PauseObjective(ctx context.Context, id domain.FeatureID) error {
+func (e *Engine) PauseObjective(ctx context.Context, id domain.SessionID) error {
 	ff, err := e.objectiveSession(ctx, id)
 	if err != nil {
 		return err
@@ -82,7 +82,7 @@ func (e *Engine) PauseObjective(ctx context.Context, id domain.FeatureID) error 
 
 // StopObjective stops the turn in flight and pauses the objective — what
 // stop does to any freeform turn while an objective runs.
-func (e *Engine) StopObjective(ctx context.Context, id domain.FeatureID) error {
+func (e *Engine) StopObjective(ctx context.Context, id domain.SessionID) error {
 	ff, err := e.objectiveSession(ctx, id)
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func (e *Engine) StopObjective(ctx context.Context, id domain.FeatureID) error {
 // ResumeObjective resumes a paused objective: an idle session is audited
 // at once, and a busy one when its turn ends. A settled objective does
 // not resume — set it again to start it over.
-func (e *Engine) ResumeObjective(ctx context.Context, id domain.FeatureID) error {
+func (e *Engine) ResumeObjective(ctx context.Context, id domain.SessionID) error {
 	ff, err := e.objectiveSession(ctx, id)
 	if err != nil {
 		return err
@@ -121,7 +121,7 @@ func (e *Engine) ResumeObjective(ctx context.Context, id domain.FeatureID) error
 // ClearObjective removes a paused or settled objective: the session goes
 // back to moving only when its person types. A running one is paused
 // first.
-func (e *Engine) ClearObjective(ctx context.Context, id domain.FeatureID) error {
+func (e *Engine) ClearObjective(ctx context.Context, id domain.SessionID) error {
 	ff, err := e.objectiveSession(ctx, id)
 	if err != nil {
 		return err
@@ -137,9 +137,9 @@ func (e *Engine) ClearObjective(ctx context.Context, id domain.FeatureID) error 
 	return nil
 }
 
-// ObjectiveCommand runs /objective's arguments on a card's session: what
+// ObjectiveCommand runs /objective's arguments on a session's conversation: what
 // a face's menu sends without going through the composer.
-func (e *Engine) ObjectiveCommand(ctx context.Context, id domain.FeatureID, args string) error {
+func (e *Engine) ObjectiveCommand(ctx context.Context, id domain.SessionID, args string) error {
 	ff, err := e.objectiveSession(ctx, id)
 	if err != nil {
 		return err
@@ -148,17 +148,17 @@ func (e *Engine) ObjectiveCommand(ctx context.Context, id domain.FeatureID, args
 }
 
 // objectiveSession is the open freeform session an objective verb acts
-// on, opened if the card has none yet.
-func (e *Engine) objectiveSession(ctx context.Context, id domain.FeatureID) (*FreeformSession, error) {
+// on, opened if the session has none yet.
+func (e *Engine) objectiveSession(ctx context.Context, id domain.SessionID) (*FreeformSession, error) {
 	if ff := e.Freeform(id); ff != nil {
 		return ff, nil
 	}
-	f, err := e.feature(ctx, id)
+	f, err := e.session(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if !f.IsFreeform() {
-		return nil, fmt.Errorf("%s is a %s card: its stages already loop, and only a freeform session takes an objective", id, f.Kind)
+		return nil, fmt.Errorf("%s is a %s session: its stages already loop, and only a freeform session takes an objective", id, f.Kind)
 	}
 	return e.OpenFreeform(ctx, f)
 }
@@ -172,7 +172,7 @@ func (e *Engine) lifetime() context.Context {
 	return context.Background()
 }
 
-// objectiveView is a copy of the card's objective and whether its audit
+// objectiveView is a copy of the session's objective and whether its audit
 // is running, read from the store the first time.
 func (ff *FreeformSession) objectiveView() (*domain.Objective, bool) {
 	ff.mu.Lock()
@@ -212,7 +212,7 @@ func (ff *FreeformSession) writeObjective(ctx context.Context, o *domain.Objecti
 	}
 	ff.objective, ff.objLoaded = o, true
 	ff.mu.Unlock()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	return nil
 }
 
@@ -277,7 +277,7 @@ func (ff *FreeformSession) settleObjective(s domain.ObjectiveState, note string)
 
 func (ff *FreeformSession) announceSettled(o domain.Objective) {
 	ff.noteObjective(fmt.Sprintf("objective %s after %d turns — %s", o.State, o.Turns, o.Note))
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventObjective})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventObjective})
 }
 
 // noteObjective puts an objective's line on the record.
@@ -288,7 +288,7 @@ func (ff *FreeformSession) noteObjective(line string) {
 	}
 	sess.appendActivity(line)
 	ff.engine.persist(sess)
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
 func (ff *FreeformSession) beginAudit() bool {
@@ -305,7 +305,7 @@ func (ff *FreeformSession) endAudit() {
 	ff.mu.Lock()
 	ff.auditing = false
 	ff.mu.Unlock()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
 // advanceObjective audits the turn that just ended, off the pump, when an
@@ -315,7 +315,7 @@ func (ff *FreeformSession) advanceObjective(sess *Conversation) {
 	if !ff.objectiveDue(sess) || !ff.beginAudit() {
 		return
 	}
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	if !ff.engine.goBrief(func() {
 		defer ff.endAudit()
 		ff.runAudit(ff.engine.lifetime(), sess)
@@ -343,15 +343,15 @@ func (ff *FreeformSession) objectiveDue(sess *Conversation) bool {
 }
 
 // runAudit is one round of the loop: audit, check, decide, and send the
-// next turn or settle. A board closing mid-audit changes nothing: the
-// objective stays active and the restored board audits again.
+// next turn or settle. A workspace closing mid-audit changes nothing: the
+// objective stays active and the restored workspace audits again.
 func (ff *FreeformSession) runAudit(ctx context.Context, sess *Conversation) {
 	o, _ := ff.objectiveView()
 	if o == nil || o.State != domain.ObjectiveActive {
 		return
 	}
 	if sess.isExhausted() {
-		ff.settleObjective(domain.ObjectiveExhausted, "the card's envelope ran out")
+		ff.settleObjective(domain.ObjectiveExhausted, "the session's envelope ran out")
 		return
 	}
 	reply, err := ff.audit(ctx, sess, *o)
@@ -394,7 +394,7 @@ func (ff *FreeformSession) runAudit(ctx context.Context, sess *Conversation) {
 	}
 	if err := ff.SendTurn(WithActor(ctx, state.ActorObjective), objectiveContinuation(next), nil); err != nil {
 		if ff.Conversation() != nil && ff.Conversation().isExhausted() {
-			ff.settleObjective(domain.ObjectiveExhausted, "the card's envelope ran out")
+			ff.settleObjective(domain.ObjectiveExhausted, "the session's envelope ran out")
 			return
 		}
 		ff.settleObjective(domain.ObjectiveFailed, "the next turn could not be sent: "+err.Error())
@@ -402,7 +402,7 @@ func (ff *FreeformSession) runAudit(ctx context.Context, sess *Conversation) {
 }
 
 // audit runs the auditor: a fresh, read-only session in the workspace
-// given the objective and the agent's last reply — never the transcript. Its cost goes on the card.
+// given the objective and the agent's last reply — never the transcript. Its cost goes on the session.
 func (ff *FreeformSession) audit(ctx context.Context, sess *Conversation, o domain.Objective) (string, error) {
 	e := ff.engine
 	ff.mu.Lock()
@@ -427,7 +427,7 @@ func (ff *FreeformSession) audit(ctx context.Context, sess *Conversation, o doma
 			"You audit another agent's work against an objective. Read-only: do not modify any file; " +
 				"read what you need in the workspace to see the evidence for yourself.",
 		},
-		FeatureID: string(ff.id),
+		GummiSessionID: string(ff.id),
 		// No Tools and no MCP endpoint: its product is the verdict alone.
 	})
 	if err != nil {
@@ -527,7 +527,7 @@ func objectiveContinuation(o domain.Objective) string {
 
 // collectOneShot drains a one-shot session's event stream (an objective's
 // audit) to the turn's end and returns the reply,
-// booking its usage against the card as the session's own turns are
+// booking its usage against the session as the session's own turns are
 // booked. what names the turn in its errors.
 func collectOneShot(ctx context.Context, e *Engine, ff *FreeformSession, s agent.Session, what string) (string, error) {
 	var text assistantText

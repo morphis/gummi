@@ -17,7 +17,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// sessionModelEngine is a board whose profiles only ever name backend
+// sessionModelEngine is a workspace whose profiles only ever name backend
 // "claude", plus a StartAgent that can start "opencode" on demand — the shape
 // that makes "a session may pick any installed agent" observable: opencode is
 // reachable only through the start, never through the profiles.
@@ -45,15 +45,15 @@ func sessionModelEngine(t *testing.T) (*Engine, *recorder, *recorder, *atomic.In
 }
 
 // TestSwitchingASessionsModelCarriesTheConversation: switching mid-session
-// stores the new pair on the card, and the next turn runs on it with the
+// stores the new pair on the session, and the next turn runs on it with the
 // conversation so far replayed rather than resumed, since the old
 // backend's conversation id is not the new one's.
 func TestSwitchingASessionsModelCarriesTheConversation(t *testing.T) {
 	e, _, opencode, _ := sessionModelEngine(t)
 	ctx := context.Background()
 
-	f := freeformCard(4, "fix the flaky retry")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(4, "fix the flaky retry")
+	createSession(t, e.cfg.Store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -66,12 +66,12 @@ func TestSwitchingASessionsModelCarriesTheConversation(t *testing.T) {
 	if err := e.SwitchSessionModel(ctx, f.ID, "opencode", "openai/gpt-5"); err != nil {
 		t.Fatal(err)
 	}
-	row, err := e.cfg.Store.GetFeature(ctx, f.ID)
+	row, err := e.cfg.Store.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if row.SessionBackend != "opencode" || row.SessionModel != "openai/gpt-5" {
-		t.Errorf("the card holds %q/%q after the switch, want opencode/openai/gpt-5", row.SessionBackend, row.SessionModel)
+		t.Errorf("the session holds %q/%q after the switch, want opencode/openai/gpt-5", row.SessionBackend, row.SessionModel)
 	}
 	if !strings.Contains(transcriptText(ff.Snapshot()), "Switched to openai/gpt-5 on opencode") {
 		t.Errorf("the thread does not say the model changed:\n%s", transcriptText(ff.Snapshot()))
@@ -93,7 +93,7 @@ func TestSwitchingASessionsModelCarriesTheConversation(t *testing.T) {
 	}
 }
 
-// TestASessionSwitchIsRefusedWhereItCannotApply: a card in the workflow
+// TestASessionSwitchIsRefusedWhereItCannotApply: a session in the workflow
 // takes its agents from its profile, a pair no session could run is
 // refused before it is stored, and a turn in flight keeps the model it
 // started on.
@@ -108,14 +108,14 @@ func TestASessionSwitchIsRefusedWhereItCannotApply(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	stage := feature(5, "a stage card", domain.StageImplement)
-	createFeature(t, store, stage)
+	stage := session(5, "a stage session", domain.StageImplement)
+	createSession(t, store, stage)
 	if err := e.SwitchSessionModel(ctx, stage.ID, "opencode", "openai/gpt-5"); err == nil {
-		t.Error("a card in the workflow was given a session model")
+		t.Error("a session in the workflow was given a session model")
 	}
 
-	f := freeformCard(6, "busy session")
-	createFeature(t, store, f)
+	f := freeformSession(6, "busy session")
+	createSession(t, store, f)
 	for _, bad := range [][2]string{{"nonesuch", "m"}, {"opencode", ""}, {"claude", "gpt-5"}, {"claude", "claude-haiku-4.5"}} {
 		if err := e.SwitchSessionModel(ctx, f.ID, bad[0], bad[1]); err == nil {
 			t.Errorf("switching to %s/%q was accepted", bad[0], bad[1])
@@ -131,7 +131,7 @@ func TestASessionSwitchIsRefusedWhereItCannotApply(t *testing.T) {
 	if err := e.SwitchSessionModel(ctx, f.ID, "opencode", "openai/gpt-5"); !errors.Is(err, ErrSessionBusy) {
 		t.Errorf("a switch mid-turn = %v, want ErrSessionBusy", err)
 	}
-	row, err := store.GetFeature(ctx, f.ID)
+	row, err := store.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestASessionSwitchIsRefusedWhereItCannotApply(t *testing.T) {
 }
 
 // TestASessionStartsFromItsWholeOpeningMessage: the message a session was
-// started with is its first turn verbatim, every line of it — the card
+// started with is its first turn verbatim, every line of it — the session
 // itself keeps only a title, which is what a multi-line opening used to be
 // cut down to.
 func TestASessionStartsFromItsWholeOpeningMessage(t *testing.T) {
@@ -152,8 +152,8 @@ func TestASessionStartsFromItsWholeOpeningMessage(t *testing.T) {
 	ctx := context.Background()
 
 	opening := "The retry test flakes on CI.\n\nFind out why, and keep the fix small."
-	f := freeformCard(7, "The retry test flakes on CI")
-	createFeature(t, store, f)
+	f := freeformSession(7, "The retry test flakes on CI")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -170,12 +170,12 @@ func TestASessionStartsFromItsWholeOpeningMessage(t *testing.T) {
 // TestAClosedSessionKeepsItsConversation: a session that ended — landed,
 // handed off, continued as a spec — is still the record of what was said
 // about its work, so its conversation stays readable on the
-// closed card, with what became of it, here and after a restart.
+// closed session, with what became of it, here and after a restart.
 func TestAClosedSessionKeepsItsConversation(t *testing.T) {
 	ws, store := newRepo(t)
 	ctx := context.Background()
-	f := freeformCard(30, "closed but not forgotten")
-	createFeature(t, store, f)
+	f := freeformSession(30, "closed but not forgotten")
+	createSession(t, store, f)
 
 	e1 := New(Config{Agents: singleAgent(agent.NewFake("Added pty.go.")), Store: store, Workspace: ws, Model: "m", Persist: true})
 	ff, err := e1.OpenFreeform(ctx, f)
@@ -189,7 +189,7 @@ func TestAClosedSessionKeepsItsConversation(t *testing.T) {
 	if err := ff.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CloseCard(ctx, f.ID, "t"); err != nil {
+	if _, err := store.CloseSession(ctx, f.ID, "t"); err != nil {
 		t.Fatal(err)
 	}
 	if e1.Freeform(f.ID) != nil {
@@ -273,7 +273,7 @@ func TestSessionModelChoicesWithoutAnAgent(t *testing.T) {
 	}
 }
 
-// TestClaudeModelsAreListedInThePicker: a board whose profiles name no
+// TestClaudeModelsAreListedInThePicker: a workspace whose profiles name no
 // claude model still lists claude's models in the picker — the claude
 // CLI's own answer about itself (a list_models control request a
 // stream-json child answers without a turn), the same offer copilot and
@@ -375,7 +375,7 @@ func TestWarmModelCatalogsAsksAheadOfTheFirstRead(t *testing.T) {
 }
 
 // TestSessionModelCatalogJoinsTheAskUnderWay: a read that finds a probe
-// already running (the board's warm-up) waits for it instead of starting
+// already running (the workspace's warm-up) waits for it instead of starting
 // the backend's CLI a second time.
 func TestSessionModelCatalogJoinsTheAskUnderWay(t *testing.T) {
 	e, _, _, _ := sessionModelEngine(t)
@@ -407,8 +407,8 @@ func TestSessionModelCatalogJoinsTheAskUnderWay(t *testing.T) {
 }
 
 // TestClosingStopsTheCatalogProbes: a probe runs on the engine's own
-// context, not its caller's, so closing the board cancels one still under
-// way and waits for it — its process group goes with the board instead of
+// context, not its caller's, so closing the workspace cancels one still under
+// way and waits for it — its process group goes with the workspace instead of
 // outliving it.
 func TestClosingStopsTheCatalogProbes(t *testing.T) {
 	e, _, _, _ := sessionModelEngine(t)
@@ -436,9 +436,9 @@ func TestClosingStopsTheCatalogProbes(t *testing.T) {
 	if running != 0 {
 		t.Errorf("%d probes still under way after closing", running)
 	}
-	// and nothing new is asked once the board is closing
+	// and nothing new is asked once the workspace is closing
 	if _, ok := e.SessionModelCatalog(context.Background(), "other"); ok {
-		t.Error("a closed board started a probe")
+		t.Error("a closed workspace started a probe")
 	}
 }
 
@@ -463,7 +463,7 @@ func waitCatalog(t *testing.T, e *Engine, backend string, ok bool) {
 // TestSessionModelCatalogAsksOpencodeWithoutStartingIt: opencode answers
 // without an adapter to start — its no-adapter probe is asked directly,
 // rebindable like every seam the engine reads — so a picker offers its
-// catalog on a board that runs none of it, and the probe spawns nothing
+// catalog on a workspace that runs none of it, and the probe spawns nothing
 // here.
 func TestSessionModelCatalogAsksOpencodeWithoutStartingIt(t *testing.T) {
 	var starts atomic.Int32
@@ -493,7 +493,7 @@ func TestSessionModelCatalogAsksOpencodeWithoutStartingIt(t *testing.T) {
 
 // TestSessionModelCatalogAsksClaudeWithoutStartingIt: claude answers without
 // an adapter to start — its no-adapter probe is asked directly, rebindable
-// like opencode's — so a picker offers the CLI's own models on a board whose
+// like opencode's — so a picker offers the CLI's own models on a workspace whose
 // profiles name no claude model, and the probe spawns nothing here.
 func TestSessionModelCatalogAsksClaudeWithoutStartingIt(t *testing.T) {
 	var starts atomic.Int32
@@ -536,8 +536,8 @@ func TestASessionOpeningCarriesItsAttachedImage(t *testing.T) {
 
 	ref := putTestImage(t, e)
 	opening := "What is wrong here?\n\n" + attachment.Link(attachment.Ref{ID: ref.ID, Name: ref.Name, MediaType: ref.MediaType, Size: ref.Size})
-	f := freeformCard(8, "What is wrong here?")
-	createFeature(t, store, f)
+	f := freeformSession(8, "What is wrong here?")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -557,16 +557,16 @@ func TestASessionOpeningCarriesItsAttachedImage(t *testing.T) {
 	}
 }
 
-// TestASessionRunsOnTheModelItNamed: a freeform card that names its own
+// TestASessionRunsOnTheModelItNamed: a freeform session that names its own
 // agent and model runs on them, not on the workspace default — and an
-// agent the board did not start is started for it, once.
+// agent the workspace did not start is started for it, once.
 func TestASessionRunsOnTheModelItNamed(t *testing.T) {
 	e, claude, opencode, starts := sessionModelEngine(t)
 	ctx := context.Background()
 
-	f := freeformCard(1, "tidy the help text")
+	f := freeformSession(1, "tidy the help text")
 	f.SessionBackend, f.SessionModel = "opencode", "openai/gpt-5"
-	createFeature(t, e.cfg.Store, f)
+	createSession(t, e.cfg.Store, f)
 	if _, err := e.OpenFreeform(ctx, f); err != nil {
 		t.Fatal(err)
 	}
@@ -577,9 +577,9 @@ func TestASessionRunsOnTheModelItNamed(t *testing.T) {
 		t.Error("the default agent was started for a session that named its own agent")
 	}
 
-	g := freeformCard(2, "a second opencode session")
+	g := freeformSession(2, "a second opencode session")
 	g.SessionBackend, g.SessionModel = "opencode", "openai/gpt-5"
-	createFeature(t, e.cfg.Store, g)
+	createSession(t, e.cfg.Store, g)
 	if _, err := e.OpenFreeform(ctx, g); err != nil {
 		t.Fatal(err)
 	}
@@ -590,9 +590,9 @@ func TestASessionRunsOnTheModelItNamed(t *testing.T) {
 		t.Errorf("SessionModel = %s/%s, want opencode/openai/gpt-5", backend, model)
 	}
 
-	// A card that names nothing runs on the workspace default.
-	h := freeformCard(3, "a default session")
+	// A session that names nothing runs on the workspace default.
+	h := freeformSession(3, "a default session")
 	if backend, model := e.SessionModel(h); backend != "claude" || model != "claude-sonnet-5-5" {
-		t.Errorf("SessionModel for a card naming nothing = %s/%s, want the default claude/claude-sonnet-5-5", backend, model)
+		t.Errorf("SessionModel for a session naming nothing = %s/%s, want the default claude/claude-sonnet-5-5", backend, model)
 	}
 }

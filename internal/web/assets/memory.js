@@ -1,25 +1,25 @@
-// memory.js — the Memory tab: a freeform card's project memory — the
-// workspace's global memory and the card's own memory and dead-ends — the
-// documents its session reads at spawn, the card's own two filled as it
-// works, shown the way a workflow card's spec is. Each document folds to
+// memory.js — the Memory tab: a freeform session's project memory — the
+// workspace's global memory and the session's own memory and dead-ends — the
+// documents its session reads at spawn, the session's own two filled as it
+// works, shown the way a workflow session's spec is. Each document folds to
 // a header row — title, path, a one-line hint — so a phone sees where one
 // document ends and the next begins instead of one long scroll. The
-// card's own memory is open by default; the other two follow the
+// session's own memory is open by default; the other two follow the
 // viewport, and every open/closed choice persists in this browser.
 // Plain files under .gummi/memory/, never committed; editable by hand
 // on the host.
 
 import { h, isMobile, storage } from './dom.js?v=__ASSET_V__'
-import { get, cardPath } from './api.js?v=__ASSET_V__'
+import { get, sessionPath } from './api.js?v=__ASSET_V__'
 import { markdown } from './markdown.js?v=__ASSET_V__'
 
 export const memoryTab = {
   name: 'memory',
   label: 'Memory',
   key: 'g m',
-  fetch: (id) => get(cardPath(id, 'memory')),
+  fetch: (id) => get(sessionPath(id, 'memory')),
   empty: (m) => !m || m.none || !(m.global?.text || m.memory?.text || m.deadEnds?.text),
-  // a workflow card's documents are its stages'; memory belongs to a
+  // a workflow session's documents are its stages'; memory belongs to a
   // session (the mirror of the spec tab's hiding on one)
   hidden: (c) => !(c?.kind === 'freeform' || c?.stage === 'open') || !!c?.home,
   render

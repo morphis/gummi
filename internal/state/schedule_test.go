@@ -294,18 +294,18 @@ func TestScheduleOutcomeOverwritesOrphan(t *testing.T) {
 	at := time.Date(2026, 10, 3, 10, 0, 5, 0, time.UTC)
 	if err := s.RecordScheduleOutcome(ctx, sc.ID, domain.ScheduleOutcome{
 		At: at, Status: domain.ScheduleFailed, Detail: "kickoff refused",
-		Card: "FF-002", Orphan: "FF-002",
+		Session: "FF-002", Orphan: "FF-002",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.Schedule(ctx, sc.ID)
-	if got.LastCard != "FF-002" || got.OrphanCard != "FF-002" || got.LastStatus != domain.ScheduleFailed {
-		t.Errorf("the failing outcome: card=%q orphan=%q status=%q", got.LastCard, got.OrphanCard, got.LastStatus)
+	if got.LastSession != "FF-002" || got.OrphanSession != "FF-002" || got.LastStatus != domain.ScheduleFailed {
+		t.Errorf("the failing outcome: session=%q orphan=%q status=%q", got.LastSession, got.OrphanSession, got.LastStatus)
 	}
 	if !got.LastRun.Equal(at) {
 		t.Errorf("last run = %s, want %s", got.LastRun, at)
 	}
-	// The next outcome is a failure before the mint: no card, and the
+	// The next outcome is a failure before the mint: no session, and the
 	// orphan pointer goes with it. last_card keeps FF-002 for display.
 	ok, err = s.ClaimScheduleFire(ctx, sc.ID, first.Add(time.Hour), first.Add(2*time.Hour), false)
 	if err != nil || !ok {
@@ -319,31 +319,31 @@ func TestScheduleOutcomeOverwritesOrphan(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ = s.Schedule(ctx, sc.ID)
-	if got.OrphanCard != "" {
-		t.Errorf("a pre-mint failure left orphan_card %q; want empty", got.OrphanCard)
+	if got.OrphanSession != "" {
+		t.Errorf("a pre-mint failure left orphan_card %q; want empty", got.OrphanSession)
 	}
-	if got.LastCard != "FF-002" {
-		t.Errorf("last_card lost its display value: %q", got.LastCard)
+	if got.LastSession != "FF-002" {
+		t.Errorf("last_card lost its display value: %q", got.LastSession)
 	}
-	// A successful outcome names the new card and leaves the pointer
+	// A successful outcome names the new session and leaves the pointer
 	// empty.
 	ok, err = s.ClaimScheduleFire(ctx, sc.ID, first.Add(2*time.Hour), first.Add(3*time.Hour), false)
 	if err != nil || !ok {
 		t.Fatalf("third claim = %v, %v", ok, err)
 	}
 	if err := s.RecordScheduleOutcome(ctx, sc.ID, domain.ScheduleOutcome{
-		At: at.Add(2 * time.Hour), Status: domain.ScheduleOK, Card: "FF-003",
+		At: at.Add(2 * time.Hour), Status: domain.ScheduleOK, Session: "FF-003",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = s.Schedule(ctx, sc.ID)
-	if got.LastCard != "FF-003" || got.OrphanCard != "" || got.LastStatus != domain.ScheduleOK {
-		t.Errorf("after a good fire: card=%q orphan=%q status=%q", got.LastCard, got.OrphanCard, got.LastStatus)
+	if got.LastSession != "FF-003" || got.OrphanSession != "" || got.LastStatus != domain.ScheduleOK {
+		t.Errorf("after a good fire: session=%q orphan=%q status=%q", got.LastSession, got.OrphanSession, got.LastStatus)
 	}
 }
 
 // TestScheduleForcedClaimOnDisabledRow: a person's run-now from the
-// board (RunSchedule) claims with force; the row stays disabled with its
+// workspace (RunSchedule) claims with force; the row stays disabled with its
 // next run empty, and the outcome leaves it that way.
 func TestScheduleForcedClaimOnDisabledRow(t *testing.T) {
 	s := openStore(t)

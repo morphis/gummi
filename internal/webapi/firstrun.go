@@ -1,7 +1,7 @@
 package webapi
 
-// FirstRun is GET /api/firstrun: the first-run setup the board is still
-// offering, with everything the page shows of it. Pending false is a board
+// FirstRun is GET /api/firstrun: the first-run setup the workspace is still
+// offering, with everything the page shows of it. Pending false is a workspace
 // with nothing to offer; every other field is then empty.
 type FirstRun struct {
 	Pending bool `json:"pending"`

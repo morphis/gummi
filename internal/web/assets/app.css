@@ -22,7 +22,7 @@
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --brand:"Fredoka","Geist",ui-rounded,system-ui,sans-serif;
   --rail-w:288px;
-  /* what a card is waiting on, as its row's dot: needs you, failed, ready to land, running */
+  /* what a session is waiting on, as its row's dot: needs you, failed, ready to land, running */
   --q-needs:#C77700; --q-fail:#C4334A; --q-ready:#23924A; --q-run:#1C7FC4;
 }
 @media (prefers-color-scheme: dark){
@@ -76,7 +76,7 @@ kbd{font-family:var(--mono);font-size:11px;padding:1px 5px;border:1px solid var(
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .skip{position:absolute;left:8px;top:-40px;z-index:100;background:var(--panel);padding:6px 10px;border-radius:6px;border:1px solid var(--line2)}
 .skip:focus{top:8px}
-/* the board itself takes focus on load only to start a keyboard at its top */
+/* the workspace itself takes focus on load only to start a keyboard at its top */
 .app:focus{outline:none}
 
 /* ---------- shell ---------- */
@@ -145,7 +145,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .chips{display:flex;gap:4px;flex-wrap:wrap}
 .chip{height:22px;padding:0 8px;border-radius:6px;font-size:11.5px;font-weight:500;color:var(--fg3);border:1px solid transparent;font-family:var(--mono)}
 .chip:hover{color:var(--fg)}
-.cards{overflow-y:auto;flex:1;padding:0 8px 8px}
+.sessions{overflow-y:auto;flex:1;padding:0 8px 8px}
 .group{margin-top:10px}
 .group h3{margin:0;padding:4px 8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--fg3);display:flex;justify-content:space-between}
 .group h3 span{font-family:var(--mono);font-weight:400}
@@ -155,7 +155,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .row.nested{margin-left:14px;width:calc(100% - 14px)}
 .row.nested::before{content:"└";position:absolute;left:-12px;top:7px;color:var(--fg4)}
 .row.sel{background:var(--band)}
-/* the dot is the card's status and nothing else: its stage is in words beside it */
+/* the dot is the session's status and nothing else: its stage is in words beside it */
 .row .dot{width:10px;height:10px;border-radius:50%;justify-self:center;border:1.5px solid var(--fg4)}
 .row .dot.q-needs{background:var(--q-needs);border-color:var(--q-needs)}
 .row .dot.q-failed{background:var(--q-fail);border-color:var(--q-fail)}
@@ -169,8 +169,8 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .row .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px}
 .row .id{font-family:var(--mono);font-size:11.5px;color:var(--fg3)}
 /* the second line is one line: the status in words and what else the row
-   was asked to show, then what the card has spent. The rest of a card's
-   facts wait in its hover card (.rowcard) and on its own screen */
+   was asked to show, then what the session has spent. The rest of a session's
+   facts wait in its hover preview (.rowhover) and on its own screen */
 .row .meta{grid-column:2/4;display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--fg3);min-width:0;white-space:nowrap}
 .row .meta .l{display:flex;align-items:center;gap:5px;flex:1;min-width:0;overflow:hidden}
 .row .meta .l > *{flex-shrink:0}
@@ -206,18 +206,18 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .split svg.i{width:14px;height:14px}
 .rail-foot .iconbtn{height:32px;min-width:32px;padding:0}
 
-/* compact rail: each card's status dot and id */
+/* compact rail: each session's status dot and id */
 .app.rail-compact{--rail-w:76px}
 .app.rail-compact .rail-head,.app.rail-compact .group h3,.app.rail-compact .row .t,.app.rail-compact .row .meta,
 .app.rail-compact .rail-foot .lbl,.app.rail-compact .more-done .lbl{display:none}
 /* what the compact rail keeps of the full one: the fold of the landed
-   cards as "+N", and a mark that a filter still applies */
+   sessions as "+N", and a mark that a filter still applies */
 .more-done .cmp,.rail-filtered{display:none}
 .app.rail-compact .more-done{text-align:center;padding:6px 0;font-family:var(--mono)}
 .app.rail-compact .more-done .cmp{display:inline}
 .app.rail-compact .rail-filtered{display:flex;align-items:center;justify-content:center;gap:3px;width:100%;margin-bottom:4px;padding:5px 0;border-radius:7px;border:1px dashed var(--accent);color:var(--accent);font-family:var(--mono);font-size:10.5px}
 .app.rail-compact .rail-filtered svg.i{width:12px;height:12px}
-.app.rail-compact .cards{padding:6px 6px 8px}
+.app.rail-compact .sessions{padding:6px 6px 8px}
 .app.rail-compact .group{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
 .app.rail-compact .group:first-child{border-top:0;margin-top:0}
 .app.rail-compact .row{grid-template-columns:1fr;justify-items:center;padding:7px 2px;gap:3px}
@@ -228,7 +228,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 
 /* ---------- centre ---------- */
 .center{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel);container-type:inline-size}
-/* beside an open surface the head's second line keeps the stage the card
+/* beside an open surface the head's second line keeps the stage the session
    is in: the ones behind it fold to their ticks, the spend to its figure */
 @container (max-width:600px){
   .stages button.past .sn,.subline .spend .bar,.subline .ctxm .bar{display:none}
@@ -249,7 +249,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .btn.pri.danger{background:var(--err);border-color:var(--err);color:var(--on-err)}
 .btn.on{border-color:var(--warn);color:var(--warn)}
 .subline{display:flex;align-items:center;gap:6px 14px;font-size:12.5px;color:var(--fg3);min-width:0;white-space:nowrap}
-/* nothing spills past the head: what a card waits on or belongs to gives
+/* nothing spills past the head: what a session waits on or belongs to gives
    way first, its stage and its spend last */
 .subline > *{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .subline > .sp{flex:1 1 0}
@@ -446,7 +446,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 /* what the answer is given against is one quiet token in the header */
 .decision .against{display:flex;align-items:baseline;font-size:11px;color:var(--fg3);white-space:nowrap;min-width:0}
 .decision .against .mono{font-size:11px;max-width:30ch;overflow:hidden;text-overflow:ellipsis}
-/* while the board is away it is a sentence, read in full */
+/* while the workspace is away it is a sentence, read in full */
 .decision .against.off{white-space:normal}
 .opts{display:flex;flex-direction:column;padding:0 6px 6px}
 .opt{display:grid;grid-template-columns:22px auto minmax(0,1fr);gap:8px 12px;align-items:center;text-align:left;padding:7px 8px;border-radius:8px;font-size:13.5px}
@@ -719,7 +719,7 @@ xterm-style{display:none}
 .btn[aria-busy]{cursor:progress}
 .btn .spinner{border-color:color-mix(in srgb,currentColor 30%,transparent);border-top-color:currentColor}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-/* a card's run leads with one summary box, not a wall of them */
+/* a session's run leads with one summary box, not a wall of them */
 .pane .tiles{display:flex;flex-wrap:wrap;gap:8px 24px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 14px}
 .pane .tiles .tile{border:0;border-radius:0;background:none;padding:0}
 .pane .tiles .tile .v{font-size:17px}
@@ -838,7 +838,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .menu .mh{padding:8px 10px 3px;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
 .menu .mh:first-child{padding-top:5px}
 .menu .ml{flex:1;min-width:0}
-/* an entry's words are the board's, in its own lower case: a menu leads with a capital */
+/* an entry's words are the workspace's, in its own lower case: a menu leads with a capital */
 .menu .ml::first-letter{text-transform:uppercase}
 .menu .mc{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--fg3)}
 .menu .chk{width:14px;height:14px;border-radius:4px;border:1.5px solid var(--line2);flex-shrink:0;display:grid;place-items:center}
@@ -847,30 +847,30 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .menu [aria-checked="true"] .chk::after{content:"";width:6px;height:6px;border-radius:1.5px;background:var(--accent-fg)}
 .menu [role="menuitemradio"][aria-checked="true"] .chk::after{border-radius:50%}
 /* a rail row's facts, beside it while the pointer rests there */
-.rowcard{position:fixed;z-index:40;width:300px;background:var(--panel);border:1px solid var(--line2);border-radius:11px;box-shadow:var(--shadow);padding:12px 14px;pointer-events:none;font-size:12px}
-.rowcard b{display:block;margin-bottom:6px;font-size:13px;overflow-wrap:anywhere}
-.rowcard dl{display:grid;grid-template-columns:84px minmax(0,1fr);gap:3px 8px;margin:0}
-.rowcard dt{color:var(--fg3)}
-.rowcard dd{margin:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-.rowcard .bar{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:9px}
-.rowcard .bar i{display:block;height:100%;width:var(--pct,0%);background:var(--accent)}
-.rowcard .bar.near i{background:var(--err)}
+.rowhover{position:fixed;z-index:40;width:300px;background:var(--panel);border:1px solid var(--line2);border-radius:11px;box-shadow:var(--shadow);padding:12px 14px;pointer-events:none;font-size:12px}
+.rowhover b{display:block;margin-bottom:6px;font-size:13px;overflow-wrap:anywhere}
+.rowhover dl{display:grid;grid-template-columns:84px minmax(0,1fr);gap:3px 8px;margin:0}
+.rowhover dt{color:var(--fg3)}
+.rowhover dd{margin:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.rowhover .bar{display:block;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:9px}
+.rowhover .bar i{display:block;height:100%;width:var(--pct,0%);background:var(--accent)}
+.rowhover .bar.near i{background:var(--err)}
 
 /* pairing */
 .pairing{height:100%;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px 16px}
-.pair-card{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:22px 22px 18px;display:flex;flex-direction:column;gap:14px}
-.pair-card .brand{font-size:22px}
-.pair-card h1{margin:0;font-size:17px;font-weight:600}
-.pair-card p{margin:0;color:var(--fg2);font-size:13.5px}
-.pair-card form{display:flex;flex-direction:column;gap:10px}
-.pair-card .code{font-family:var(--mono);letter-spacing:.3em;font-size:18px}
-.pair-card .btn.pri{height:34px;justify-content:center}
-.pair-card .msg-err{color:var(--err);font-size:13px;margin:0}
-.pair-card .msg-ok{color:var(--fg3);font-size:13px;margin:0}
-.pair-card .link{align-self:flex-start;font-size:12.5px}
-.pair-card .pending-wait{display:flex;align-items:center;gap:10px;color:var(--fg2)}
+.pair-panel{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:22px 22px 18px;display:flex;flex-direction:column;gap:14px}
+.pair-panel .brand{font-size:22px}
+.pair-panel h1{margin:0;font-size:17px;font-weight:600}
+.pair-panel p{margin:0;color:var(--fg2);font-size:13.5px}
+.pair-panel form{display:flex;flex-direction:column;gap:10px}
+.pair-panel .code{font-family:var(--mono);letter-spacing:.3em;font-size:18px}
+.pair-panel .btn.pri{height:34px;justify-content:center}
+.pair-panel .msg-err{color:var(--err);font-size:13px;margin:0}
+.pair-panel .msg-ok{color:var(--fg3);font-size:13px;margin:0}
+.pair-panel .link{align-self:flex-start;font-size:12.5px}
+.pair-panel .pending-wait{display:flex;align-items:center;gap:10px;color:var(--fg2)}
 
-/* devices asking to join: over the board until someone answers */
+/* devices asking to join: over the workspace until someone answers */
 .approvals-slot{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--app-top,0px) + 52px);width:min(640px,calc(100% - 32px));z-index:58;max-height:calc(var(--app-h,100vh) - 72px);overflow-y:auto;overscroll-behavior:contain}
 .approvals{background:var(--panel);border:1px solid color-mix(in srgb,var(--warn) 55%,var(--line2));border-radius:12px;box-shadow:var(--shadow);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .ap-title{margin:0;font-size:14.5px;font-weight:600}
@@ -886,7 +886,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .boot{height:100%;display:flex;align-items:center;justify-content:center;color:var(--fg3);gap:10px}
 
 /* mobile-only pieces */
-.mcard,.mdec{display:none}
+.msession,.mdec{display:none}
 
 @media (max-width:1100px){
   .pills .pill.hide-m:not(#p-conn){display:none}
@@ -902,36 +902,36 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   .main{grid-template-columns:minmax(0,1fr)}
   .rail,.center,.right,.resizer{display:none}
   .surface,.app.no-right .surface{display:flex;width:100%;max-width:none;padding-left:0}
-  .app[data-view="cards"] .rail{display:flex}
+  .app[data-view="sessions"] .rail{display:flex}
   .app[data-view="thread"] .center{display:flex}
   .app[data-view="panel"] .right,.app.no-right[data-view="panel"] .right{display:flex}
   /* what needs you stays one tap away from every screen */
   .pills .pill:not(#p-conn):not(#p-next),.ws,.top .hide-s{display:none}
   .top{padding:0 12px}
   #btn-palette kbd{display:none}
-  /* a card's screen: back to the cards, the card's head, then one row of
+  /* a session's screen: back to the sessions, the session's head, then one row of
      tabs — its thread and its documents (mobile.js moves the head and tabs in) */
-  .mcard{display:grid;grid-template-columns:auto minmax(0,1fr);background:var(--bg);border-bottom:1px solid var(--line)}
-  .app[data-view="cards"] .mcard{display:none}
+  .msession{display:grid;grid-template-columns:auto minmax(0,1fr);background:var(--bg);border-bottom:1px solid var(--line)}
+  .app[data-view="sessions"] .msession{display:none}
   .mback{grid-column:1;align-self:start;width:40px;height:44px;margin-left:4px;display:flex;align-items:center;justify-content:center;color:var(--fg2);position:relative}
   .mback svg.i{width:20px;height:20px;stroke-width:2}
   .mback .dotn{position:absolute;top:4px;right:0;min-width:16px;height:16px;border-radius:8px;background:var(--accent);color:var(--accent-fg);font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 4px}
   .mback .dotn[hidden]{display:none}
-  .mcard .head{grid-column:2;padding:10px 12px 8px 0;border-bottom:0;min-width:0}
-  .mcard .tabs{grid-column:1 / -1;flex-direction:row;width:auto;padding:0;border-left:0;border-top:1px solid var(--line);background:none}
-  .mcard .tablist{flex-direction:row;align-items:stretch;gap:0;flex:1}
-  .mcard .tab{flex:1 0 auto;width:auto;height:44px;border-radius:0;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;font-size:13.5px;color:var(--fg2);border-bottom:2px solid transparent}
+  .msession .head{grid-column:2;padding:10px 12px 8px 0;border-bottom:0;min-width:0}
+  .msession .tabs{grid-column:1 / -1;flex-direction:row;width:auto;padding:0;border-left:0;border-top:1px solid var(--line);background:none}
+  .msession .tablist{flex-direction:row;align-items:stretch;gap:0;flex:1}
+  .msession .tab{flex:1 0 auto;width:auto;height:44px;border-radius:0;display:flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;font-size:13.5px;color:var(--fg2);border-bottom:2px solid transparent}
   /* more tabs than the screen is wide: the row scrolls, and an edge with
      more past it fades (panel.js markOverflow) */
-  .mcard .tabs{scrollbar-width:none}
-  .mcard .tabs.more-r{-webkit-mask-image:linear-gradient(to right,#000 82%,transparent);mask-image:linear-gradient(to right,#000 82%,transparent)}
-  .mcard .tabs.more-l{-webkit-mask-image:linear-gradient(to left,#000 82%,transparent);mask-image:linear-gradient(to left,#000 82%,transparent)}
-  .mcard .tabs.more-l.more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent)}
-  .mcard .tab svg.i{display:none}
-  .mcard .tab.dim{color:var(--fg3)}
-  .mcard .tab.on{background:none;color:var(--accent);border-bottom-color:var(--accent);font-weight:500}
-  .mcard .tab .n{position:static;background:var(--sunk);color:var(--fg3)}
-  .mcard .tab .n.hot{background:var(--accent);color:var(--accent-fg)}
+  .msession .tabs{scrollbar-width:none}
+  .msession .tabs.more-r{-webkit-mask-image:linear-gradient(to right,#000 82%,transparent);mask-image:linear-gradient(to right,#000 82%,transparent)}
+  .msession .tabs.more-l{-webkit-mask-image:linear-gradient(to left,#000 82%,transparent);mask-image:linear-gradient(to left,#000 82%,transparent)}
+  .msession .tabs.more-l.more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(to right,transparent,#000 14%,#000 86%,transparent)}
+  .msession .tab svg.i{display:none}
+  .msession .tab.dim{color:var(--fg3)}
+  .msession .tab.on{background:none;color:var(--accent);border-bottom-color:var(--accent);font-weight:500}
+  .msession .tab .n{position:static;background:var(--sunk);color:var(--fg3)}
+  .msession .tab .n.hot{background:var(--accent);color:var(--accent-fg)}
   /* a document's header keeps its switch; its name is the tab above it */
   .sh{height:auto;min-height:42px;padding:6px 12px;flex-wrap:wrap;gap:4px 10px}
   .sh .st{display:none}
@@ -944,9 +944,9 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   /* a pass's role and its time give way before its cost is clipped */
   [data-testid="stats-table"] :is(th,td):nth-child(2),[data-testid="stats-table"] :is(th,td):nth-child(6){display:none}
   .pane.wrap .ln{grid-template-columns:28px 28px 12px minmax(0,1fr)}
-  /* the documents want the height: their card is named, its stages wait in the thread */
-  .app[data-view="panel"] .mcard .subline{display:none}
-  /* the decision follows you into the card's documents */
+  /* the documents want the height: their session is named, its stages wait in the thread */
+  .app[data-view="panel"] .msession .subline{display:none}
+  /* the decision follows you into the session's documents */
   .mdec{display:block;border-top:1px solid color-mix(in srgb,var(--dc) 45%,var(--line));background:color-mix(in srgb,var(--dc) 6%,var(--panel))}
   .mdec[hidden]{display:none}
   .mdec .sum{width:100%;display:flex;align-items:center;gap:8px;padding:10px 16px;text-align:left;font-size:13px}
@@ -980,7 +980,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   .doc{padding-top:0}
   .head-actions .hide-s{display:none}
   .tabs{overflow-x:auto}
-  /* the foot is one thumb row on a phone, so the cards keep the height */
+  /* the foot is one thumb row on a phone, so the sessions keep the height */
   .rail-foot{padding:8px 12px;gap:8px}
   .split{height:42px;font-size:14px}
   .rail-foot .iconbtn{height:42px;min-width:42px}
@@ -988,11 +988,11 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   .search .fbtn{width:34px;height:32px}
   .row{padding:10px 8px}
   .row .meta{font-size:12.5px}
-  /* the card's head is two lines on a phone: its name, then where it stands */
-  .mcard .head{gap:4px}
-  .mcard .subline{gap:6px 10px}
-  .mcard .stages button:not(.cur) .sn,.mcard .stages em{display:none}
-  .mcard .stages button:not(.cur){padding:2px 3px;min-width:0}
+  /* the session's head is two lines on a phone: its name, then where it stands */
+  .msession .head{gap:4px}
+  .msession .subline{gap:6px 10px}
+  .msession .stages button:not(.cur) .sn,.msession .stages em{display:none}
+  .msession .stages button:not(.cur){padding:2px 3px;min-width:0}
   /* a menu is a sheet from the bottom edge, in a thumb's reach */
   .menu{left:0 !important;right:0 !important;top:auto !important;bottom:0 !important;max-width:none;max-height:78vh !important;border-radius:16px 16px 0 0;border-width:1px 0 0;padding:10px 10px calc(14px + env(safe-area-inset-bottom,0px))}
   .menu button{padding:11px 10px;font-size:15px}
@@ -1003,16 +1003,16 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
      the thread's fold lines and the inline links (padding widens what an
      inline link takes a tap on without moving the line it sits in) */
   .stages button{min-height:28px}
-  .center .link,.dock .link,.mdec .link,.mcard .link{border-bottom:0;text-decoration:underline dotted;text-underline-offset:3px;padding:5px 0}
+  .center .link,.dock .link,.mdec .link,.msession .link{border-bottom:0;text-decoration:underline dotted;text-underline-offset:3px;padding:5px 0}
 }
 /* typing on a phone: the keyboard has half the screen, so everything but
    the conversation and the line being written steps aside or shrinks */
 @media (max-width:760px){
   /* each piece keeps its own row, so one stepping aside moves nothing else */
   .app > .top{grid-row:1}
-  .app > .mcard{grid-row:2} .app > .main{grid-row:3} .app > .mdec{grid-row:4}
+  .app > .msession{grid-row:2} .app > .main{grid-row:3} .app > .mdec{grid-row:4}
   html.kb .app{grid-template-rows:0 auto minmax(0,1fr) 0;padding-bottom:0}
-  html.kb .top,html.kb .mdec,html.kb .mcard .tabs{display:none}
+  html.kb .top,html.kb .mdec,html.kb .msession .tabs{display:none}
   /* a phone has no room beside its thread: a notice stands just above
      what is docked at the bottom (toast.js sets --toast-bottom) */
   .toasts{left:50%;right:auto;top:auto;bottom:var(--toast-bottom,24px);transform:translateX(-50%);align-items:center;max-width:calc(100% - 32px)}
@@ -1150,7 +1150,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .msg.runturn .who{font-size:11.5px}
 
 /* a phone is pressed with a thumb: what it presses is at least 44px each
-   way (WCAG 2.5.5), the board's status pills 40px. The visible chrome
+   way (WCAG 2.5.5), the workspace's status pills 40px. The visible chrome
    stays as drawn where it can; the hit area grows around it. */
 @media (max-width:760px){
   .iconbtn,.mback{min-width:44px;min-height:44px}

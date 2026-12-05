@@ -24,7 +24,7 @@ const (
 // envelope to an explicit credit figure — the proactive counterpart of
 // the inbox's one-keystroke top-up, usable before a stage runs dry.
 type envelopeDialog struct {
-	feature  domain.Feature // snapshot for the envelope/spent readout
+	session  domain.Session // snapshot for the envelope/spent readout
 	input    textinput.Model
 	buttons  *buttonRow
 	focus    int
@@ -32,14 +32,14 @@ type envelopeDialog struct {
 	problem  string // parse error shown under the input, cleared on edit
 }
 
-func newEnvelopeDialog(f domain.Feature, onSubmit func(int) tea.Cmd) *envelopeDialog {
+func newEnvelopeDialog(f domain.Session, onSubmit func(int) tea.Cmd) *envelopeDialog {
 	in := textinput.New()
 	in.Placeholder = "dollars (0 = uncapped)"
 	in.CharLimit = 8
 	in.SetWidth(28)
 	in.Focus()
 	return &envelopeDialog{
-		feature: f, input: in, onSubmit: onSubmit,
+		session: f, input: in, onSubmit: onSubmit,
 		buttons: newButtonRow(button{label: "Cancel"}, button{label: "Set"}),
 	}
 }
@@ -119,13 +119,13 @@ func (d *envelopeDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 // View implements overlay.Dialog.
 func (d *envelopeDialog) View(s *theme.Styles, w, h int) string {
 	var b strings.Builder
-	b.WriteString(s.DialogTitle.Render("budget · "+d.feature.Name()) + "\n\n")
-	spent := d.feature.Spend.CreditEquivalent()
+	b.WriteString(s.DialogTitle.Render("budget · "+d.session.Name()) + "\n\n")
+	spent := d.session.Spend.CreditEquivalent()
 	now := "uncapped"
-	if d.feature.Budget.Envelope > 0 {
-		now = domain.FormatDollars(float64(d.feature.Budget.Envelope))
+	if d.session.Budget.Envelope > 0 {
+		now = domain.FormatDollars(float64(d.session.Budget.Envelope))
 	}
-	b.WriteString(s.Faint.Render(fmt.Sprintf("now %s · spent %s%s", now, estMark(d.feature.Spend), domain.FormatDollars(spent))) + "\n\n")
+	b.WriteString(s.Faint.Render(fmt.Sprintf("now %s · spent %s%s", now, estMark(d.session.Spend), domain.FormatDollars(spent))) + "\n\n")
 	b.WriteString(d.input.View() + "\n")
 	if d.problem != "" {
 		b.WriteString(s.Error.Render(d.problem) + "\n")

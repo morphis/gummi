@@ -118,8 +118,8 @@ func TestAFreeformTurnExpandsAProjectCommand(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "tidy the parser")
-	createFeature(t, store, f)
+	f := freeformSession(1, "tidy the parser")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -162,8 +162,8 @@ func TestAFreeformTurnSendsABackendCommandAsTyped(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "tidy the parser")
-	createFeature(t, store, f)
+	f := freeformSession(1, "tidy the parser")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)

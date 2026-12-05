@@ -23,21 +23,21 @@ import (
 // of the first things width pressure sheds.
 func TestBG075ThreadScrollMarkerNamesItsKey(t *testing.T) {
 	m := populatedShell(90, 21)
-	m.cardOpen = true
+	m.sessionOpen = true
 	id := m.rows[m.sel].F.ID
 
 	at := time.Date(2026, 9, 3, 12, 0, 0, 0, time.UTC)
 	enter, _ := json.Marshal(map[string]string{"role": "implementer", "model": "m"})
-	evs := []state.CardEvent{{
+	evs := []state.SessionEvent{{
 		Stage: domain.StageImplement, Kind: state.EventStageEnter, At: at, Payload: string(enter),
 	}}
 	for i := range 60 {
-		evs = append(evs, state.CardEvent{
+		evs = append(evs, state.SessionEvent{
 			Stage: domain.StageImplement, Kind: state.EventTool, Status: state.StatusOK, At: at,
 			Payload: fmt.Sprintf(`{"label":"filler-%d"}`, i),
 		})
 	}
-	m.cardEvents[id] = evs
+	m.sessionEvents[id] = evs
 
 	w, h := m.threadSize()
 	m.scrollThread(true) // one page up, so both ends are clipped

@@ -1,4 +1,4 @@
-// push.js — "Notifications on this device": Web Push from the board's own
+// push.js — "Notifications on this device": Web Push from the workspace's own
 // host (DESIGN §20.4). Turning it on asks the browser for permission,
 // subscribes the service worker with the server's VAPID key
 // (GET /api/push/key) and hands the subscription to the server
@@ -13,7 +13,7 @@ import { openModal } from './views.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 
 // registerWorker registers sw.js and follows what it asks the page to open
-// (a tapped notification, when this window was already on the board).
+// (a tapped notification, when this window was already in the workspace).
 export function registerWorker () {
   if (!('serviceWorker' in navigator)) return
   navigator.serviceWorker.register('/sw.js').catch(() => { /* a page without one still works */ })
@@ -28,12 +28,12 @@ export function registerWorker () {
 }
 
 const WORDS = {
-  on: ['On', 'This device gets a notification when a card stops for you — a gate, a question, a spent budget. Tapping it opens the card.'],
-  off: ['Off', 'Get a notification on this device when a card stops for you — a gate, a question, a spent budget. Tapping it opens the card; answering still happens here.'],
+  on: ['On', 'This device gets a notification when a session stops for you — a gate, a question, a spent budget. Tapping it opens the session.'],
+  off: ['Off', 'Get a notification on this device when a session stops for you — a gate, a question, a spent budget. Tapping it opens the session; answering still happens here.'],
   denied: ['Blocked', 'Notifications are blocked for this site in the browser’s settings. Allow them there, then come back here to turn them on.'],
-  unsupported: ['Not available', 'This browser cannot receive notifications from a page. On an iPhone or iPad, add the board to the Home Screen and open it from there.'],
+  unsupported: ['Not available', 'This browser cannot receive notifications from a page. On an iPhone or iPad, add the workspace to the Home Screen and open it from there.'],
   insecure: ['Not available', 'Notifications need a secure address: HTTPS (gummi web --tailscale --ts-tls, or --tls-cert), or this machine’s own localhost.'],
-  unavailable: ['Not set up', 'This board’s server does not send notifications.'],
+  unavailable: ['Not set up', 'This workspace’s server does not send notifications.'],
   unknown: ['…', 'Checking this browser…']
 }
 

@@ -18,13 +18,13 @@ import (
 )
 
 // freeformCard builds a freeform work item (FF-NNN) at the one stage such
-// a card ever holds, with an envelope, since the envelope is the single
-// floor a freeform card keeps.
-func freeformCard(num int, title string) domain.Feature {
+// a session ever holds, with an envelope, since the envelope is the single
+// floor a freeform session keeps.
+func freeformSession(num int, title string) domain.Session {
 	id, _ := domain.NewID(domain.KindFreeform, num)
 	slug, _ := domain.Slugify(title)
 	now := time.Now()
-	return domain.Feature{
+	return domain.Session{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug,
 		Stage: domain.StageOpen, Budget: domain.Budget{Envelope: 400},
 		CreatedAt: now, UpdatedAt: now,
@@ -46,11 +46,11 @@ func waitFreeformIdle(t *testing.T, ff *FreeformSession) {
 	}
 }
 
-// TestSessionTakesImagesChecksFreeformToo: a freeform card's session is
+// TestSessionTakesImagesChecksFreeformToo: a session's conversation is
 // never in e.live (OpenFreeform's doc comment), so SessionTakesImages —
 // what the web composer's attach control reads — must still find it
 // through the freeform registry, or the control would stay hidden on
-// every freeform card regardless of backend. A card nothing has been
+// every freeform session regardless of backend. A session nothing has been
 // sent to yet — a restart before its first turn — has no session at all:
 // the pair its open would use answers structurally, or the control would
 // be hidden on the very first message too.
@@ -62,8 +62,8 @@ func TestSessionTakesImagesChecksFreeformToo(t *testing.T) {
 		unregister := agent.RegisterCapabilities("fake", ag.Caps)
 		ws, store := newRepo(t)
 		e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
-		f := freeformCard(1, "poke at the attachments")
-		createFeature(t, store, f)
+		f := freeformSession(1, "poke at the attachments")
+		createSession(t, store, f)
 
 		if got := e.SessionTakesImages(ctx, f.ID); got != images {
 			t.Errorf("SessionTakesImages = %v before any session opened, want %v (the pair its open would use, structurally)", got, images)
@@ -72,13 +72,13 @@ func TestSessionTakesImagesChecksFreeformToo(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := e.SessionTakesImages(ctx, f.ID); got != images {
-			t.Errorf("SessionTakesImages = %v for a freeform card with its session open, want %v", got, images)
+			t.Errorf("SessionTakesImages = %v for a freeform session with its session open, want %v", got, images)
 		}
 		unregister()
 		e.Close()
 	}
 
-	// a landed session is closed, and its open refuses a closed card: the
+	// a landed session is closed, and its open refuses a closed session: the
 	// control is hidden there whatever the backend can do
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
@@ -87,15 +87,15 @@ func TestSessionTakesImagesChecksFreeformToo(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(2, "landed already")
+	f := freeformSession(2, "landed already")
 	f.Stage = domain.StageDone
-	createFeature(t, store, f)
+	createSession(t, store, f)
 	if e.SessionTakesImages(ctx, f.ID) {
-		t.Errorf("SessionTakesImages = true on a landed session, want false: its open refuses a closed card")
+		t.Errorf("SessionTakesImages = true on a landed session, want false: its open refuses a closed session")
 	}
 }
 
-// TestAFreeformSessionGetsNoArtifact: a freeform card has no document, so
+// TestAFreeformSessionGetsNoArtifact: a freeform session has no document, so
 // the session must not be handed one — a backend told where its artifact
 // is would go and look for a file that does not exist.
 func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
@@ -105,8 +105,8 @@ func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(3, "no document here")
-	createFeature(t, store, f)
+	f := freeformSession(3, "no document here")
+	createSession(t, store, f)
 	if _, err := e.OpenFreeform(ctx, f); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 	}
 	// The envelope is the one floor it keeps, so the cap must be real.
 	if opts.MaxCredits <= 0 {
-		t.Errorf("MaxCredits = %v, want the card's envelope enforced", opts.MaxCredits)
+		t.Errorf("MaxCredits = %v, want the session's envelope enforced", opts.MaxCredits)
 	}
 	// No hint may name an artifact path: there is no file to name, and a
 	// session pointed at one would go looking for it.
@@ -130,19 +130,19 @@ func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 	}
 }
 
-// TestOpenFreeformIsIdempotentPerCard: one session per card, so a second
-// caller (the diff surface sending comments while the card page is open)
-// reaches the session that holds the card rather than spawning a
+// TestOpenFreeformIsIdempotentPerCard: one session per session, so a second
+// caller (the diff surface sending comments while the session page is open)
+// reaches the session that holds the session rather than spawning a
 // second writer into it.
-func TestOpenFreeformIsIdempotentPerCard(t *testing.T) {
+func TestOpenFreeformIsIdempotentPerSession(t *testing.T) {
 	r := recordingAgent()
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(4, "one session only")
-	createFeature(t, store, f)
+	f := freeformSession(4, "one session only")
+	createSession(t, store, f)
 	a, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +152,7 @@ func TestOpenFreeformIsIdempotentPerCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a != b {
-		t.Fatal("OpenFreeform returned a second session for the same card")
+		t.Fatal("OpenFreeform returned a second session for the same session")
 	}
 	if r.count() != 1 {
 		t.Errorf("backend spawned %d times, want 1", r.count())
@@ -179,8 +179,8 @@ func TestAFreeformSendTurnRefusedImagesNotRecorded(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
-	f := freeformCard(4, "image refusal")
-	createFeature(t, store, f)
+	f := freeformSession(4, "image refusal")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -211,54 +211,54 @@ func TestAFreeformSendTurnRefusedImagesNotRecorded(t *testing.T) {
 
 // TestAFreeformSessionRefusesACardInTheWorkflow: the session has no
 // stage, no verdict and no gate, so opening one on a feature would be a
-// second way to run that card which skips all three.
-func TestAFreeformSessionRefusesACardInTheWorkflow(t *testing.T) {
+// second way to run that session which skips all three.
+func TestAFreeformSessionRefusesASessionInTheWorkflow(t *testing.T) {
 	r := recordingAgent()
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
-	f := feature(9, "a real feature", domain.StageImplement)
-	createFeature(t, store, f)
+	f := session(9, "a real feature", domain.StageImplement)
+	createSession(t, store, f)
 	if _, err := e.OpenFreeform(context.Background(), f); err == nil {
-		t.Fatal("OpenFreeform accepted a feature card")
+		t.Fatal("OpenFreeform accepted a feature session")
 	}
 	if r.count() != 0 {
-		t.Errorf("a backend was spawned for a refused card (%d sessions)", r.count())
+		t.Errorf("a backend was spawned for a refused session (%d sessions)", r.count())
 	}
 }
 
 // TestAFreeformCardHoldsItsCardLock: the hold spans the conversation, not
-// one turn — a second gummi driving the same card between two turns is
+// one turn — a second gummi driving the same session between two turns is
 // what the lock excludes. Dropping it is Close's job.
-func TestAFreeformCardHoldsItsCardLock(t *testing.T) {
+func TestAFreeformSessionHoldsItsSessionLock(t *testing.T) {
 	r := recordingAgent()
 	ws, store := newRepo(t)
 	e := New(Config{
 		Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m",
-		CardLocks: state.NewCardLocks(ws),
+		SessionLocks: state.NewSessionLocks(ws),
 	})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(5, "locked while open")
-	createFeature(t, store, f)
+	f := freeformSession(5, "locked while open")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A second holder outside this process's refcounted pool is excluded
 	// while the session lives.
-	if release, err := state.AcquireLock(ws.CardLockFile(f.ID)); err == nil {
+	if release, err := state.AcquireLock(ws.SessionLockFile(f.ID)); err == nil {
 		release()
-		t.Fatal("the card lock was free while its freeform session was open")
+		t.Fatal("the session lock was free while its freeform session was open")
 	}
 	if err := ff.Close(); err != nil {
 		t.Fatal(err)
 	}
-	release, err := state.AcquireLock(ws.CardLockFile(f.ID))
+	release, err := state.AcquireLock(ws.SessionLockFile(f.ID))
 	if err != nil {
-		t.Fatalf("the card lock was still held after Close: %v", err)
+		t.Fatalf("the session lock was still held after Close: %v", err)
 	}
 	release()
 }
@@ -266,7 +266,7 @@ func TestAFreeformCardHoldsItsCardLock(t *testing.T) {
 // TestAFreeformCardsToolSurfaceIsAskOnly pins what a freeform session may
 // reach for by default: ask_user, a plain coding-agent session's way of
 // stopping for a decision. No spec tools, since there is no artifact.
-func TestAFreeformCardsToolSurfaceIsAskOnly(t *testing.T) {
+func TestAFreeformSessionsToolSurfaceIsAskOnly(t *testing.T) {
 	tools := freeformTools()
 	if len(tools) != 1 || tools[0].Name != askToolName {
 		var names []string
@@ -278,11 +278,11 @@ func TestAFreeformCardsToolSurfaceIsAskOnly(t *testing.T) {
 }
 
 // TestAFreeformCardCarriesOnAfterATopUp: the envelope is the one floor a
-// freeform card keeps, so running into it must be a stop rather than an
-// ending. The exhaustion latch lives on the backend, so a topped-up card
+// freeform session keeps, so running into it must be a stop rather than an
+// ending. The exhaustion latch lives on the backend, so a topped-up session
 // gets a fresh one — otherwise "raise the envelope to carry on" would be a
 // sentence with nothing behind it.
-func TestAFreeformCardCarriesOnAfterATopUp(t *testing.T) {
+func TestAFreeformSessionCarriesOnAfterATopUp(t *testing.T) {
 	ag := agent.NewFake("ok")
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
 	ws, store := newRepo(t)
@@ -290,8 +290,8 @@ func TestAFreeformCardCarriesOnAfterATopUp(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(8, "spend it all")
-	createFeature(t, store, f)
+	f := freeformSession(8, "spend it all")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -312,17 +312,17 @@ func TestAFreeformCardCarriesOnAfterATopUp(t *testing.T) {
 	setEnvelope(t, store, f.ID, 100)
 	err = ff.Send(ctx, "carry on")
 	if err == nil {
-		t.Fatal("an exhausted freeform card took another turn with nothing left")
+		t.Fatal("an exhausted freeform session took another turn with nothing left")
 	}
 	if !strings.Contains(err.Error(), "raise it") {
 		t.Errorf("the refusal does not say what would unblock it: %v", err)
 	}
 
-	// Topped up, the same card carries on — on a fresh backend that keeps
+	// Topped up, the same session carries on — on a fresh backend that keeps
 	// the conversation.
 	setEnvelope(t, store, f.ID, 4000)
 	if err := ff.Send(ctx, "carry on"); err != nil {
-		t.Fatalf("a topped-up freeform card still refuses turns: %v", err)
+		t.Fatalf("a topped-up freeform session still refuses turns: %v", err)
 	}
 	waitFreeformIdle(t, ff)
 	ff.mu.Lock()
@@ -342,18 +342,18 @@ func TestAFreeformCardCarriesOnAfterATopUp(t *testing.T) {
 	}
 }
 
-// setEnvelope writes a card's envelope straight to the store, standing in
-// for a top-up at the board without RaiseEnvelope's floor arithmetic (the
+// setEnvelope writes a session's envelope straight to the store, standing in
+// for a top-up at the workspace without RaiseEnvelope's floor arithmetic (the
 // point here is a spent envelope, which that floor exists to prevent).
-func setEnvelope(t *testing.T, store *state.Store, id domain.FeatureID, to int) {
+func setEnvelope(t *testing.T, store *state.Store, id domain.SessionID, to int) {
 	t.Helper()
 	ctx := context.Background()
-	f, err := store.GetFeature(ctx, id)
+	f, err := store.GetSession(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.Budget.Envelope = to
-	if err := store.UpdateFeature(ctx, &f); err != nil {
+	if err := store.UpdateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -361,18 +361,18 @@ func setEnvelope(t *testing.T, store *state.Store, id domain.FeatureID, to int) 
 // TestAFreeformSessionIsNotToldTheWorkflowGovernsIt guards a contradiction
 // the pty drive found: the repo-precedence hint every stage session gets
 // asserts that gummi governs "the stage, the gates" and that "the workflow
-// wins", and a freeform card has none of those — so on such a card that
+// wins", and a freeform session has none of those — so on such a session that
 // paragraph contradicts, in the same prompt, its own contract saying there
 // is no gate and no verdict. What must survive is the half that is true of
-// every card: never run a second gummi.
+// every session: never run a second gummi.
 func TestAFreeformSessionIsNotToldTheWorkflowGovernsIt(t *testing.T) {
 	r := recordingAgent()
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
-	f := freeformCard(9, "no contradictions")
-	createFeature(t, store, f)
+	f := freeformSession(9, "no contradictions")
+	createSession(t, store, f)
 	if _, err := e.OpenFreeform(context.Background(), f); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestAFreeformSessionIsNotToldTheWorkflowGovernsIt(t *testing.T) {
 	}
 	for _, want := range []string{"never run another gummi"} {
 		if !strings.Contains(hints, want) {
-			t.Errorf("the freeform precedence hint drops %q, which holds on every card", want)
+			t.Errorf("the freeform precedence hint drops %q, which holds on every session", want)
 		}
 	}
 }
@@ -413,8 +413,8 @@ func TestInterruptingAFreeformTurnLeavesWhatItWrote(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(10, "stop me")
-	createFeature(t, store, f)
+	f := freeformSession(10, "stop me")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -465,8 +465,8 @@ func TestALongFreeformTurnOutlivesTheIdleTimeout(t *testing.T) {
 	e.freeformIdleTimeout = 10 * time.Millisecond
 	ctx := context.Background()
 
-	f := freeformCard(11, "a long turn")
-	createFeature(t, store, f)
+	f := freeformSession(11, "a long turn")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -511,14 +511,14 @@ func waitForFile(t *testing.T, path string) {
 // they left, and — the half that matters more — the agent continues with
 // it rather than answering as though nothing had been said.
 //
-// It drives two engines over one store, which is what a board restart is.
+// It drives two engines over one store, which is what a workspace restart is.
 func TestAFreeformConversationSurvivesARestart(t *testing.T) {
 	ws, store := newRepo(t)
 	ctx := context.Background()
-	f := freeformCard(20, "remember me")
-	createFeature(t, store, f)
+	f := freeformSession(20, "remember me")
+	createSession(t, store, f)
 
-	// --- the board that does the work
+	// --- the workspace that does the work
 	first := agent.NewFake("Added pty.go — the fd is still leaked on the error path.")
 	first.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
 	e1 := New(Config{
@@ -537,7 +537,7 @@ func TestAFreeformConversationSurvivesARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// --- the board that comes back
+	// --- the workspace that comes back
 	second := recordingAgent()
 	second.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true} // no Resume: a BYOK backend
 	e2 := New(Config{
@@ -550,7 +550,7 @@ func TestAFreeformConversationSurvivesARestart(t *testing.T) {
 	}
 
 	// The session is back, with the conversation, and nothing was spawned
-	// to get it: a board that opens on ten freeform cards must not start
+	// to get it: a workspace that opens on ten freeform sessions must not start
 	// ten agents.
 	back := e2.Freeform(f.ID)
 	if back == nil {
@@ -565,10 +565,10 @@ func TestAFreeformConversationSurvivesARestart(t *testing.T) {
 			t.Errorf("the restored conversation is missing %q:\n%s", want, said)
 		}
 	}
-	// The card lock is free while no backend runs, so a landing from
-	// elsewhere is not blocked by a board that merely has the card open.
-	if release, err := state.AcquireLock(ws.CardLockFile(f.ID)); err != nil {
-		t.Errorf("a restored session with no backend still holds the card lock: %v", err)
+	// The session lock is free while no backend runs, so a landing from
+	// elsewhere is not blocked by a workspace that merely has the session open.
+	if release, err := state.AcquireLock(ws.SessionLockFile(f.ID)); err != nil {
+		t.Errorf("a restored session with no backend still holds the session lock: %v", err)
 	} else {
 		release()
 	}
@@ -613,9 +613,9 @@ func TestAResumingBackendIsNotAlsoHandedTheReplay(t *testing.T) {
 	}
 }
 
-// TestTheReplayKeepsTheNewestTurnsWithinItsBudget: a long card can hold
+// TestTheReplayKeepsTheNewestTurnsWithinItsBudget: a long session can hold
 // hundreds of turns, and a replay that grows without limit makes every
-// turn after a restart the most expensive one of the card. What survives
+// turn after a restart the most expensive one of the session. What survives
 // the budget is the newest end — the work in front of the person — and the
 // reader is told the rest was dropped rather than left to assume it was
 // all there.
@@ -695,8 +695,8 @@ func TestAFreeformTurnShowsItsThinking(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "poke at the pty leak")
-	createFeature(t, store, f)
+	f := freeformSession(1, "poke at the pty leak")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -733,8 +733,8 @@ func TestAnOpenWatchKeepsTheBackendUp(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	e.freeformIdleTimeout = 20 * time.Millisecond
 	ctx := context.Background()
-	f := freeformCard(1, "watch the build")
-	createFeature(t, store, f)
+	f := freeformSession(1, "watch the build")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -758,8 +758,8 @@ func TestAnOpenWatchKeepsTheBackendUp(t *testing.T) {
 	}
 }
 
-// TestAnOpenWatchIsListedUntilItSettles: a card whose agent has a watch
-// open but no turn in flight still reads as watching, on the board and in
+// TestAnOpenWatchIsListedUntilItSettles: a session whose agent has a watch
+// open but no turn in flight still reads as watching, on the workspace and in
 // the thread's own list, and stops reading so once the watch settles.
 func TestAnOpenWatchIsListedUntilItSettles(t *testing.T) {
 	ag := &agent.Fake{Responder: func(agent.SessionOpts, string) []agent.Event {
@@ -774,8 +774,8 @@ func TestAnOpenWatchIsListedUntilItSettles(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "watch the build")
-	createFeature(t, store, f)
+	f := freeformSession(1, "watch the build")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -822,8 +822,8 @@ func TestAFreeformTurnSentMidTurnIsQueued(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "fix the leak")
-	createFeature(t, store, f)
+	f := freeformSession(1, "fix the leak")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -884,8 +884,8 @@ func TestATurnTheBackendStartsItselfIsBusy(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "watch the build")
-	createFeature(t, store, f)
+	f := freeformSession(1, "watch the build")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -932,10 +932,10 @@ func TestATurnTheBackendStartsItselfIsBusy(t *testing.T) {
 	}
 }
 
-// TestAFreeformLineWhileAskOpenIsRefusedNotTurned: a freeform card's
+// TestAFreeformLineWhileAskOpenIsRefusedNotTurned: a freeform session's
 // person typing while the agent is blocked on a question must be refused
 // the way a stage session refuses it, not delivered as a turn. A turn
-// reaches the agent without closing the decision, so the card keeps
+// reaches the agent without closing the decision, so the session keeps
 // showing an open question that was already answered in the thread.
 func TestAFreeformLineWhileAskOpenIsRefusedNotTurned(t *testing.T) {
 	ag := agent.NewFake("ack")
@@ -944,8 +944,8 @@ func TestAFreeformLineWhileAskOpenIsRefusedNotTurned(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(2, "wire up the picker")
-	createFeature(t, store, f)
+	f := freeformSession(2, "wire up the picker")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -976,7 +976,7 @@ func TestAFreeformLineWhileAskOpenIsRefusedNotTurned(t *testing.T) {
 // question long after the backend that asked it idled out. The respawned
 // session has to hold the question, so the answer reaches the agent as a
 // turn; before it did, the answer was refused with "no open question" and
-// the card stopped showing one, so the next line typed went in as plain
+// the session stopped showing one, so the next line typed went in as plain
 // prose and the agent was never told what was decided.
 func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 	ag := agent.NewFake("ack")
@@ -985,8 +985,8 @@ func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(3, "wire up the picker")
-	createFeature(t, store, f)
+	f := freeformSession(3, "wire up the picker")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -1020,12 +1020,12 @@ func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 	}
 }
 
-// TestTheFreeformContractPromisesNoCeremony pins what the card's own hint
+// TestTheFreeformContractPromisesNoCeremony pins what the session's own hint
 // says, and mostly what it does not: a session told to emit a verdict, fill
 // a section or wait at a gate would invent the ceremony this kind exists to
 // do without.
 func TestTheFreeformContractPromisesNoCeremony(t *testing.T) {
-	f := freeformCard(11, "no ceremony")
+	f := freeformSession(11, "no ceremony")
 	hint := freeformContractHint(f, "/tmp/wt")
 	// The conversation is the record: no document to write besides it.
 	if !strings.Contains(hint, "conversation you are in is the whole of its record") {

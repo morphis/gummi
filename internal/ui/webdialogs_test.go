@@ -13,7 +13,7 @@ import (
 // one the person gave.
 func TestAWebBudgetTooLongIsRefusedNotTruncated(t *testing.T) {
 	got := -1
-	d := newEnvelopeDialog(domain.Feature{ID: "FD-001"}, func(to int) tea.Cmd { got = to; return nil })
+	d := newEnvelopeDialog(domain.Session{ID: "FD-001"}, func(to int) tea.Cmd { got = to; return nil })
 	n := 123456789
 	res := d.webAnswer(nil, &webInput{number: &n})
 	if got != -1 || res.refused == "" {

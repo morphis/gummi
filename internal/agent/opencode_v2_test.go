@@ -295,7 +295,7 @@ func TestOpencodeV2ServesGummiToolsOutsideCodeMode(t *testing.T) {
 		return v, ok
 	}
 	opts := func() SessionOpts {
-		return SessionOpts{WorkDir: t.TempDir(), Model: "opencode/x", MCPSockPath: "/tmp/gummi-test.sock", FeatureID: "FF-1"}
+		return SessionOpts{WorkDir: t.TempDir(), Model: "opencode/x", MCPSockPath: "/tmp/gummi-test.sock", GummiSessionID: "FF-1"}
 	}
 
 	stubServeOpencodeV2(t)

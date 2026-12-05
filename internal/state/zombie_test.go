@@ -9,7 +9,7 @@ import (
 // TestProcessAliveRejectsZombie pins the liveness probe against the shape
 // that made a dead gummi look like a running one: a child that has exited
 // but has not been reaped. kill -0 succeeds on it, so the bare probe said
-// "alive" and ForeignDriver reported a card as driven by a corpse.
+// "alive" and ForeignDriver reported a session as driven by a corpse.
 func TestProcessAliveRejectsZombie(t *testing.T) {
 	cmd := exec.Command("/bin/true")
 	if err := cmd.Start(); err != nil {

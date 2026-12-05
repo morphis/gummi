@@ -14,18 +14,18 @@ import (
 )
 
 func TestWebRefusesNoPairingOffLoopback(t *testing.T) {
-	boardRepo(t)
+	workspaceRepo(t)
 	err := runCLI("web", "--addr", "0.0.0.0:0", "--no-pairing")
 	if err == nil || !strings.Contains(err.Error(), "only allowed on a loopback address") {
 		t.Errorf("web --no-pairing on 0.0.0.0 = %v, want a refusal", err)
 	}
 }
 
-// --allow-host names a proxy in front of the board; an unpaired board
+// --allow-host names a proxy in front of the workspace; an unpaired workspace
 // behind one is open to whoever reaches the proxy. Only loopback names go
 // with --no-pairing.
 func TestWebRefusesNoPairingBehindAProxy(t *testing.T) {
-	boardRepo(t)
+	workspaceRepo(t)
 	err := runCLI("web", "--addr", "127.0.0.1:0", "--no-pairing", "--allow-host", "localhost,gummi.tail1234.ts.net")
 	if err == nil || !strings.Contains(err.Error(), "--allow-host gummi.tail1234.ts.net") {
 		t.Errorf("web --no-pairing --allow-host <proxy> = %v, want a refusal", err)
@@ -48,13 +48,13 @@ func TestWebTerminalRefusesNoPairing(t *testing.T) {
 // --tailscale is the only way off loopback that --no-pairing cannot follow,
 // and a --ts-* flag without it would configure a node nobody starts.
 func TestWebTailnetFlagRefusals(t *testing.T) {
-	boardRepo(t)
+	workspaceRepo(t)
 	err := runCLI("web", "--addr", "127.0.0.1:0", "--tailscale", "--no-pairing")
 	if err == nil || !strings.Contains(err.Error(), "drop --tailscale") {
 		t.Errorf("web --tailscale --no-pairing = %v, want a refusal", err)
 	}
 	for _, argv := range [][]string{
-		{"--ts-hostname", "board"},
+		{"--ts-hostname", "workspace"},
 		{"--ts-authkey", "tskey-auth-x"},
 		{"--ts-tls"},
 		{"--verbose"},
@@ -86,9 +86,9 @@ func TestTailnetOptionsFromFlags(t *testing.T) {
 		t.Errorf("state dir = %q, want %q", o.StateDir, want)
 	}
 
-	o = tailnetOptions(parsedFlags(t, "web", "--tailscale", "--ts-hostname", "board", "--ts-tls", "--ts-authkey", "tskey-flag", "--verbose"), ws, ln)
-	if o.Hostname != "board" || !o.TLS || o.Port != 0 || o.AuthKey != "tskey-flag" || !o.Verbose {
-		t.Errorf("with flags = %+v, want board, TLS on the default port, the flag's key, verbose", o)
+	o = tailnetOptions(parsedFlags(t, "web", "--tailscale", "--ts-hostname", "workspace", "--ts-tls", "--ts-authkey", "tskey-flag", "--verbose"), ws, ln)
+	if o.Hostname != "workspace" || !o.TLS || o.Port != 0 || o.AuthKey != "tskey-flag" || !o.Verbose {
+		t.Errorf("with flags = %+v, want workspace, TLS on the default port, the flag's key, verbose", o)
 	}
 }
 
@@ -102,7 +102,7 @@ func TestWebHelpListsTheTailnetFlags(t *testing.T) {
 }
 
 func TestWebTLSFlagsGoTogether(t *testing.T) {
-	boardRepo(t)
+	workspaceRepo(t)
 	if err := runCLI("web", "--tls-cert", "c.pem"); err == nil || !strings.Contains(err.Error(), "go together") {
 		t.Errorf("web --tls-cert alone = %v, want a refusal", err)
 	}
@@ -111,7 +111,7 @@ func TestWebTLSFlagsGoTogether(t *testing.T) {
 // The web host refuses to start over a TUI, naming it, and leaves the
 // address it bound free again.
 func TestWebNamesTheTUIHoldingTheLock(t *testing.T) {
-	root := boardRepo(t)
+	root := workspaceRepo(t)
 	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
@@ -122,20 +122,20 @@ func TestWebNamesTheTUIHoldingTheLock(t *testing.T) {
 	}
 	defer release()
 	err = runCLI("web", "--addr", "127.0.0.1:0")
-	if err == nil || !strings.Contains(err.Error(), "this board is open in the TUI on desk (") {
+	if err == nil || !strings.Contains(err.Error(), "this workspace is open in the TUI on desk (") {
 		t.Errorf("web over a TUI = %v, want a refusal naming the TUI", err)
 	}
 }
 
 func TestWebDevicesAndUnpair(t *testing.T) {
-	root := boardRepo(t)
+	root := workspaceRepo(t)
 	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := captureStdout(t, func() { mustCLI(t, "web", "devices", "--json") })
 	if strings.TrimSpace(out) != "[]" {
-		t.Errorf("devices --json on a fresh board = %q, want []", out)
+		t.Errorf("devices --json on a fresh workspace = %q, want []", out)
 	}
 	devices, err := web.OpenDevices(filepath.Join(ws.WebDir(), devicesFile), nil)
 	if err != nil {
@@ -173,7 +173,7 @@ func TestWebDevicesAndUnpair(t *testing.T) {
 }
 
 func TestWebPairNeedsARunningServer(t *testing.T) {
-	repo := boardRepo(t)
+	repo := workspaceRepo(t)
 	if err := os.MkdirAll(filepath.Join(repo, ".gummi"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestLoopbackOnly(t *testing.T) {
 // `gummi web devices` shows a device waiting to be let in, and says how it
 // is answered: from a paired page, not from here.
 func TestWebDevicesShowsWaitingDevices(t *testing.T) {
-	root := boardRepo(t)
+	root := workspaceRepo(t)
 	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)

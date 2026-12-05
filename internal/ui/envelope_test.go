@@ -15,7 +15,7 @@ func typeInto(d *envelopeDialog, text string) {
 }
 
 func TestEnvelopeDialogSubmitsFigure(t *testing.T) {
-	f := domain.Feature{ID: "FD-001", Budget: domain.Budget{Envelope: 300}}
+	f := domain.Session{ID: "FD-001", Budget: domain.Budget{Envelope: 300}}
 	got := -1
 	d := newEnvelopeDialog(f, func(to int) tea.Cmd { got = to; return nil })
 
@@ -27,7 +27,7 @@ func TestEnvelopeDialogSubmitsFigure(t *testing.T) {
 }
 
 func TestEnvelopeDialogRejectsNonNumbers(t *testing.T) {
-	f := domain.Feature{ID: "FD-001"}
+	f := domain.Session{ID: "FD-001"}
 	called := false
 	d := newEnvelopeDialog(f, func(int) tea.Cmd { called = true; return nil })
 
@@ -47,7 +47,7 @@ func TestEnvelopeDialogRejectsNonNumbers(t *testing.T) {
 }
 
 func TestEnvelopeDialogEmptyEnterCancels(t *testing.T) {
-	f := domain.Feature{ID: "FD-001"}
+	f := domain.Session{ID: "FD-001"}
 	called := false
 	d := newEnvelopeDialog(f, func(int) tea.Cmd { called = true; return nil })
 

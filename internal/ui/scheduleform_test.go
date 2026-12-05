@@ -19,11 +19,11 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// scheduleFormBoard is a board with a store and a claude agent that
+// scheduleFormBoard is a workspace with a store and a claude agent that
 // stages its own model catalog and a priced credit rate, so the dialog's
 // pickers, probe and envelope hint all answer without a PATH lookup.
 // Only claude answers installed, whatever this host happens to have.
-func scheduleFormBoard(t *testing.T) *Shell {
+func scheduleFormWorkspace(t *testing.T) *Shell {
 	t.Helper()
 	oldInstalled := agentInstalled
 	agentInstalled = func(name string) bool { return name == "claude" }
@@ -63,13 +63,13 @@ func scheduleFormBoard(t *testing.T) *Shell {
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
 	m = model.(*Shell)
 	// the open sessions a heartbeat may target; the dialog refuses one
-	// that is not on the board, or closed
+	// that is not on the workspace, or closed
 	for n := 1; n <= 4; n++ {
 		f := freeformRow(n, fmt.Sprintf("session %d", n), true).F
-		if err := store.CreateFeature(context.Background(), &f); err != nil {
+		if err := store.CreateSession(context.Background(), &f); err != nil {
 			t.Fatal(err)
 		}
-		m.rows = append(m.rows, featureRow{F: f})
+		m.rows = append(m.rows, sessionRow{F: f})
 	}
 	return m
 }
@@ -77,16 +77,16 @@ func scheduleFormBoard(t *testing.T) *Shell {
 // TestTheScheduleDialogRefusesAHeartbeatOnAGoneOrClosedTarget: the fire
 // turns a heartbeat off when its target is gone or closed, so the door
 // refuses both before anything is stored — the same as a target that is
-// not a freeform card.
+// not a freeform session.
 func TestTheScheduleDialogRefusesAHeartbeatOnAGoneOrClosedTarget(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	closed := freeformRow(5, "closed session", true)
 	closed.F.Stage = domain.StageDone
 	m.rows = append(m.rows, closed)
 	for target, want := range map[string]string{
-		"FF-999": "not a card on this board",
+		"FF-999": "not a session on this workspace",
 		"FF-005": "is closed",
-		"FD-001": "not a freeform card",
+		"FD-001": "not a freeform session",
 	} {
 		_, err := m.scheduleFromForm(webapi.ScheduleRequest{
 			Name: "beat " + target, Kind: string(domain.ScheduleHeartbeat), Target: target,
@@ -131,7 +131,7 @@ func scheduleRowReads(t *testing.T, m *Shell, id string) domain.Schedule {
 // dialog, the same way the web route compiles it, and the row is stored
 // off — off by default is the rule, whatever face defines it.
 func TestTheScheduleDialogSavesACompiledCron(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 
 	d.name.SetValue("nightly triage")
@@ -161,7 +161,7 @@ func TestTheScheduleDialogSavesACompiledCron(t *testing.T) {
 // cron line as readily as a preset, and with no name the schedule is
 // named after what it asks.
 func TestTheScheduleDialogTakesACronInItsOneField(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 
 	d.when.SetValue("0 9 * * 1-5")
@@ -187,7 +187,7 @@ func TestTheScheduleDialogTakesACronInItsOneField(t *testing.T) {
 // picker's pre-save refusal is the dialog's too — a pair the engine
 // would refuse is blocked before save, and nothing is stored.
 func TestTheScheduleDialogRefusesAPairNoSessionCouldRun(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 
 	d.name.SetValue("bad pair")
@@ -240,7 +240,7 @@ func TestTheScheduleDialogRefusesAPairNoSessionCouldRun(t *testing.T) {
 // repository, pair or brake of its own — the rows the kind does not mean
 // are not there to fill, and the model probe follows the picked backend.
 func TestTheScheduleDialogGatesKindRows(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 
 	for i, b := range d.backends {
@@ -287,7 +287,7 @@ func TestTheScheduleDialogGatesKindRows(t *testing.T) {
 // the empty timezone read back as "local" — and the save keeps the row
 // off, every time.
 func TestTheScheduleDialogPrefillsAndEdits(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	seed := &domain.Schedule{
 		ID: "nightly", Name: "nightly triage", Kind: domain.ScheduleMint,
 		Cron: "0 5 * * *", Prompt: "triage new issues", Envelope: 50,
@@ -341,7 +341,7 @@ func TestTheScheduleDialogPrefillsAndEdits(t *testing.T) {
 // nothing. A filled heartbeat still saves, carrying no pair or brake of
 // its own even when the rows it replaced held them.
 func TestTheScheduleDialogRefusesWhatTheStoreWouldRefuse(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 
 	d.name.SetValue("no brake")
@@ -372,7 +372,7 @@ func TestTheScheduleDialogRefusesWhatTheStoreWouldRefuse(t *testing.T) {
 	if done {
 		t.Fatal("a targetless heartbeat was saved")
 	}
-	if !strings.Contains(d.errText, "names the freeform card") {
+	if !strings.Contains(d.errText, "names the freeform session") {
 		t.Errorf("the refusal = %q, want the store's target words", d.errText)
 	}
 	if _, ok := m.Overlay.Top().(*scheduleForm); !ok {
@@ -404,7 +404,7 @@ func TestTheScheduleDialogRefusesWhatTheStoreWouldRefuse(t *testing.T) {
 // heartbeat edit stays a heartbeat, whatever the keys say, and neither
 // edit's save is refused after the dialog has closed.
 func TestTheScheduleDialogKeepsTheKindOnEdit(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	seed := &domain.Schedule{
 		ID: "nightly", Name: "nightly triage", Kind: domain.ScheduleMint,
 		Cron: "0 5 * * *", Prompt: "triage new issues", Envelope: 50,
@@ -466,7 +466,7 @@ func TestTheScheduleDialogKeepsTheKindOnEdit(t *testing.T) {
 	}
 	d2.target.SetValue("")
 	done, _ = d2.submit()
-	if done || !strings.Contains(d2.errText, "names the freeform card") {
+	if done || !strings.Contains(d2.errText, "names the freeform session") {
 		t.Fatalf("a targetless heartbeat edit = done %v refusal %q", done, d2.errText)
 	}
 	d2.target.SetValue("FF-004")
@@ -490,7 +490,7 @@ func TestTheScheduleDialogKeepsTheKindOnEdit(t *testing.T) {
 // preview carries the same hint, so the terminal dialog never shows a
 // bare budget row.
 func TestTheScheduleDialogHintsTheEnvelope(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 
 	// the profile default is not priced here: the brake, in words
@@ -519,7 +519,7 @@ func TestTheScheduleDialogHintsTheEnvelope(t *testing.T) {
 // package's refusal for one that can never fire — and a cadence the
 // package refuses cannot reach the store from the dialog either.
 func TestTheScheduleDialogPreviewsBeforeSave(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 
 	d.name.SetValue("never fires")
@@ -553,19 +553,19 @@ func TestTheScheduleDialogPreviewsBeforeSave(t *testing.T) {
 	}
 }
 
-// TestTheCardMenuOpensAHeartbeatAimedAtTheCard: the card's own heartbeat
-// row opens the dialog as a heartbeat on that card, and saving it stores
+// TestTheCardMenuOpensAHeartbeatAimedAtTheCard: the session's own heartbeat
+// row opens the dialog as a heartbeat on that session, and saving it stores
 // the row and turns it on.
-func TestTheCardMenuOpensAHeartbeatAimedAtTheCard(t *testing.T) {
-	m := scheduleFormBoard(t)
-	card := m.rows[len(m.rows)-1].F
-	m = pump(t, m, m.openHeartbeatForm(card))
+func TestTheSessionMenuOpensAHeartbeatAimedAtTheSession(t *testing.T) {
+	m := scheduleFormWorkspace(t)
+	session := m.rows[len(m.rows)-1].F
+	m = pump(t, m, m.openHeartbeatForm(session))
 	d, ok := m.Overlay.Top().(*scheduleForm)
 	if !ok {
 		t.Fatalf("the schedule dialog is not on top: %T", m.Overlay.Top())
 	}
-	if !d.kindIsHeartbeat() || d.target.Value() != string(card.ID) {
-		t.Fatalf("the dialog opened as kind %v target %q, want a heartbeat on the card", d.kind, d.target.Value())
+	if !d.kindIsHeartbeat() || d.target.Value() != string(session.ID) {
+		t.Fatalf("the dialog opened as kind %v target %q, want a heartbeat on the session", d.kind, d.target.Value())
 	}
 	d.prompt.SetValue("check CI, keep going")
 	done, cmd := d.submit()
@@ -573,9 +573,9 @@ func TestTheCardMenuOpensAHeartbeatAimedAtTheCard(t *testing.T) {
 		t.Fatalf("save refused: %s", d.errText)
 	}
 	m = pump(t, m, cmd)
-	sc := scheduleRowReads(t, m, strings.ToLower(string(card.ID))+"-heartbeat")
-	if !sc.Enabled || sc.NextRun.IsZero() || sc.Target != card.ID {
-		t.Errorf("stored row = enabled %v next %v target %s, want it on and aimed at %s", sc.Enabled, sc.NextRun, sc.Target, card.ID)
+	sc := scheduleRowReads(t, m, strings.ToLower(string(session.ID))+"-heartbeat")
+	if !sc.Enabled || sc.NextRun.IsZero() || sc.Target != session.ID {
+		t.Errorf("stored row = enabled %v next %v target %s, want it on and aimed at %s", sc.Enabled, sc.NextRun, sc.Target, session.ID)
 	}
 }
 
@@ -583,7 +583,7 @@ func TestTheCardMenuOpensAHeartbeatAimedAtTheCard(t *testing.T) {
 // a fixed narrow field scrolled its first words out of sight once it ran
 // a little long — it read as if they had never been typed.
 func TestTheScheduleDialogShowsWhatItAsksWhole(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	_, d := openScheduleFormOn(t, m, nil)
 	const asks = "Check CI and fix whatever broke overnight, then say what"
 	d.prompt.SetValue(asks)

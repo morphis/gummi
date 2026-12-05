@@ -14,7 +14,7 @@ import (
 // background again.
 func TestBandSurvivesNestedResets(t *testing.T) {
 	s := New(GummiDark())
-	row := s.CardID.Render("FD-042") + " " + s.CardTitle.Render("dark mode") + " " + s.Faint.Render("[thrifty]")
+	row := s.SessionID.Render("FD-042") + " " + s.SessionTitle.Render("dark mode") + " " + s.Faint.Render("[thrifty]")
 	if strings.Count(row, ansi.ResetStyle) < 3 {
 		t.Fatalf("fixture should carry several nested resets: %q", row)
 	}
@@ -67,7 +67,7 @@ func TestBandTruncatesOverlongRow(t *testing.T) {
 }
 
 // TestBandFocusedDiffersOnEveryTheme: the focused and unfocused bands are
-// the board's answer to "which pane owns the arrow keys", so they have to
+// the workspace's answer to "which pane owns the arrow keys", so they have to
 // be distinguishable on every shipped palette — and the focused one
 // carries the accent, so the two differ in hue and not only in lightness.
 func TestBandFocusedDiffersOnEveryTheme(t *testing.T) {

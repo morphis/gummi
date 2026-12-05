@@ -24,10 +24,10 @@ const (
 	MethodNotFound = -32601
 	// FeatureMismatch is gummi's own code for a hello handshake whose
 	// feature id does not match the endpoint's captured one.
-	FeatureMismatch = -32000
+	SessionMismatch = -32000
 	// ToolError is a generic code for a tool call (list_tools or
 	// call_tool) that failed for a reason that isn't a handshake problem
-	// — an unknown card id, a missing worktree. A per-feature endpoint
+	// — an unknown session id, a missing worktree. A per-feature endpoint
 	// answers handshake mismatches with FeatureMismatch, but a tool call
 	// that fails after the handshake has no single "session" to blame it
 	// on the way that code does, so failures get this catch-all instead

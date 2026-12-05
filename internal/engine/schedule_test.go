@@ -55,7 +55,7 @@ func scheduleFixture(t *testing.T, store *state.Store, sc domain.Schedule, at ti
 	}
 }
 
-func userTurnCount(t *testing.T, e *Engine, id domain.FeatureID) int {
+func userTurnCount(t *testing.T, e *Engine, id domain.SessionID) int {
 	t.Helper()
 	ff := e.Freeform(id)
 	if ff == nil {
@@ -70,7 +70,7 @@ func userTurnCount(t *testing.T, e *Engine, id domain.FeatureID) int {
 	return n
 }
 
-func lastUserTurn(t *testing.T, e *Engine, id domain.FeatureID) (string, string) {
+func lastUserTurn(t *testing.T, e *Engine, id domain.SessionID) (string, string) {
 	t.Helper()
 	ff := e.Freeform(id)
 	if ff == nil {
@@ -94,12 +94,12 @@ func mintSchedule() domain.Schedule {
 	}
 }
 
-// unmintablePrompt is a prompt no card can be minted from: it names
+// unmintablePrompt is a prompt no session can be minted from: it names
 // nothing a title could be made of, so the mint refuses it before any
-// card exists.
+// session exists.
 const unmintablePrompt = "???"
 
-func hourlyHeartbeat(target domain.FeatureID) domain.Schedule {
+func hourlyHeartbeat(target domain.SessionID) domain.Schedule {
 	return domain.Schedule{
 		ID: "hourly", Name: "hourly", Kind: domain.ScheduleHeartbeat,
 		Target: target, Cron: "0 * * * *", Prompt: "check CI, keep going",
@@ -121,18 +121,18 @@ func nextDue(t *testing.T, store *state.Store, id domain.ScheduleID) time.Time {
 	return row.NextRun.Add(time.Minute)
 }
 
-// deleteCard takes a card off the board: its record goes.
-func deleteCard(t *testing.T, e *Engine, id domain.FeatureID) error {
+// deleteCard takes a session off the workspace: its record goes.
+func deleteSession(t *testing.T, e *Engine, id domain.SessionID) error {
 	t.Helper()
-	return e.cfg.Store.DeleteFeature(context.Background(), id)
+	return e.cfg.Store.DeleteSession(context.Background(), id)
 }
 
 func TestScheduleTickHeartbeatDeliversOnce(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("looking")
 	e := newEngine(t, ag)
-	f := freeformCard(1, "watch the deploy")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "watch the deploy")
+	createSession(t, e.cfg.Store, f)
 
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, hourlyHeartbeat(f.ID), next)
@@ -182,8 +182,8 @@ func TestScheduleTickFallBackDayDoesNotRefire(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("looking")
 	e := newEngine(t, ag)
-	f := freeformCard(1, "watch the deploy")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "watch the deploy")
+	createSession(t, e.cfg.Store, f)
 
 	// 2026-11-01: 06:00Z is 01:00 EST — the second pass of the wall
 	// minute 01:00, an hour after its first (EDT) occurrence.
@@ -246,8 +246,8 @@ func TestScheduleTickHeartbeatBusySkips(t *testing.T) {
 	}}
 	ag.Caps = agent.Capabilities{Resume: true, UsageEvents: true, Interrupt: true}
 	e := newEngine(t, ag)
-	f := freeformCard(1, "long migration")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "long migration")
+	createSession(t, e.cfg.Store, f)
 
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, hourlyHeartbeat(f.ID), next)
@@ -285,14 +285,14 @@ func TestScheduleTickHeartbeatBusySkips(t *testing.T) {
 }
 
 // TestScheduleTickHeartbeatExhaustedPauses: an exhausted target pauses
-// the schedule — it disables the row and leaves the card's envelope
+// the schedule — it disables the row and leaves the session's envelope
 // untouched.
 func TestScheduleTickHeartbeatExhaustedPauses(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(t, agent.NewFake("ack"))
-	f := freeformCard(1, "done spending")
+	f := freeformSession(1, "done spending")
 	f.Budget = domain.Budget{Envelope: 10}
-	createFeature(t, e.cfg.Store, f)
+	createSession(t, e.cfg.Store, f)
 	// Every credit of the envelope is spent, as the store holds it.
 	if err := e.cfg.Store.AddSpend(ctx, f.ID, 10, 0, 0, 0); err != nil {
 		t.Fatal(err)
@@ -312,12 +312,12 @@ func TestScheduleTickHeartbeatExhaustedPauses(t *testing.T) {
 	if row.Enabled {
 		t.Error("an exhausted target must pause the schedule")
 	}
-	cur, err := e.cfg.Store.GetFeature(ctx, f.ID)
+	cur, err := e.cfg.Store.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cur.Budget.Envelope != 10 || cur.Spend.Credits != 10 {
-		t.Errorf("the card's envelope changed: %v spend %v", cur.Budget, cur.Spend.Credits)
+		t.Errorf("the session's envelope changed: %v spend %v", cur.Budget, cur.Spend.Credits)
 	}
 	if ff := e.Freeform(f.ID); ff != nil {
 		t.Error("an exhausted fire opened a session it must not")
@@ -329,9 +329,9 @@ func TestScheduleTickHeartbeatExhaustedPauses(t *testing.T) {
 func TestScheduleTickHeartbeatClosedTargetDisables(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(t, agent.NewFake("ack"))
-	f := freeformCard(1, "landed and closed")
+	f := freeformSession(1, "landed and closed")
 	f.Stage = domain.StageDone
-	createFeature(t, e.cfg.Store, f)
+	createSession(t, e.cfg.Store, f)
 
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, hourlyHeartbeat(f.ID), next)
@@ -351,13 +351,13 @@ func TestScheduleTickHeartbeatClosedTargetDisables(t *testing.T) {
 // TestScheduleTickDisabledFiresNothing: a disabled row is never due, and
 // the poll fires nothing on it — run-now on a disabled row is refused at
 // the store, and the only forced fire is RunSchedule (a person at the
-// board), which the pure policy's TestDueRequiresEnabled already fences.
+// workspace), which the pure policy's TestDueRequiresEnabled already fences.
 func TestScheduleTickDisabledFiresNothing(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("ack")
 	e := newEngine(t, ag)
-	f := freeformCard(1, "watch the deploy")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "watch the deploy")
+	createSession(t, e.cfg.Store, f)
 
 	if err := e.cfg.Store.CreateSchedule(ctx, func() *domain.Schedule {
 		s := hourlyHeartbeat(f.ID)
@@ -377,7 +377,7 @@ func TestScheduleTickDisabledFiresNothing(t *testing.T) {
 	}
 }
 
-// TestScheduleTickHeartbeatReopensClosedSession: a board restart leaves
+// TestScheduleTickHeartbeatReopensClosedSession: a workspace restart leaves
 // the conversation on the row; the next fire's open brings it back and
 // the turn lands in the same conversation, not a fresh one.
 func TestScheduleTickHeartbeatReopensClosedSession(t *testing.T) {
@@ -385,8 +385,8 @@ func TestScheduleTickHeartbeatReopensClosedSession(t *testing.T) {
 	ws, store := newRepo(t)
 	ag1 := newTurnRecorder("before the restart")
 	e1 := New(Config{Agents: singleAgent(ag1), Store: store, Workspace: ws, Model: "m", Persist: true})
-	f := freeformCard(1, "long migration")
-	createFeature(t, store, f)
+	f := freeformSession(1, "long migration")
+	createSession(t, store, f)
 	ff, err := e1.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -404,7 +404,7 @@ func TestScheduleTickHeartbeatReopensClosedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	if e2.Freeform(f.ID) == nil {
-		t.Fatal("the restored board has no session for the card")
+		t.Fatal("the restored workspace has no session for the session")
 	}
 
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
@@ -438,30 +438,30 @@ func TestScheduleTickMint(t *testing.T) {
 	if len(fires) != 1 || fires[0].Outcome.Status != domain.ScheduleOK {
 		t.Fatalf("fires = %v, want one ok fire", fires)
 	}
-	minted := fires[0].Outcome.Card
+	minted := fires[0].Outcome.Session
 	if minted == "" || minted.Kind() != domain.KindFreeform {
-		t.Fatalf("the fire minted %q, want an FF card", minted)
+		t.Fatalf("the fire minted %q, want an FF session", minted)
 	}
-	f, err := e.cfg.Store.GetFeature(ctx, minted)
+	f, err := e.cfg.Store.GetSession(ctx, minted)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.Budget.Envelope != 50 {
-		t.Errorf("the minted card's envelope = %d, want the schedule's 50", f.Budget.Envelope)
+		t.Errorf("the minted session's envelope = %d, want the schedule's 50", f.Budget.Envelope)
 	}
 	row, _ := e.cfg.Store.Schedule(ctx, "nightly")
-	if row.LastCard != minted || row.OrphanCard != "" {
-		t.Errorf("row after a good fire: card=%q orphan=%q", row.LastCard, row.OrphanCard)
+	if row.LastSession != minted || row.OrphanSession != "" {
+		t.Errorf("row after a good fire: session=%q orphan=%q", row.LastSession, row.OrphanSession)
 	}
 	waitFreeformIdle(t, e.Freeform(minted))
 	if turns := ag.sentTurns(); len(turns) != 1 || turns[0] != "triage new issues" {
-		t.Errorf("the minted card saw %v, want the prompt as its opening turn", turns)
+		t.Errorf("the minted session saw %v, want the prompt as its opening turn", turns)
 	}
 }
 
-// TestScheduleTickMintBusyLastCardSkips: an older card whose session is
+// TestScheduleTickMintBusyLastCardSkips: an older session whose session is
 // working right now makes the fire skip, not mint a second one.
-func TestScheduleTickMintBusyLastCardSkips(t *testing.T) {
+func TestScheduleTickMintBusyLastSessionSkips(t *testing.T) {
 	ctx := context.Background()
 	hold := make(chan struct{})
 	ag := &agent.Fake{Responder: func(_ agent.SessionOpts, _ string) []agent.Event {
@@ -478,7 +478,7 @@ func TestScheduleTickMintBusyLastCardSkips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := fires[0].Outcome.Card
+	first := fires[0].Outcome.Session
 	ff := e.Freeform(first)
 	if err := ff.Send(ctx, "keep working"); err != nil {
 		t.Fatal(err)
@@ -494,17 +494,17 @@ func TestScheduleTickMintBusyLastCardSkips(t *testing.T) {
 	}
 	close(hold)
 	waitFreeformIdle(t, ff)
-	// The skip left the row pointing at the first card, with nothing new.
+	// The skip left the row pointing at the first session, with nothing new.
 	row, _ := e.cfg.Store.Schedule(ctx, "nightly")
-	if row.LastCard != first || row.OrphanCard != "" {
-		t.Errorf("after the skip: card=%q orphan=%q", row.LastCard, row.OrphanCard)
+	if row.LastSession != first || row.OrphanSession != "" {
+		t.Errorf("after the skip: session=%q orphan=%q", row.LastSession, row.OrphanSession)
 	}
 }
 
-// TestScheduleTickMintIdleLastCardMintsAgain: a cadence mints a card per
-// fire — the same description every time — so an idle last card does not
-// stop the next fire minting a card of its own.
-func TestScheduleTickMintIdleLastCardMintsAgain(t *testing.T) {
+// TestScheduleTickMintIdleLastCardMintsAgain: a cadence mints a session per
+// fire — the same description every time — so an idle last session does not
+// stop the next fire minting a session of its own.
+func TestScheduleTickMintIdleLastSessionMintsAgain(t *testing.T) {
 	ctx := context.Background()
 	e := scheduleEngine(t, newTurnRecorder("on it"))
 	sc := mintSchedule()
@@ -515,7 +515,7 @@ func TestScheduleTickMintIdleLastCardMintsAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := fires[0].Outcome.Card
+	first := fires[0].Outcome.Session
 	waitFreeformIdle(t, e.Freeform(first))
 	fires, err = e.ScheduleTick(ctx, nextDue(t, e.cfg.Store, sc.ID))
 	if err != nil {
@@ -524,13 +524,13 @@ func TestScheduleTickMintIdleLastCardMintsAgain(t *testing.T) {
 	if len(fires) != 1 || fires[0].Outcome.Status != domain.ScheduleOK {
 		t.Fatalf("second fire = %v, want one ok fire", fires)
 	}
-	second := fires[0].Outcome.Card
+	second := fires[0].Outcome.Session
 	if second == "" || second == first {
-		t.Fatalf("the second fire minted %q, want a new card", second)
+		t.Fatalf("the second fire minted %q, want a new session", second)
 	}
 }
 
-// TestScheduleTickMintRefusedFailed: a mint the card minting refuses
+// TestScheduleTickMintRefusedFailed: a mint the session minting refuses
 // records failed and mints nothing — the schedule stays enabled for the
 // next cadence.
 func TestScheduleTickMintRefusedFailed(t *testing.T) {
@@ -548,10 +548,10 @@ func TestScheduleTickMintRefusedFailed(t *testing.T) {
 	if len(fires) != 1 || fires[0].Outcome.Status != domain.ScheduleFailed {
 		t.Fatalf("fires = %v, want one failed fire", fires)
 	}
-	if fires[0].Outcome.Card != "" || fires[0].Outcome.Orphan != "" {
-		t.Errorf("a refused mint left card=%q orphan=%q; want both empty", fires[0].Outcome.Card, fires[0].Outcome.Orphan)
+	if fires[0].Outcome.Session != "" || fires[0].Outcome.Orphan != "" {
+		t.Errorf("a refused mint left session=%q orphan=%q; want both empty", fires[0].Outcome.Session, fires[0].Outcome.Orphan)
 	}
-	rows, err := e.cfg.Store.ListFeatures(ctx)
+	rows, err := e.cfg.Store.ListSessions(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -567,8 +567,8 @@ func TestScheduleTickMintRefusedFailed(t *testing.T) {
 }
 
 // TestScheduleMintOrphanIsRetriedNotDuplicated: a mint whose kickoff
-// fails leaves the card as the schedule's orphan; the next fire retries
-// that card's kickoff instead of minting another beside it.
+// fails leaves the session as the schedule's orphan; the next fire retries
+// that session's kickoff instead of minting another beside it.
 func TestScheduleMintOrphanIsRetriedNotDuplicated(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("on it")
@@ -589,15 +589,15 @@ func TestScheduleMintOrphanIsRetriedNotDuplicated(t *testing.T) {
 		t.Fatalf("first fire = %v, want one failed fire", fires)
 	}
 	orphan := fires[0].Outcome.Orphan
-	if orphan == "" || orphan != fires[0].Outcome.Card {
-		t.Fatalf("the failed fire named card=%q orphan=%q; want both the minted card", fires[0].Outcome.Card, fires[0].Outcome.Orphan)
+	if orphan == "" || orphan != fires[0].Outcome.Session {
+		t.Fatalf("the failed fire named session=%q orphan=%q; want both the minted session", fires[0].Outcome.Session, fires[0].Outcome.Orphan)
 	}
 	row, _ := e.cfg.Store.Schedule(ctx, "nightly")
-	if row.OrphanCard != orphan {
-		t.Fatalf("the row does not name the orphan: %q", row.OrphanCard)
+	if row.OrphanSession != orphan {
+		t.Fatalf("the row does not name the orphan: %q", row.OrphanSession)
 	}
 
-	// The refusal clears: the next fire retries the same card.
+	// The refusal clears: the next fire retries the same session.
 	refuse.release()
 	fires, err = e.ScheduleTick(ctx, nextDue(t, e.cfg.Store, sc.ID))
 	if err != nil {
@@ -606,9 +606,9 @@ func TestScheduleMintOrphanIsRetriedNotDuplicated(t *testing.T) {
 	if len(fires) != 1 || fires[0].Outcome.Status != domain.ScheduleOK {
 		t.Fatalf("second fire = %v, want one ok fire", fires)
 	}
-	if fires[0].Outcome.Card != orphan || fires[0].Outcome.Orphan != "" {
-		t.Errorf("the retry = card=%q orphan=%q; want the orphan kicked off and the pointer cleared",
-			fires[0].Outcome.Card, fires[0].Outcome.Orphan)
+	if fires[0].Outcome.Session != orphan || fires[0].Outcome.Orphan != "" {
+		t.Errorf("the retry = session=%q orphan=%q; want the orphan kicked off and the pointer cleared",
+			fires[0].Outcome.Session, fires[0].Outcome.Orphan)
 	}
 	ff := e.Freeform(orphan)
 	waitFreeformIdle(t, ff)
@@ -642,9 +642,9 @@ func (a *refusingAgent) release() {
 }
 
 // TestScheduleMintOrphanRefusedTwiceStaysOneCard: a persistent refusal
-// never piles up cards — the orphan stays the orphan and each cadence
+// never piles up sessions — the orphan stays the orphan and each cadence
 // retries it.
-func TestScheduleMintOrphanRefusedTwiceStaysOneCard(t *testing.T) {
+func TestScheduleMintOrphanRefusedTwiceStaysOneSession(t *testing.T) {
 	ctx := context.Background()
 	refuse := &refusingAgent{Agent: newTurnRecorder("on it"), err: errors.New("sandbox: the session is confined")}
 	e := scheduleEngine(t, refuse)
@@ -658,28 +658,28 @@ func TestScheduleMintOrphanRefusedTwiceStaysOneCard(t *testing.T) {
 	if _, err := e.ScheduleTick(ctx, nextDue(t, e.cfg.Store, sc.ID)); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := e.cfg.Store.ListFeatures(ctx)
+	rows, err := e.cfg.Store.ListSessions(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ffCards []domain.FeatureID
+	var ffSessions []domain.SessionID
 	for _, f := range rows {
 		if f.IsFreeform() {
-			ffCards = append(ffCards, f.ID)
+			ffSessions = append(ffSessions, f.ID)
 		}
 	}
-	if len(ffCards) != 1 {
-		t.Fatalf("two refusals left %v behind; the orphan must never be duplicated", ffCards)
+	if len(ffSessions) != 1 {
+		t.Fatalf("two refusals left %v behind; the orphan must never be duplicated", ffSessions)
 	}
-	if row, _ := e.cfg.Store.Schedule(ctx, "nightly"); row.OrphanCard != ffCards[0] {
-		t.Errorf("the orphan pointer = %q, want %q", row.OrphanCard, ffCards[0])
+	if row, _ := e.cfg.Store.Schedule(ctx, "nightly"); row.OrphanSession != ffSessions[0] {
+		t.Errorf("the orphan pointer = %q, want %q", row.OrphanSession, ffSessions[0])
 	}
 }
 
 // TestScheduleMintFailureBeforeMintDoesNotReuseLastCard: a failure
 // before the mint leaves no orphan behind, so a later fire cannot retry
-// the last good fire's card and deliver its prompt a second time.
-func TestScheduleMintFailureBeforeMintDoesNotReuseLastCard(t *testing.T) {
+// the last good fire's session and deliver its prompt a second time.
+func TestScheduleMintFailureBeforeMintDoesNotReuseLastSession(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("on it")
 	e := scheduleEngine(t, ag)
@@ -687,15 +687,15 @@ func TestScheduleMintFailureBeforeMintDoesNotReuseLastCard(t *testing.T) {
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
-	// Fire 1: a good mint of card A.
+	// Fire 1: a good mint of session A.
 	fires, err := e.ScheduleTick(ctx, next.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := fires[0].Outcome.Card
+	a := fires[0].Outcome.Session
 	waitFreeformIdle(t, e.Freeform(a))
 
-	// Fire 2: the definition is edited to a prompt no card can be minted
+	// Fire 2: the definition is edited to a prompt no session can be minted
 	// from — the real-world path is edit, re-enable, and the next fire
 	// fails before any mint.
 	sc.Prompt = unmintablePrompt
@@ -716,7 +716,7 @@ func TestScheduleMintFailureBeforeMintDoesNotReuseLastCard(t *testing.T) {
 		t.Fatalf("a pre-mint failure named orphan %q", fires[0].Outcome.Orphan)
 	}
 
-	// Fire 3: the prompt is back; a fresh card is minted, and card A's
+	// Fire 3: the prompt is back; a fresh session is minted, and session A's
 	// conversation holds exactly its one opening turn.
 	sc.Prompt = mintSchedule().Prompt
 	if err := e.cfg.Store.UpdateScheduleDefinition(ctx, &sc); err != nil {
@@ -732,24 +732,24 @@ func TestScheduleMintFailureBeforeMintDoesNotReuseLastCard(t *testing.T) {
 	if len(fires) != 1 || fires[0].Outcome.Status != domain.ScheduleOK {
 		t.Fatalf("third fire = %v, want one ok fire", fires)
 	}
-	if fires[0].Outcome.Card == a {
-		t.Fatal("the third fire reused the first card; a good fire's card is never retried")
+	if fires[0].Outcome.Session == a {
+		t.Fatal("the third fire reused the first session; a good fire's session is never retried")
 	}
 	waitFreeformIdle(t, e.Freeform(a))
-	// Card A's conversation holds exactly its one opening turn, whatever
+	// Session A's conversation holds exactly its one opening turn, whatever
 	// the later fires minted beside it.
 	if n := userTurnCount(t, e, a); n != 1 {
-		t.Errorf("card A holds %d user turns, want exactly one across three fires", n)
+		t.Errorf("session A holds %d user turns, want exactly one across three fires", n)
 	}
 	if got, _ := lastUserTurn(t, e, a); got != "triage new issues" {
-		t.Errorf("card A's turn = %q, want the prompt", got)
+		t.Errorf("session A's turn = %q, want the prompt", got)
 	}
 }
 
-// TestScheduleMintMissingOrphanMintsFresh: an orphan whose card was
-// deleted counts as closed — the next fire mints a fresh card and the
+// TestScheduleMintMissingOrphanMintsFresh: an orphan whose session was
+// deleted counts as closed — the next fire mints a fresh session and the
 // outcome's empty orphan clears the pointer, so the schedule is never
-// stuck retrying a card that is not there.
+// stuck retrying a session that is not there.
 func TestScheduleMintMissingOrphanMintsFresh(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("on it")
@@ -771,8 +771,8 @@ func TestScheduleMintMissingOrphanMintsFresh(t *testing.T) {
 		t.Fatal("the failed fire left no orphan behind")
 	}
 	refuse.release()
-	// The person deletes the orphaned card like any other.
-	if err := deleteCard(t, e, orphan); err != nil {
+	// The person deletes the orphaned session like any other.
+	if err := deleteSession(t, e, orphan); err != nil {
 		t.Fatal(err)
 	}
 	fires, err = e.ScheduleTick(ctx, nextDue(t, e.cfg.Store, sc.ID))
@@ -782,12 +782,12 @@ func TestScheduleMintMissingOrphanMintsFresh(t *testing.T) {
 	if len(fires) != 1 || fires[0].Outcome.Status != domain.ScheduleOK {
 		t.Fatalf("the fire after the deletion = %v, want one ok fire", fires)
 	}
-	if fires[0].Outcome.Card == orphan {
-		t.Fatal("the fire retried a deleted card")
+	if fires[0].Outcome.Session == orphan {
+		t.Fatal("the fire retried a deleted session")
 	}
 	row, _ := e.cfg.Store.Schedule(ctx, "nightly")
-	if row.OrphanCard != "" {
-		t.Errorf("orphan_card = %q after the fresh mint, want empty", row.OrphanCard)
+	if row.OrphanSession != "" {
+		t.Errorf("orphan_card = %q after the fresh mint, want empty", row.OrphanSession)
 	}
 }
 
@@ -807,8 +807,8 @@ func TestScheduleMintClosedOrphanMintsFresh(t *testing.T) {
 	}
 	orphan := fires[0].Outcome.Orphan
 	refuse.release()
-	// The person closes the orphaned card like any other.
-	if _, err := e.cfg.Store.CloseCard(ctx, orphan, "user"); err != nil {
+	// The person closes the orphaned session like any other.
+	if _, err := e.cfg.Store.CloseSession(ctx, orphan, "user"); err != nil {
 		t.Fatal(err)
 	}
 	fires, err = e.ScheduleTick(ctx, nextDue(t, e.cfg.Store, sc.ID))
@@ -818,11 +818,11 @@ func TestScheduleMintClosedOrphanMintsFresh(t *testing.T) {
 	if len(fires) != 1 || fires[0].Outcome.Status != domain.ScheduleOK {
 		t.Fatalf("the fire after the close = %v, want one ok fire", fires)
 	}
-	if fires[0].Outcome.Card == orphan {
-		t.Fatal("the fire retried a closed card")
+	if fires[0].Outcome.Session == orphan {
+		t.Fatal("the fire retried a closed session")
 	}
-	if row, _ := e.cfg.Store.Schedule(ctx, "nightly"); row.OrphanCard != "" {
-		t.Errorf("orphan_card = %q after the fresh mint, want empty", row.OrphanCard)
+	if row, _ := e.cfg.Store.Schedule(ctx, "nightly"); row.OrphanSession != "" {
+		t.Errorf("orphan_card = %q after the fresh mint, want empty", row.OrphanSession)
 	}
 }
 
@@ -832,8 +832,8 @@ func TestScheduleTickFailureKeepsSchedule(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("ack")
 	e := newEngine(t, ag)
-	f := freeformCard(1, "watch the deploy")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "watch the deploy")
+	createSession(t, e.cfg.Store, f)
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, hourlyHeartbeat(f.ID), next)
 
@@ -864,14 +864,14 @@ func TestScheduleTickFailureKeepsSchedule(t *testing.T) {
 	}
 }
 
-// TestRunScheduleForcesDisabled: a person's run-now from the board fires
+// TestRunScheduleForcesDisabled: a person's run-now from the workspace fires
 // a disabled schedule once and leaves it disabled with no cadence.
 func TestRunScheduleForcesDisabled(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("ack")
 	e := newEngine(t, ag)
-	f := freeformCard(1, "watch the deploy")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "watch the deploy")
+	createSession(t, e.cfg.Store, f)
 	if err := e.cfg.Store.CreateSchedule(ctx, func() *domain.Schedule {
 		s := hourlyHeartbeat(f.ID)
 		s.Prompt = "check CI once"
@@ -895,7 +895,7 @@ func TestRunScheduleForcesDisabled(t *testing.T) {
 	if row.Enabled || !row.NextRun.IsZero() {
 		t.Errorf("after a forced fire the row reads enabled=%v next=%v; want disabled with no cadence", row.Enabled, row.NextRun)
 	}
-	// The board's poll never picks it up from here.
+	// The workspace's poll never picks it up from here.
 	fires, err := e.ScheduleTick(ctx, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -910,8 +910,8 @@ func TestRunScheduleForcesDisabled(t *testing.T) {
 func TestRunScheduleForcesEnabled(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(t, agent.NewFake("ack"))
-	f := freeformCard(1, "watch the deploy")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "watch the deploy")
+	createSession(t, e.cfg.Store, f)
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, hourlyHeartbeat(f.ID), next)
 	now := time.Date(2026, 10, 3, 10, 42, 0, 0, time.UTC)

@@ -7,7 +7,7 @@ all real -- only the model's words are pre-authored. Wire it in with:
 
     GUMMI_AGENT=headless GUMMI_AGENT_CMD=scripts/web-e2e-agent.py gummi ...
 
-A test picks a scenario by putting a keyword in the card's title or
+A test picks a scenario by putting a keyword in the session's title or
 description (the agent reads it back out of the session's hints and the
 artifact):
 
@@ -43,15 +43,15 @@ artifact):
                    (GUMMI_E2E_ASK_TIMEOUT seconds after asking, exit 3): the
                    backend crashed, was killed or lost its connection while
                    the person was still reading. A process started later
-                   for the same card answers normally.
+                   for the same session answers normally.
     [ask-spends]   as [ask], but the agent goes on spending while its
                    question is open (GUMMI_E2E_ASK_SPEND credits, default
                    5000), the way a model that polls or sleeps in its shell
-                   waiting for the answer does: the card runs out of budget
+                   waiting for the answer does: the session runs out of budget
                    behind its question.
     [slow]         every stage streams its reply in small text deltas with a
                     pause between them (GUMMI_E2E_SLOW_SECONDS, default 6s
-                    per stage in total), so a test can watch a live card. An
+                    per stage in total), so a test can watch a live session. An
                     interrupt frame stops the stream early.
     [fold]         the plan stage paces a tool call so a test can unfold its
                     activity row while it runs: `read` stays running for
@@ -61,21 +61,21 @@ artifact):
                     the chosen approach and holds for the same pause again
                     before finishing the spec, so a test can assert inside the
                     still-live session.
-    [research]     nothing extra: a research card (RS-*) is recognised by its
+    [research]     nothing extra: a research session (RS-*) is recognised by its
                     kind. Its plan stage writes Questions/Constraints/Direction;
                     the keyword just makes a test's intent readable.
 
-A rebase-resolve pass (the board's "let the agent resolve them") runs
-the command its kickoff names; a conflicted path takes the card's side,
+A rebase-resolve pass (the workspace's "let the agent resolve them") runs
+the command its kickoff names; a conflicted path takes the session's side,
 and an untracked file in the way is moved aside and folded back in.
 
-An ingest pass (`gummi ingest`, the board's ingest dialog) proposes one
+An ingest pass (`gummi ingest`, the workspace's ingest dialog) proposes one
 feature per `## ` heading of the source document; a heading that starts
 `Unmapped:` is reported in the coverage map as a requirement no proposal
 covers.
 
 Any other message sent to a live session (a steer, a consult, a freeform
-turn) gets a short acknowledgement quoting it; a freeform card's turn
+turn) gets a short acknowledgement quoting it; a freeform session's turn
 also edits a file so its diff is non-empty. A freeform turn
 containing [watch] starts a Monitor watch it leaves open, a line
 [call <tool> <json args>] calls that gummi tool and says what it answered,
@@ -114,7 +114,7 @@ message opening with [slow] is streamed slowly, so a test can interrupt it.
 
 Environment:
     GUMMI_E2E_FAST=1          skip the small pacing beats (the suite sets it;
-                              [slow] cards stay slow regardless)
+                              [slow] sessions stay slow regardless)
     GUMMI_E2E_SLOW_SECONDS    total streaming time of one [slow] stage
     GUMMI_E2E_STEP_SECONDS    how long a [step-slow] run's step works (4)
     GUMMI_E2E_AGENT_LOG       append every frame in and out to this file
@@ -248,7 +248,7 @@ def call_tool(name, args, timeout=None, spend=0):
 # --------------------------------------------------------------------------
 
 class Turn:
-    """What one turn says and does, paced by the card's scenario."""
+    """What one turn says and does, paced by the session's scenario."""
 
     def __init__(self, ctx):
         self.ctx = ctx
@@ -256,7 +256,7 @@ class Turn:
 
     def beat(self, seconds=0.2):
         if self.slow:
-            return  # a slow card paces its stream, not its tool calls
+            return  # a slow session paces its stream, not its tool calls
         if not FAST:
             time.sleep(seconds)
         poll_interrupt()
@@ -273,7 +273,7 @@ class Turn:
         emit({"type": "tool_result", "id": call_id, "name": name, "ok": ok, "result": result})
 
     def say(self, text):
-        """A finished assistant message. A [slow] card streams it first."""
+        """A finished assistant message. A [slow] session streams it first."""
         if self.slow:
             words = text.split(" ")
             chunks = max(8, min(40, len(words)))
@@ -332,9 +332,9 @@ def write_sections(turn, sections):
 # --------------------------------------------------------------------------
 
 def ident(ctx):
-    """A Go identifier unique to the card: FD-003 -> Fd003."""
-    card = ctx["card"] or "Card"
-    return re.sub(r"[^A-Za-z0-9]", "", card.title())
+    """A Go identifier unique to the session: FD-003 -> Fd003."""
+    session = ctx["session"] or "Session"
+    return re.sub(r"[^A-Za-z0-9]", "", session.title())
 
 
 def git(workdir, *args):
@@ -367,10 +367,10 @@ CHECKS = """\
   cmd: go test -count=1 ./...
 ```"""
 
-# A [fail-check] card's test passes the FIRST time the checks run on its
+# A [fail-check] session's test passes the FIRST time the checks run on its
 # branch and fails on every run after that. gummi runs the checks twice once
 # the code exists -- for the review pass, then for verify -- and a failure
-# at review would stop the card there (the check floors the review), so this
+# at review would stop the session there (the check floors the review), so this
 # is what gets a real failing check in front of verify. The marker lives in
 # $TMPDIR, keyed by the worktree, so every workspace starts clean.
 FAIL_CHECK_TEST = """\
@@ -388,7 +388,7 @@ func Test%(name)sRegresses(t *testing.T) {
 \twd, _ := os.Getwd()
 \tmarker := filepath.Join(os.TempDir(), fmt.Sprintf("gummi-e2e-fail-check-%%x", sha256.Sum256([]byte(wd))))
 \tif _, err := os.Stat(marker); err == nil {
-\t\tt.Fatal("this card was told to leave a failing check: %(name)s regresses from the second run on")
+\t\tt.Fatal("this session was told to leave a failing check: %(name)s regresses from the second run on")
 \t}
 \t_ = os.WriteFile(marker, nil, 0o600)
 }
@@ -399,7 +399,7 @@ func Test%(name)sRegresses(t *testing.T) {
 # stages
 # --------------------------------------------------------------------------
 
-# A [ask-long] card's question: long enough (about 1200 characters, three
+# A [ask-long] session's question: long enough (about 1200 characters, three
 # paragraphs, `\n` breaks) that it overflows the decision's cap on every
 # viewport, so a test can prove the question and every answer both stay
 # reachable rather than one being clipped away.
@@ -416,11 +416,11 @@ LONG_QUESTION = (
     "concern alongside the first -- fine today, harder to read back once a "
     "third helper wants to join it.\n"
     "A shared package moves the existing greeting and the new helper into a "
-    "package other cards can import, which only pays for itself once another "
-    "card is already waiting to reuse it; otherwise it is a package of one "
+    "package other sessions can import, which only pays for itself once another "
+    "session is already waiting to reuse it; otherwise it is a package of one "
     "caller, indirection with nothing behind it yet.\n"
     "None of the three changes behavior or the command, and all three pass "
-    "the same checks and leave the module in a state a later card can still "
+    "the same checks and leave the module in a state a later session can still "
     "build on cleanly -- pick the shape you want this module to keep growing in."
 )
 
@@ -431,8 +431,8 @@ def plan_feature(turn, answer=None):
     turn.tool("read", "greet.go")
     turn.tool("grep", "func Greet")
     name = ident(ctx)
-    problem = ("%s: %s\n\nThe tiny module has one greeting; this card adds a second "
-               "exported helper next to it, with a test." % (ctx["card"], ctx["title"]))
+    problem = ("%s: %s\n\nThe tiny module has one greeting; this session adds a second "
+               "exported helper next to it, with a test." % (ctx["session"], ctx["title"]))
     considered = ("1. **A new file** -- `%s.go` beside `greet.go`, one function and "
                   "its test.\n2. **Extend the existing file** -- fewer files, noisier diff." % name.lower())
     write_sections(turn, [
@@ -452,10 +452,10 @@ def plan_feature(turn, answer=None):
             {"label": "Extend the existing file", "detail": "fewer files, noisier diff"},
         ]
         if long_q:
-            options.append({"label": "A shared package", "detail": "a new package other cards can import too"})
+            options.append({"label": "A shared package", "detail": "a new package other sessions can import too"})
         answer = call_tool("ask_user", timeout=ASK_TIMEOUT if gives_up or dies else None,
                            spend=ASK_SPEND if spends else 0, args={
-            "question": (LONG_QUESTION % ctx["card"]) if long_q else "Where should %s's helper live?" % ctx["card"],
+            "question": (LONG_QUESTION % ctx["session"]) if long_q else "Where should %s's helper live?" % ctx["session"],
             "options": options,
             "changes_section": "Chosen approach",
             "spec_anchor": "Chosen approach",
@@ -498,8 +498,8 @@ def plan_fold(turn, answer=None):
     turn.tool_result(call_id, "read")
     time.sleep(FOLD_PAUSE / 2)
     turn.tool("grep", "func Greet")
-    problem = ("%s: %s\n\nThe tiny module has one greeting; this card adds a second "
-               "exported helper next to it, with a test." % (ctx["card"], ctx["title"]))
+    problem = ("%s: %s\n\nThe tiny module has one greeting; this session adds a second "
+               "exported helper next to it, with a test." % (ctx["session"], ctx["title"]))
     considered = ("1. **A new file** -- `%s.go` beside `greet.go`, one function and "
                   "its test.\n2. **Extend the existing file** -- fewer files, noisier diff." % name.lower())
     write_sections(turn, [
@@ -511,7 +511,7 @@ def plan_fold(turn, answer=None):
              "I need you to pick one.")
     if answer is None:
         answer = call_tool("ask_user", args={
-            "question": "Where should %s's helper live?" % ctx["card"],
+            "question": "Where should %s's helper live?" % ctx["session"],
             "options": [
                 {"label": "A new file (recommended)", "detail": "one function and its test, nothing else touched"},
                 {"label": "Extend the existing file", "detail": "fewer files, noisier diff"},
@@ -575,25 +575,25 @@ def stage_implement(turn):
     src, test_src = name.lower() + ".go", name.lower() + "_test.go"
     write_file(wd, src,
                "package %s\n\n// %s is %s's helper.\nfunc %s() string { return \"%s\" }\n"
-               % (pkg, name, ctx["card"], name, ctx["card"]))
+               % (pkg, name, ctx["session"], name, ctx["session"]))
     turn.tool("edit", src)
     test = ("package " + pkg + "\n\nimport \"testing\"\n\nfunc Test%s(t *testing.T) {\n"
             "\tif got := %s(); got != \"%s\" {\n\t\tt.Fatalf(\"got %%q\", got)\n\t}\n}\n"
-            % (name, name, ctx["card"]))
+            % (name, name, ctx["session"]))
     if "[fail-check]" in ctx["keywords"]:
         test = FAIL_CHECK_TEST % {"pkg": pkg, "name": name}
     write_file(wd, test_src, test)
     turn.tool("edit", test_src)
     turn.tool("bash", "go build ./...")
     git(wd, "add", "--", src, test_src)
-    git(wd, "commit", "-q", "-m", "feat: add %s\n\nThe helper %s asked for, with its test." % (name, ctx["card"]))
+    git(wd, "commit", "-q", "-m", "feat: add %s\n\nThe helper %s asked for, with its test." % (name, ctx["session"]))
     turn.tool("bash", "git commit")
     turn.say("Implemented `%s` and its test, and committed." % name)
 
 
 def stage_rebase(turn, kickoff):
     """Run the rebase the kickoff names and resolve what stops it, the way
-    the contract asks: a conflicted path takes this card's side, and an
+    the contract asks: a conflicted path takes this session's side, and an
     untracked file in the way is moved aside and folded back in after."""
     wd = turn.ctx["workdir"]
     m = re.search(r"run `(git rebase [^`]+)`", kickoff)
@@ -634,7 +634,7 @@ def stage_rebase(turn, kickoff):
         path = os.path.join(wd, f)
         base = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
         write_file(wd, f, base + text if text not in base else base)
-    turn.say("Rebased with `%s`; conflicts took this card's side%s." % (
+    turn.say("Rebased with `%s`; conflicts took this session's side%s." % (
         m.group(1), "" if not aside else ", and %s was folded back in" % ", ".join(sorted(aside))))
 
 
@@ -703,7 +703,7 @@ def freeform_turn(turn, text):
         return
     if "[watch]" in text:
         # a Monitor watch the turn leaves open: no result comes for it, so
-        # the card reads as watching once the turn is over
+        # the session reads as watching once the turn is over
         turn.tool("Monitor", "tail -f build.log", "ff-watch")
         turn.say("Watching the build; I will tell you when it breaks.")
         return
@@ -767,10 +767,10 @@ def session_where_ask(turn, text):
         {"label": "Extend the existing file", "detail": "fewer files, noisier diff"},
     ]
     if long_q:
-        options.append({"label": "A shared package", "detail": "a new package other cards can import too"})
+        options.append({"label": "A shared package", "detail": "a new package other sessions can import too"})
     answer = call_tool("ask_user", timeout=ASK_TIMEOUT if gives_up or dies else None,
                        spend=ASK_SPEND if spends else 0, args={
-        "question": (LONG_QUESTION % ctx["card"]) if long_q else "Where should %s's helper live?" % ctx["card"],
+        "question": (LONG_QUESTION % ctx["session"]) if long_q else "Where should %s's helper live?" % ctx["session"],
         "options": options,
         **({"multi_select": True} if "[ask-multi]" in text else {}),
     })
@@ -794,7 +794,7 @@ CALL_RE = re.compile(r"^\[call (\w+) (\{.*\})\]$", re.M)
 STEP_RE = re.compile(r"You are step (\S+) of workflow run (\d+) \(([^)]*)\) in gummi: an? (\w+)\.")
 
 # STEP is the step this process answers for, once its brief has arrived: a
-# step's card keeps its agent across its turns, so a later turn on it (a
+# step's session keeps its agent across its turns, so a later turn on it (a
 # carry-on, a steer, the person's message) is the step's too.
 STEP = {}
 
@@ -948,7 +948,7 @@ def workflow_step(turn, brief, answer=""):
 
 
 def step_followup(turn, text):
-    """A later turn on a step's card: a carry-on runs its task again; any
+    """A later turn on a step's session: a carry-on runs its task again; any
     other line (a steer, the person's message) is acknowledged."""
     if text.startswith("The run was paused and now carries on"):
         workflow_step(turn, STEP["brief"])
@@ -1008,7 +1008,7 @@ def scribe(ctx, prompt):
     if "squash-merge landing commit" in prompt:
         # the engine accepts a reply that is entirely one gummi-commit fence
         return ("```gummi-commit\nfeat: land %s\n\n- the helper and its test\n```"
-                % (ctx["card"] or "the card"))
+                % (ctx["session"] or "the session"))
     if "CLAIM: <your one sentence>" in prompt:
         return "CLAIM: the branch does what the plan says\nANCHOR: spec:Verification plan"
     if "INTENT: <one of the words above>" in prompt:
@@ -1019,8 +1019,8 @@ def scribe(ctx, prompt):
             intent = "question"
         elif line in ("go", "ok", "yes") or "approve" in line or "looks right" in line:
             intent = "proceed"
-        elif "separate" in line or "another card" in line:
-            intent = "separate_card"
+        elif "separate" in line or "another session" in line:
+            intent = "separate_session"
         elif "test" in line or "check" in line:
             intent = "check_missing"
         elif "approach" in line or "design" in line:
@@ -1045,19 +1045,19 @@ def detect(frame):
         "model": frame.get("model") or "e2e",
         "has_verdict_tool": any(t.get("name") == "submit_verdict" for t in frame.get("tools") or []),
         "has_propose_tool": any(t.get("name") == "propose_features" for t in frame.get("tools") or []),
-        "card": "", "kind": "", "title": "", "stage": "", "spec": "",
+        "session": "", "kind": "", "title": "", "stage": "", "spec": "",
     }
     m = re.search(r"You are the \w+ for \w+ ((FD|BG|RS|FF)-\d+): (.*)", hints)
     if m:
-        ctx["card"], ctx["kind"], ctx["title"] = m.group(1), m.group(2), m.group(3).strip().rstrip(".")
+        ctx["session"], ctx["kind"], ctx["title"] = m.group(1), m.group(2), m.group(3).strip().rstrip(".")
     else:
         m = re.search(r"\b((FD|BG|RS|FF)-\d+)\b", hints)
         if m:
-            ctx["card"], ctx["kind"] = m.group(1), m.group(2)
+            ctx["session"], ctx["kind"] = m.group(1), m.group(2)
     if "Task: Rebase onto" in hints:
-        # the rebase-resolve pass borrows the card's stage; it is its own job
+        # the rebase-resolve pass borrows the session's stage; it is its own job
         ctx["stage"] = "rebase"
-    elif "a freeform card" in hints or "an agent: a long-lived session" in hints:
+    elif "a freeform session" in hints or "an agent: a long-lived session" in hints:
         ctx["stage"] = "open"
     elif re.search(r"^(Stage: Plan critique|Research critique)", hints, re.M):
         ctx["stage"] = "critique"
@@ -1069,7 +1069,7 @@ def detect(frame):
     if m:
         ctx["ingest_source"] = m.group(1)
     if STEP_RE.search(hints):
-        # a step's card restarted: its brief is in the hints
+        # a step's session restarted: its brief is in the hints
         ctx["step_brief"] = hints[STEP_RE.search(hints).start():]
     m = re.search(r"at (/\S+\.md)", hints)
     if m:
@@ -1090,7 +1090,7 @@ def handle_send(ctx, text, first):
         return
     if text.lstrip().startswith("[slow]"):
         # a line that opens with [slow] asks to be streamed slowly; one that
-        # merely quotes a [slow] card's title does not
+        # merely quotes a [slow] session's title does not
         turn.slow = True
     reply = scribe(ctx, text)
     if reply is not None:
@@ -1124,7 +1124,7 @@ def handle_send(ctx, text, first):
 
 def main():
     threading.Thread(target=reader, daemon=True).start()
-    ctx = {"stage": "", "card": "", "kind": "", "title": "", "spec": "", "keywords": [],
+    ctx = {"stage": "", "session": "", "kind": "", "title": "", "spec": "", "keywords": [],
            "workdir": os.getcwd(), "model": "e2e", "has_verdict_tool": False}
     first = True
     while True:
@@ -1132,7 +1132,7 @@ def main():
         kind = frame.get("type")
         if kind == "init":
             ctx = detect(frame)
-            print("web-e2e-agent: card=%s stage=%s keywords=%s" % (ctx["card"], ctx["stage"], ctx["keywords"]),
+            print("web-e2e-agent: session=%s stage=%s keywords=%s" % (ctx["session"], ctx["stage"], ctx["keywords"]),
                   file=sys.stderr)
         elif kind == "send":
             try:

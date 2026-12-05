@@ -1,7 +1,7 @@
 // views.js — the page's overlays, and a registry other surfaces plug into.
 //
 //   registerView(name, { title, wide, css, mount(body, ctx), unmount() })
-//     adds a surface (new card, doctor, fleet)
+//     adds a surface (new session, doctor, fleet)
 //     that the rail foot, the palette and the keys can open by
 //     name. mount may return a cleanup function. ctx carries what a view
 //     needs from the page: { params, close, api, select, toast, state,
@@ -19,7 +19,7 @@ let ctxFactory = () => ({})
 let current = null // { scrim, close }
 
 export const VIEW_LABELS = {
-  newcard: 'New card',
+  newsession: 'New session',
   fleet: 'Fleet stats',
   schedules: 'Schedules',
   skills: 'Skills',
@@ -51,7 +51,7 @@ export function openView (name, params = {}) {
       testid: `view-${name}`,
       body: h('div', { class: 'empty', testid: 'not-available' },
         h('b', null, `${title} is not available yet`),
-        'This board’s web face does not offer it yet. The terminal board has it.')
+        'This workspace’s web face does not offer it yet. The terminal UI has it.')
     })
   }
   linkCSS(def.css)
@@ -83,7 +83,7 @@ export function openView (name, params = {}) {
 // element: the control that opens the overlay) when that is on screen.
 function openerFor (returnTo) {
   const a = document.activeElement
-  // the board's own root holds focus only as a keyboard's start (app.js)
+  // the workspace's own root holds focus only as a keyboard's start (app.js)
   if (a && a !== document.body && a.id !== 'app') return a
   return shown(returnTo)
 }
@@ -103,11 +103,11 @@ function focusBack (opener, returnTo) {
 
 // openModal shows one dialog over the page. body is a Node (or bodyEl a
 // ready container); actions are [{label, primary, danger, testid, onClick}].
-// An action whose onClick returns false keeps the dialog open. card, when
-// given, is the card the dialog acts on: opening another card (a link, a
-// hash typed in) closes it, so its keys never land on a card nobody is
+// An action whose onClick returns false keeps the dialog open. session, when
+// given, is the session the dialog acts on: opening another session (a link, a
+// hash typed in) closes it, so its keys never land on a session nobody is
 // looking at.
-export function openModal ({ title, body, bodyEl, actions = [], wide = false, testid = 'modal', onClose, role = 'dialog', returnTo, card }) {
+export function openModal ({ title, body, bodyEl, actions = [], wide = false, testid = 'modal', onClose, role = 'dialog', returnTo, session }) {
   const mbody = bodyEl || h('div', { class: 'mbody' }, body)
   let close = null
   const foot = actions.length
@@ -152,7 +152,7 @@ export function openModal ({ title, body, bodyEl, actions = [], wide = false, te
     mbody, foot)
   let off = null
   close = layer(box, { onClose: () => { off?.(); onClose?.() }, returnTo })
-  if (card) off = on(['sel'], () => { if (state.sel !== card) close() })
+  if (session) off = on(['sel'], () => { if (state.sel !== session) close() })
   const first = box.querySelector('input,textarea,select,[autofocus]') || box
   first.focus()
   return { el: box, body: mbody, close }
@@ -297,13 +297,13 @@ export function openMenu (anchor, items, { up = false, testid = 'menu' } = {}) {
         it.count !== undefined ? h('span', { class: 'mc' }, String(typeof it.count === 'function' ? it.count() : it.count)) : null, it.key ? h('kbd', { class: 'kh' }, it.key) : null)))
   const ticks = items.filter(it => it !== 'sep' && !it.head)
   // a count given as a function is read again with the ticks, so a menu
-  // left open over a board that moves does not go on saying the old figure
+  // left open over a workspace that moves does not go on saying the old figure
   const retick = () => [...menu.querySelectorAll('button')].forEach((b, i) => {
     if (ticks[i]?.checked) b.setAttribute('aria-checked', String(!!ticks[i].checked()))
     if (typeof ticks[i]?.count === 'function') b.querySelector('.mc').textContent = String(ticks[i].count())
   })
   // on the body, placed against the anchor: the surface that drew the
-  // anchor may redraw (the card head does on every change) without taking
+  // anchor may redraw (the session head does on every change) without taking
   // an open menu with it, and a long menu scrolls inside the window
   document.body.append(menu)
   place(menu, anchor, up)

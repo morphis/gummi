@@ -1,8 +1,8 @@
 import { expect, showTab, test } from '../fixtures/test';
 
 // The browser's back button — a phone's back gesture — steps back inside
-// the board before it leaves it: a menu, a dialog or the palette closes
-// first, and on a phone the thread and documents return to the cards.
+// the workspace before it leaves it: a menu, a dialog or the palette closes
+// first, and on a phone the thread and documents return to the sessions.
 // Only from the page's own root does back leave the site.
 test.describe('back', () => {
   let a: string, b: string;
@@ -11,32 +11,32 @@ test.describe('back', () => {
     b = await ws.seedReady('Add a nod helper');
   } } });
 
-  test('on a phone it walks back to the cards, closing what is open first', async ({ pairedPage, server }, info) => {
+  test('on a phone it walks back to the sessions, closing what is open first', async ({ pairedPage, server }, info) => {
     test.skip(info.project.name !== 'phone', 'the phone’s views');
-    // a fresh tab opened on the board, so its history starts at the board
+    // a fresh tab opened in the workspace, so its history starts at the workspace
     const page = await pairedPage.context().newPage();
     await page.goto(`${server.url}/#${a}`);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
     await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
 
-    // the documents are not a step of their own: back from them is the cards
+    // the documents are not a step of their own: back from them is the sessions
     await showTab(page, 'stats');
     await page.goBack();
     await expect(page.getByTestId('rail')).toBeVisible();
     expect(page.url()).toContain(server.url);
 
-    // a card opened from the cards: back returns to them
+    // a session opened from the sessions: back returns to them
     await page.getByTestId(`rail-row-${b}`).click();
     await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', b);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     await page.goBack();
     await expect(page.getByTestId('rail')).toBeVisible();
-    // the card stays the one that was open, whatever the address bar held before
+    // the session stays the one that was open, whatever the address bar held before
     await page.waitForTimeout(600);
     expect(page.url()).toContain(`#${b}`);
 
     // a menu, then a dialog opened from it: back closes the dialog, and the
-    // cards are still there
+    // sessions are still there
     await page.getByTestId('rail-more').click();
     await expect(page.getByTestId('rail-more-menu')).toBeVisible();
     await page.goBack();
@@ -48,7 +48,7 @@ test.describe('back', () => {
     await expect(page.getByTestId('view-doctor')).toHaveCount(0);
     await expect(page.getByTestId('rail')).toBeVisible();
 
-    // from the cards there is nothing of the board's left to step back
+    // from the sessions there is nothing of the workspace's left to step back
     // through: back would leave the site
     await page.waitForTimeout(300);
     expect(await page.evaluate(() => history.state?.gummiLayer ?? null)).toBeNull();
@@ -56,27 +56,27 @@ test.describe('back', () => {
     await page.close();
   });
 
-  test('on a desktop it closes the palette and a dialog, and never reverts the card', async ({ pairedPage, server }, info) => {
+  test('on a desktop it closes the palette and a dialog, and never reverts the session', async ({ pairedPage, server }, info) => {
     test.skip(info.project.name === 'phone', 'the desktop’s overlays');
     const page = await pairedPage.context().newPage();
     await page.goto(`${server.url}/#${a}`);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
 
-    // the palette closes on back, and the card is unchanged
+    // the palette closes on back, and the session is unchanged
     await page.getByTestId('btn-palette').click();
     await expect(page.getByTestId('palette')).toBeVisible();
     await page.goBack();
     await expect(page.getByTestId('palette')).toHaveCount(0);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
     expect(page.url()).toContain(`#${a}`);
 
-    // a card picked in the palette stays picked once the palette's own
+    // a session picked in the palette stays picked once the palette's own
     // entry has gone
     await page.getByTestId('btn-palette').click();
     await page.getByTestId(`palette-row-${b}`).click();
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', b);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     await page.waitForTimeout(600);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', b);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     expect(page.url()).toContain(`#${b}`);
 
     // a dialog closed by its × leaves nothing behind: the next back leaves
@@ -97,24 +97,24 @@ test.describe('back', () => {
     await page.getByTestId('rail-fleet').click();
     await expect(page.getByTestId('view-fleet')).toBeVisible();
     await page.reload();
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
     await page.getByTestId('rail-fleet').click();
     await expect(page.getByTestId('view-fleet')).toBeVisible();
     await page.goBack();
     await expect(page.getByTestId('view-fleet')).toHaveCount(0);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
   });
 
-  test('a card picked in the palette does not keep the old card’s tab in the address', async ({ pairedPage: page, server }, info) => {
+  test('a session picked in the palette does not keep the old session’s tab in the address', async ({ pairedPage: page, server }, info) => {
     test.skip(info.project.name === 'phone', 'the desktop’s palette');
     await page.goto(`${server.url}/#${a}/memory`);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
     await page.getByTestId('btn-palette').click();
     await page.getByTestId(`palette-row-${b}`).click();
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', b);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     await page.waitForTimeout(800);
-    // the address names the card picked and the tab its panel shows, never
-    // the old card's address left standing
+    // the address names the session picked and the tab its panel shows, never
+    // the old session's address left standing
     const shown = await page.getByTestId('panel-pane').getAttribute('data-tab');
     expect(page.url()).toContain(shown ? `#${b}/${shown}` : `#${b}`);
     expect(page.url()).not.toContain(`#${a}`);
@@ -122,19 +122,19 @@ test.describe('back', () => {
 
   test('on a phone a reload keeps the screen it was on, and back still works', async ({ pairedPage: page, server }, info) => {
     test.skip(info.project.name !== 'phone', 'the phone’s views');
-    // the cards list, reloaded, is still the cards list
+    // the sessions list, reloaded, is still the sessions list
     await page.goto(server.url);
-    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'cards');
-    // once the board is up, the card it picked is not in the address
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'sessions');
+    // once the workspace is up, the session it picked is not in the address
     await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
     await expect(page).not.toHaveURL(/#/);
     await page.reload();
     await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
     await expect(page.getByTestId('rail')).toBeVisible();
     await page.waitForTimeout(500);
-    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'cards');
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'sessions');
 
-    // a card's thread follows its tab into the address, so a reload opens
+    // a session's thread follows its tab into the address, so a reload opens
     // what was showing
     await page.getByTestId(`rail-row-${a}`).click();
     await showTab(page, 'stats');
@@ -143,19 +143,19 @@ test.describe('back', () => {
     await expect(page).toHaveURL(new RegExp(`#${a}$`));
     await page.reload();
     await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
-    // back from the reloaded card is the cards, at the first press
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
+    // back from the reloaded session is the sessions, at the first press
     await page.goBack();
-    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'cards');
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'sessions');
   });
 
   // A layer closed by its own control steps its history entry back out,
-  // and that step is asynchronous: a card linked or typed into the address
+  // and that step is asynchronous: a session linked or typed into the address
   // while it is still under way must open, not be stepped back over.
-  test('a link followed while a closed layer steps back still opens its card', async ({ pairedPage: page, server }, info) => {
+  test('a link followed while a closed layer steps back still opens its session', async ({ pairedPage: page, server }, info) => {
     test.skip(info.project.name === 'phone', 'the desktop palette is the layer');
     await page.goto(`${server.url}/#${a}`);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
     await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
     await page.keyboard.press('Control+k');
     await expect(page.getByTestId('palette')).toBeVisible();
@@ -166,9 +166,9 @@ test.describe('back', () => {
       location.hash = id;
     }, b);
     await expect(page.getByTestId('palette')).toHaveCount(0);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', b);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     await page.waitForTimeout(600);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', b);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     expect(page.url()).toContain(`#${b}`);
   });
 });

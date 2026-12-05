@@ -1,7 +1,7 @@
 import { expect, ref, test, type GummiServer } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 
-// A question the board stops at — a delete — is ordinary control
+// A question the workspace stops at — a delete — is ordinary control
 // flow, so the server answers it 202 (webapi.StatusQuestion) rather than as
 // an HTTP error. A browser logs every 4xx/5xx a page fetches as "Failed to
 // load resource" in red, and no page code can silence that; these flows
@@ -17,14 +17,14 @@ function watch(page: Page) {
     if (m.type() === 'error' && /Failed to load resource/.test(m.text())) failed.push(`${m.text()} — ${m.location().url}`);
   });
   page.on('response', (r) => {
-    if (r.status() === 202 && /\/api\/cards\/[^/]+\/(answer|actions\/)/.test(r.url())) questions.push(r.url());
+    if (r.status() === 202 && /\/api\/sessions\/[^/]+\/(answer|actions\/)/.test(r.url())) questions.push(r.url());
   });
   return { failed, questions };
 }
 
 async function open(page: Page, server: GummiServer, id: string) {
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 }
 
@@ -46,14 +46,14 @@ test.describe('a session to delete', () => {
   test('delete asks without a console error', async ({ pairedPage: page, server, api }) => {
     const { failed, questions } = watch(page);
 
-    // a delete from the menu stops at the board's own question
+    // a delete from the menu stops at the workspace's own question
     const mid = questions.length;
     await open(page, server, sessions[0]);
-    await page.getByTestId('card-actions').click();
+    await page.getByTestId('session-actions').click();
     await page.getByTestId('action-delete').click();
     await expect(page.getByTestId('action-question')).toContainText(/Delete “.+”\?/);
     await page.getByTestId('action-confirm').click();
-    await expect.poll(async () => (await api('GET', `/api/cards/${sessions[0]}`)).status, { timeout: 90_000 }).toBe(404);
+    await expect.poll(async () => (await api('GET', `/api/sessions/${sessions[0]}`)).status, { timeout: 90_000 }).toBe(404);
     expect(failed, 'failed loads logged to the console').toEqual([]);
     expect(questions.length, 'the delete asked first').toBeGreaterThan(mid);
   });

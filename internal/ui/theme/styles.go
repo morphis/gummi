@@ -45,7 +45,7 @@ type Styles struct {
 	// A band costs contrast: against it FgMuted lands near 2:1 and
 	// FgFaint near 1.2:1, so the four-tier text ramp collapses to two on
 	// a highlighted row. Rows swap their Base/Faint pair for these, which
-	// is why a selected card's cost tick and profile tag don't disappear
+	// is why a selected session's cost tick and profile tag don't disappear
 	// on exactly the row the eye was sent to.
 	BandText    lipgloss.Style // primary text on a band
 	BandTextDim lipgloss.Style // secondary text on a band
@@ -65,12 +65,12 @@ type Styles struct {
 	ButtonDanger      lipgloss.Style
 	ButtonDangerFocus lipgloss.Style
 
-	CardID         lipgloss.Style // FD-042
-	CardIDResearch lipgloss.Style // RS-### cool/info tint, distinct from CardID and Warning
-	CardTitle      lipgloss.Style
-	ProfileTag     lipgloss.Style // [thrifty]
+	SessionID         lipgloss.Style // FD-042
+	SessionIDResearch lipgloss.Style // RS-### cool/info tint, distinct from CardID and Warning
+	SessionTitle      lipgloss.Style
+	ProfileTag        lipgloss.Style // [thrifty]
 
-	// Severity badges (bug impact) on board cards, tinted to read
+	// Severity badges (bug impact) on workspace sessions, tinted to read
 	// by color: coral for critical, mustard, julep, oyster for low.
 	SeverityCritical lipgloss.Style
 	SeverityHigh     lipgloss.Style
@@ -144,10 +144,10 @@ func New(t Theme) *Styles {
 		ButtonDanger:      base.Foreground(t.Destructive),
 		ButtonDangerFocus: lipgloss.NewStyle().Foreground(t.OnFill(t.Destructive)).Background(t.Destructive).Bold(true),
 
-		CardID:         base.Foreground(t.FgSubtle).Bold(true),
-		CardIDResearch: base.Foreground(t.Info).Bold(true),
-		CardTitle:      base,
-		ProfileTag:     base.Foreground(t.FgFaint),
+		SessionID:         base.Foreground(t.FgSubtle).Bold(true),
+		SessionIDResearch: base.Foreground(t.Info).Bold(true),
+		SessionTitle:      base,
+		ProfileTag:        base.Foreground(t.FgFaint),
 
 		SeverityCritical: base.Foreground(charmtone.Coral),
 		SeverityHigh:     base.Foreground(charmtone.Mustard),

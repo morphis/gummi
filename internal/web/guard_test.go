@@ -17,18 +17,18 @@ import (
 // refused on every route whatever else it carries — the page, the public
 // routes, a write with a matching Origin, the event stream.
 func TestOnlyTheServersOwnNamesAreAnswered(t *testing.T) {
-	h := newHarness(t, func(o *Options) { o.OpenAccess = true; o.Hosts = []string{"Board.Example."} })
+	h := newHarness(t, func(o *Options) { o.OpenAccess = true; o.Hosts = []string{"Workspace.Example."} })
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(h.http.URL, "http://"))
 	c := h.client()
 
 	for _, tc := range []struct{ method, path, body string }{
 		{http.MethodGet, "/", ""},
 		{http.MethodGet, "/assets/app.js", ""},
-		{http.MethodGet, "/api/session", ""},
-		{http.MethodGet, "/api/board", ""},
+		{http.MethodGet, "/api/identity", ""},
+		{http.MethodGet, "/api/workspace", ""},
 		{http.MethodGet, "/api/events", ""},
 		{http.MethodPost, "/api/pair/request", "{}"},
-		{http.MethodPost, "/api/cards", `{"kind":"freeform","title":"pwned"}`},
+		{http.MethodPost, "/api/sessions", `{"kind":"freeform","title":"pwned"}`},
 	} {
 		res, _ := h.do(c, tc.method, tc.path, tc.body,
 			"Host", "attacker.example:"+port, "Origin", "http://attacker.example:"+port)
@@ -38,18 +38,18 @@ func TestOnlyTheServersOwnNamesAreAnswered(t *testing.T) {
 	}
 	for _, host := range []string{
 		"127.0.0.1:" + port, "localhost:" + port, "LOCALHOST", "[::1]:" + port,
-		"board.example:" + port, "board.example", // a configured name, any port
+		"workspace.example:" + port, "workspace.example", // a configured name, any port
 	} {
-		if res, _ := h.do(c, http.MethodGet, "/api/session", "", "Host", host); res.StatusCode != http.StatusOK {
-			t.Errorf("GET /api/session for %s = %d, want 200", host, res.StatusCode)
+		if res, _ := h.do(c, http.MethodGet, "/api/identity", "", "Host", host); res.StatusCode != http.StatusOK {
+			t.Errorf("GET /api/identity for %s = %d, want 200", host, res.StatusCode)
 		}
 	}
 	// a name learned later (the tailnet's, once the node is up)
-	if res, _ := h.do(c, http.MethodGet, "/api/session", "", "Host", "gummi.tail1234.ts.net"); res.StatusCode != http.StatusMisdirectedRequest {
+	if res, _ := h.do(c, http.MethodGet, "/api/identity", "", "Host", "gummi.tail1234.ts.net"); res.StatusCode != http.StatusMisdirectedRequest {
 		t.Errorf("the tailnet name before it is known = %d, want 421", res.StatusCode)
 	}
 	h.srv.AllowHosts("gummi.tail1234.ts.net")
-	if res, _ := h.do(c, http.MethodGet, "/api/session", "", "Host", "gummi.tail1234.ts.net"); res.StatusCode != http.StatusOK {
+	if res, _ := h.do(c, http.MethodGet, "/api/identity", "", "Host", "gummi.tail1234.ts.net"); res.StatusCode != http.StatusOK {
 		t.Errorf("the tailnet name once allowed = %d, want 200", res.StatusCode)
 	}
 }
@@ -86,11 +86,11 @@ func TestSameOriginComparesTheScheme(t *testing.T) {
 	c := h.client()
 	h.pair(c, "Simon")
 	https := strings.Replace(h.http.URL, "http://", "https://", 1)
-	if res, _ := h.do(c, http.MethodPost, "/api/cards/FD-001/send", `{"text":"hi"}`, "Origin", https); res.StatusCode != http.StatusForbidden {
+	if res, _ := h.do(c, http.MethodPost, "/api/sessions/FD-001/send", `{"text":"hi"}`, "Origin", https); res.StatusCode != http.StatusForbidden {
 		t.Errorf("an https Origin on an http listener = %d, want 403", res.StatusCode)
 	}
 	// a TLS-terminating proxy on this machine (`tailscale serve`) says so
-	if res, _ := h.do(c, http.MethodPost, "/api/cards/FD-001/send", `{"text":"hi"}`, "Origin", https, "X-Forwarded-Proto", "https"); res.StatusCode != http.StatusNotFound {
+	if res, _ := h.do(c, http.MethodPost, "/api/sessions/FD-001/send", `{"text":"hi"}`, "Origin", https, "X-Forwarded-Proto", "https"); res.StatusCode != http.StatusNotFound {
 		t.Errorf("an https Origin through a local proxy = %d, want through to the handler (404)", res.StatusCode)
 	}
 }
@@ -98,12 +98,12 @@ func TestSameOriginComparesTheScheme(t *testing.T) {
 // HSTS rides on TLS responses for a name, never for an address or
 // localhost (which would pin every server on this machine's loopback).
 func TestHSTSOnTLSForANameOnly(t *testing.T) {
-	h := newHarness(t, func(o *Options) { o.Hosts = []string{"board.example"} })
+	h := newHarness(t, func(o *Options) { o.Hosts = []string{"workspace.example"} })
 	tlsSrv := httptest.NewTLSServer(h.srv.Handler())
 	t.Cleanup(tlsSrv.Close)
 	get := func(base, host string) *http.Response {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, base+"/api/session", nil)
+		req, err := http.NewRequest(http.MethodGet, base+"/api/identity", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,7 +119,7 @@ func TestHSTSOnTLSForANameOnly(t *testing.T) {
 		_ = res.Body.Close()
 		return res
 	}
-	if got := get(tlsSrv.URL, "board.example").Header.Get("Strict-Transport-Security"); !strings.Contains(got, "max-age=") {
+	if got := get(tlsSrv.URL, "workspace.example").Header.Get("Strict-Transport-Security"); !strings.Contains(got, "max-age=") {
 		t.Errorf("HSTS over TLS for a name = %q", got)
 	}
 	for _, host := range []string{strings.TrimPrefix(tlsSrv.URL, "https://"), "localhost"} {
@@ -127,7 +127,7 @@ func TestHSTSOnTLSForANameOnly(t *testing.T) {
 			t.Errorf("HSTS for %s = %q, want none", host, got)
 		}
 	}
-	if got := get(h.http.URL, "board.example").Header.Get("Strict-Transport-Security"); got != "" {
+	if got := get(h.http.URL, "workspace.example").Header.Get("Strict-Transport-Security"); got != "" {
 		t.Errorf("HSTS over plain HTTP = %q, want none", got)
 	}
 }

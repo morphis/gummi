@@ -14,7 +14,7 @@ package ui
 // Shell's shared front door, so a pair no session could run, a cadence
 // the package refuses, and the
 // store's structural rules (a mint always carries a brake; a heartbeat
-// names a freeform card) are caught with the dialog still open — not as
+// names a freeform session) are caught with the dialog still open — not as
 // a notice after it has closed. The store's own bookkeeping (an edit
 // forces the row off) stays behind it.
 
@@ -504,7 +504,7 @@ func (d *scheduleForm) submit() (bool, tea.Cmd) {
 	}
 	if d.edit != nil {
 		// the identity is not what an edit changes, and a heartbeat keeps
-		// its target unless the row now names another freeform card
+		// its target unless the row now names another freeform session
 		sc.ID = d.edit.ID
 		sc.Kind = d.edit.Kind
 		sc.CreatedAt = d.edit.CreatedAt
@@ -522,7 +522,7 @@ func (d *scheduleForm) submit() (bool, tea.Cmd) {
 // catalog by the time the row is reached.
 func (m *Shell) openScheduleForm(edit *domain.Schedule) tea.Cmd {
 	if m.store == nil {
-		m.notice = noticeMsg{text: "this board has no store to keep schedules in", isErr: true}
+		m.notice = noticeMsg{text: "this workspace has no store to keep schedules in", isErr: true}
 		return nil
 	}
 	d := newScheduleForm(m, edit)
@@ -536,12 +536,12 @@ func (m *Shell) openScheduleForm(edit *domain.Schedule) tea.Cmd {
 }
 
 // openHeartbeatForm pushes the dialog already a heartbeat aimed at f, so
-// the card's own menu is a way into the Schedules view's form rather than
-// a second one. Saving turns it on: the person asked for this card to be
+// the session's own menu is a way into the Schedules view's form rather than
+// a second one. Saving turns it on: the person asked for this session to be
 // come back to, and has just read the cadence and the prompt.
-func (m *Shell) openHeartbeatForm(f domain.Feature) tea.Cmd {
+func (m *Shell) openHeartbeatForm(f domain.Session) tea.Cmd {
 	if m.store == nil {
-		m.notice = noticeMsg{text: "this board has no store to keep schedules in", isErr: true}
+		m.notice = noticeMsg{text: "this workspace has no store to keep schedules in", isErr: true}
 		return nil
 	}
 	d := newScheduleForm(m, nil)
@@ -680,12 +680,12 @@ func (d *scheduleForm) View(s *theme.Styles, w, h int) string {
 // label column the choice rows already use (choiceRowLines, cardLabelW),
 // so a text row's value lines up under a cycle row's instead of starting
 // wherever its own label happened to end.
-const schedValueCol = cardLabelW + 2
+const schedValueCol = sessionLabelW + 2
 
 // schedLabel is a row's label padded to schedValueCol, marked when the
 // row has focus.
 func schedLabel(s *theme.Styles, focused bool, label string) string {
-	padded := fmt.Sprintf("%-*s", cardLabelW, label)
+	padded := fmt.Sprintf("%-*s", sessionLabelW, label)
 	if focused {
 		return s.Band(s.BandMarker(true)+s.Base.Render(padded), 0, true)
 	}

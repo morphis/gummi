@@ -1,6 +1,6 @@
-// stats.js — the Stats tab: the card's run as cardrun folds it (the same
+// stats.js — the Stats tab: the session's run as sessionrun folds it (the same
 // fold as the TUI's run tab): what it cost,
-// where it went, how much was rework, where the hours went, what the card
+// where it went, how much was rework, where the hours went, what the session
 // did with its hands and settled with its judgment, and every pass.
 //
 // The honesty rules carry over from the terminal: a missing record says
@@ -8,13 +8,13 @@
 // say does not render at all.
 
 import { h, append, cr, dur, ctxMeter, plural, stageVar } from './dom.js?v=__ASSET_V__'
-import { get, cardPath } from './api.js?v=__ASSET_V__'
+import { get, sessionPath } from './api.js?v=__ASSET_V__'
 
 export const statsTab = {
   name: 'stats',
   label: 'Stats',
   key: 'g r',
-  fetch: (id) => get(cardPath(id, 'stats')),
+  fetch: (id) => get(sessionPath(id, 'stats')),
   empty: (s) => !s || (isSession(s) ? !s.money?.credits : !hasRecord(s)),
   render
 }
@@ -23,21 +23,21 @@ const isSession = (s) => s?.stage === 'open' || s?.kind === 'freeform'
 
 // hasRecord is the tab's offer rule, the run tab's own: the stage is past
 // todo, or there is spend — decomposition books the counter at ingest,
-// before any pass exists, and a card that has spent must still be offered
+// before any pass exists, and a session that has spent must still be offered
 // the tab that answers the spend.
 const hasRecord = (s) => (s.stage && s.stage !== 'todo') || (s.money?.credits || 0) > 0 || (s.money?.estimated || 0) > 0
 
 function render (pane, entry, ctx) {
   const s = entry.data
-  const ps = s?.sessions || []
+  const ps = s?.passes || []
   if (isSession(s)) { session(pane, s, ctx); return }
   const m = s.money || {}
   const c = s.clock || {}
-  // A card draws when it has passes — or when it has spend and no passes:
-  // decomposition spend is booked at ingest, and a spent card must not
+  // A session draws when it has passes — or when it has spend and no passes:
+  // decomposition spend is booked at ingest, and a spent session must not
   // read "nothing has run". The pass-derived sections below are built
   // from the passes and stay absent rather than printed as zeroes on a
-  // card whose record holds the money alone.
+  // session whose record holds the money alone.
   if (!ps.length && !m.credits && !m.estimated) {
     pane.append(h('div', { class: 'empty', testid: 'stats-none' }, h('b', null, 'Nothing has run yet'), 'Passes and what they cost appear here once a stage starts.'))
     return
@@ -128,7 +128,7 @@ function moneyBars (m) {
   // money stacked up read as three different facts
   const shown = groups.some(g => g.dataset.by === moneyBy) ? moneyBy : groups[0]?.dataset.by
   const pick = (by, asked = true) => {
-    // only a press is a choice: a card with no such breakdown shows what
+    // only a press is a choice: a session with no such breakdown shows what
     // it has without forgetting the one asked for
     if (asked) moneyBy = by
     for (const g of groups) g.hidden = g.dataset.by !== by
@@ -144,7 +144,7 @@ function moneyBars (m) {
     groups, notes)
 }
 
-// moneyBy is the breakdown last asked for: it holds across cards
+// moneyBy is the breakdown last asked for: it holds across sessions
 let moneyBy = 'stage'
 
 // manyBuckets: a split has something to compare — two buckets that spent.
@@ -167,7 +167,7 @@ function bucketBars (list, total, colorOf, testid) {
 // makes you count rows to find the expensive mistake has buried its own
 // point. Each redone pass is named, and the one that cost more than the
 // first pass of the same work is flagged beside it. Absent entirely on a
-// card that never did anything twice.
+// session that never did anything twice.
 function redoBlock (ps, m) {
   const redone = ps.filter(p => p.redo)
   if (!redone.length) return null
@@ -202,8 +202,8 @@ const redoKey = (p) => `${p.stage}\u0000${p.role || ''}\u0000${p.flavor || ''}`
 
 // clockSection is where the hours went: one part-to-whole bar over agent
 // working, waiting on you and nothing running (the fleet's pattern), a
-// key of the segments that are there, and the distances the card ran.
-// Drawn only when the card has measured life to account for.
+// key of the segments that are there, and the distances the session ran.
+// Drawn only when the session has measured life to account for.
 function clockSection (c) {
   if (!(c.elapsedMs > 0)) return null
   const parts = [
@@ -219,7 +219,7 @@ function clockSection (c) {
     c.toVerifiedMs > 0 ? h('p', { class: 'skv' }, 'to verified ', h('b', null, dur(c.toVerifiedMs))) : null
   ].filter(Boolean)
   return h('section', { class: 'sblock', testid: 'stats-clock', 'aria-label': 'Where the hours went' },
-    h('h3', { class: 'shead' }, 'The clock', h('span', null, `${dur(c.elapsedMs)} of card time`)),
+    h('h3', { class: 'shead' }, 'The clock', h('span', null, `${dur(c.elapsedMs)} of session time`)),
     h('div', { class: 'stack', role: 'img', 'aria-label': segs.map(p => `${p.label} ${dur(p.ms)}`).join(', ') },
       segs.map(p => h('span', {
         class: ['part', `c-${p.k}`],
@@ -236,7 +236,7 @@ function clockSection (c) {
 
 // ---- its hands ----
 
-// handsSection is what the card did: its turns, the tools it called and
+// handsSection is what the session did: its turns, the tools it called and
 // how that went, what it handed to skills and subagents, and gummi's own
 // checks with their excused marking. Where a backend reports no tool
 // calls the section says so in the sentence the number would have taken —
@@ -285,7 +285,7 @@ function handsSection (s) {
 
 // ---- its judgment ----
 
-// judgmentSection is what the card decided, and who decided it: the gates
+// judgmentSection is what the session decided, and who decided it: the gates
 // and asks split by who answered, and every time it stopped and waited.
 function judgmentSection (s) {
   const j = s.judgment

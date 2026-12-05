@@ -26,7 +26,7 @@ const (
 
 // attnItem is one entry in the needs-attention queue.
 type attnItem struct {
-	Feature domain.FeatureID
+	Session domain.SessionID
 	Kind    attnKind
 	Text    string
 	// Escalated marks a gate an automatic loop gave up on (round cap,
@@ -48,8 +48,8 @@ type attnItem struct {
 // teardown on advance/delete), so every method is mutex-guarded.
 type inbox struct {
 	mu    sync.Mutex
-	items map[domain.FeatureID]attnItem
-	order []domain.FeatureID
+	items map[domain.SessionID]attnItem
+	order []domain.SessionID
 	// now is the shared clock (indirected through Shell.now so tests that
 	// fix it after construction still take effect — see NewShell) used to
 	// stamp a live-raised item that arrives with no At of its own.
@@ -57,25 +57,25 @@ type inbox struct {
 	// onChange, when set, is told which feature's item was added, changed
 	// or removed (Shell.SetChangeHook). It is called with the lock held, so
 	// it must not call back into the inbox.
-	onChange func(domain.FeatureID)
+	onChange func(domain.SessionID)
 }
 
 // changed reports id's item moved. Callers hold b.mu.
-func (b *inbox) changed(id domain.FeatureID) {
+func (b *inbox) changed(id domain.SessionID) {
 	if b.onChange != nil {
 		b.onChange(id)
 	}
 }
 
 func newInbox(now func() time.Time) *inbox {
-	return &inbox{items: map[domain.FeatureID]attnItem{}, now: now}
+	return &inbox{items: map[domain.SessionID]attnItem{}, now: now}
 }
 
 // add upserts a feature's attention item, returning true when the feature
 // had no prior item (a genuinely new alert, worth a notification) and
 // false when it merely updated an existing one.
-func (b *inbox) add(id domain.FeatureID, kind attnKind, text string) bool {
-	return b.put(attnItem{Feature: id, Kind: kind, Text: text})
+func (b *inbox) add(id domain.SessionID, kind attnKind, text string) bool {
+	return b.put(attnItem{Session: id, Kind: kind, Text: text})
 }
 
 func (b *inbox) put(it attnItem) bool {
@@ -84,12 +84,12 @@ func (b *inbox) put(it attnItem) bool {
 	if it.At.IsZero() {
 		it.At = b.now()
 	}
-	_, existed := b.items[it.Feature]
+	_, existed := b.items[it.Session]
 	if !existed {
-		b.order = append(b.order, it.Feature)
+		b.order = append(b.order, it.Session)
 	}
-	b.items[it.Feature] = it
-	b.changed(it.Feature)
+	b.items[it.Session] = it
+	b.changed(it.Session)
 	return !existed
 }
 
@@ -105,19 +105,19 @@ func (b *inbox) put(it attnItem) bool {
 func (b *inbox) seed(it attnItem) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, existed := b.items[it.Feature]; existed {
+	if _, existed := b.items[it.Session]; existed {
 		return
 	}
 	if it.At.IsZero() {
 		it.At = b.now()
 	}
-	b.order = append(b.order, it.Feature)
-	b.items[it.Feature] = it
-	b.changed(it.Feature)
+	b.order = append(b.order, it.Session)
+	b.items[it.Session] = it
+	b.changed(it.Session)
 }
 
 // get returns a feature's pending attention item, if any.
-func (b *inbox) get(id domain.FeatureID) (attnItem, bool) {
+func (b *inbox) get(id domain.SessionID) (attnItem, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	it, ok := b.items[id]
@@ -125,7 +125,7 @@ func (b *inbox) get(id domain.FeatureID) (attnItem, bool) {
 }
 
 // remove clears a feature's item (it has been attended to).
-func (b *inbox) remove(id domain.FeatureID) {
+func (b *inbox) remove(id domain.SessionID) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if _, ok := b.items[id]; !ok {
@@ -162,7 +162,7 @@ func (b *inbox) list() []attnItem {
 // next returns the feature after `after` in the queue, wrapping. When
 // `after` is not in the queue (or empty), it returns the first. Returns
 // "" when the queue is empty.
-func (b *inbox) next(after domain.FeatureID) domain.FeatureID {
+func (b *inbox) next(after domain.SessionID) domain.SessionID {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.order) == 0 {

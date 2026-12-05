@@ -21,17 +21,17 @@ import (
 // was never visible. Discovery separately spent minutes re-deriving a CGO
 // split that AGENTS.md states in one line.
 //
-// So the card quotes the entry-point files verbatim. It deliberately does
+// So the session quotes the entry-point files verbatim. It deliberately does
 // NOT try to gather every rule in the repository: a repo's entry-point
 // instructions are written to point onwards ("see COMMITS.md for the
 // commit prefix table"), and a session that can read the pointer is in the
 // worktree and can open what it names. Getting the entry point in front of
 // the model is the whole job.
 const (
-	// maxRepoInstructions caps the card. Instruction files are prose a
-	// human wrote for contributors, and the card rides every request of
+	// maxRepoInstructions caps the session. Instruction files are prose a
+	// human wrote for contributors, and the session rides every request of
 	// every session, so an unbounded file would be a per-turn tax on every
-	// stage of every card. Past the cap the card is cut at a line boundary
+	// stage of every session. Past the cap the session is cut at a line boundary
 	// and says so, naming the file to open for the rest.
 	maxRepoInstructions = 12 << 10
 	// maxRepoInstructionFile caps any single file's contribution, so one
@@ -51,33 +51,33 @@ const (
 // matters.
 var repoInstructionFiles = []string{"AGENTS.md", "CLAUDE.md"}
 
-// repoInstructionsCard returns the instruction card for the repository
+// repoInstructionsCard returns the instruction session for the repository
 // rooted at root, computed at most once per root per Engine lifetime.
 // A repository that carries none of the files yields "" and the session
 // opens exactly as it used to.
-func (e *Engine) repoInstructionsCard(root string) string {
+func (e *Engine) repoInstructionsNote(root string) string {
 	if root == "" {
 		return ""
 	}
-	e.repoCardMu.Lock()
-	defer e.repoCardMu.Unlock()
-	if card, done := e.repoInstructions[root]; done {
-		return card
+	e.repoNoteMu.Lock()
+	defer e.repoNoteMu.Unlock()
+	if session, done := e.repoInstructions[root]; done {
+		return session
 	}
-	card := buildRepoInstructionsCard(root)
+	session := buildRepoInstructionsNote(root)
 	if e.repoInstructions == nil {
 		e.repoInstructions = map[string]string{}
 	}
-	e.repoInstructions[root] = card
-	return card
+	e.repoInstructions[root] = session
+	return session
 }
 
 // buildRepoInstructionsCard reads the entry-point instruction files under
-// root and renders them as one card. Unreadable files are skipped: a
+// root and renders them as one session. Unreadable files are skipped: a
 // session that cannot be told the rules is no worse off than one that was
 // never told them, and a hard error here would fail a stage over a
 // permissions problem in a file the repo did not have to have.
-func buildRepoInstructionsCard(root string) string {
+func buildRepoInstructionsNote(root string) string {
 	var quoted []string
 	var names []string
 	budget := maxRepoInstructions

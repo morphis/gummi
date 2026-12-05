@@ -30,7 +30,7 @@
       }
     ]
   },
-  "card": {
+  "session": {
     "id": "FF-003",
     "kind": "freeform",
     "type": "Session",
@@ -52,7 +52,7 @@
       "says": "",
       "route": ""
     },
-    "session": {
+    "model": {
       "backend": "opencode",
       "model": "openai/gpt-5"
     }

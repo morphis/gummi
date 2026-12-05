@@ -33,25 +33,25 @@ const (
 	// ItemVerify is a run of gummi's own check results ("check <name>"
 	// rows), with the verdict the session exited on.
 	ItemVerify ItemType = "verify"
-	// ItemDecision marks where the decision the card is waiting on now
+	// ItemDecision marks where the decision the session is waiting on now
 	// was raised. The decision itself — its options, whether it is still
-	// open — is the card's, not the thread's; this only places it.
+	// open — is the session's, not the thread's; this only places it.
 	ItemDecision ItemType = "decision"
 	// ItemNote is any other logged fact: a goal's log entry, or a row of
 	// a kind this fold has no sentence for (its kind, verbatim).
 	ItemNote ItemType = "note"
 )
 
-// How a person's turn reached the card, where the log can say.
+// How a person's turn reached the session, where the log can say.
 const (
 	// ViaSteered is a line typed into a stage session while it ran.
 	ViaSteered = "steered"
 	// ViaAnswer is a line that answered an ask — the echo of the ask's
 	// own answer in the session transcript.
 	ViaAnswer = "answer"
-	// ViaConsult is a turn of the card's consult conversation: a question
+	// ViaConsult is a turn of the session's consult conversation: a question
 	// a person asked it (ItemYou) or its answer (ItemMessage). It is read
-	// only; it never steered the card.
+	// only; it never steered the session.
 	ViaConsult = "consult"
 )
 
@@ -128,7 +128,7 @@ type ToolCall struct {
 // Receipt is an ItemReceipt's record.
 type Receipt struct {
 	// Kind is the event the receipt records: "gate", "ask", "park" (a
-	// card come to rest, or a run a person stopped by hand), "rebase",
+	// session come to rest, or a run a person stopped by hand), "rebase",
 	// "autopilot" (a stored mode change) or "decision" (superseded).
 	Kind string `json:"kind"`
 	OK   bool   `json:"ok"`
@@ -163,12 +163,12 @@ const noChecksRow = "no gummi-checks"
 
 // Options is what Items needs besides the log.
 type Options struct {
-	// Spend is the card's stage_spend rows (Store.StageBreakdown), the
+	// Spend is the session's stage_spend rows (Store.StageBreakdown), the
 	// meter a stage divider's credits fall back to (ReceiptCredits).
 	Spend []state.StageSpend
 }
 
-// Items folds a card's event log into the items a page draws, oldest
+// Items folds a session's event log into the items a page draws, oldest
 // first. It reads the same segment fold (Segments), answered-decision
 // set the TUI thread renders from, and every sentence it
 // carries is the one the TUI prints for the same row.
@@ -178,7 +178,7 @@ type Options struct {
 // that happened in it. Folding is the page's choice to make. events may
 // hold tool_result rows; they are merged onto their calls first
 // (state.FoldToolResults).
-func Items(events []state.CardEvent, opt Options) []Item {
+func Items(events []state.SessionEvent, opt Options) []Item {
 	events = state.FoldToolResults(events)
 	segs := Segments(events)
 	answered := AnsweredDecisions(events)
@@ -209,7 +209,7 @@ func Items(events []state.CardEvent, opt Options) []Item {
 		}
 		if ev.Kind == state.EventConsult {
 			// a consult turn goes where it was asked, whatever stage the
-			// card was in and whether or not any stage had started yet
+			// session was in and whether or not any stage had started yet
 			emit(consultItem(ev))
 			continue
 		}
@@ -302,7 +302,7 @@ func Items(events []state.CardEvent, opt Options) []Item {
 				continue
 			}
 			// Dated forward to whatever superseded it: while it was the
-			// stop the card waited on, it went out as a decision, and a
+			// stop the session waited on, it went out as a decision, and a
 			// client paging by Seq has to be handed it again to learn it
 			// is one no longer.
 			it := receiptItem(ev, Receipt{Kind: "decision", Text: SupersededLine(p)})
@@ -340,7 +340,7 @@ func Since(items []Item, after int64) []Item {
 // entries, and whatever
 // kind this fold has no sentence for. false for an event the thread
 // deliberately draws nothing for (a legacy autopilot boundary).
-func eventItem(ev state.CardEvent) (Item, bool) {
+func eventItem(ev state.SessionEvent) (Item, bool) {
 	switch ev.Kind {
 	case state.EventGate:
 		var p state.GatePayload
@@ -403,7 +403,7 @@ func attachmentRefs(refs []state.AttachmentRef) []engine.AttachmentRef {
 
 // consultItem is one consult turn: the person's question, or the consult
 // agent's answer.
-func consultItem(ev state.CardEvent) Item {
+func consultItem(ev state.SessionEvent) Item {
 	var p MessagePayload
 	_ = json.Unmarshal([]byte(ev.Payload), &p)
 	it := Item{
@@ -419,14 +419,14 @@ func consultItem(ev state.CardEvent) Item {
 	return it
 }
 
-func receiptItem(ev state.CardEvent, r Receipt) Item {
+func receiptItem(ev state.SessionEvent, r Receipt) Item {
 	return Item{Seq: ev.Seq, Key: "ev:" + seqKey(ev.Seq), T: ItemReceipt, At: ev.At, Stage: ev.Stage, Receipt: &r}
 }
 
 // stageItem is a segment's divider. Its Seq is its stage_exit's once the
 // segment has one, so a divider delivered while the stage ran is
 // delivered again when it settles.
-func stageItem(seg Segment, credits float64, enter state.CardEvent, events []state.CardEvent) Item {
+func stageItem(seg Segment, credits float64, enter state.SessionEvent, events []state.SessionEvent) Item {
 	it := Item{
 		Seq: enter.Seq, Key: "stage:" + seqKey(enter.Seq), T: ItemStage, At: seg.EnterAt, Stage: seg.Stage,
 		Role: seg.Role, Model: seg.Model, Flavor: seg.Flavor,
@@ -464,12 +464,12 @@ func segmentCredits(segs []Segment, rows []state.StageSpend) []float64 {
 // roundCredits rounds to the tenth the thread prints credits at.
 func roundCredits(c float64) float64 { return float64(int(c*10+0.5)) / 10 }
 
-// currentDecision is the index of the decision_open the card is still
+// currentDecision is the index of the decision_open the session is still
 // waiting on, as far as its log can say: the newest one nothing has
 // answered, with no later decision raised, no later stage entered and no
 // later gate crossed. Any other unanswered decision was superseded. -1
 // when there is none.
-func currentDecision(events []state.CardEvent, answered map[string]bool) int {
+func currentDecision(events []state.SessionEvent, answered map[string]bool) int {
 	for i := len(events) - 1; i >= 0; i-- {
 		switch events[i].Kind {
 		case state.EventStageEnter, state.EventGate:
@@ -487,9 +487,9 @@ func currentDecision(events []state.CardEvent, answered map[string]bool) int {
 }
 
 // supersededBy is the index of the first event after the decision_open
-// at i that ended its standing as the card's current stop (currentDecision's
+// at i that ended its standing as the session's current stop (currentDecision's
 // rule: a later decision, stage or crossing), or -1 when none has.
-func supersededBy(events []state.CardEvent, i int) int {
+func supersededBy(events []state.SessionEvent, i int) int {
 	for k := i + 1; k < len(events); k++ {
 		switch events[k].Kind {
 		case state.EventDecisionOpen, state.EventStageEnter, state.EventGate:
@@ -502,7 +502,7 @@ func supersededBy(events []state.CardEvent, i int) int {
 // askEchoes is, per segment, the answers a person gave to its asks. The
 // session records such an answer as a turn of the person's own, so a
 // turn whose text is one of them is that answer, not a steer.
-func askEchoes(events []state.CardEvent, segOf map[int]int) map[int]map[string]bool {
+func askEchoes(events []state.SessionEvent, segOf map[int]int) map[int]map[string]bool {
 	out := map[int]map[string]bool{}
 	for i, ev := range events {
 		if ev.Kind != state.EventAsk {
@@ -541,7 +541,7 @@ func checkRow(label string) (name, status string, ok bool) {
 // toolCall is one tool row as a ToolCall. A row written before Tool and
 // Detail existed carries only its rendered Label ("Bash  make test"), and
 // is taken apart at the double space the label was joined with.
-func toolCall(p state.ToolPayload, ev state.CardEvent) ToolCall {
+func toolCall(p state.ToolPayload, ev state.SessionEvent) ToolCall {
 	label := Sanitize(p.Label)
 	tool, detail := Sanitize(p.Tool), Sanitize(p.Detail)
 	if tool == "" {

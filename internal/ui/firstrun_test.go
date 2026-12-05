@@ -14,7 +14,7 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// firstRunShell is a static board over a fresh workspace whose
+// firstRunShell is a static workspace over a fresh workspace whose
 // config.yaml is the seed, with a probe that finds claude usable, copilot
 // missing and opencode signed out.
 func firstRunShell(t *testing.T) (*Shell, string, []byte) {
@@ -104,11 +104,11 @@ func TestFirstRunWizardEscKeepsSeed(t *testing.T) {
 		t.Errorf("esc changed the seed:\n%s", got)
 	}
 
-	// a board that is not first-run shows nothing
+	// a workspace that is not first-run shows nothing
 	n, _, _ := firstRunShell(t)
 	n.SetFirstRun(false)
 	n = pump(t, n, n.firstRunInit())
 	if _, ok := n.Overlay.Top().(*firstRunDialog); ok {
-		t.Error("a board that is not first-run showed the wizard")
+		t.Error("a workspace that is not first-run showed the wizard")
 	}
 }

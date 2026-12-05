@@ -30,18 +30,18 @@ import (
 // there is nothing above it to shift underneath the reader.
 func TestBG057ReproResizeMovesScrolledUpWindow(t *testing.T) {
 	m := populatedShell(50, 25)
-	m.cardOpen = true
+	m.sessionOpen = true
 	id := m.rows[m.sel].F.ID
 
 	at := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 	enter, _ := json.Marshal(map[string]string{"role": "architect", "model": "m"})
 
-	var evs []state.CardEvent
-	evs = append(evs, state.CardEvent{
+	var evs []state.SessionEvent
+	evs = append(evs, state.SessionEvent{
 		Stage: domain.StageImplement, Kind: state.EventStageEnter, At: at, Payload: string(enter),
 	})
 	for i := range 40 {
-		evs = append(evs, state.CardEvent{
+		evs = append(evs, state.SessionEvent{
 			Stage: domain.StageImplement, Kind: state.EventTool, Status: state.StatusOK, At: at,
 			Payload: fmt.Sprintf(`{"label":"old-filler-%d"}`, i),
 		})
@@ -50,16 +50,16 @@ func TestBG057ReproResizeMovesScrolledUpWindow(t *testing.T) {
 		"author":  string(engine.AuthorAssistant),
 		"content": strings.Repeat("this turn explains what changed, why it changed, and where the risk sat. ", 4),
 	})
-	evs = append(evs, state.CardEvent{
+	evs = append(evs, state.SessionEvent{
 		Stage: domain.StageImplement, Kind: state.EventMessage, At: at, Payload: string(longMsg),
 	})
 	for i := 40; i < 50; i++ {
-		evs = append(evs, state.CardEvent{
+		evs = append(evs, state.SessionEvent{
 			Stage: domain.StageImplement, Kind: state.EventTool, Status: state.StatusOK, At: at,
 			Payload: fmt.Sprintf(`{"label":"old-filler-%d"}`, i),
 		})
 	}
-	m.cardEvents[id] = evs
+	m.sessionEvents[id] = evs
 
 	// topFillerLine returns the first rendered row naming a filler event,
 	// and the row's own index — the "top of the window" as far as this

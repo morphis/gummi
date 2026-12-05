@@ -2,25 +2,25 @@ package webapi
 
 import "time"
 
-// CardStats is GET /api/cards/{id}/stats: the card's run as cardrun
+// CardStats is GET /api/sessions/{id}/stats: the session's run as cardrun
 // reports it — the same fold the TUI's run tab reads,
-// so the two cannot disagree about what a card cost.
-type CardStats struct {
-	ID       string        `json:"id"`
-	Title    string        `json:"title"`
-	Kind     string        `json:"kind"`
-	Stage    string        `json:"stage"`
-	Sessions []StatSession `json:"sessions"`
-	Money    StatMoney     `json:"money"`
-	Clock    StatClock     `json:"clock"`
-	Hands    StatHands     `json:"hands"`
-	Judgment StatJudgment  `json:"judgment"`
+// so the two cannot disagree about what a session cost.
+type SessionStats struct {
+	ID       string       `json:"id"`
+	Title    string       `json:"title"`
+	Kind     string       `json:"kind"`
+	Stage    string       `json:"stage"`
+	Passes   []StatPass   `json:"passes"`
+	Money    StatMoney    `json:"money"`
+	Clock    StatClock    `json:"clock"`
+	Hands    StatHands    `json:"hands"`
+	Judgment StatJudgment `json:"judgment"`
 	// Envelope is the budget and how much of it is left.
 	Envelope StatEnvelope `json:"envelope"`
 }
 
-// StatSession is one pass: a stage run by one role.
-type StatSession struct {
+// StatPass is one pass: a stage run by one role.
+type StatPass struct {
 	Stage   string    `json:"stage"`
 	Role    string    `json:"role"`
 	Flavor  string    `json:"flavor,omitempty"`
@@ -42,7 +42,7 @@ type StatSession struct {
 	// context window; absent when the backend never reported occupancy.
 	ContextPeak  int64 `json:"contextPeak,omitempty"`
 	ContextLimit int64 `json:"contextLimit,omitempty"`
-	// Redo marks work the card had already done; RedoReason is
+	// Redo marks work the session had already done; RedoReason is
 	// "corrected" or "reproved".
 	Redo          bool   `json:"redo,omitempty"`
 	RedoReason    string `json:"redoReason,omitempty"`
@@ -59,7 +59,7 @@ type StatMoney struct {
 	Reproved  float64 `json:"reproved"`
 	// Elsewhere is what no pass accounts for (a goal's lead, a one-shot,
 	// a decomposition), and ElsewhereBy names it by role — so the pass
-	// rows plus this come to Credits, the figure the board prints.
+	// rows plus this come to Credits, the figure the workspace prints.
 	Elsewhere   float64  `json:"elsewhere"`
 	ElsewhereBy []Bucket `json:"elsewhereBy,omitempty"`
 	ByStage     []Bucket `json:"byStage"`
@@ -79,22 +79,22 @@ type StatClock struct {
 	OnYouMs   int64 `json:"onYouMs"`
 	IdleMs    int64 `json:"idleMs"`
 	ElapsedMs int64 `json:"elapsedMs"`
-	// ToFirstGateMs is how long until the card first crossed a design
+	// ToFirstGateMs is how long until the session first crossed a design
 	// gate, and ToVerifiedMs until its verify stage first passed; absent
 	// until it has happened.
 	ToFirstGateMs int64 `json:"toFirstGateMs,omitempty"`
 	ToVerifiedMs  int64 `json:"toVerifiedMs,omitempty"`
 }
 
-// StatHands is what the card did, as against what it decided.
+// StatHands is what the session did, as against what it decided.
 type StatHands struct {
 	Turns     int `json:"turns"`
 	ToolCalls int `json:"toolCalls"`
 	ToolFails int `json:"toolFails"`
 	// Tools is every recorded agent tool call, by name and descending
-	// count. It is omitted — never empty — when the card's backend
+	// count. It is omitted — never empty — when the session's backend
 	// recorded none, so "this backend reports no tool calls" stays a
-	// different fact on the wire from "this card made none". The tag is
+	// different fact on the wire from "this session made none". The tag is
 	// omitzero, not the repo's usual omitempty: omitempty collapses nil
 	// and empty, and only the nil side may read as absent.
 	Tools     []StatToolUse  `json:"tools,omitzero"`
@@ -103,7 +103,7 @@ type StatHands struct {
 	Checks    []StatCheckRun `json:"checks,omitempty"`
 }
 
-// StatToolUse is one tool the card called, and how that went.
+// StatToolUse is one tool the session called, and how that went.
 type StatToolUse struct {
 	Name  string `json:"name"`
 	Calls int    `json:"calls"`
@@ -115,22 +115,22 @@ type StatToolUse struct {
 	TotalMs int64 `json:"totalMs,omitempty"`
 }
 
-// StatCheckRun is one named gummi check and its tally across the card.
+// StatCheckRun is one named gummi check and its tally across the session.
 type StatCheckRun struct {
 	Name  string `json:"name"`
 	Runs  int    `json:"runs"`
 	Fails int    `json:"fails,omitempty"`
-	// Excused marks a failure written off as pre-existing by the card's
+	// Excused marks a failure written off as pre-existing by the session's
 	// baseline.
 	Excused bool `json:"excused,omitempty"`
 }
 
-// StatJudgment is what the card decided, and who decided it.
+// StatJudgment is what the session decided, and who decided it.
 type StatJudgment struct {
 	Gates StatAnswered `json:"gates"`
 	Asks  StatAnswered `json:"asks"`
-	// Parks is every time the card stopped and waited for someone. The
-	// ones the board process quit made are already out — the fold leaves
+	// Parks is every time the session stopped and waited for someone. The
+	// ones the workspace process quit made are already out — the fold leaves
 	// them off, and the projection does not re-filter.
 	Parks []StatPark `json:"parks,omitempty"`
 }
@@ -142,20 +142,20 @@ type StatAnswered struct {
 	ByMachine int `json:"byMachine"`
 }
 
-// StatPark is one time the card stopped and waited for someone.
+// StatPark is one time the session stopped and waited for someone.
 type StatPark struct {
 	Reason string    `json:"reason"`
 	Detail string    `json:"detail,omitempty"`
 	At     time.Time `json:"at"`
 }
 
-// StatEnvelope is the budget a card runs against.
+// StatEnvelope is the budget a session runs against.
 type StatEnvelope struct {
 	Credits int     `json:"credits"`
 	Left    float64 `json:"left"`
 }
 
-// Fleet is GET /api/fleet?from=&to=: the whole board's run over a window,
+// Fleet is GET /api/fleet?from=&to=: the whole workspace's run over a window,
 // fleetrun's fold.
 type Fleet struct {
 	From      time.Time `json:"from"`
@@ -181,11 +181,11 @@ type Fleet struct {
 	Busiest *Busiest `json:"busiest,omitempty"`
 	Lanes   []Lane   `json:"lanes"`
 	// AllTimeCredits and AllTimeCards are the ledger beyond the window.
-	AllTimeCredits float64 `json:"allTimeCredits"`
-	AllTimeCards   int     `json:"allTimeCards"`
+	AllTimeCredits  float64 `json:"allTimeCredits"`
+	AllTimeSessions int     `json:"allTimeSessions"`
 	// Curator is the skill curator's lane and spend (DESIGN §23.4): beside
 	// the lanes and never one of them — a curator's spend is never a
-	// card's, so it is in neither Credits nor AllTimeCredits. Absent
+	// session's, so it is in neither Credits nor AllTimeCredits. Absent
 	// where the curator never ran.
 	Curator *FleetCurator `json:"curator,omitempty"`
 }
@@ -217,7 +217,7 @@ type Busiest struct {
 	AgentMs int64     `json:"agentMs"`
 }
 
-// Lane is one card's row on the fleet timeline.
+// Lane is one session's row on the fleet timeline.
 type Lane struct {
 	ID      string  `json:"id"`
 	Title   string  `json:"title"`
@@ -232,7 +232,7 @@ type Lane struct {
 	// Note is the one-line diagnosis of why the lane cost what it did
 	// ("sent back once after a verdict"); empty on a lane merely costly.
 	Note string `json:"note,omitempty"`
-	// OpenWaitFrom is when the decision the card still waits on was
+	// OpenWaitFrom is when the decision the session still waits on was
 	// raised, when one is open.
 	OpenWaitFrom time.Time   `json:"openWaitFrom,omitzero"`
 	Blocks       []Span      `json:"blocks"`

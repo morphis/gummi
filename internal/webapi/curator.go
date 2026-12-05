@@ -23,22 +23,22 @@ type Curator struct {
 	Skills    []CuratorSkill `json:"skills"`
 	// Runs is the curator's ledger, newest first.
 	Runs []CuratorRun `json:"runs"`
-	// Staged is every change card sessions staged for the curator to
-	// review (§23.5), pending and rejected, by card then skill.
+	// Staged is every change session sessions staged for the curator to
+	// review (§23.5), pending and rejected, by session then skill.
 	Staged []CuratorStaged `json:"staged"`
 }
 
-// CuratorStaged is one change a card's session staged: only that card's
+// CuratorStaged is one change a session's conversation staged: only that session's
 // sessions see it until the curator reviews it. A rejected one stays,
 // with the curator's reason, and reaches no session.
 type CuratorStaged struct {
-	Card string `json:"card"`
-	// CardName is the card's title, quoted and cut short, the way a person
-	// reads a card; empty when the card is gone.
-	CardName string `json:"cardName,omitempty"`
-	Name     string `json:"name"`
-	Op       string `json:"op"`     // "write" or "archive"
-	Status   string `json:"status"` // "pending" or "rejected"
+	Session string `json:"session"`
+	// CardName is the session's title, quoted and cut short, the way a person
+	// reads a session; empty when the session is gone.
+	SessionName string `json:"sessionName,omitempty"`
+	Name        string `json:"name"`
+	Op          string `json:"op"`     // "write" or "archive"
+	Status      string `json:"status"` // "pending" or "rejected"
 	// Why is an archive's reason, Verdict the curator's for a rejection.
 	Why     string    `json:"why,omitempty"`
 	Verdict string    `json:"verdict,omitempty"`
@@ -99,7 +99,7 @@ type CuratorRun struct {
 	Written  []string `json:"written,omitempty"`
 	Archived []string `json:"archived,omitempty"`
 	// Accepted and Rejected are the staged changes the run reviewed, as
-	// card/name; an accepted one is in Written or Archived too.
+	// session/name; an accepted one is in Written or Archived too.
 	Accepted []string `json:"accepted,omitempty"`
 	Rejected []string `json:"rejected,omitempty"`
 	Detail   string   `json:"detail,omitempty"`
@@ -114,16 +114,16 @@ type CuratorRun struct {
 }
 
 // CuratorDoc is GET /api/curator/skills/{name} and GET
-// /api/curator/staged/{card}/{name}: one skill's SKILL.md for a person to
-// review, the published one or a card's staged change to it.
+// /api/curator/staged/{session}/{name}: one skill's SKILL.md for a person to
+// review, the published one or a session's staged change to it.
 type CuratorDoc struct {
 	Name string `json:"name"`
-	// Card, CardName, Op and Status are a staged change's; empty for a
+	// Session, CardName, Op and Status are a staged change's; empty for a
 	// published skill.
-	Card     string `json:"card,omitempty"`
-	CardName string `json:"cardName,omitempty"`
-	Op       string `json:"op,omitempty"`
-	Status   string `json:"status,omitempty"`
+	Session     string `json:"session,omitempty"`
+	SessionName string `json:"sessionName,omitempty"`
+	Op          string `json:"op,omitempty"`
+	Status      string `json:"status,omitempty"`
 	// Text is the SKILL.md under review; empty for a staged archive.
 	Text string `json:"text"`
 	// Published is the pack's SKILL.md a staged change replaces or

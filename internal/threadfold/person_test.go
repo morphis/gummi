@@ -34,7 +34,7 @@ func TestANamedPersonIsAHuman(t *testing.T) {
 		t.Errorf("AskAnswerer = %q, want Simon", got)
 	}
 	// a person's crossing is not a machine decision line
-	gate := state.CardEvent{Kind: state.EventGate, Payload: payload(t, state.GatePayload{From: "plan", To: "implement", Actor: simon})}
+	gate := state.SessionEvent{Kind: state.EventGate, Payload: payload(t, state.GatePayload{From: "plan", To: "implement", Actor: simon})}
 	if line := DecisionLine(gate); line != "" {
 		t.Errorf("DecisionLine for a person's crossing = %q, want none", line)
 	}

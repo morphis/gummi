@@ -13,14 +13,14 @@ import (
 )
 
 // TestDuplicateFromActionListOpensConfirm: duplicating asks before
-// minting the copy, like every other card-level action with side
+// minting the copy, like every other session-level action with side
 // effects. It has no accelerator any more — y is "yes" in the very
 // confirm this action raises — so the action list is the way in.
 func TestDuplicateFromActionListOpensConfirm(t *testing.T) {
 	ws, store := uiRepo(t)
 	m := populatedShell(80, 24)
-	m.Attach(store, ws) // board keys are gated on an attached store
-	m.runCardAction(cardAction{id: "duplicate"})
+	m.Attach(store, ws) // workspace keys are gated on an attached store
+	m.runSessionAction(sessionAction{id: "duplicate"})
 	if !m.Overlay.Contains("confirm-duplicate") {
 		t.Fatal("the duplicate action did not open its confirm dialog")
 	}
@@ -35,22 +35,22 @@ func TestDuplicateNoLongerOnY(t *testing.T) {
 	m.Attach(store, ws)
 	m.handleKey(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	if m.Overlay.HasDialogs() {
-		t.Fatal("y still opens a dialog on the board")
+		t.Fatal("y still opens a dialog on the workspace")
 	}
 }
 
-// TestDuplicateRefusesARetiredCard: a retired workflow card is never
+// TestDuplicateRefusesARetiredCard: a retired workflow session is never
 // run again, so there is nothing to copy it into.
-func TestDuplicateRefusesARetiredCard(t *testing.T) {
+func TestDuplicateRefusesARetiredSession(t *testing.T) {
 	ws, store := uiRepo(t)
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.Attach(store, ws)
-	f := mkFeature(t, store, 1, "crash on empty diff", domain.StageImplement)
-	nm, ok := m.duplicateFeature(f.ID)().(noticeMsg)
-	if !ok || !nm.isErr || !strings.Contains(nm.text, "retired workflow card") {
-		t.Fatalf("duplicate of a retired card = %#v, want a refusal", nm)
+	f := mkSession(t, store, 1, "crash on empty diff", domain.StageImplement)
+	nm, ok := m.duplicateSession(f.ID)().(noticeMsg)
+	if !ok || !nm.isErr || !strings.Contains(nm.text, "retired workflow session") {
+		t.Fatalf("duplicate of a retired session = %#v, want a refusal", nm)
 	}
-	if _, err := store.GetFeature(context.Background(), "FD-002"); err == nil {
+	if _, err := store.GetSession(context.Background(), "FD-002"); err == nil {
 		t.Error("a copy was minted anyway")
 	}
 }
@@ -68,7 +68,7 @@ func TestDuplicateCarriesNoneOfWhatHappened(t *testing.T) {
 	// the source carries one of everything, so each negative assertion
 	// below has a value it could have wrongly inherited.
 	now := m.now()
-	src := domain.Feature{
+	src := domain.Session{
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform,
 		Title: "Crash on empty diff", OneLiner: "An empty diff panics the renderer.",
 		Slug: "crash-on-empty-diff", Stage: domain.StageOpen,
@@ -77,20 +77,20 @@ func TestDuplicateCarriesNoneOfWhatHappened(t *testing.T) {
 		ExternalRef: "https://github.com/o/r/issues/7",
 		CreatedAt:   now, UpdatedAt: now,
 	}
-	if err := store.CreateFeature(ctx, &src); err != nil {
+	if err := store.CreateSession(ctx, &src); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AddSpend(ctx, src.ID, 12.5, 0, 1000, 2000); err != nil {
 		t.Fatal(err)
 	}
 
-	if msg := m.duplicateFeature(src.ID)(); msg != nil {
+	if msg := m.duplicateSession(src.ID)(); msg != nil {
 		if nm, ok := msg.(noticeMsg); ok && nm.isErr {
 			t.Fatalf("duplicate failed: %s", nm.text)
 		}
 	}
 
-	dup, err := store.GetFeature(ctx, "FF-002")
+	dup, err := store.GetSession(ctx, "FF-002")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestDuplicateCarriesNoneOfWhatHappened(t *testing.T) {
 // that inherits how the work is run (title, one-liner, profile, envelope)
 // but none of what happened (spend, external ref) — and leaves the
 // original untouched.
-func TestDuplicateFeatureFreshCopy(t *testing.T) {
+func TestDuplicateSessionFreshCopy(t *testing.T) {
 	ws, store := uiRepo(t)
 	ctx := context.Background()
 	m := NewShell(theme.GummiDark(), "v0-test")
@@ -119,7 +119,7 @@ func TestDuplicateFeatureFreshCopy(t *testing.T) {
 	// the original: an external ref, real spend, a stage past todo — none
 	// of it may leak into the copy
 	now := m.now()
-	src := domain.Feature{
+	src := domain.Session{
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Add a healthz endpoint",
 		OneLiner: "So the load balancer can check liveness.",
 		Slug:     "add-a-healthz-endpoint", Stage: domain.StageOpen,
@@ -127,20 +127,20 @@ func TestDuplicateFeatureFreshCopy(t *testing.T) {
 		ExternalRef: "https://github.com/o/r/issues/42",
 		CreatedAt:   now, UpdatedAt: now,
 	}
-	if err := store.CreateFeature(ctx, &src); err != nil {
+	if err := store.CreateSession(ctx, &src); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AddSpend(ctx, src.ID, 12.5, 0, 1000, 2000); err != nil {
 		t.Fatal(err)
 	}
 
-	if msg := m.duplicateFeature(src.ID)(); msg != nil {
+	if msg := m.duplicateSession(src.ID)(); msg != nil {
 		if nm, ok := msg.(noticeMsg); ok && nm.isErr {
 			t.Fatalf("duplicate failed: %s", nm.text)
 		}
 	}
 
-	dup, err := store.GetFeature(ctx, "FF-002")
+	dup, err := store.GetSession(ctx, "FF-002")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestDuplicateFeatureFreshCopy(t *testing.T) {
 		t.Errorf("copy inherited external ref %q — dedupe lookups must stay unambiguous", dup.ExternalRef)
 	}
 
-	orig, err := store.GetFeature(ctx, src.ID)
+	orig, err := store.GetSession(ctx, src.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

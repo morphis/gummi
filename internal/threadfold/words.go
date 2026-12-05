@@ -75,7 +75,7 @@ func AuthorLabel(author, role string) string {
 }
 
 // AskAnswerer is who an answered ask names as its answerer on the
-// thread: "autopilot" for an answer the card took itself, "you"
+// thread: "autopilot" for an answer the session took itself, "you"
 // otherwise. It reads the older Actor field, as the thread always has.
 func AskAnswerer(p state.AskPayload) string {
 	if p.Actor == state.ActorAutopilot {
@@ -128,7 +128,7 @@ func GateLine(p state.GatePayload) string {
 	return line
 }
 
-// movesBack reports whether a crossing from → to walks the card down its
+// movesBack reports whether a crossing from → to walks the session down its
 // own stage sequence: a rerun edge taken, not a gate crossed forward.
 func movesBack(from, to domain.Stage) bool {
 	fi, ti := -1, -1
@@ -144,7 +144,7 @@ func movesBack(from, to domain.Stage) bool {
 }
 
 // ParkLine is a park's receipt: "parked — " and the sentence the person
-// was shown when the card stopped.
+// was shown when the session stopped.
 //
 // Detail is kept verbatim (ParkPayload's own doc comment,
 // state/cardevents.go) precisely so history explains itself without the
@@ -159,7 +159,7 @@ func ParkLine(p state.ParkPayload) string {
 	if sentence == "" {
 		switch p.Reason {
 		case state.ParkReasonQuit:
-			sentence = "the board quit"
+			sentence = "the workspace quit"
 		case state.ParkReasonGaveUp:
 			sentence = "it gave up"
 		default: // ParkReasonNeedsYou, and any reason not yet named
@@ -248,12 +248,12 @@ func PersonWord(actor string) string {
 
 // SupersededLine is the trace a decision leaves when it was opened and
 // then superseded before anyone answered it (DESIGN §10.18: nothing may
-// block a card without leaving a row).
+// block a session without leaving a row).
 func SupersededLine(p state.DecisionPayload) string {
 	return Sanitize(p.Question) + " — unanswered, superseded"
 }
 
-// AutopilotLabel names the card's gate-approval mode for a field already
+// AutopilotLabel names the session's gate-approval mode for a field already
 // labelled "autopilot:", so it answers that field's own question rather
 // than repeating the mode's name back ("autopilot: autopilot"). Two modes
 // means the answer is a state: on for domain.GateAutopilot, off for
@@ -288,12 +288,12 @@ func ModeLine(p state.AutopilotPayload) string {
 }
 
 // DecisionLine is one crossing or answer a loop made on a legacy
-// workflow card, pulled out of a folded stage so it keeps the position it
+// workflow session, pulled out of a folded stage so it keeps the position it
 // happened at: "auto crossed plan → implement", "autopilot answered “q”
 // — a". Empty for any event that is not such a decision — a person's
 // crossing or answer, or any other kind. The crossing keeps its actor's
 // own name.
-func DecisionLine(ev state.CardEvent) string {
+func DecisionLine(ev state.SessionEvent) string {
 	switch ev.Kind {
 	case state.EventGate:
 		var p state.GatePayload

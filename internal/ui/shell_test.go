@@ -99,8 +99,8 @@ func TestQuitWithoutLiveSessionQuits(t *testing.T) {
 	}
 }
 
-// waitLive waits until the card's session is mid-turn.
-func waitLive(t *testing.T, eng *engine.Engine, id domain.FeatureID) {
+// waitLive waits until the session's conversation is mid-turn.
+func waitLive(t *testing.T, eng *engine.Engine, id domain.SessionID) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
 	for {
@@ -129,10 +129,10 @@ func liveFake(reply string) agent.Agent {
 	}}
 }
 
-// waitForTurn waits until a card's session transcript carries text. It
+// waitForTurn waits until a session's conversation transcript carries text. It
 // is settleChat's counterpart for a liveFake session, which never goes
 // idle and so never "settles".
-func waitForTurn(t *testing.T, eng *engine.Engine, id domain.FeatureID, text string) {
+func waitForTurn(t *testing.T, eng *engine.Engine, id domain.SessionID, text string) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
 	for {
@@ -183,7 +183,7 @@ func TestShellZeroSizeSafe(t *testing.T) {
 
 // TestNoticeDoesNotReload proves the decouple: a routine status notice
 // (no reload flag) yields no command from an attached shell — a status
-// string no longer triggers a board reload.
+// string no longer triggers a workspace reload.
 func TestNoticeDoesNotReload(t *testing.T) {
 	m, _ := newWorkspace(t)
 	m = pump(t, m, m.Init())
@@ -219,7 +219,7 @@ func TestShellResizeRecomputesLayout(t *testing.T) {
 	if wide == narrow {
 		t.Error("resize did not change the rendered layout")
 	}
-	if strings.Contains(narrow, "BOARD") {
+	if strings.Contains(narrow, "WORKSPACE") {
 		t.Error("kanban pane should collapse at 50 cols")
 	}
 }

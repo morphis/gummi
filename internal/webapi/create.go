@@ -1,8 +1,8 @@
 package webapi
 
-// CreateCardRequest is POST /api/cards: the new-card form. It makes a
-// session. Answers Card.
-type CreateCardRequest struct {
+// CreateCardRequest is POST /api/sessions: the new-session form. It makes a
+// session. Answers Session.
+type CreateSessionRequest struct {
 	// Kind is "freeform" or empty; the workflow kinds are refused.
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
@@ -13,10 +13,10 @@ type CreateCardRequest struct {
 	// A named session keeps its name: triage does not retitle it.
 	Name     string `json:"name,omitempty"`
 	OneLiner string `json:"oneLiner,omitempty"`
-	// Envelope is the credit budget; nil takes the board's default.
+	// Envelope is the credit budget; nil takes the workspace's default.
 	Envelope *int `json:"envelope,omitempty"`
 	// Backend and Model are the agent and model a session (a freeform
-	// card) runs on, picked in its draft's composer (DESIGN §19.8). Both
+	// session) runs on, picked in its draft's composer (DESIGN §19.8). Both
 	// empty runs it on the workspace's default.
 	Backend string `json:"backend,omitempty"`
 	Model   string `json:"model,omitempty"`
@@ -26,13 +26,13 @@ type CreateCardRequest struct {
 	Attachments []string `json:"attachments,omitempty"`
 }
 
-// Form is GET /api/form: the choices the new-card form offers.
+// Form is GET /api/form: the choices the new-session form offers.
 type Form struct {
 	Kinds []Choice `json:"kinds"`
-	// Envelope is the board's default envelope.
+	// Envelope is the workspace's default envelope.
 	Envelope int `json:"envelope"`
-	// Sessions is what a session's model picker offers.
-	Sessions SessionModels `json:"sessions"`
+	// Models is what a session's model picker offers.
+	Models SessionModels `json:"models"`
 }
 
 // SessionModels is what a session's model picker offers (DESIGN §19.8).
@@ -48,7 +48,7 @@ type SessionModels struct {
 	// Agents is every agent a session can be pointed at, in the order the
 	// picker lists them, with whether this host can run it.
 	Agents []SessionAgent `json:"agents"`
-	// Recent are the pairs sessions on this board run on, most recently
+	// Recent are the pairs sessions on this workspace run on, most recently
 	// changed first.
 	Recent []SessionModel `json:"recent"`
 }
@@ -82,7 +82,7 @@ type SessionAgent struct {
 	Pattern string `json:"pattern,omitempty"`
 	// Images is whether the agent can take images natively with a turn
 	// (agent.Capabilities.Images) — the backend-level half of the live
-	// answer Composer.Images reports for a card whose session is open. A
+	// answer Composer.Images reports for a session whose session is open. A
 	// session draft's composer reads it for the agent its pair names.
 	Images bool `json:"images,omitempty"`
 }
@@ -94,8 +94,8 @@ type Choice struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// CardRef names a card in a picker.
-type CardRef struct {
+// CardRef names a session in a picker.
+type SessionRef struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Stage string `json:"stage,omitempty"`

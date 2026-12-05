@@ -28,13 +28,13 @@ func waitConsultIdle(t *testing.T, c *ConsultSession) {
 	}
 }
 
-// TestOpenConsultIdempotent: a second OpenConsult call for the same card
+// TestOpenConsultIdempotent: a second OpenConsult call for the same session
 // returns the identical *ConsultSession rather than spawning a second
-// backend — the "one per card ever asked" contract.
+// backend — the "one per session ever asked" contract.
 func TestOpenConsultIdempotent(t *testing.T) {
 	r := recordingAgent()
 	e := newEngine(t, r)
-	f := freeformCard(1, "dark mode")
+	f := freeformSession(1, "dark mode")
 
 	c1, err := e.OpenConsult(context.Background(), f)
 	if err != nil {
@@ -57,16 +57,16 @@ func TestOpenConsultIdempotent(t *testing.T) {
 
 // TestConsultToolScopedToBoundCard: a card_status client-tool call from
 // the consult session's own model — which the zero-parameter schema
-// never lets name a different card — answers only for the card this
+// never lets name a different session — answers only for the session this
 // session is bound to.
-func TestConsultToolScopedToBoundCard(t *testing.T) {
+func TestConsultToolScopedToBoundSession(t *testing.T) {
 	first := true
 	ag := &agent.Fake{Responder: func(_ agent.SessionOpts, msg string) []agent.Event {
 		if first {
 			first = false
 			return []agent.Event{
 				{Kind: agent.EventClientToolCall, ToolCall: &agent.ToolCall{
-					ID: "call-1", Name: cardStatusToolName, Args: json.RawMessage(`{}`),
+					ID: "call-1", Name: boundInfoToolName, Args: json.RawMessage(`{}`),
 				}},
 			}
 		}
@@ -78,8 +78,8 @@ func TestConsultToolScopedToBoundCard(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(7, "consult me")
-	createFeature(t, store, f)
+	f := freeformSession(7, "consult me")
+	createSession(t, store, f)
 
 	c, err := e.OpenConsult(ctx, f)
 	if err != nil {
@@ -109,24 +109,24 @@ func TestConsultToolScopedToBoundCard(t *testing.T) {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	var item cardStatusItem
+	var item sessionStatusItem
 	if err := json.Unmarshal([]byte(result), &item); err != nil {
 		t.Fatalf("card_status result not the expected JSON: %v (%q)", err, result)
 	}
 	if item.ID != string(f.ID) {
-		t.Errorf("card_status answered for %q, want the bound card %q", item.ID, f.ID)
+		t.Errorf("card_status answered for %q, want the bound session %q", item.ID, f.ID)
 	}
 }
 
 // TestConsultMCPToolsWiring: an MCPTools backend (claude/opencode
-// shape — MCPTools true, ClientTools false) gets a card-scoped inbound MCP
+// shape — MCPTools true, ClientTools false) gets a session-scoped inbound MCP
 // endpoint (MCPSockPath set, dialing --feature <id> mode) and no
 // opts.Tools — the consult session's own capability branch.
 func TestConsultMCPToolsWiring(t *testing.T) {
 	r := &recorder{Fake: agent.NewFake("ok")}
 	r.Caps = agent.Capabilities{MCPTools: true, UsageEvents: true, Interrupt: true}
 	e := newEngine(t, r)
-	f := freeformCard(3, "mcp consult")
+	f := freeformSession(3, "mcp consult")
 
 	c, err := e.OpenConsult(context.Background(), f)
 	if err != nil {
@@ -137,10 +137,10 @@ func TestConsultMCPToolsWiring(t *testing.T) {
 		t.Errorf("an MCPTools backend must not get opts.Tools: %+v", opts.Tools)
 	}
 	if opts.MCPSockPath == "" {
-		t.Fatalf("an MCPTools backend must get a card-scoped MCP endpoint: %+v", opts)
+		t.Fatalf("an MCPTools backend must get a session-scoped MCP endpoint: %+v", opts)
 	}
-	if opts.FeatureID != string(f.ID) {
-		t.Errorf("FeatureID = %q, want %q", opts.FeatureID, f.ID)
+	if opts.GummiSessionID != string(f.ID) {
+		t.Errorf("FeatureID = %q, want %q", opts.GummiSessionID, f.ID)
 	}
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
@@ -150,13 +150,13 @@ func TestConsultMCPToolsWiring(t *testing.T) {
 // TestConsultMCPEndpointServesCardStatus: a real dial against the
 // per-open consult MCP endpoint (the same socket an MCPTools backend's
 // `gummi __mcp --feature <id>` child would dial) lists exactly the
-// read-only card_status tool and answers card_status for the bound card even though
+// read-only card_status tool and answers card_status for the bound session even though
 // the zero-parameter schema gives the caller no id to pass.
-func TestConsultMCPEndpointServesCardStatus(t *testing.T) {
+func TestConsultMCPEndpointServesSessionStatus(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
 	ctx := context.Background()
-	f := freeformCard(9, "endpoint check")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(9, "endpoint check")
+	createSession(t, e.cfg.Store, f)
 
 	path, teardown, err := e.startConsultMCPEndpoint(ctx, f.ID)
 	if err != nil {
@@ -172,7 +172,7 @@ func TestConsultMCPEndpointServesCardStatus(t *testing.T) {
 	c.send(mcp.Request{JSONRPC: mcp.JSONRPC, ID: jsonRaw(id), Method: "list_tools"})
 	resp := c.read(id)
 	tools := resp["result"].(map[string]any)["tools"].([]any)
-	want := []string{"card_status"}
+	want := []string{"session_info"}
 	if len(tools) != len(want) {
 		t.Fatalf("tools length = %d, want %d", len(tools), len(want))
 	}
@@ -185,19 +185,19 @@ func TestConsultMCPEndpointServesCardStatus(t *testing.T) {
 	callID := c.nextID()
 	c.send(mcp.Request{
 		JSONRPC: mcp.JSONRPC, ID: jsonRaw(callID), Method: "call_tool",
-		Params: jsonRaw(`{"name":"card_status","args":{}}`),
+		Params: jsonRaw(`{"name":"session_info","args":{}}`),
 	})
 	callResp := c.read(callID)
 	if callResp["error"] != nil {
 		t.Fatalf("card_status call error: %v", callResp["error"])
 	}
 	result := callResp["result"].(map[string]any)["result"].(string)
-	var item cardStatusItem
+	var item sessionStatusItem
 	if err := json.Unmarshal([]byte(result), &item); err != nil {
 		t.Fatalf("card_status result not JSON: %v (%s)", err, result)
 	}
 	if item.ID != string(f.ID) {
-		t.Errorf("card_status answered for %q, want the bound card %q (schema carries no id argument)", item.ID, f.ID)
+		t.Errorf("card_status answered for %q, want the bound session %q (schema carries no id argument)", item.ID, f.ID)
 	}
 
 	// a wrong-feature hello on a fresh connection is refused, the same
@@ -208,8 +208,8 @@ func TestConsultMCPEndpointServesCardStatus(t *testing.T) {
 	if !ok {
 		t.Fatalf("hello with wrong feature should error, got %v", r)
 	}
-	if int(er["code"].(float64)) != mcp.FeatureMismatch {
-		t.Fatalf("error code = %v, want %d", er["code"], mcp.FeatureMismatch)
+	if int(er["code"].(float64)) != mcp.SessionMismatch {
+		t.Fatalf("error code = %v, want %d", er["code"], mcp.SessionMismatch)
 	}
 }
 
@@ -231,9 +231,9 @@ func TestConsultSpendPersistedCapExempt(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(3, "envelope test")
+	f := freeformSession(3, "envelope test")
 	f.Budget.Envelope = 5 // a tiny envelope the same spend would blow through as a stage
-	createFeature(t, store, f)
+	createSession(t, store, f)
 
 	c, err := e.OpenConsult(ctx, f)
 	if err != nil {
@@ -244,7 +244,7 @@ func TestConsultSpendPersistedCapExempt(t *testing.T) {
 	}
 	waitConsultIdle(t, c)
 
-	got, err := store.GetFeature(ctx, f.ID)
+	got, err := store.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestConsultSpendPersistedCapExempt(t *testing.T) {
 		t.Errorf("consult session errored: %v", c.Snapshot().Err)
 	}
 	// nothing about this ever raised a budget gate: no session exists in
-	// e.live for this card (a consult session is never installed there),
+	// e.live for this session (a consult session is never installed there),
 	// so there is nothing for the envelope gate to have fired against.
 	if liveConversation(e, f.ID) != nil {
 		t.Errorf("a consult turn installed a session into e.live: %+v", liveConversation(e, f.ID).Snapshot())
@@ -270,7 +270,7 @@ func TestConsultIdleTimeoutRespawnsWithCarryOver(t *testing.T) {
 	ag := agent.NewFake("first reply")
 	e := newEngine(t, ag)
 	e.consultIdleTimeout = 10 * time.Millisecond
-	f := freeformCard(4, "idle out")
+	f := freeformSession(4, "idle out")
 	ctx := context.Background()
 
 	c, err := e.OpenConsult(ctx, f)
@@ -317,13 +317,13 @@ func TestConsultIdleTimeoutRespawnsWithCarryOver(t *testing.T) {
 }
 
 // TestEngineCloseStopsConsultSessions: Close tears down every open
-// consult session alongside e.live/e.board, and e.wg.Wait() (inside
+// consult session alongside e.live/e.workspace, and e.wg.Wait() (inside
 // Close) returns — no goroutine leak.
 func TestEngineCloseStopsConsultSessions(t *testing.T) {
 	ag := agent.NewFake("hi")
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
-	f := freeformCard(5, "closing time")
+	f := freeformSession(5, "closing time")
 
 	c, err := e.OpenConsult(context.Background(), f)
 	if err != nil {
@@ -361,7 +361,7 @@ func TestSessionLiveNilAndZeroValueReportFalse(t *testing.T) {
 	}
 }
 
-// TestSessionTakesImagesChecksTheConsultPath: an idle workflow card's
+// TestSessionTakesImagesChecksTheConsultPath: an idle workflow session's
 // prose line goes to its consult session — the one already open if there
 // is one, otherwise the one a first consult send would open — so the
 // composer's attach control answers for that session's capability, not
@@ -380,13 +380,13 @@ func TestSessionTakesImagesChecksTheConsultPath(t *testing.T) {
 		e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 		t.Cleanup(func() { e.Close() })
 
-		f := freeformCard(7, "why does the sync flake")
-		createFeature(t, store, f)
+		f := freeformSession(7, "why does the sync flake")
+		createSession(t, store, f)
 
 		// idle, nothing opened yet: the consult a first send would spawn,
 		// answered structurally
 		if got := e.SessionTakesImages(ctx, f.ID); got != images {
-			t.Errorf("SessionTakesImages = %v on an idle card with no consult yet, want %v", got, images)
+			t.Errorf("SessionTakesImages = %v on an idle session with no consult yet, want %v", got, images)
 		}
 
 		// opened: its own session answers
@@ -403,7 +403,7 @@ func TestSessionTakesImagesChecksTheConsultPath(t *testing.T) {
 
 	// a goal: no turn for it to take
 	gid, _ := domain.NewID(domain.KindGoal, 1)
-	g := domain.Feature{ID: gid, Num: 1, Kind: domain.KindGoal, Title: "an objective", Slug: "an-objective", Stage: domain.StagePlan, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	g := domain.Session{ID: gid, Num: 1, Kind: domain.KindGoal, Title: "an objective", Slug: "an-objective", Stage: domain.StagePlan, CreatedAt: time.Now(), UpdatedAt: time.Now()}
 	ws, store := newRepo(t)
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
@@ -411,16 +411,16 @@ func TestSessionTakesImagesChecksTheConsultPath(t *testing.T) {
 	defer unregister()
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	createFeature(t, store, g)
+	createSession(t, store, g)
 	if e.SessionTakesImages(ctx, g.ID) {
-		t.Errorf("SessionTakesImages = true on a goal card, want false: a goal's notes ride its lead's next turn")
+		t.Errorf("SessionTakesImages = true on a goal session, want false: a goal's notes ride its lead's next turn")
 	}
 }
 
 // TestConsultReadOnlyWhereTheBackendCanEnforceIt: a consult runs in the
 // shared workspace, so on a backend that can
 // strip its write tools (ReadOnlyEnforce) it is spawned ReadOnly — and
-// still gets its card tools over MCP. On a backend that cannot, it still
+// still gets its session tools over MCP. On a backend that cannot, it still
 // opens, read-write, and carries the notice the faces show beside it
 // instead of a read-only claim it cannot keep.
 func TestConsultReadOnlyWhereTheBackendCanEnforceIt(t *testing.T) {
@@ -437,7 +437,7 @@ func TestConsultReadOnlyWhereTheBackendCanEnforceIt(t *testing.T) {
 			var got []agent.SessionOpts
 			ag := &agent.Fake{Caps: tc.caps, OnNewSession: func(o agent.SessionOpts) { got = append(got, o) }}
 			e := newEngine(t, ag)
-			f := freeformCard(1, "dark mode")
+			f := freeformSession(1, "dark mode")
 
 			c, err := e.OpenConsult(context.Background(), f)
 			if err != nil {
@@ -449,8 +449,8 @@ func TestConsultReadOnlyWhereTheBackendCanEnforceIt(t *testing.T) {
 			if got[0].ReadOnly != tc.readOnly {
 				t.Errorf("ReadOnly = %v, want %v", got[0].ReadOnly, tc.readOnly)
 			}
-			if got[0].MCPSockPath == "" || got[0].FeatureID != string(f.ID) {
-				t.Errorf("consult lost its card tools: MCPSockPath=%q FeatureID=%q", got[0].MCPSockPath, got[0].FeatureID)
+			if got[0].MCPSockPath == "" || got[0].GummiSessionID != string(f.ID) {
+				t.Errorf("consult lost its session tools: MCPSockPath=%q FeatureID=%q", got[0].MCPSockPath, got[0].GummiSessionID)
 			}
 			if c.Notice() != tc.notice {
 				t.Errorf("Notice() = %q, want %q", c.Notice(), tc.notice)

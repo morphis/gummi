@@ -1,7 +1,7 @@
-// keys.js — the board's keyboard: j/k walk the rail, n opens the next card
+// keys.js — the workspace's keyboard: j/k walk the rail, n opens the next session
 // that needs you, g then m/r/t picks a panel tab, [ and ] fold the rail
 // and the panel, / filters the rail, c writes, ? lists the keys, ⌘K/Ctrl-K jumps. The open
-// card's actions are . (its menu). Digits pick
+// session's actions are . (its menu). Digits pick
 // an answer and enter gives it. Letter keys never fire while typing, and
 // nothing uses alt (alt+d is the address bar on Windows and Linux).
 
@@ -40,7 +40,7 @@ export function initKeys (a) {
       case '/': e.preventDefault(); a.focusFilter(); break
       case 'c': e.preventDefault(); a.focusComposer(); break
       case '?': e.preventDefault(); a.keysHelp(); break
-      case '.': if (state.card) { e.preventDefault(); openActions() } break
+      case '.': if (state.session) { e.preventDefault(); openActions() } break
       case 'Enter': if (d && state.conn === 'live') { e.preventDefault(); answer() } break
       default:
         if (d && /^[1-9]$/.test(e.key) && +e.key <= d.options.length) { e.preventDefault(); highlight(+e.key - 1) }

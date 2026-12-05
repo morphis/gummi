@@ -66,7 +66,7 @@ func TestThreadDecisionMatchesTheChatPicker(t *testing.T) {
 
 // TestThreadDecisionAnswersLiveAsk: the thread itself can answer a
 // blocking ask_user — the pinned decision keeps the question answerable
-// on the card page, from the composer that is already focused. This is
+// on the session page, from the composer that is already focused. This is
 // the capability the chat pane's retirement depends on.
 func TestThreadDecisionAnswersLiveAsk(t *testing.T) {
 	m, eng := sessionWorkspace(t, askingFake())
@@ -98,11 +98,11 @@ func TestThreadDecisionAnswersLiveAsk(t *testing.T) {
 func TestAnsweredAskCollapsesIntoHistory(t *testing.T) {
 	s := m0Styles()
 	at := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
-	ask := state.CardEvent{
+	ask := state.SessionEvent{
 		Kind: state.EventAsk, At: at,
 		Payload: `{"question":"Persist where?","answer":"per-device","actor":"user"}`,
 	}
-	gate := state.CardEvent{
+	gate := state.SessionEvent{
 		Kind: state.EventGate, At: at,
 		Payload: `{"from":"spec","to":"plan","actor":"user"}`,
 	}
@@ -538,7 +538,7 @@ func TestThreadDecisionMultiPickNeverTogglesChatAboutThis(t *testing.T) {
 	}
 }
 
-// A freeform card mid-turn offers one answer — stop the turn — through its
+// A freeform session mid-turn offers one answer — stop the turn — through its
 // menu; it is not pinned as a composer decision, which would have nothing
 // honest to say it was raised "against" (there is no revision in question,
 // just a turn to let finish or stop).

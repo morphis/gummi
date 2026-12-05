@@ -14,7 +14,7 @@ test.describe('typing on a phone', () => {
   test('the composer and Send stay on screen above the keyboard', async ({ pairedPage: page, server }, info) => {
     test.skip(info.project.name !== 'phone', 'the typing layout is the phone’s');
     await page.goto(`${server.url}/#${id}`);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
     await expect(page.getByTestId('decision')).toBeVisible();
     const full = page.viewportSize()!;
 
@@ -28,7 +28,7 @@ test.describe('typing on a phone', () => {
     await expect(page.getByTestId('topbar')).toBeHidden();
 
     // everything the person needs is inside what the keyboard leaves
-    for (const tid of ['composer-input', 'composer-send', 'decision-question', 'card-id']) {
+    for (const tid of ['composer-input', 'composer-send', 'decision-question', 'session-id']) {
       const box = await page.getByTestId(tid).boundingBox();
       expect(box, `${tid} is on screen`).not.toBeNull();
       expect(box!.y, `${tid} starts on screen`).toBeGreaterThanOrEqual(0);

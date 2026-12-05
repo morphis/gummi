@@ -17,7 +17,7 @@ import (
 // the pid entry survives until the parent reaps it — so the bare probe
 // reports a process that has already exited as running, for as long as
 // its parent neglects to wait(). That is the difference between "this
-// card is being driven" and "this card is unreachable forever": a driver
+// session is being driven" and "this session is unreachable forever": a driver
 // killed without reaping leaves a live file whose owner probes as alive,
 // and every reader downstream (ForeignDriver, CardIsLive, the lock
 // holder check) then treats a dead run as a running one.

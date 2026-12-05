@@ -252,15 +252,15 @@ func TestOpencodeNewSessionMaterializesConfig(t *testing.T) {
 	o := &Opencode{bin: "opencode"}
 	wt := t.TempDir()
 	sess, err := o.NewSession(context.Background(), SessionOpts{
-		WorkDir: wt, Model: "opencode/x", MCPSockPath: "/tmp/mcp/FD-011.sock", FeatureID: "FD-011",
+		WorkDir: wt, Model: "opencode/x", MCPSockPath: "/tmp/mcp/FD-011.sock", GummiSessionID: "FD-011",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer sess.Close()
 	oc := sess.(*opencodeSession)
-	if oc.configPath == "" || oc.featureID != "FD-011" {
-		t.Fatalf("session configPath=%q featureID=%q", oc.configPath, oc.featureID)
+	if oc.configPath == "" || oc.gummiSessionID != "FD-011" {
+		t.Fatalf("session configPath=%q featureID=%q", oc.configPath, oc.gummiSessionID)
 	}
 	raw, err := os.ReadFile(oc.configPath)
 	if err != nil {

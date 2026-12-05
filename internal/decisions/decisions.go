@@ -1,12 +1,12 @@
-// Package decisions holds the pure rules for a card's open decisions:
-// which of several a card shows (Rank), which attention lane it belongs
+// Package decisions holds the pure rules for a session's open decisions:
+// which of several a session shows (Rank), which attention lane it belongs
 // in (Attention), how an ask_user question is offered as options
 // (AskOptions), and what answering it with a picked option says
 // (AnswerText).
 //
 // They are the same rules whichever face asks. The TUI's inbox and its
 // pinned decision control read them, and the web face reads them to offer
-// the same decision with the same options — a card cannot be waiting on
+// the same decision with the same options — a session cannot be waiting on
 // one thing in the terminal and another in the browser.
 package decisions
 
@@ -17,18 +17,18 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// Rank picks the single decision a card shows when Store.OpenDecisions
+// Rank picks the single decision a session shows when Store.OpenDecisions
 // reports more than one at once — a verify gate and a budget stop
 // genuinely co-exist (DESIGN §6.3). Rather than invent a close event for
-// the loser, it ranks: the decision that would stop the card *first*
-// wins, in the same order the card thread's own pinned control already
+// the loser, it ranks: the decision that would stop the session *first*
+// wins, in the same order the session thread's own pinned control already
 // uses to pick its one decision (the TUI's openDecision) — ask > budget >
 // verify > gate > idle — so the inbox and the thread can never disagree
-// about what a card is waiting on.
+// about what a session is waiting on.
 //
 // A rebase conflict has no slot in that order (the thread never renders
 // one), so it is ranked beside ask, ahead of everything else: like an
-// ask, it is a hard stop nothing else on the card can get past on its
+// ask, it is a hard stop nothing else on the session can get past on its
 // own, whereas a budget or a gate can still be looked at once the more
 // urgent thing is dealt with. idle is never a real contender — it means
 // nobody is waiting on anyone — and is dropped rather than ranked. A
@@ -57,7 +57,7 @@ func Rank(decs []state.OpenDecision) (state.OpenDecision, bool) {
 	return winner, best != -1
 }
 
-// Lane is the needs-attention queue's own vocabulary for why a card is
+// Lane is the needs-attention queue's own vocabulary for why a session is
 // waiting: a gate to review, a failure, a question, a budget stop. It is
 // deliberately not the decision vocabulary — a verify stop and a gate
 // share the gate lane, and a conflict is a failure.
@@ -84,7 +84,7 @@ const (
 // conflict is an environment stop, which is the failure lane, not the
 // review-and-advance one, and so is a stage that failed to run. idle (and
 // anything unrecognized) reports false:
-// an idle card is not waiting on anyone, and nothing writes one today
+// an idle session is not waiting on anyone, and nothing writes one today
 // regardless.
 func Attention(kind string) (lane Lane, escalated bool, ok bool) {
 	switch kind {
@@ -106,9 +106,9 @@ func Attention(kind string) (lane Lane, escalated bool, ok bool) {
 // Option is one answer a decision offers: what the choice is, and the
 // detail that says what it does.
 //
-// There is no key field. There used to be — the board accelerator (g, s,
+// There is no key field. There used to be — the workspace accelerator (g, s,
 // A, b, d, v…) — but that accelerator only fires from the backlog list,
-// where a decision's options never show: on the card page the same letter
+// where a decision's options never show: on the session page the same letter
 // reaches the composer and types. An option that names a key which does
 // something else entirely one keystroke later is worse than one that
 // names no key at all.

@@ -15,8 +15,8 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// scratchWorkspace builds a shell over a workspace with one todo card on
-// the board.
+// scratchWorkspace builds a shell over a workspace with one todo session on
+// the workspace.
 func scratchWorkspace(t *testing.T) *Shell {
 	t.Helper()
 	ws, store := uiRepo(t)
@@ -32,24 +32,24 @@ func scratchWorkspace(t *testing.T) *Shell {
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = model.(*Shell)
 
-	f := domain.Feature{
+	f := domain.Session{
 		ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode",
 		Stage:     domain.StageTodo,
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
-	if err := store.CreateFeature(context.Background(), &f); err != nil {
+	if err := store.CreateSession(context.Background(), &f); err != nil {
 		t.Fatal(err)
 	}
 	m = pump(t, m, m.loadRows)
 	return m
 }
 
-// TestDeletingACardRemovesItsScratchFiles: a card's scratch-files dir goes
-// with the card, while a co-resident card's is untouched.
-func TestDeletingACardRemovesItsScratchFiles(t *testing.T) {
+// TestDeletingACardRemovesItsScratchFiles: a session's scratch-files dir goes
+// with the session, while a co-resident session's is untouched.
+func TestDeletingASessionRemovesItsScratchFiles(t *testing.T) {
 	m := scratchWorkspace(t)
 	ctx := context.Background()
-	f, err := m.store.GetFeature(ctx, m.rows[0].F.ID)
+	f, err := m.store.GetSession(ctx, m.rows[0].F.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,16 +78,16 @@ func TestDeletingACardRemovesItsScratchFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	msg, ok := m.deleteFeature(f.ID)().(noticeMsg)
+	msg, ok := m.deleteSession(f.ID)().(noticeMsg)
 	if !ok || msg.isErr {
 		t.Fatalf("delete refused: %#v", msg)
 	}
 	for _, home := range homes {
 		if _, err := os.Stat(home); !os.IsNotExist(err) {
-			t.Fatalf("deleted card's scratch files %s still present: stat err = %v", home, err)
+			t.Fatalf("deleted session's scratch files %s still present: stat err = %v", home, err)
 		}
 	}
 	if _, err := os.Stat(other); err != nil {
-		t.Fatalf("co-resident card's scratch files removed: %v", err)
+		t.Fatalf("co-resident session's scratch files removed: %v", err)
 	}
 }

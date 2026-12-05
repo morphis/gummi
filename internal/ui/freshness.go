@@ -11,7 +11,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// This file keeps the board's in-memory rows, and what a web page was
+// This file keeps the workspace's in-memory rows, and what a web page was
 // last told about them, from drifting behind the store and the
 // repository.
 //
@@ -19,14 +19,14 @@ import (
 // events. That left three kinds of write nobody reloaded for:
 //
 //   - this process's own store writes made off the event path: the
-//     verified stamp a board-driven verify pass makes, the spend a scribe
+//     verified stamp a workspace-driven verify pass makes, the spend a scribe
 //     pass books, a goal's done-when results, a check baseline. The
 //     foreign probe's data_version only moves for OTHER connections, so a
-//     board could say "verify failed" over a store that said verified
+//     workspace could say "verify failed" over a store that said verified
 //     until it restarted;
 //   - two loads racing: a load started before a write can land after one
 //     started after it, and put the old row back;
-//   - what a page shows that no row holds: a card's busy word, its
+//   - what a page shows that no row holds: a session's busy word, its
 //     session's state, its re-entry chip — each of which moved on a
 //     message the change hook did not map, so an open page kept a spinner
 //     for a run that had ended, or never saw the chip a slow read raised.
@@ -43,11 +43,11 @@ type freshness struct {
 	// stood when the applied load began.
 	changes int64
 
-	// seen is each card's row as a page was last told about it: a reload
+	// seen is each session's row as a page was last told about it: a reload
 	// that changes none tells no page anything.
-	seen map[domain.FeatureID]featureRow
-	// live is each card's liveKey as last reported.
-	live map[domain.FeatureID]string
+	seen map[domain.SessionID]sessionRow
+	// live is each session's liveKey as last reported.
+	live map[domain.SessionID]string
 }
 
 func newFreshness() *freshness { return &freshness{} }
@@ -88,11 +88,11 @@ func (m *Shell) staleRows(msg rowsMsg) bool {
 	return false
 }
 
-// emitRowChanges tells the pages what a row load moved: a card change for
-// every card whose row differs from the last one reported, and one board
-// change when anything did. A reload that found the board as it was says
+// emitRowChanges tells the pages what a row load moved: a session change for
+// every session whose row differs from the last one reported, and one workspace
+// change when anything did. A reload that found the workspace as it was says
 // nothing — the probe reloads every couple of seconds while a run books
-// spend, and a page refetching an unchanged board each time is noise.
+// spend, and a page refetching an unchanged workspace each time is noise.
 func (m *Shell) emitRowChanges(msg rowsMsg) {
 	if msg.err != nil || (msg.seq != 0 && m.fresh != nil && msg.seq != m.fresh.applied) {
 		// a failed load moved nothing, and a stale one was dropped
@@ -100,18 +100,18 @@ func (m *Shell) emitRowChanges(msg rowsMsg) {
 	}
 	fs := m.freshState()
 	moved := false
-	next := make(map[domain.FeatureID]featureRow, len(msg.rows))
-	var cards []string
+	next := make(map[domain.SessionID]sessionRow, len(msg.rows))
+	var sessions []string
 	for _, r := range msg.rows {
 		next[r.F.ID] = r
 		if old, ok := fs.seen[r.F.ID]; !ok || !reflect.DeepEqual(old, r) {
-			cards = append(cards, string(r.F.ID))
+			sessions = append(sessions, string(r.F.ID))
 		}
 	}
-	if len(next) != len(fs.seen) || len(cards) > 0 {
+	if len(next) != len(fs.seen) || len(sessions) > 0 {
 		moved = true
 	}
-	// a card that left the board is said to be gone rather than moved: a
+	// a session that left the workspace is said to be gone rather than moved: a
 	// page that has it open has nothing to refetch, and asking would only
 	// be answered 404
 	var gone []string
@@ -124,21 +124,21 @@ func (m *Shell) emitRowChanges(msg rowsMsg) {
 	if !moved {
 		return
 	}
-	m.EmitChange(webapi.Change{Kind: webapi.ChangeBoard})
-	for _, id := range cards {
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: id})
+	m.EmitChange(webapi.Change{Kind: webapi.ChangeWorkspace})
+	for _, id := range sessions {
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: id})
 	}
 	for _, id := range gone {
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: id, Gone: true})
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: id, Gone: true})
 	}
 }
 
-// liveKey is what a card's page shows that its row does not hold, reduced
+// liveKey is what a session's page shows that its row does not hold, reduced
 // to a comparable string: whether it is busy and at what, its session's
 // state, a pause asked for. Cheap — no
-// transcript copy — because it is taken for every card after every
+// transcript copy — because it is taken for every session after every
 // message a page could care about.
-func (m *Shell) liveKey(r featureRow) string {
+func (m *Shell) liveKey(r sessionRow) string {
 	id := r.F.ID
 	b := make([]byte, 0, 48)
 	flag := func(on bool) {
@@ -170,9 +170,9 @@ func (m *Shell) liveKey(r featureRow) string {
 	return string(b)
 }
 
-// syncWebLive reports every card whose liveKey moved since it was last
-// reported: its live block, its head (the decision a busy card withholds,
-// a chip) and the board row's running word all read what moved. It runs
+// syncWebLive reports every session whose liveKey moved since it was last
+// reported: its live block, its head (the decision a busy session withholds,
+// a chip) and the workspace row's running word all read what moved. It runs
 // after every message the Shell handles and every web request, so no
 // message has to be on a list for its effect to reach a page — the gap
 // that left a spinner on a page for a check that had finished, and a
@@ -183,22 +183,22 @@ func (m *Shell) syncWebLive() {
 	}
 	fs := m.freshState()
 	if fs.live == nil {
-		fs.live = map[domain.FeatureID]string{}
+		fs.live = map[domain.SessionID]string{}
 	}
-	board := false
+	workspace := false
 	for _, r := range m.rows {
 		k := m.liveKey(r)
 		if was, ok := fs.live[r.F.ID]; ok && was == k {
 			continue
 		}
 		fs.live[r.F.ID] = k
-		board = true
+		workspace = true
 		id := string(r.F.ID)
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: id})
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: id})
 		m.EmitChange(webapi.Change{Kind: webapi.ChangeLive, ID: id})
 	}
-	if board {
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeBoard})
+	if workspace {
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeWorkspace})
 	}
 }
 
@@ -236,7 +236,7 @@ func (m *Shell) applyStoreChanges(changes int64) bool {
 }
 
 // applyForeignMsg is the probe's result, applied: the driven-elsewhere
-// badges, and a row reload when anything under the board moved — another
+// badges, and a row reload when anything under the workspace moved — another
 // process's commit, this process's own writes, a drive that started or
 // ended.
 func (m *Shell) applyForeignMsg(msg foreignMsg) tea.Cmd {
@@ -244,10 +244,10 @@ func (m *Shell) applyForeignMsg(msg foreignMsg) tea.Cmd {
 	if moved := msg.storeVersion != 0 && m.storeVersion != 0 && msg.storeVersion != m.storeVersion; msg.storeVersion != 0 && (moved || m.storeVersion == 0) {
 		m.storeVersion = msg.storeVersion
 		if moved {
-			// another process committed — a card minted from the CLI,
-			// a run beside the board that stopped at a gate: read the
+			// another process committed — a session minted from the CLI,
+			// a run beside the workspace that stopped at a gate: read the
 			// rows and the open decisions again, so neither face shows
-			// the board as it stood before
+			// the workspace as it stood before
 			return tea.Batch(m.loadRows, m.refetchOpenDecisions)
 		}
 	}
@@ -257,7 +257,7 @@ func (m *Shell) applyForeignMsg(msg foreignMsg) tea.Cmd {
 		// long-running one keeps moving it; this process's own writes
 		// (a verified stamp, a scribe's spend, a goal's done-when results)
 		// move it without any event saying so; reload so the badges are
-		// not the only thing on the board that is current.
+		// not the only thing on the workspace that is current.
 		return m.loadRows
 	}
 	return nil

@@ -5,12 +5,12 @@ import (
 )
 
 // The three round-3 defects whose repro needs a live stage on a pty, pinned
-// here instead: a budget-stopped card with no way forward, an inbox row
+// here instead: a budget-stopped session with no way forward, an inbox row
 // advertising a key that does nothing, and a citation mark whose key always
 // refused. See REVIEW-ux-drive-2026-09-11-round3.md §1.1, §2.1, §2.2.
 
 // A budget stop offers exactly two answers — "top up and go on" and "stop
-// here" — so the first one being a no-op leaves the card page with no way
+// here" — so the first one being a no-op leaves the session page with no way
 // forward at all. The row is keyless by construction (stageActions' attnBudget
 // arm), which is what made it fall past runCardAction's a.key shortcut and out
 // of a switch that had no case for its id: enter did nothing, twice, silently.
@@ -22,7 +22,7 @@ func TestBudgetStopOffersAWorkingWayForward(t *testing.T) {
 
 	acts := m.suggestFor(id)
 	if len(acts) == 0 {
-		t.Fatal("a budget-stopped card offered no actions at all")
+		t.Fatal("a budget-stopped session offered no actions at all")
 	}
 	top := acts[0]
 	if top.id != "topup" {
@@ -35,8 +35,8 @@ func TestBudgetStopOffersAWorkingWayForward(t *testing.T) {
 	// The engine is nil in this scaffold, so topUpBudget's own command is
 	// never built — but reaching it at all is the whole point: the bug was
 	// runCardAction falling through its switch to a bare `return nil`.
-	if !cardActionHandled(t, m, top) {
-		t.Error("enter on \"top up and go on\" does nothing — the card page has no way forward")
+	if !sessionActionHandled(t, m, top) {
+		t.Error("enter on \"top up and go on\" does nothing — the session page has no way forward")
 	}
 }
 
@@ -49,17 +49,17 @@ func TestBudgetStopOffersAWorkingWayForward(t *testing.T) {
 // The inbox count is the load-bearing one here: with no engine wired (this
 // scaffold) topUpBudget returns no command, but it clears the item first, so
 // that is the observable proof the switch routed the id at all.
-func cardActionHandled(t *testing.T, m *Shell, a nextAction) bool {
+func sessionActionHandled(t *testing.T, m *Shell, a nextAction) bool {
 	t.Helper()
 	overlays, items := m.Overlay.Len(), m.inbox.len()
 	m.notice = noticeMsg{}
-	cmd := m.runCardAction(cardAction{id: a.id, key: a.key, label: a.label, why: a.detail})
+	cmd := m.runSessionAction(sessionAction{id: a.id, key: a.key, label: a.label, why: a.detail})
 	return cmd != nil || m.Overlay.Len() != overlays || m.inbox.len() != items || m.notice.text != ""
 }
 
 // The ↳ line under the selected inbox row is rendered from the same
-// nextAction the card page builds, key column included — "g approve", "g land
-// on …". Those keys worked on the card page and nowhere else, so the row spent
+// nextAction the session page builds, key column included — "g approve", "g land
+// on …". Those keys worked on the session page and nowhere else, so the row spent
 // its width naming something that did nothing at all: no movement, no notice,
 // not even a refusal.
 func TestInboxRowKeyDoesWhatItSays(t *testing.T) {

@@ -29,7 +29,7 @@ func TestScheduleShapes(t *testing.T) {
 			Backend: "claude", Model: "claude-sonnet", Envelope: 50,
 			Enabled: true, RunRequested: true,
 			LastRun: scheduleAt.Add(-time.Hour), NextRun: scheduleAt,
-			LastStatus: "ok", LastDetail: "", LastCard: "FF-012", OrphanCard: "FF-014",
+			LastStatus: "ok", LastDetail: "", LastSession: "FF-012", OrphanSession: "FF-014",
 			CreatedAt: scheduleAt.Add(-26 * time.Hour),
 		}, {
 			ID: "hourly", Name: "hourly", Kind: "heartbeat",
@@ -45,19 +45,19 @@ func TestScheduleShapes(t *testing.T) {
 		Edit: ScheduleRequest{Cron: "0 6 * * *", Prompt: "triage new issues first"},
 		Run: ScheduleFire{
 			ID: "hourly", Name: "hourly", Kind: "heartbeat",
-			Status: "ok", Card: "FF-007", At: scheduleAt,
+			Status: "ok", Session: "FF-007", At: scheduleAt,
 		},
 		Forced: ScheduleFire{
 			ID: "nightly", Name: "nightly triage", Kind: "mint", Forced: true,
 			Status: "paused-exhausted", Detail: "FF-012 has spent its envelope of 50 credits; raise it to carry on",
-			Card: "FF-012", Orphan: "FF-012", At: scheduleAt,
+			Session: "FF-012", Orphan: "FF-012", At: scheduleAt,
 		},
 		Ask: SchedulePreviewRequest{
 			Every: "1h", Timezone: "America/New_York", Backend: "claude", Model: "claude-sonnet",
 		},
 		Preview: SchedulePreview{
 			Cron: "0 * * * *", Fires: []time.Time{scheduleAt, scheduleAt.Add(time.Hour), scheduleAt.Add(2 * time.Hour)},
-			EnvelopeHint: "the envelope caps what one minted card may spend",
+			EnvelopeHint: "the envelope caps what one minted session may spend",
 		},
 		Refused: SchedulePreview{Error: "invalid cron \"0 0 30 2 *\": the day-of-month never exists in the months given"},
 	}))

@@ -1,10 +1,10 @@
-// Package term runs a person's own shell in a card's worktree, for the web
+// Package term runs a person's own shell in a session's worktree, for the web
 // face's Terminal tab (`gummi web --terminal`).
 //
 // A Session is one shell on a pty. It outlives the page that opened it: a
 // phone that sleeps comes back to the same shell, and is replayed the tail
 // of what it missed from a bounded scrollback. A Registry holds at most one
-// session per key (a card's id), caps how many run at once, and ends the
+// session per key (a session's id), caps how many run at once, and ends the
 // ones nobody has been attached to for a while or whose directory is gone.
 //
 // This is not an agent's terminal and nothing here is sandboxed: the shell
@@ -50,7 +50,7 @@ const (
 )
 
 // ErrTooMany is Open's refusal when the registry already runs Max shells.
-var ErrTooMany = errors.New("too many terminals are open on this board; exit one first")
+var ErrTooMany = errors.New("too many terminals are open on this workspace; exit one first")
 
 // Session is one shell on a pty.
 type Session struct {
@@ -315,7 +315,7 @@ func (r *Registry) Open(key, dir string, cols, rows int) (_ *Session, created bo
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		return nil, false, errors.New("the board is closing")
+		return nil, false, errors.New("the workspace is closing")
 	}
 	if s, ok := r.sessions[key]; ok {
 		return s, false, nil
@@ -360,7 +360,7 @@ func (r *Registry) End(key string) {
 }
 
 // Sweep ends the sessions nobody has been attached to for the idle time,
-// and the ones whose directory is gone (a card cleaned or landed).
+// and the ones whose directory is gone (a session cleaned or landed).
 func (r *Registry) Sweep() {
 	now := r.now()
 	r.mu.Lock()

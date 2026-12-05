@@ -12,25 +12,25 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// pastTurns is each card's stored conversation so far, for pastMessage.
+// pastTurns is each session's stored conversation so far, for pastMessage.
 var (
 	pastTurnsMu sync.Mutex
-	pastTurns   = map[*state.Store]map[domain.FeatureID][]state.ConversationMessage{}
+	pastTurns   = map[*state.Store]map[domain.SessionID][]state.ConversationMessage{}
 )
 
-// pastMessage adds one turn to a card's stored conversation, the way the
+// pastMessage adds one turn to a session's stored conversation, the way the
 // engine persists a session (state.SaveConversation, the whole transcript).
-func pastMessage(t *testing.T, store *state.Store, id domain.FeatureID, at time.Time, author, content string) {
+func pastMessage(t *testing.T, store *state.Store, id domain.SessionID, at time.Time, author, content string) {
 	t.Helper()
 	pastTurnsMu.Lock()
 	defer pastTurnsMu.Unlock()
 	if pastTurns[store] == nil {
-		pastTurns[store] = map[domain.FeatureID][]state.ConversationMessage{}
+		pastTurns[store] = map[domain.SessionID][]state.ConversationMessage{}
 	}
 	tr := append(pastTurns[store][id], state.ConversationMessage{Author: author, Content: content, At: at})
 	pastTurns[store][id] = tr
 	if err := store.SaveConversation(context.Background(), state.ConversationSnapshot{
-		Feature: id, Stage: domain.StageOpen, Role: "session", State: "idle", Transcript: tr,
+		Session: id, Stage: domain.StageOpen, Role: "session", State: "idle", Transcript: tr,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -38,14 +38,14 @@ func pastMessage(t *testing.T, store *state.Store, id domain.FeatureID, at time.
 
 // pastEngine is an engine over three sessions: FF-001 asks, FF-002 and
 // FF-003 left threads behind.
-func pastEngine(t *testing.T) (*Engine, domain.Feature, domain.Feature, domain.Feature) {
+func pastEngine(t *testing.T) (*Engine, domain.Session, domain.Session, domain.Session) {
 	t.Helper()
 	e := newEngine(t, agent.NewFake("ok"))
-	self := freeformCard(1, "the asking session")
-	flaky := freeformCard(2, "fix the flaky parser test")
-	docs := freeformCard(3, "write the deploy docs")
-	for _, f := range []domain.Feature{self, flaky, docs} {
-		createFeature(t, e.cfg.Store, f)
+	self := freeformSession(1, "the asking session")
+	flaky := freeformSession(2, "fix the flaky parser test")
+	docs := freeformSession(3, "write the deploy docs")
+	for _, f := range []domain.Session{self, flaky, docs} {
+		createSession(t, e.cfg.Store, f)
 	}
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	store := e.cfg.Store
@@ -58,7 +58,7 @@ func pastEngine(t *testing.T) (*Engine, domain.Feature, domain.Feature, domain.F
 }
 
 // TestPastSearchFindsEveryTermInOtherThreads: a query matches a message
-// holding all of its words, in any case, on any card but the asking one.
+// holding all of its words, in any case, on any session but the asking one.
 func TestPastSearchFindsEveryTermInOtherThreads(t *testing.T) {
 	e, self, flaky, docs := pastEngine(t)
 	ctx := context.Background()
@@ -70,7 +70,7 @@ func TestPastSearchFindsEveryTermInOtherThreads(t *testing.T) {
 		}
 	}
 	if strings.Contains(got, "has anyone fixed") || strings.Contains(got, string(self.ID)) {
-		t.Errorf("the search read the asking card's own thread:\n%s", got)
+		t.Errorf("the search read the asking session's own thread:\n%s", got)
 	}
 
 	// every term must appear: "parser map" is one message, not three
@@ -84,8 +84,8 @@ func TestPastSearchFindsEveryTermInOtherThreads(t *testing.T) {
 	}
 }
 
-// TestPastSearchReadsOneThreadFromItsStart: card alone reads that thread
-// oldest first; card with a query keeps the search to that thread.
+// TestPastSearchReadsOneThreadFromItsStart: session alone reads that thread
+// oldest first; session with a query keeps the search to that thread.
 func TestPastSearchReadsOneThreadFromItsStart(t *testing.T) {
 	e, self, flaky, _ := pastEngine(t)
 	ctx := context.Background()
@@ -101,30 +101,30 @@ func TestPastSearchReadsOneThreadFromItsStart(t *testing.T) {
 		t.Errorf("the thread is not read oldest first:\n%s", got)
 	}
 	if strings.Contains(got, "deploy docs") {
-		t.Errorf("a read of one card drew another's thread:\n%s", got)
+		t.Errorf("a read of one session drew another's thread:\n%s", got)
 	}
 
-	// the number alone names the card too
+	// the number alone names the session too
 	if alt := e.pastSearch(ctx, self.ID, "", "2"); alt != got {
 		t.Errorf("reading by number = %q, want what reading by id gave", alt)
 	}
 
 	got = e.pastSearch(ctx, self.ID, "parser", string(flaky.ID))
 	if strings.Contains(got, "deploy docs") || !strings.Contains(got, "random order") {
-		t.Errorf("a search kept to one card left it:\n%s", got)
+		t.Errorf("a search kept to one session left it:\n%s", got)
 	}
 }
 
-// TestPastSearchRefusesWhatItCannotAnswer: no query and no card, or a card
+// TestPastSearchRefusesWhatItCannotAnswer: no query and no session, or a session
 // the workspace lacks, is refused in words, not answered with nothing.
 func TestPastSearchRefusesWhatItCannotAnswer(t *testing.T) {
 	e, self, _, _ := pastEngine(t)
 	ctx := context.Background()
-	if got := e.pastSearch(ctx, self.ID, "  ", " "); got != "give a query, a card, or both" {
+	if got := e.pastSearch(ctx, self.ID, "  ", " "); got != "give a query, a session, or both" {
 		t.Errorf("an empty search = %q", got)
 	}
-	if got := e.pastSearch(ctx, self.ID, "parser", "FF-999"); !strings.Contains(got, `no card "FF-999"`) {
-		t.Errorf("an unknown card = %q", got)
+	if got := e.pastSearch(ctx, self.ID, "parser", "FF-999"); !strings.Contains(got, `no session "FF-999"`) {
+		t.Errorf("an unknown session = %q", got)
 	}
 }
 
@@ -153,8 +153,8 @@ func TestPastSearchIsOfferedBesideMemory(t *testing.T) {
 			}}
 			ag.Caps = tc.caps
 			e := newEngine(t, ag)
-			f := freeformCard(1, "look back")
-			createFeature(t, e.cfg.Store, f)
+			f := freeformSession(1, "look back")
+			createSession(t, e.cfg.Store, f)
 			ff, err := e.OpenFreeform(context.Background(), f)
 			if err != nil {
 				t.Fatal(err)
@@ -182,10 +182,10 @@ func TestPastSearchIsOfferedBesideMemory(t *testing.T) {
 func TestPastSearchFindsWhatALiveSessionSaid(t *testing.T) {
 	ctx := context.Background()
 	ws, store := newRepo(t)
-	said := freeformCard(1, "the zebra session")
-	asks := freeformCard(2, "the asking session")
-	createFeature(t, store, said)
-	createFeature(t, store, asks)
+	said := freeformSession(1, "the zebra session")
+	asks := freeformSession(2, "the asking session")
+	createSession(t, store, said)
+	createSession(t, store, asks)
 	e := persistEngine(t, agent.NewFake("The zebra crossing is painted."), ws, store)
 	attach(t, e, said)
 	waitTurn(t, e)

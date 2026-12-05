@@ -8,19 +8,19 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// Tab is one of gummi's top-level board views. It is a small int over a
+// Tab is one of gummi's top-level workspace views. It is a small int over a
 // slice of tabDefs, not a hardcoded switch: adding a tab is then a
 // config change to tabDefs, not a refactor of everything that walks the
 // tab set.
 type Tab int
 
 const (
-	// TabBoard is the full-width backlog (backlog.go): the only board
+	// TabBoard is the full-width backlog (backlog.go): the only workspace
 	// shape now that the split kanban+dashboard layout is gone. A fresh
 	// shell always starts here.
-	TabBoard Tab = iota
+	TabWorkspace Tab = iota
 	// TabStats is the workspace's ledger (wsstats.go): where every
-	// card's credits and hours went, over a window and over all time,
+	// session's credits and hours went, over a window and over all time,
 	// with the timeline that says when.
 	TabStats
 	// TabInbox is the needs-attention queue, promoted out of its modal
@@ -42,14 +42,14 @@ type tabDef struct {
 // tabDefs is the tab bar's contents, left to right after the wordmark.
 func (m *Shell) tabDefs() []tabDef {
 	return []tabDef{
-		{id: TabBoard, label: "board"},
+		{id: TabWorkspace, label: "workspace"},
 		{id: TabStats, label: "stats"},
 		{id: TabInbox, label: "inbox"},
 	}
 }
 
 // setTab switches the active tab, clamping to a valid one. cardOpen
-// belongs to the board tab alone (backlog.go); leaving the board closes
+// belongs to the workspace tab alone (backlog.go); leaving the workspace closes
 // it so it can never reappear stale on a tab that doesn't own it.
 func (m *Shell) setTab(t Tab) {
 	// bounds come from tabDefs, not a hardcoded upper tab: this type's
@@ -62,20 +62,20 @@ func (m *Shell) setTab(t Tab) {
 	// rule, BG-087's missing wiring). Cleared first, so an action that
 	// switches tabs AND reports something keeps its own message.
 	m.clearTransientNotice()
-	// An open card page is not closed on the way out. It is a board
+	// An open session page is not closed on the way out. It is a workspace
 	// surface like the spec view, the diff and the dependency picker, and
 	// the rule for all of them is that leaving the tab hides them and
-	// returning restores them — never discards (DESIGN §6). The card page
+	// returning restores them — never discards (DESIGN §6). The session page
 	// used to be the exception, which made it the one surface where a
-	// glance at the inbox cost you your place: back on the board you were
-	// at the list, and the card you were reading — with the draft still
+	// glance at the inbox cost you your place: back on the workspace you were
+	// at the list, and the session you were reading — with the draft still
 	// sitting in its composer, since the input itself always survived the
 	// trip — had to be found and opened again.
 	//
 	// Nothing here needs closing to stay honest. boardSurfacesLive gates
 	// the page's rendering and its keyboard both, so while another tab is
 	// up the page is neither drawn nor listening, and the rows and events
-	// behind it are reloaded on the board's own cadence rather than
+	// behind it are reloaded on the workspace's own cadence rather than
 	// frozen at the moment you left.
 	m.tab = t
 }
@@ -117,10 +117,10 @@ func (m *Shell) tabBadge(t Tab) (text string, alert bool) {
 
 // tabBarView renders the one-line tab bar: the gummi wordmark pill
 // exactly as the status bar renders it, then each tab from tabDefs. The
-// active tab wears the same full band a selected card wears (Band,
+// active tab wears the same full band a selected session wears (Band,
 // theme/band.go) — Band exists precisely to re-assert its background
 // after a badge's own color resets, so the two compose the same way a
-// banded card line and its badges already do (board.go's cardLine).
+// banded session line and its badges already do (workspace.go's cardLine).
 func (m *Shell) tabBarView(w int) string {
 	s := m.styles
 	segs := []string{s.PillMode.Render("gummi")}
@@ -152,7 +152,7 @@ func (m *Shell) tabBarView(w int) string {
 	// full at 120 columns, and it is the wrong place anyway — how to
 	// reach a tab belongs beside the tabs.
 	hint := s.Muted.Render("tab") + s.Faint.Render(" cycle · ") +
-		s.Muted.Render(tabChords) + s.Faint.Render(" board/stats/inbox")
+		s.Muted.Render(tabChords) + s.Faint.Render(" workspace/stats/inbox")
 	if pad := w - ansi.StringWidth(bar) - ansi.StringWidth(hint) - 1; pad > 0 {
 		bar += strings.Repeat(" ", pad) + hint
 	}

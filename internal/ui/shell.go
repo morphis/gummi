@@ -28,7 +28,7 @@ import (
 
 // Shell is gummi's top-level Bubble Tea model. It owns the screen
 // buffer, the rectangle layout, the style set, the dialog stack, and —
-// once attached to a workspace — the board state. Panes render to
+// once attached to a workspace — the workspace state. Panes render to
 // strings and are painted into their rects (the Crush hybrid pattern);
 // all IO runs in commands, never in Update or View.
 type Shell struct {
@@ -52,57 +52,57 @@ type Shell struct {
 	// unnamed.
 	name string
 
-	rows []featureRow
-	// children are an old database's hidden child cards of the sessions on
-	// the board (a workflow step's, a crew's), by id: never rows, but their
+	rows []sessionRow
+	// children are an old database's hidden child sessions of the sessions on
+	// the workspace (a workflow step's, a crew's), by id: never rows, but their
 	// spend is their session's.
-	children map[domain.FeatureID]domain.Feature
+	children map[domain.SessionID]domain.Session
 	sel      int
 	// tab picks which of gummi's top-level tabs owns the main pane
-	// (tabs.go): board, stats, or inbox. cardOpen is the board tab's own
-	// page-within-a-tab — the selected card opened full width — and
+	// (tabs.go): workspace, stats, or inbox. cardOpen is the workspace tab's own
+	// page-within-a-tab — the selected session opened full width — and
 	// belongs to no other tab.
-	tab      Tab
-	cardOpen bool
+	tab         Tab
+	sessionOpen bool
 	// draft is a new session before its first message (sessiondraft.go),
-	// drawn over the board tab's pane while it is open; draftKept is one
+	// drawn over the workspace tab's pane while it is open; draftKept is one
 	// left with words in it, which the next n brings back.
 	draft, draftKept *sessionDraft
-	// threadInput is the card page's persistent message/verb box
+	// threadInput is the session page's persistent message/verb box
 	// (thread.go, threadinput.go): a Shell field rather than one rebuilt
 	// per render so an unsent draft survives leaving and returning to the
 	// tab, same as the chat pane's own m.chat.
 	threadInput textarea.Model
-	// threadDrafts holds every card's unsent line except the one currently
+	// threadDrafts holds every session's unsent line except the one currently
 	// live in threadInput, keyed by feature. openCard/stepCard
-	// swap the composer's buffer to the newly selected card's entry (empty
-	// if it has none) after stashing the outgoing card's own text here;
+	// swap the composer's buffer to the newly selected session's entry (empty
+	// if it has none) after stashing the outgoing session's own text here;
 	// closeCard stashes on the way out. Without this a line typed on one
-	// card was still sitting in the box on the next one (F5).
-	threadDrafts map[domain.FeatureID]string
-	// openOnLoad is a card to land on once the next row load arrives,
-	// empty when the cursor simply stays where it was. A card minted by a
+	// session was still sitting in the box on the next one (F5).
+	threadDrafts map[domain.SessionID]string
+	// openOnLoad is a session to land on once the next row load arrives,
+	// empty when the cursor simply stays where it was. A session minted by a
 	// command does not reach m.rows until that reload lands, so the act
 	// that created it cannot select it itself — it names it here instead
 	// and the rowsMsg arm performs the jump (followup.go's mint is the
 	// one writer).
-	openOnLoad domain.FeatureID
+	openOnLoad domain.SessionID
 
 	inboxSel int // cursor into m.inbox.list(), the inbox tab's own selection
 	notice   noticeMsg
 
-	// The dashboard's action list is the second focus region on the board:
-	// → moves into it, ← back to the cards. Only the cursor and the focus
+	// The dashboard's action list is the second focus region on the workspace:
+	// → moves into it, ← back to the sessions. Only the cursor and the focus
 	// flag live here — the list itself is rebuilt from cardActionsFor on
-	// each use, so it can never go stale against the selected card.
+	// each use, so it can never go stale against the selected session.
 	actionFocused bool
 	actionCursor  int
-	actionCard    domain.FeatureID // whose list actionCursor belongs to
+	actionSession domain.SessionID // whose list actionCursor belongs to
 	// the list folds everything that is legal here but not the advice
 	// (cardactions.go); this is whether the fold is currently open. It
 	// lives here, not on the list, because the list is rebuilt per frame.
 	actionsExpanded bool
-	// decision selection belongs to the pinned control in the card thread.
+	// decision selection belongs to the pinned control in the session thread.
 	// The decision itself is regenerated from live ask/next-step state on
 	// every render; only ephemeral picker position lives on Shell.
 	decisionKey    string
@@ -132,9 +132,9 @@ type Shell struct {
 	// engineWhy is why the host came up with no engine, in the words the
 	// failure gave; empty when it is not known. See noAgent.
 	engineWhy string
-	// follow is the live tail of a card another process is driving, opened
-	// by watchForeign and rendered read-only by the card thread's live
-	// stage block. Non-nil only while the card page is open on that card;
+	// follow is the live tail of a session another process is driving, opened
+	// by watchForeign and rendered read-only by the session thread's live
+	// stage block. Non-nil only while the session page is open on that session;
 	// openCard/closeCard/stepCard stop it (follow.go).
 	follow *followSource
 	// threadOutputs expands every captured tool output in the thread
@@ -148,28 +148,28 @@ type Shell struct {
 	// line verbatim as the answer. Disarmed by blur, by an answer, or by
 	// the decision changing.
 	threadFreeForm bool
-	// threadAsk arms the composer against the card's consult session
+	// threadAsk arms the composer against the session's consult session
 	// instead of whatever stage session is (or isn't) live — the `ask`
 	// verb's doing (verbs.go, threadinput.go's routeVerb). Sticky, like
 	// threadFreeForm: it stays armed across multiple turns until esc, so
 	// a follow-up question doesn't need retyping `ask`. Reset by blur,
 	// the same as threadFreeForm.
 	threadAsk bool
-	// nestedRows are the sessions the last board frame drew under their
+	// nestedRows are the sessions the last workspace frame drew under their
 	// agent (boardnest.go).
-	nestedRows map[domain.FeatureID]bool
-	// archiveOpen is whether the board's folded archive — every card that
+	nestedRows map[domain.SessionID]bool
+	// archiveOpen is whether the workspace's folded archive — every session that
 	// settled longer ago than archiveWindow — is showing its rows. It is
-	// ephemeral, like sortMode: the board opens with history folded away,
+	// ephemeral, like sortMode: the workspace opens with history folded away,
 	// which is the state that makes the list about today.
 	archiveOpen bool
 	// stats is the mounted stats tab (statsview.go), nil when closed:
-	// where the selected card's credits and hours went.
+	// where the selected session's credits and hours went.
 	stats *statsView
 	// wsstats is the workspace stats tab (wsstats.go), nil until its
-	// first visit mounts it: where the whole board's credits and hours
-	// went, and when — the timeline. The card's own tab is stats; this
-	// is the same question at the scale of the board.
+	// first visit mounts it: where the whole workspace's credits and hours
+	// went, and when — the timeline. The session's own tab is stats; this
+	// is the same question at the scale of the workspace.
 	wsstats *wsStatsView
 	// foreignTicks counts live-drive probes, pacing the slower full row
 	// reload that picks up what another process wrote to the store
@@ -180,41 +180,41 @@ type Shell struct {
 	// the loop: humanActor reads it, so the record names the person.
 	webActor string
 	// storeVersion is the store's data_version as last seen (foreignMsg):
-	// a change is another process's commit, and the board re-reads.
+	// a change is another process's commit, and the workspace re-reads.
 	storeVersion int64
 	// fresh keeps the rows, and what a page was told about them, current
 	// with the store and the repository (freshness.go).
 	fresh *freshness
-	// locks is the board's per-card lock registry, shared with the engine
-	// (AttachCardLocks). Nil leaves the board's git verbs unlocked.
-	locks *state.CardLocks
+	// locks is the workspace's per-session lock registry, shared with the engine
+	// (AttachCardLocks). Nil leaves the workspace's git verbs unlocked.
+	locks *state.SessionLocks
 	inbox *inbox // needs-attention queue
-	// cardEvents caches the card-event log (state.CardEvent, card_events
+	// cardEvents caches the session-event log (state.CardEvent, card_events
 	// table) per feature, loaded lazily by loadCardEvents and applied to
 	// the selected row's featureRow.Events at render time (msgs.go). It is
-	// never populated for a row that has not been the selected card on an
-	// open card page — loading every card's log on each board refresh
+	// never populated for a row that has not been the selected session on an
+	// open session page — loading every session's log on each workspace refresh
 	// would be unbounded IO.
-	cardEvents map[domain.FeatureID][]state.CardEvent
-	// threadScroll is how many lines back from the newest the card
+	sessionEvents map[domain.SessionID][]state.SessionEvent
+	// threadScroll is how many lines back from the newest the session
 	// thread's body is scrolled. Zero is the bottom, which is where a
-	// card opens and where it stays as a live stage streams — counting
+	// session opens and where it stays as a live stage streams — counting
 	// back from the end rather than forward from the start is what keeps
 	// arriving output from shoving the view out from under a reader.
 	threadScroll int
 	// threadBodyCard and threadBodyLen are the previous frame's body
-	// length for the card threadScroll is scrolled on. threadScroll is a
+	// length for the session threadScroll is scrolled on. threadScroll is a
 	// distance from the end, so when the body grows out from under a
 	// scrolled-back reader, threadRender advances threadScroll by the same
 	// amount the body grew — otherwise the fixed distance keeps the window
 	// itself sliding forward with every appended line (BG-042). Keyed to
-	// the card so switching cards (which resets threadScroll to 0 anyway)
-	// never applies one card's growth to another's offset.
-	threadBodyCard domain.FeatureID
-	threadBodyLen  int
+	// the session so switching sessions (which resets threadScroll to 0 anyway)
+	// never applies one session's growth to another's offset.
+	threadBodySession domain.SessionID
+	threadBodyLen     int
 	// threadTopEvent is the event index (featureRow.Events) rendered at
 	// the top of the current scrolled window, refreshed by threadBody on
-	// every non-measure render for the card named by threadBodyCard. A
+	// every non-measure render for the session named by threadBodyCard. A
 	// resize reads it before applying the new width, because threadScroll
 	// on its own is a raw row count with no notion of which content it
 	// points at — a width change rewraps the body underneath it and the
@@ -222,35 +222,35 @@ type Shell struct {
 	// owns the top row (it fell in a folded stage, a rule, or the window
 	// is not scrolled).
 	threadTopEvent int
-	// pendingScrollAnchor{Card,Event} carry a resize's request across to
+	// pendingScrollAnchor{Session,Event} carry a resize's request across to
 	// the next render: land threadTopEvent as it was captured just before
 	// the resize back at the top of the window again, however the reflow
 	// moved it. Set by the WindowSizeMsg handler, consumed and cleared by
-	// threadBody the same frame it is set, so it never survives a card
+	// threadBody the same frame it is set, so it never survives a session
 	// switch or outlives the render it was meant for.
-	pendingScrollAnchor      bool
-	pendingScrollAnchorCard  domain.FeatureID
-	pendingScrollAnchorEvent int
-	// lastSeen is how far through each card's event log this machine has
+	pendingScrollAnchor        bool
+	pendingScrollAnchorSession domain.SessionID
+	pendingScrollAnchorEvent   int
+	// lastSeen is how far through each session's event log this machine has
 	// already read (state's card_last_seen).
-	lastSeen map[domain.FeatureID]int64
+	lastSeen map[domain.SessionID]int64
 	// pendingSeen holds marks written by markSeen before fetchLastSeen's
 	// reply lands, so that mark can't flip lastSeen non-nil for every
-	// *other* card too (BG-056 review). Kept separate until lastSeenMsg
+	// *other* session too (BG-056 review). Kept separate until lastSeenMsg
 	// merges it in.
-	pendingSeen map[domain.FeatureID]int64
+	pendingSeen map[domain.SessionID]int64
 
-	// consultSending holds, per card, a line handed to the consult session
+	// consultSending holds, per session, a line handed to the consult session
 	// and not yet delivered — opening a session is a model call, and the
 	// thread says so for as long as it runs (consultBlock). Cleared by
 	// consultSentMsg on both outcomes.
-	consultSending map[domain.FeatureID]string
-	// rewound is the line alt+z last put back in a freeform card's composer:
+	consultSending map[domain.SessionID]string
+	// rewound is the line alt+z last put back in a freeform session's composer:
 	// pressed again over it, rewind goes one message further back.
-	rewound  map[domain.FeatureID]string
+	rewound  map[domain.SessionID]string
 	envelope int              // default spend-plan envelope for new features (0 = none)
 	notifier *notify.Notifier // bell/desktop hook for needs-attention events
-	// attention hears the same transitions the bell does, with the card
+	// attention hears the same transitions the bell does, with the session
 	// and its question apart: the web face's push notifications
 	// (AddAttentionNotifier).
 	attention []AttentionNotifier
@@ -264,7 +264,7 @@ type Shell struct {
 	firstRun      bool
 	firstRunProbe FirstRunProbe
 	firstRunWiz   *firstrun.Wizard
-	// today is the board's spend since local midnight, measured off the
+	// today is the workspace's spend since local midnight, measured off the
 	// loop after a row load (webboard.go) for the web face's header.
 	today todaySpend
 	// intent is the web intent whose commands are being handled right now
@@ -295,26 +295,26 @@ type Shell struct {
 	// restart marks the process for a restart when the host supports one
 	// (SetRestartHook); the "restart" command then quits. Nil hides it.
 	restart func()
-	// webBusy is whether each card was working the last time an engine
+	// webBusy is whether each session was working the last time an engine
 	// update was mapped for the web (bridge.go's emitEngineChange): a
 	// streaming update moves only the live block, until the one that ends
-	// or starts a turn — that one moves the card's head and decision too.
-	webBusy map[domain.FeatureID]bool
-	// webWatching is the same for a freeform card's open watch: the turn
-	// that starts or settles one moves the board row's "watching" word too.
-	webWatching map[domain.FeatureID]bool
+	// or starts a turn — that one moves the session's head and decision too.
+	webBusy map[domain.SessionID]bool
+	// webWatching is the same for a freeform session's open watch: the turn
+	// that starts or settles one moves the workspace row's "watching" word too.
+	webWatching map[domain.SessionID]bool
 }
 
-// NewShell builds a detached shell (splash + empty board).
+// NewShell builds a detached shell (splash + empty workspace).
 func NewShell(t theme.Theme, version string) *Shell {
 	styles := theme.New(t)
 	m := &Shell{
 		styles:         styles,
 		version:        version,
 		now:            time.Now,
-		consultSending: map[domain.FeatureID]string{},
-		cardEvents:     map[domain.FeatureID][]state.CardEvent{},
-		threadDrafts:   map[domain.FeatureID]string{},
+		consultSending: map[domain.SessionID]string{},
+		sessionEvents:  map[domain.SessionID][]state.SessionEvent{},
+		threadDrafts:   map[domain.SessionID]string{},
 		copilotHint:    true,
 		motionEnabled:  true,
 		// -1, so the first row load always measures: a zero would read as
@@ -334,14 +334,14 @@ func NewShell(t theme.Theme, version string) *Shell {
 }
 
 // Attach wires the shell to a workspace: its store and paths. Must be
-// called before Run for board functionality.
+// called before Run for workspace functionality.
 func (m *Shell) Attach(store *state.Store, ws state.Workspace) {
 	m.store, m.ws = store, ws
 	m.loadName()
 }
 
-// rowIndex is the index of card id in m.rows, -1 when it is not loaded.
-func (m *Shell) rowIndex(id domain.FeatureID) int {
+// rowIndex is the index of session id in m.rows, -1 when it is not loaded.
+func (m *Shell) rowIndex(id domain.SessionID) int {
 	for i, r := range m.rows {
 		if r.F.ID == id {
 			return i
@@ -350,52 +350,52 @@ func (m *Shell) rowIndex(id domain.FeatureID) int {
 	return -1
 }
 
-// cardLocked runs fn holding the card's lock for its whole duration, so a
-// verb this board runs can't interleave with a headless run of the same
-// card (which takes the very same lock). Holds inside this process are refcounted, so a verb on a
-// card the board's own engine is already driving joins that hold instead
+// cardLocked runs fn holding the session's lock for its whole duration, so a
+// verb this workspace runs can't interleave with a headless run of the same
+// session (which takes the very same lock). Holds inside this process are refcounted, so a verb on a
+// session the workspace's own engine is already driving joins that hold instead
 // of refusing itself.
 //
 // With no registry wired (a test scaffold) it is a plain pass-through,
 // which is the behavior these verbs had before locking existed.
-func (m *Shell) cardLocked(id domain.FeatureID, fn func() tea.Msg) tea.Cmd {
+func (m *Shell) sessionLocked(id domain.SessionID, fn func() tea.Msg) tea.Cmd {
 	return func() tea.Msg {
 		release, err := m.locks.Acquire(id)
 		if err != nil {
-			return noticeMsg{text: cardLockedNotice(id, err), isErr: true}
+			return noticeMsg{text: sessionLockedNotice(id, err), isErr: true}
 		}
 		defer release()
 		return fn()
 	}
 }
 
-// cardLockedNotice renders a dispatch failure, adding what the board can
-// offer when the card turned out to be locked by another gummi process:
+// cardLockedNotice renders a dispatch failure, adding what the workspace can
+// offer when the session turned out to be locked by another gummi process:
 // watching the run it may not drive. Any other error passes through as
 // itself.
-func cardLockedNotice(id domain.FeatureID, err error) string {
+func sessionLockedNotice(id domain.SessionID, err error) string {
 	if errors.Is(err, state.ErrLocked) {
 		return fmt.Sprintf("%s is being driven by another gummi process — press enter to watch it, or wait for it to finish", id.Ref())
 	}
 	return sanitize(err.Error())
 }
 
-// AttachCardLocks wires the board's per-card lock registry — the same one
-// its engine holds cards with — so the board's own git verbs (merge,
-// rebase, squash, clean, verify, delete) take the card's lock for their
+// AttachCardLocks wires the workspace's per-session lock registry — the same one
+// its engine holds sessions with — so the workspace's own git verbs (merge,
+// rebase, squash, clean, verify, delete) take the session's lock for their
 // duration too. Without it those verbs run unlocked, which is the old
 // behavior and all a test scaffold needs.
-func (m *Shell) AttachCardLocks(l *state.CardLocks) { m.locks = l }
+func (m *Shell) AttachSessionLocks(l *state.SessionLocks) { m.locks = l }
 
 // AttachEngine wires the agent orchestrator, enabling interactive chat
-// and autonomous stages. Optional: without it the board is static.
+// and autonomous stages. Optional: without it the workspace is static.
 func (m *Shell) AttachEngine(e *engine.Engine) { m.engine = e }
 
 // SetEngineUnavailable records why the host has no engine to attach, so
 // a refusal can say it. The reason is otherwise one line on the host's
 // stderr at startup — which a web host's reader never sees, and which a
 // host started by a service manager writes to a journal nobody is
-// reading when a card refuses to run.
+// reading when a session refuses to run.
 func (m *Shell) SetEngineUnavailable(why string) { m.engineWhy = strings.TrimSpace(why) }
 
 // noAgent words a refusal for want of an engine. With no reason on
@@ -412,8 +412,8 @@ func (m *Shell) noAgent(tail string) string {
 }
 
 // DefaultEnvelopeCredits is what the creation dialogs prefill when the
-// workspace has not set GUMMI_ENVELOPE. A card needs *some* budget to be
-// worth creating, and an empty-handed board that opened on 0 (uncapped)
+// workspace has not set GUMMI_ENVELOPE. A session needs *some* budget to be
+// worth creating, and an empty-handed workspace that opened on 0 (uncapped)
 // made the unbudgeted answer the one nobody had to type. It is a prefill
 // and nothing more: it is editable in the dialog, GUMMI_ENVELOPE
 // overrides it, and the headless verbs still refuse to start without an
@@ -440,12 +440,12 @@ func (m *Shell) envelopePrefill() int {
 // SetNotifier wires the needs-attention notification hook (bell/desktop).
 func (m *Shell) SetNotifier(n *notify.Notifier) { m.notifier = n }
 
-// AttentionNotifier hears every needs-you transition: a card that just
+// AttentionNotifier hears every needs-you transition: a session that just
 // started waiting on a person, and the one line the inbox shows for it.
 // It is called on the Update goroutine, so it must not block — hand the
 // message to a goroutine and return.
 type AttentionNotifier interface {
-	NeedsYou(id domain.FeatureID, text string)
+	NeedsYou(id domain.SessionID, text string)
 }
 
 // AddAttentionNotifier attaches a notifier beside the bell (or instead of
@@ -458,8 +458,8 @@ func (m *Shell) AddAttentionNotifier(n AttentionNotifier) {
 
 // alert signals a needs-you transition to the bell and to every attached
 // notifier.
-func (m *Shell) alert(id domain.FeatureID, text string) {
-	m.notifier.Alert(m.cardName(id) + ": " + text)
+func (m *Shell) alert(id domain.SessionID, text string) {
+	m.notifier.Alert(m.sessionName(id) + ": " + text)
 	for _, n := range m.attention {
 		n.NeedsYou(id, text)
 	}
@@ -482,7 +482,7 @@ func (m *Shell) SetMotion(enabled bool) { m.motionEnabled = enabled }
 // them too would mint a second row for the same decision. The inbox's own
 // already-present check keeps one stop from being recorded twice, exactly
 // as the park beside it does.
-func (m *Shell) raiseAttention(id domain.FeatureID, kind attnKind, text string) {
+func (m *Shell) raiseAttention(id domain.SessionID, kind attnKind, text string) {
 	// the same stop raised again with nothing run in between (a retry
 	// that failed the same way) is the one stop, already on record
 	repeat := m.repeatsLastPark(id, text)
@@ -493,9 +493,9 @@ func (m *Shell) raiseAttention(id domain.FeatureID, kind attnKind, text string) 
 	case attnGate:
 		m.logDecision(id, state.DecisionKindGate, text)
 	case attnFailure:
-		// a stage that could not run blocks the card on a person just as
+		// a stage that could not run blocks the session on a person just as
 		// a gate does, and without a row it was forgotten on a restart:
-		// the card came back reading idle, the failure nowhere
+		// the session came back reading idle, the failure nowhere
 		m.logDecision(id, state.DecisionKindFailure, text)
 	}
 }
@@ -508,7 +508,7 @@ func (m *Shell) raiseAttention(id domain.FeatureID, kind attnKind, text string) 
 // already opened the gate's decision row before attempting the crossing,
 // so parking after a blocked Advance must add the inbox item without
 // minting a second decision row for the same stop.
-func (m *Shell) parkAttentionItem(id domain.FeatureID, kind attnKind, text string) bool {
+func (m *Shell) parkAttentionItem(id domain.SessionID, kind attnKind, text string) bool {
 	if !m.inbox.add(id, kind, text) {
 		return false
 	}
@@ -517,18 +517,18 @@ func (m *Shell) parkAttentionItem(id domain.FeatureID, kind attnKind, text strin
 	return true
 }
 
-// logDecision records a card's open decision in its own history
-// (best-effort and silent, like logPark beside it): a card blocked on a
+// logDecision records a session's open decision in its own history
+// (best-effort and silent, like logPark beside it): a session blocked on a
 // person leaves a row, whoever drove it here. The id is minted per
 // raise, generation-scoped so a re-raised stop after a bounce never
 // collides with its predecessor's row.
-func (m *Shell) logDecision(id domain.FeatureID, kind, question string) {
+func (m *Shell) logDecision(id domain.SessionID, kind, question string) {
 	m.logDecisionAs(id, kind, question, false)
 }
 
 // logDecisionAs is logDecision for a stop that may be an escalation: the
 // record keeps the flag, so the stop reads the same after a restart.
-func (m *Shell) logDecisionAs(id domain.FeatureID, kind, question string, escalated bool) {
+func (m *Shell) logDecisionAs(id domain.SessionID, kind, question string, escalated bool) {
 	if m.store == nil {
 		return
 	}
@@ -541,24 +541,24 @@ func (m *Shell) logDecisionAs(id domain.FeatureID, kind, question string, escala
 	}, time.Now())
 }
 
-// logPark records a card stopping in its own history. It hangs off the
+// logPark records a session stopping in its own history. It hangs off the
 // two raise paths rather than their callers because those are where a
-// card actually comes to rest, and because the inbox's own
+// session actually comes to rest, and because the inbox's own
 // already-present check is what keeps one stop from being logged twice.
 //
 // Best-effort and deliberately silent: the user has already been told
-// the card stopped, and failing to write the history entry is not worth
+// the session stopped, and failing to write the history entry is not worth
 // a second, more confusing message about it.
-func (m *Shell) logPark(id domain.FeatureID, reason, detail string) {
+func (m *Shell) logPark(id domain.SessionID, reason, detail string) {
 	if m.store == nil || m.repeatsLastPark(id, detail) {
 		return
 	}
 	_ = m.store.AppendPark(context.Background(), id, m.recordStage(id), reason, detail, "", time.Now())
 }
 
-// markSeen records that this card's log has been read up to its newest
+// markSeen records that this session's log has been read up to its newest
 // event.
-func (m *Shell) markSeen(id domain.FeatureID, events []state.CardEvent) tea.Cmd {
+func (m *Shell) markSeen(id domain.SessionID, events []state.SessionEvent) tea.Cmd {
 	seq := newestSeq(events)
 	// Marks made before lastSeen has loaded go into pendingSeen instead of
 	// lazily initialising lastSeen itself — m.lastSeen is nil until
@@ -574,7 +574,7 @@ func (m *Shell) markSeen(id domain.FeatureID, events []state.CardEvent) tea.Cmd 
 			return nil
 		}
 		if m.pendingSeen == nil {
-			m.pendingSeen = map[domain.FeatureID]int64{}
+			m.pendingSeen = map[domain.SessionID]int64{}
 		}
 		m.pendingSeen[id] = seq
 	}
@@ -590,26 +590,26 @@ func (m *Shell) markSeen(id domain.FeatureID, events []state.CardEvent) tea.Cmd 
 	}
 }
 
-// lastSeenMsg carries the per-card read marks loaded at startup.
+// lastSeenMsg carries the per-session read marks loaded at startup.
 type lastSeenMsg struct {
-	seqs map[domain.FeatureID]int64
+	seqs map[domain.SessionID]int64
 	err  error
 }
 
-// fetchLastSeen reads every card's read mark in one query, at startup —
+// fetchLastSeen reads every session's read mark in one query, at startup —
 // the same shape and the same reason as fetchOpenDecisions (inboxseed.go).
-// A failure is silent: the marks are a convenience, and a board that
-// cannot read them simply opens every card at its newest line, which is
+// A failure is silent: the marks are a convenience, and a workspace that
+// cannot read them simply opens every session at its newest line, which is
 // what it did before they existed.
 func (m *Shell) fetchLastSeen() tea.Msg {
 	seqs, err := m.store.LastSeenSeqs(context.Background())
 	return lastSeenMsg{seqs: seqs, err: err}
 }
 
-// stageOf reads the card's current stage from the loaded rows. A card
-// that is not on the board (deleted mid-flight) reports an empty stage,
+// stageOf reads the session's current stage from the loaded rows. A session
+// that is not on the workspace (deleted mid-flight) reports an empty stage,
 // which the log stores as-is rather than guessing.
-func (m *Shell) stageOf(id domain.FeatureID) domain.Stage {
+func (m *Shell) stageOf(id domain.SessionID) domain.Stage {
 	for _, r := range m.rows {
 		if r.F.ID == id {
 			return r.F.Stage
@@ -618,10 +618,10 @@ func (m *Shell) stageOf(id domain.FeatureID) domain.Stage {
 	return ""
 }
 
-// cardName names a card in a sentence a person reads, from its id alone:
-// the title the board holds for it (domain.Feature.Name), or its number
-// when the board has no such row — a card deleted or not yet loaded.
-func (m *Shell) cardName(id domain.FeatureID) string {
+// cardName names a session in a sentence a person reads, from its id alone:
+// the title the workspace holds for it (domain.Feature.Name), or its number
+// when the workspace has no such row — a session deleted or not yet loaded.
+func (m *Shell) sessionName(id domain.SessionID) string {
 	for i := range m.rows {
 		if m.rows[i].F.ID == id {
 			return m.rows[i].F.Name()
@@ -630,9 +630,9 @@ func (m *Shell) cardName(id domain.FeatureID) string {
 	return id.Ref()
 }
 
-// cardTitle is the card's bare title for a column that names it — no
-// quotes, uncut — or its number when the board has no such row.
-func (m *Shell) cardTitle(id domain.FeatureID) string {
+// cardTitle is the session's bare title for a column that names it — no
+// quotes, uncut — or its number when the workspace has no such row.
+func (m *Shell) sessionTitle(id domain.SessionID) string {
 	for i := range m.rows {
 		if t := strings.Join(strings.Fields(m.rows[i].F.Title), " "); m.rows[i].F.ID == id && t != "" {
 			return sanitize(t)
@@ -641,32 +641,32 @@ func (m *Shell) cardTitle(id domain.FeatureID) string {
 	return id.Ref()
 }
 
-// storedFeature reads the card as the store holds it now. The board's
+// storedFeature reads the session as the store holds it now. The workspace's
 // rows are a snapshot refreshed by an asynchronous reload, and the
-// commands that move a card (a hand-over, a crossing, a rewind) start its
+// commands that move a session (a hand-over, a crossing, a rewind) start its
 // next session before that reload can land: with a fast agent the stage
 // finishes first, and every decision made off the row then acts on the
-// card as it was — the stage it left, the mode it had before it was
+// session as it was — the stage it left, the mode it had before it was
 // handed over. Reading the store is what the row would say once it
 // caught up, so the decisions an event triggers read it instead.
-func (m *Shell) storedFeature(id domain.FeatureID) (domain.Feature, bool) {
+func (m *Shell) storedSession(id domain.SessionID) (domain.Session, bool) {
 	if m.store == nil {
-		return domain.Feature{}, false
+		return domain.Session{}, false
 	}
-	f, err := m.store.GetFeature(context.Background(), id)
+	f, err := m.store.GetSession(context.Background(), id)
 	if err != nil {
-		return domain.Feature{}, false
+		return domain.Session{}, false
 	}
 	return f, true
 }
 
-// recordStage is the stage a row written to the card's history is filed
-// under: the stored one (storedFeature), falling back to the board's row.
+// recordStage is the stage a row written to the session's history is filed
+// under: the stored one (storedFeature), falling back to the workspace's row.
 // Filing under the row's stage put a design gate autopilot raised right
-// after a hand-over under "todo", because the card had left todo before
-// the board reloaded — and the thread then headed it "TODO GATE".
-func (m *Shell) recordStage(id domain.FeatureID) domain.Stage {
-	if f, ok := m.storedFeature(id); ok {
+// after a hand-over under "todo", because the session had left todo before
+// the workspace reloaded — and the thread then headed it "TODO GATE".
+func (m *Shell) recordStage(id domain.SessionID) domain.Stage {
+	if f, ok := m.storedSession(id); ok {
 		return f.Stage
 	}
 	return m.stageOf(id)
@@ -689,14 +689,14 @@ func (m *Shell) Init() tea.Cmd {
 		// dispatched command, not a direct call.
 		//
 		// A store is all it needs: the record outliving the process that
-		// raised it is the whole point of it, so a board with no agent
+		// raised it is the whole point of it, so a workspace with no agent
 		// wired still learns what a headless run left waiting.
 		cmds = append(cmds, m.fetchOpenDecisions)
-		// How far through each card the reader already got. Loaded once,
-		// in bulk, for the same reason the decision records are: the board
-		// renders every card and a per-card query here would be one round
+		// How far through each session the reader already got. Loaded once,
+		// in bulk, for the same reason the decision records are: the workspace
+		// renders every session and a per-session query here would be one round
 		// trip per row on screen. Without it the map starts empty on every
-		// launch and the first card opened after a restart would look
+		// launch and the first session opened after a restart would look
 		// entirely unread — which is precisely the jump this mark exists to
 		// stop happening twice.
 		cmds = append(cmds, m.fetchLastSeen)
@@ -711,9 +711,9 @@ func (m *Shell) Init() tea.Cmd {
 		cmds = append(cmds, m.fetchCopilotQuota())
 	}
 	if m.attached() {
-		// probe for cards other gummi processes are driving, so the board
+		// probe for sessions other gummi processes are driving, so the workspace
 		// badges them (and withholds the actions that would fight them)
-		// instead of presenting a card it cannot touch as idle.
+		// instead of presenting a session it cannot touch as idle.
 		cmds = append(cmds, foreignTick())
 		// The stats tab's own slow refresh. It reads the record rather
 		// than the event stream, so nothing wakes it when a running lane
@@ -750,34 +750,34 @@ type (
 	engineClosedMsg struct{}
 )
 
-// threadShowsFailure reports whether the card page is open on id with its
-// thread already rendering that card's session error inline (thread.go's
+// threadShowsFailure reports whether the session page is open on id with its
+// thread already rendering that session's conversation error inline (thread.go's
 // snap.Err branch), so a failure the thread already prints does not also
-// get a second, multi-row copy in the notice band (F9). A failure on a card
+// get a second, multi-row copy in the notice band (F9). A failure on a session
 // the thread is NOT showing still needs the notice.
-func (m *Shell) threadShowsFailure(id domain.FeatureID) bool {
-	if m.engine == nil || !m.cardOpen || m.sel < 0 || m.sel >= len(m.rows) || m.rows[m.sel].F.ID != id {
+func (m *Shell) threadShowsFailure(id domain.SessionID) bool {
+	if m.engine == nil || !m.sessionOpen || m.sel < 0 || m.sel >= len(m.rows) || m.rows[m.sel].F.ID != id {
 		return false
 	}
 	return !m.rows[m.sel].DrivenAbroad && m.engine.Freeform(id) != nil
 }
 
-// crossCardOpen reports whether a card page is open on a card other than
+// crossCardOpen reports whether a session page is open on a session other than
 // id — the case where an engine-raised failure or budget stop about id
 // must not write the transient notice. The surface the reader is on
-// belongs to the card they opened, and a notice about a different card
+// belongs to the session they opened, and a notice about a different session
 // buries the feedback for what they are doing; the event still reaches
 // the channels that own it (the inbox item, the bell/desktop hook, the
-// board row's glyph, the card's own thread), so nothing is lost — only
-// not echoed over a page it does not belong to. False when no card page
-// is open (the board tab keeps the notice) and for the empty id: a notice
-// not bound to a card (an ingest or other one-shot pass) has no card it
+// workspace row's glyph, the session's own thread), so nothing is lost — only
+// not echoed over a page it does not belong to. False when no session page
+// is open (the workspace tab keeps the notice) and for the empty id: a notice
+// not bound to a session (an ingest or other one-shot pass) has no session it
 // could be cross to, so it always writes.
-func (m *Shell) crossCardOpen(id domain.FeatureID) bool {
+func (m *Shell) crossSessionOpen(id domain.SessionID) bool {
 	if id == "" {
 		return false
 	}
-	return m.cardOpen && m.selectedID() != id
+	return m.sessionOpen && m.selectedID() != id
 }
 
 // handleEngineEvent folds an engine event into the notice line, the
@@ -788,14 +788,14 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 	case engine.EventObjective:
 		// a session's objective settled: the one notification it gives
 		// (DESIGN §19.11), with the auditor's last word on it
-		if ff := m.engine.Freeform(ev.Feature); ff != nil {
+		if ff := m.engine.Freeform(ev.Session); ff != nil {
 			if o := ff.Snapshot().Objective; o != nil {
-				m.alert(ev.Feature, "objective "+string(o.State)+" — "+sanitize(o.Note))
+				m.alert(ev.Session, "objective "+string(o.State)+" — "+sanitize(o.Note))
 			}
 		}
 		return m.loadRows
-	case engine.EventCardCreated:
-		// a card was minted or filed onto the open board by a caller that
+	case engine.EventSessionCreated:
+		// a session was minted or filed onto the open workspace by a caller that
 		// touches no session machinery — a goal's lead — the only
 		// announcement it gets, since cardmint writes straight to the
 		// store with no event of its own. Reload rows the same way
@@ -806,45 +806,45 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 			// engine/provider errors may embed model-controlled bytes
 			text := sanitize(ev.Err.Error())
 			// the thread's own live-stage block already prints this
-			// error inline when its card page is open (thread.go's
+			// error inline when its session page is open (thread.go's
 			// snap.Err branch) — the notice band would be the same
 			// message twice, once under the status bar and once inside
 			// the conversation it is about (F9). The notice is dropped
-			// outright too when a card page is open on a different card:
+			// outright too when a session page is open on a different session:
 			// the channels that own the failure (the inbox item below,
 			// the hook it rings) still carry it, and the page being read
-			// is not this card's. raiseAttention still runs
+			// is not this session's. raiseAttention still runs
 			// unconditionally: the inbox item is what turns
 			// openDecision's pinned question into the failure kind, and
 			// nothing else feeds that.
-			if !m.threadShowsFailure(ev.Feature) && !m.crossCardOpen(ev.Feature) {
-				m.notice = noticeMsg{text: text, isErr: true, id: ev.Feature}
+			if !m.threadShowsFailure(ev.Session) && !m.crossSessionOpen(ev.Session) {
+				m.notice = noticeMsg{text: text, isErr: true, id: ev.Session}
 			}
-			// a one-shot pass not bound to a feature (ingest) has no card
+			// a one-shot pass not bound to a feature (ingest) has no session
 			// to queue behind; the notice alone carries it
-			if ev.Feature != "" {
-				m.raiseAttention(ev.Feature, attnFailure, text)
+			if ev.Session != "" {
+				m.raiseAttention(ev.Session, attnFailure, text)
 			}
 		}
 	case engine.EventExhausted:
 		// budget exhausted mid-stage: raise a gate, don't auto-continue.
-		// With a card page open on another card, the notices below do not
-		// land: each names this event's card, and the page being read is
+		// With a session page open on another session, the notices below do not
+		// land: each names this event's session, and the page being read is
 		// not its. Every raiseAttention and the row reload stay
 		// unconditional.
-		crossCard := m.crossCardOpen(ev.Feature)
+		crossSession := m.crossSessionOpen(ev.Session)
 		if ev.Committed {
 			// wrap-up exhaustion: the stage's work is committed, so this
 			// reads as ready-to-advance with top-up as the alternative —
 			// not lost work.
-			m.raiseAttention(ev.Feature, attnBudget, budgetAttentionText(ev.Stage, true))
-			if !crossCard {
-				m.notice = noticeMsg{text: m.cardName(ev.Feature) + ": " + string(ev.Stage) + " reached its budget (work committed)"}
+			m.raiseAttention(ev.Session, attnBudget, budgetAttentionText(ev.Stage, true))
+			if !crossSession {
+				m.notice = noticeMsg{text: m.sessionName(ev.Session) + ": " + string(ev.Stage) + " reached its budget (work committed)"}
 			}
 		} else {
-			m.raiseAttention(ev.Feature, attnBudget, budgetAttentionText(ev.Stage, false))
-			if !crossCard {
-				m.notice = noticeMsg{text: m.cardName(ev.Feature) + " budget exhausted at " + string(ev.Stage), isErr: true, id: ev.Feature}
+			m.raiseAttention(ev.Session, attnBudget, budgetAttentionText(ev.Stage, false))
+			if !crossSession {
+				m.notice = noticeMsg{text: m.sessionName(ev.Session) + " budget exhausted at " + string(ev.Stage), isErr: true, id: ev.Session}
 			}
 		}
 		// The park's own numbers: the engine suppresses the trailing idle
@@ -858,48 +858,48 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		return m.loadRows
 	case engine.EventBudget:
 		// a threshold crossing (50/80/95%) is the one usage-driven event
-		// worth a row reload: the card is deep enough into its envelope
-		// that the board's other surfaces — the cost tick, the run chip's
+		// worth a row reload: the session is deep enough into its envelope
+		// that the workspace's other surfaces — the cost tick, the run chip's
 		// "N are left in the envelope" — are about to matter, and they
 		// read the row rather than the live session.
 		return m.loadRows
 	case engine.EventQuestion:
 		// The agent asked something: queue it, always. This used to skip
-		// the queue whenever the card page happened to be open on the
-		// asking card, on the grounds that its pinned decision already
+		// the queue whenever the session page happened to be open on the
+		// asking session, on the grounds that its pinned decision already
 		// shows the question inline — but the test ran once, at event
-		// time, and nothing revisited it. Open the card, start the stage,
-		// step back to the board while it thinks, and the question arrives
-		// with the card open, is never queued, and then exists nowhere a
-		// person can find it: the board says "in progress", the status bar
+		// time, and nothing revisited it. Open the session, start the stage,
+		// step back to the workspace while it thinks, and the question arrives
+		// with the session open, is never queued, and then exists nowhere a
+		// person can find it: the workspace says "in progress", the status bar
 		// says "running", and the inbox says "nothing needs you", while
 		// the agent sits blocked on a human. The item is cleared when the
 		// answer lands, so the redundancy while you are looking straight
 		// at the question costs one row and is at least true.
 		q := "the agent has a question"
-		if ff := m.engine.Freeform(ev.Feature); ff != nil {
+		if ff := m.engine.Freeform(ev.Session); ff != nil {
 			if s := ff.Conversation(); s != nil {
 				if a := s.Snapshot().PendingAsk; a != nil {
 					q = "asks: " + a.Question
 				}
 			}
 		}
-		m.raiseAttention(ev.Feature, attnQuestion, q)
+		m.raiseAttention(ev.Session, attnQuestion, q)
 	}
 	return nil
 }
 
-// refreshOpenCardEvents re-reads the open card's event log when the event
+// refreshOpenCardEvents re-reads the open session's event log when the event
 // just handled means the log grew. The thread's history above the live
 // stage — the folded receipt for every finished stage session, the
 // autopilot period rules drawn around them — is composed from
 // featureRow.Events (thread.go), and that snapshot is otherwise taken
-// once, when the card page opens or the selection moves on it
+// once, when the session page opens or the selection moves on it
 // (loadCardEvents). A stage that starts and finishes while the page is
 // already open therefore left nothing behind: the live block moved on to
 // the next stage and the one before it simply vanished from the history,
 // with no receipt, no crossing line and a live header still stamped with
-// the previous stage's time — until the reader left the card and came
+// the previous stage's time — until the reader left the session and came
 // back, which reloaded the log and restored all of it.
 //
 // The three kinds below are the ones the engine sends after it has
@@ -908,21 +908,21 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 // the setState(StateDone)/persist pair that records stage_exit, and
 // Started follows the fresh session's own persist on the interactive
 // path (the autonomous one persists just after, and its first Idle picks
-// that up). Only the card actually on screen is reloaded, so this stays
-// one small read per turn of one card, not the per-row IO the row
+// that up). Only the session actually on screen is reloaded, so this stays
+// one small read per turn of one session, not the per-row IO the row
 // snapshot exists to avoid.
-func (m *Shell) refreshOpenCardEvents(ev engine.Event) tea.Cmd {
-	if !m.cardOpen || ev.Feature == "" || m.selectedID() != ev.Feature {
+func (m *Shell) refreshOpenSessionEvents(ev engine.Event) tea.Cmd {
+	if !m.sessionOpen || ev.Session == "" || m.selectedID() != ev.Session {
 		return nil
 	}
 	switch ev.Kind {
 	case engine.EventStarted, engine.EventIdle, engine.EventStopped:
-		return m.loadCardEvents(ev.Feature)
+		return m.loadSessionEvents(ev.Session)
 	}
 	return nil
 }
 
-// reloadOpenCardEvents re-reads id's event log when id is the card whose
+// reloadOpenCardEvents re-reads id's event log when id is the session whose
 // page is open, and does nothing otherwise. It is the crossing-shaped
 // counterpart to refreshOpenCardEvents above: a gate records its
 // transition in the same log the thread's history is composed from, but
@@ -934,13 +934,13 @@ func (m *Shell) refreshOpenCardEvents(ev engine.Event) tea.Cmd {
 // event which follows reloads the log through refreshOpenCardEvents, so
 // its receipt lands; a crossing made at an idle stage emits no engine
 // event at all, and used to move the rail while leaving the thread
-// showing the previous transition as its newest line. One card could
+// showing the previous transition as its newest line. One session could
 // therefore show a receipt for one crossing and not the next.
-func (m *Shell) reloadOpenCardEvents(id domain.FeatureID) tea.Cmd {
-	if !m.cardOpen || id == "" || m.selectedID() != id {
+func (m *Shell) reloadOpenSessionEvents(id domain.SessionID) tea.Cmd {
+	if !m.sessionOpen || id == "" || m.selectedID() != id {
 		return nil
 	}
-	return m.loadCardEvents(id)
+	return m.loadSessionEvents(id)
 }
 
 // Update implements tea.Model. It delegates to update, then keeps the
@@ -1008,10 +1008,10 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// width, and re-derives threadScroll from where that same event
 		// landed after the reflow instead of leaving the old row count in
 		// place.
-		if m.cardOpen && msg.Width != m.width && m.threadScroll > 0 && m.threadTopEvent >= 0 &&
-			m.sel >= 0 && m.sel < len(m.rows) && m.threadBodyCard == m.rows[m.sel].F.ID {
+		if m.sessionOpen && msg.Width != m.width && m.threadScroll > 0 && m.threadTopEvent >= 0 &&
+			m.sel >= 0 && m.sel < len(m.rows) && m.threadBodySession == m.rows[m.sel].F.ID {
 			m.pendingScrollAnchor = true
-			m.pendingScrollAnchorCard = m.threadBodyCard
+			m.pendingScrollAnchorSession = m.threadBodySession
 			m.pendingScrollAnchorEvent = m.threadTopEvent
 		}
 		m.width, m.height = msg.Width, msg.Height
@@ -1027,7 +1027,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// a load older than the one already applied (freshness.go)
 			return m, nil
 		}
-		// the cursor is kept on the card it was on, by id: the rows about
+		// the cursor is kept on the session it was on, by id: the rows about
 		// to replace these can be a different length and a different order,
 		// and an index alone would quietly point somewhere else.
 		was := m.selectedID()
@@ -1036,25 +1036,25 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.restoreSel(was)
 		var jump tea.Cmd
 		if id := m.openOnLoad; id != "" {
-			// A card minted since the last load: this is the first moment
-			// it is on the board, so it is the first moment it can be
-			// landed on. Cleared whether or not it is there — a card that
+			// A session minted since the last load: this is the first moment
+			// it is on the workspace, so it is the first moment it can be
+			// landed on. Cleared whether or not it is there — a session that
 			// failed to appear must not have every later reload yank the
 			// cursor off whatever the reader has since selected.
 			m.openOnLoad = ""
 			if !m.headless {
-				// a headless board has no page to land on: the web face's
-				// pages open their own cards
-				jump, _ = m.jumpToCard(id)
+				// a headless workspace has no page to land on: the web face's
+				// pages open their own sessions
+				jump, _ = m.jumpToSession(id)
 			}
 		}
-		// the action cursor belongs to whichever card is selected, so it
+		// the action cursor belongs to whichever session is selected, so it
 		// resyncs whether or not the selection survived.
 		m.syncActionFocus()
 		// A row reload can move the gate's blocking counts without
 		// touching the log — a comment resolved, a section drafted —
 		// and those are half the narration's cache key, so the pass is
-		// re-checked here too. The other half, and the moment a card
+		// re-checked here too. The other half, and the moment a session
 		// page first has a log to key on at all, is cardEventsMsg.
 		return m, tea.Batch(jump, m.measureToday())
 
@@ -1095,21 +1095,21 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.clearInbox != "" {
 			m.inbox.remove(msg.clearInbox)
 			if msg.reseedInbox && m.store != nil {
-				reseed = m.reseedCardDecisions(msg.clearInbox)
+				reseed = m.reseedSessionDecisions(msg.clearInbox)
 			}
 		}
 		m.notice = msg
 		// a reload is opt-in: only a notice emitted by a command that
 		// mutated row-rendered state carries the flag (see noticeMsg).
 		// A routine status notice ("queued", "paused", a non-mutating
-		// error) never triggers a board reload.
+		// error) never triggers a workspace reload.
 		if msg.reload && m.attached() {
 			// the same mutation that moved a row can have written to the
-			// open card's event log — crossing a gate records its
+			// open session's event log — crossing a gate records its
 			// transition there — and the thread's history is not composed
 			// from rows, so reloading them alone leaves the page saying two
-			// different things about the same card.
-			return m, tea.Batch(m.loadRows, m.reloadOpenCardEvents(m.selectedID()), reseed)
+			// different things about the same session.
+			return m, tea.Batch(m.loadRows, m.reloadOpenSessionEvents(m.selectedID()), reseed)
 		}
 		return m, reseed
 
@@ -1141,8 +1141,8 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case cardCreatedMsg:
-		return m, m.cardCreated(msg)
+	case sessionCreatedMsg:
+		return m, m.sessionCreated(msg)
 
 	case draftFailedMsg:
 		return m, m.draftFailed(msg)
@@ -1176,28 +1176,28 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// engine events otherwise carry no payload the view needs — they
 		// just signal "re-render from Snapshot" — so keep listening, plus
 		// any automatic review-loop follow-up and, when the event means
-		// the open card's event log grew, a reload of it.
-		return m, tea.Batch(m.listenEngineCmd(), cmd, m.refreshOpenCardEvents(msg.ev), m.measureToday())
+		// the open session's event log grew, a reload of it.
+		return m, tea.Batch(m.listenEngineCmd(), cmd, m.refreshOpenSessionEvents(msg.ev), m.measureToday())
 
 	case engineClosedMsg:
 		// the agent backend shut down unexpectedly. There is no pane left
-		// to freeze — a card's own thread renders its session's error —
+		// to freeze — a session's own thread renders its session's error —
 		// but anyone with a live session was watching something that just
 		// stopped, so say why.
 		m.notice = noticeMsg{text: "agent backend stopped", isErr: true}
 		return m, nil
 
 	case lastSeenMsg:
-		// Merge rather than replace: a card can be opened and marked read
+		// Merge rather than replace: a session can be opened and marked read
 		// (markSeen, into pendingSeen while lastSeen is still nil) before
 		// this startup reply lands, and that mark must survive the reply
 		// rather than be overwritten by the store's pre-mark value
-		// (BG-056). Take the max seq per card so neither side's knowledge
+		// (BG-056). Take the max seq per session so neither side's knowledge
 		// is lost.
 		if msg.err == nil {
 			seqs := msg.seqs
 			if seqs == nil {
-				seqs = map[domain.FeatureID]int64{}
+				seqs = map[domain.SessionID]int64{}
 			}
 			for id, seq := range m.pendingSeen {
 				if seq > seqs[id] {
@@ -1209,14 +1209,14 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case cardEventsMsg:
-		// a late reply for a card the page has since moved off (esc, or a
+	case sessionEventsMsg:
+		// a late reply for a session the page has since moved off (esc, or a
 		// second J/K before the first load landed) is dropped: the cache
 		// keys on the feature it belongs to and nothing renders a stale
 		// key by mistake, but there's nothing to gain by keeping a fetch
 		// racing behind the current selection.
 		if msg.err == nil {
-			m.cardEvents[msg.id] = msg.events
+			m.sessionEvents[msg.id] = msg.events
 			return m, m.markSeen(msg.id, msg.events)
 		}
 		return m, nil
@@ -1246,15 +1246,15 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // handlePaste routes bracketed-paste text to whichever pane input is
 // editing; a paste with no input focused is dropped.
 func (m *Shell) handlePaste(msg tea.PasteMsg) tea.Cmd {
-	// Scoped to the board tab, exactly as handleKey scopes the same
+	// Scoped to the workspace tab, exactly as handleKey scopes the same
 	// surface (its boardSurfacesLive gate). Both composers can report
-	// Focused() at once — a card page stays open across a tab switch and
+	// Focused() at once — a session page stays open across a tab switch and
 	// nothing blurs its input — so an ungated test here answered for
 	// whichever branch came first, and this one did.
-	if m.boardSurfacesLive() && m.draft != nil {
+	if m.workspaceSurfacesLive() && m.draft != nil {
 		return m.draftPaste(msg)
 	}
-	if m.boardSurfacesLive() && m.cardOpen && m.threadInput.Focused() {
+	if m.workspaceSurfacesLive() && m.sessionOpen && m.threadInput.Focused() {
 		return m.handleThreadPaste(msg)
 	}
 	return nil
@@ -1286,7 +1286,7 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
 	switch key {
 	case "alt+1":
-		return m.gotoTab(TabBoard)
+		return m.gotoTab(TabWorkspace)
 	case "alt+2":
 		return m.gotoTab(TabStats)
 	case "alt+3":
@@ -1295,7 +1295,7 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		// the help key that is always gummi's. ? is the convenient one,
 		// but it is also ordinary punctuation, so it has to yield wherever
 		// the user is typing prose — the chat box, the bug-import filter,
-		// the board's own composer. Those are exactly the surfaces whose
+		// the workspace's own composer. Those are exactly the surfaces whose
 		// key rules are least guessable, which left the help unreachable
 		// in the places it was most wanted. alt is the prefix for keys a
 		// terminal multiplexer won't have claimed (DESIGN).
@@ -1311,16 +1311,16 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	// tier 3: whichever surface owns the main pane, in the same order
 	// mainView paints them, and only on the tab they belong to.
-	if m.boardSurfacesLive() {
-		// a new session's draft is over everything on the board tab
+	if m.workspaceSurfacesLive() {
+		// a new session's draft is over everything on the workspace tab
 		if m.draft != nil {
 			m.clearTransientNotice()
 			return m.handleDraftKey(msg)
 		}
-		// the card page's tabs, answered before any of the three surfaces
+		// the session page's tabs, answered before any of the three surfaces
 		// they switch between gets the key (cardtabs.go)
-		if m.cardOpen {
-			if cmd, ok := m.cardTabKey(key); ok {
+		if m.sessionOpen {
+			if cmd, ok := m.sessionTabKey(key); ok {
 				return cmd
 			}
 		}
@@ -1331,11 +1331,11 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.clearTransientNotice()
 			return m.handleStatsKey(key)
 		}
-		if m.cardOpen && m.threadInput.Focused() {
+		if m.sessionOpen && m.threadInput.Focused() {
 			return m.handleThreadInputKey(msg)
 		}
 	}
-	// q quits only from the board root: every surface above answers it as
+	// q quits only from the workspace root: every surface above answers it as
 	// an alias for esc, and a q that quit gummi from inside a spec would
 	// be far worse than one that doesn't.
 	if key == "q" {
@@ -1344,16 +1344,16 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if !m.attached() {
 		return nil
 	}
-	return m.boardKey(key)
+	return m.workspaceKey(key)
 }
 
-// boardSurfacesLive reports whether the board tab's own overlaying
+// boardSurfacesLive reports whether the workspace tab's own overlaying
 // surfaces — a chat, a spec, a diff, an ingest review, a bug import, the
 // dependency picker, the live ingest feed — should be drawn and fed the
 // keyboard.
 //
-// They are scoped to the board tab on purpose. Each one belongs to a
-// card, and a card belongs to the board. mainView, draw and handleKey
+// They are scoped to the workspace tab on purpose. Each one belongs to a
+// session, and a session belongs to the workspace. mainView, draw and handleKey
 // used to test them *before* m.tab, so with a chat open, switching to
 // the inbox still rendered the chat and still handed it every key. That
 // was unreachable while switching tabs from a chat was impossible; the
@@ -1362,7 +1362,7 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 // Hidden while you are elsewhere, restored when you come back — never
 // discarded. A chat holds an unsent input buffer, and throwing that away
 // on a tab switch would be its own, worse bug.
-func (m *Shell) boardSurfacesLive() bool { return m.tab == TabBoard }
+func (m *Shell) workspaceSurfacesLive() bool { return m.tab == TabWorkspace }
 
 // gotoTab switches to t and does the arrival work every route into a tab
 // shares, so alt+N and the tab cycle cannot drift apart on it.
@@ -1384,10 +1384,10 @@ func (m *Shell) gotoTab(t Tab) tea.Cmd {
 // retry?" into a chat must get the character rather than the help
 // overlay.
 func (m *Shell) textEntry() bool {
-	if !m.boardSurfacesLive() {
+	if !m.workspaceSurfacesLive() {
 		return false
 	}
-	// The thread composer stays focused for as long as the card page is
+	// The thread composer stays focused for as long as the session page is
 	// open, including while a spec or diff review surface is drawn over
 	// it and answering the keyboard itself (handleKey's tier 3: m.spec
 	// and m.diff are checked before the cardOpen-and-focused thread-input
@@ -1402,16 +1402,16 @@ func (m *Shell) textEntry() bool {
 	if m.draft != nil {
 		return m.draft.typing()
 	}
-	return m.cardOpen && m.threadInput.Focused()
+	return m.sessionOpen && m.threadInput.Focused()
 }
 
-// boardKey answers the board's keys. It is split out from handleKey so
-// the card action list and the command menu can invoke an action by name
-// without a second copy of the guards each case carries (a research card
-// refusing a merge, a card with no worktree refusing a diff). Both paths
+// boardKey answers the workspace's keys. It is split out from handleKey so
+// the session action list and the command menu can invoke an action by name
+// without a second copy of the guards each case carries (a research session
+// refusing a merge, a session with no worktree refusing a diff). Both paths
 // funnel through here, so what a surface offers and what the handler
 // does cannot drift apart.
-func (m *Shell) boardKey(key string) tea.Cmd {
+func (m *Shell) workspaceKey(key string) tea.Cmd {
 	// tab, alt+1/2/3 and ? never arrive here: handleKey answers them
 	// above every surface, which is what makes them global rather than
 	// "global as long as nothing is open".
@@ -1421,18 +1421,18 @@ func (m *Shell) boardKey(key string) tea.Cmd {
 	if m.tab == TabInbox {
 		return m.inboxKey(key)
 	}
-	if m.tab != TabBoard {
+	if m.tab != TabWorkspace {
 		return nil
 	}
 	// reconcile before anything can act: m.sel is written from half a
 	// dozen places (the attention cycle, the inbox jump, pgup/pgdn, a
-	// reload) and a cursor left over from another card would otherwise
+	// reload) and a cursor left over from another session would otherwise
 	// run its action against this one. Idempotent, so the per-site calls
 	// stay for rendering and this is the backstop for correctness.
 	m.syncActionFocus()
-	// the board tab answers movement, enter and esc itself (there is one
-	// list on screen at a time — the backlog, or the card page it opens);
-	// everything it doesn't claim is a board verb, unchanged.
+	// the workspace tab answers movement, enter and esc itself (there is one
+	// list on screen at a time — the backlog, or the session page it opens);
+	// everything it doesn't claim is a workspace verb, unchanged.
 	if cmd, handled := m.backlogKey(key); handled {
 		return cmd
 	}
@@ -1440,36 +1440,36 @@ func (m *Shell) boardKey(key string) tea.Cmd {
 		m.Overlay.Push(newCommandMenu(m.globalCommands(), m.runCommand))
 		return nil
 	}
-	// On the card page pgup/pgdn scroll the conversation. On the board
-	// they still jump to the first and last card — but the card page
-	// already steps cards with J/K, so the pair is free here, and a long
+	// On the session page pgup/pgdn scroll the conversation. On the workspace
+	// they still jump to the first and last session — but the session page
+	// already steps sessions with J/K, so the pair is free here, and a long
 	// thread has nothing else to reach its history with.
-	if m.cardOpen && (key == "pgup" || key == "pgdown") {
+	if m.sessionOpen && (key == "pgup" || key == "pgdown") {
 		m.scrollThread(key == "pgup")
 		return nil
 	}
-	if key == "/" && m.cardOpen {
-		// The card page's own route into the thread's input
+	if key == "/" && m.sessionOpen {
+		// The session page's own route into the thread's input
 		// (threadinput.go's doc comment): consumed here, not inserted, the
 		// same convention bugIngestView's own "/" uses to focus its filter.
 		m.focusThreadInput()
 		return nil
 	}
-	return m.boardVerb(key)
+	return m.workspaceVerb(key)
 }
 
-// threadSize is the width and height the card thread is rendered into:
-// the main pane less the card page's own breadcrumb row (backlog.go's
+// threadSize is the width and height the session thread is rendered into:
+// the main pane less the session page's own breadcrumb row (backlog.go's
 // cardPageView). The key handler needs it to page by a screenful, and
 // getting it from the layout rather than a remembered number keeps a
 // resize from leaving the scroll step stale.
 func (m *Shell) threadSize() (int, int) {
 	main := m.computeLayout().Main
-	crumb, blank := cardPageChrome(main.Dy())
+	crumb, blank := sessionPageChrome(main.Dy())
 	return main.Dx(), max(main.Dy()-crumb-blank, 1)
 }
 
-// scrollThread pages the card thread's body. The step is the visible body
+// scrollThread pages the session thread's body. The step is the visible body
 // height rather than a fixed number of lines, so a page means what it
 // says on a phone-sized terminal and on a tall one alike.
 //
@@ -1486,17 +1486,17 @@ func (m *Shell) scrollThread(up bool) {
 	m.threadScroll = max(m.threadScroll-step, 0)
 }
 
-// boardVerb performs a board action. It is the layer below boardKey's
-// focus handling, so an action invoked by name (from the card list or the
+// boardVerb performs a workspace action. It is the layer below boardKey's
+// focus handling, so an action invoked by name (from the session list or the
 // command menu) reaches the same guarded case body as its key without
 // passing back through the focus interception.
-func (m *Shell) boardVerb(key string) tea.Cmd {
-	// a card something else is already driving is read-only here: refuse
+func (m *Shell) workspaceVerb(key string) tea.Cmd {
+	// a session something else is already driving is read-only here: refuse
 	// the verbs that would write to it and name the driver, rather than
 	// racing it or failing deeper in with a confusing error. The action
-	// list withholds exactly this set, so what the board offers and what
+	// list withholds exactly this set, so what the workspace offers and what
 	// it answers stay in lockstep. Two drivers: another gummi process,
-	// and the lead of the goal a card belongs to (featureRow.watchOnly).
+	// and the lead of the goal a session belongs to (featureRow.watchOnly).
 	if r, ok := m.selected(); ok && r.watchOnly() && foreignBlockedKeys[key] {
 		m.notice = noticeMsg{
 			text:  fmt.Sprintf("%s is driven by %s — read-only here (enter watches it)", r.F.Name(), r.watchDriver()),
@@ -1552,18 +1552,18 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 	case "W":
 		// The one screen that answers "was running this worth it". It
 		// reports and never acts: every key that would change something
-		// belongs on the card it would change.
+		// belongs on the session it would change.
 		return m.openWeek()
 	case "L":
 		// Schedules and heartbeats: what comes back on a clock without a
-		// person typing. The list is the only place the board shows them,
-		// so the key lives beside W's — another whole-board surface.
+		// person typing. The list is the only place the workspace shows them,
+		// so the key lives beside W's — another whole-workspace surface.
 		return m.openSchedules()
 	case "E":
 		// The skill pack and its curator (DESIGN §23): the one place a
 		// person checks, pins and reverts what reaches every session
-		// without them. K would read better, but the card page steps
-		// cards with J/K and lists the board's keys beside its own.
+		// without them. K would read better, but the session page steps
+		// sessions with J/K and lists the workspace's keys beside its own.
 		return m.openCurator()
 	case "u":
 		if r, ok := m.selected(); ok {
@@ -1581,7 +1581,7 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 		}
 	// D, not x: x is the reversible one on every other surface (resolve a
 	// comment, dismiss an inbox item, drop a proposal, remove a
-	// dependency), and the board was the single place it destroyed work.
+	// dependency), and the workspace was the single place it destroyed work.
 	// Uppercase for what cannot be undone, matching the diff view's
 	// existing x-resolves / D-deletes pair.
 	case "D":
@@ -1589,13 +1589,13 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 			f := r.F
 			detail := f.Title + " — removes its record and thread"
 			m.Overlay.Push(&confirmDialog{
-				card:         f.ID,
+				session:      f.ID,
 				id:           "confirm-delete",
 				cancelLabel:  "Keep",
 				confirmLabel: "Delete",
 				question:     "delete " + f.Name() + "?",
 				detail:       detail,
-				onConfirm:    func() tea.Cmd { return m.deleteFeature(f.ID) },
+				onConfirm:    func() tea.Cmd { return m.deleteSession(f.ID) },
 			})
 		}
 	default:
@@ -1611,7 +1611,7 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 // user into an unrelated surface. An error notice is kept only while the
 // selection still names the same feature it was raised about — it carries
 // something the user still needs to read on that surface, but has no
-// standing once the user has moved to an unrelated card. An error with no
+// standing once the user has moved to an unrelated session. An error with no
 // feature stamped on it (id == "") is not scoped to any surface and is
 // cleared like any other transient notice.
 func (m *Shell) clearTransientNotice() {
@@ -1624,14 +1624,14 @@ func (m *Shell) clearTransientNotice() {
 }
 
 // selected returns the selected row, if any.
-func (m *Shell) selected() (featureRow, bool) {
+func (m *Shell) selected() (sessionRow, bool) {
 	if m.sel < 0 || m.sel >= len(m.rows) {
-		return featureRow{}, false
+		return sessionRow{}, false
 	}
 	return m.rows[m.sel], true
 }
 
-// moveSel moves the selection through the board's display order.
+// moveSel moves the selection through the workspace's display order.
 func (m *Shell) moveSel(delta int) {
 	order := m.displayOrder()
 	if len(order) == 0 {
@@ -1647,16 +1647,16 @@ func (m *Shell) moveSel(delta int) {
 	pos = (pos + delta + len(order)) % len(order)
 	m.sel = order[pos]
 	m.syncActionFocus()
-	// A notice names the card it is about, so moving to a different card
+	// A notice names the session it is about, so moving to a different session
 	// leaves it describing something the reader is no longer looking at.
 	// Cleared AFTER the selection moves, not before: the one notice
-	// clearTransientNotice keeps is an error about the selected card, and
-	// that question has to be asked of the card being moved TO.
+	// clearTransientNotice keeps is an error about the selected session, and
+	// that question has to be asked of the session being moved TO.
 	m.clearTransientNotice()
 }
 
-// jumpSel selects the nth visible card (1-based), matching the numbers
-// shown on the board.
+// jumpSel selects the nth visible session (1-based), matching the numbers
+// shown on the workspace.
 func (m *Shell) jumpSel(n int) {
 	order := m.displayOrder()
 	if n >= 1 && n <= len(order) {
@@ -1665,7 +1665,7 @@ func (m *Shell) jumpSel(n int) {
 	}
 }
 
-// displayOrder lists row indices in board display order: grouped by
+// displayOrder lists row indices in workspace display order: grouped by
 // super-state, chronological within each.
 func (m *Shell) displayOrder() []int {
 	order, _ := m.displayOrderNested()
@@ -1696,27 +1696,27 @@ func (m *Shell) displayOrderNested() ([]int, map[int]int) {
 	return m.nestDispatched(order)
 }
 
-// selectedID names the card the cursor is on, or "" when the board has
+// selectedID names the session the cursor is on, or "" when the workspace has
 // no rows yet.
-func (m *Shell) selectedID() domain.FeatureID {
+func (m *Shell) selectedID() domain.SessionID {
 	if m.sel >= 0 && m.sel < len(m.rows) {
 		return m.rows[m.sel].F.ID
 	}
 	return ""
 }
 
-// restoreSel puts the cursor back on the card it was on before a reload,
+// restoreSel puts the cursor back on the session it was on before a reload,
 // by identity rather than by position.
 //
 // m.sel indexes m.rows, and a reload can insert, remove or reorder rows
-// underneath it — a card created, one deleted, a headless run moving one
-// between groups — which slid the cursor onto a different card with no
+// underneath it — a session created, one deleted, a headless run moving one
+// between groups — which slid the cursor onto a different session with no
 // keypress. Clamping the index to the new length, which is all this used
 // to do, keeps it in range and says nothing about whether it still points
 // at what the user was looking at.
 //
-// When the card really is gone the cursor falls to the top of the list.
-func (m *Shell) restoreSel(id domain.FeatureID) {
+// When the session really is gone the cursor falls to the top of the list.
+func (m *Shell) restoreSel(id domain.SessionID) {
 	if id != "" {
 		for i, r := range m.rows {
 			if r.F.ID == id {
@@ -1728,14 +1728,14 @@ func (m *Shell) restoreSel(id domain.FeatureID) {
 	m.selectFirstDisplayed()
 }
 
-// selectFirstDisplayed puts the cursor on the first card in the order the
-// board paints (displayOrder: todo, then in progress, research, review
+// selectFirstDisplayed puts the cursor on the first session in the order the
+// workspace paints (displayOrder: todo, then in progress, research, review
 // and verify, with done last) rather than on m.rows[0].
 //
 // Those are not the same row and were never meant to be. m.rows arrives
-// ORDER BY num, so row zero is the lowest-numbered card — the oldest one
-// — and on any board with a bit of history the oldest card is finished.
-// So the board opened with the cursor parked on done work, at the bottom
+// ORDER BY num, so row zero is the lowest-numbered session — the oldest one
+// — and on any workspace with a bit of history the oldest session is finished.
+// So the workspace opened with the cursor parked on done work, at the bottom
 // of a list it had scrolled past everything to reach.
 func (m *Shell) selectFirstDisplayed() {
 	order := m.displayOrder()
@@ -1757,12 +1757,12 @@ func (m *Shell) computeLayout() layout.Layout {
 	return l
 }
 
-// boardPaneFocused reports whether the board pane owns the arrow keys —
+// boardPaneFocused reports whether the workspace pane owns the arrow keys —
 // nothing has taken over the main pane, and focus has not moved right
-// into the selected card's action list. It mirrors activeSurface's
+// into the selected session's action list. It mirrors activeSurface's
 // precedence (keymap.go): whatever surface answers the keys is the one
 // that gets to look focused.
-func (m *Shell) boardPaneFocused() bool {
+func (m *Shell) workspacePaneFocused() bool {
 	return !m.actionFocused
 }
 
@@ -1799,7 +1799,7 @@ func (m *Shell) View() tea.View {
 // The frame asks for its background once, as tea.View.BackgroundColor —
 // an OSC 11 that requests BgBase as the terminal's *default* background.
 // A terminal that ignores that request (tmux swallows OSC 11, and the
-// board runs inside tmux) is then left to fill, in its own default
+// workspace runs inside tmux) is then left to fill, in its own default
 // background, every cell we handed it without an explicit one: the pad
 // past the end of a line, and every span the renderer clears with EL/ECH
 // after a style reset. That is the black bar trailing a transcript line
@@ -1829,7 +1829,7 @@ func paintBase(b *uv.Buffer, bg color.Color) {
 
 func (m *Shell) draw(scr uv.Screen) {
 	s := m.styles
-	// the rail comes and goes with the card page, so the layout is
+	// the rail comes and goes with the session page, so the layout is
 	// carved per frame rather than only on a resize
 	l := m.computeLayout()
 	if !l.Rail.Empty() {
@@ -1905,11 +1905,11 @@ func (m *Shell) noticeInBand() bool {
 	return strings.Contains(m.notice.text, "\n") || (m.notice.isErr && len(m.notice.text) > noticeThreshold)
 }
 
-// attachOrRun handles `enter` on the board: a card another process owns
+// attachOrRun handles `enter` on the workspace: a session another process owns
 // can only be watched. Nothing else runs on a keypress — a session's turn
-// starts with a line typed on its card, and a retired workflow card never
+// starts with a line typed on its session, and a retired workflow session never
 // runs again.
-func (m *Shell) attachOrRun(f domain.Feature) tea.Cmd {
+func (m *Shell) attachOrRun(f domain.Session) tea.Cmd {
 	if _, ok := m.foreignFor(f.ID); ok {
 		return m.watchForeign(f)
 	}
@@ -1921,31 +1921,31 @@ func (m *Shell) attachOrRun(f domain.Feature) tea.Cmd {
 	return nil
 }
 
-// openThread opens the card's page. It used to be openTranscript, which
+// openThread opens the session's page. It used to be openTranscript, which
 // toggled a separate transcript view on top of the page — the product
 // call was that the thread already is the conversation, so a second mode
 // showing the same events a different way was redundant, and it is gone.
 // What is left, and what still earns t its own key rather than folding
-// into enter, is the routing: a card another process is driving has no
-// session this board can attach, so it opens the read-only watch instead
+// into enter, is the routing: a session another process is driving has no
+// session this workspace can attach, so it opens the read-only watch instead
 // of trying (and failing) to run it the way enter would.
-func (m *Shell) openThread(f domain.Feature) tea.Cmd {
+func (m *Shell) openThread(f domain.Session) tea.Cmd {
 	if _, ok := m.foreignFor(f.ID); ok {
 		return m.watchForeign(f)
 	}
-	return m.openCard()
+	return m.openSession()
 }
 
 // parkVerb is fireVerb's landing spot for the composer's "park" verb
 // (threadinput.go): stopping the session's turn in flight, the act
-// boardVerb's "p" takes. On a card with nothing to stop, it says so.
+// boardVerb's "p" takes. On a session with nothing to stop, it says so.
 func (m *Shell) parkVerb() tea.Cmd {
 	r, ok := m.selected()
 	if !ok {
 		return nil
 	}
-	// On a freeform card the turn in flight is what there is to park, and
-	// it is the one a reader typing the word is looking at: the card page
+	// On a freeform session the turn in flight is what there is to park, and
+	// it is the one a reader typing the word is looking at: the session page
 	// owns every printable key, so "/park" is how the stop is reached from
 	// the surface the turn is streaming into.
 	if cmd, handled := m.interruptFreeform(r.F); handled {
@@ -1957,38 +1957,38 @@ func (m *Shell) parkVerb() tea.Cmd {
 
 // consultFor returns the feature's consult session if one has ever been
 // opened, or nil — a lookup, never a spawn (engine.Engine.Consult's own
-// contract), so rendering a card's thread never opens a consult backend
+// contract), so rendering a session's thread never opens a consult backend
 // just by being drawn.
-func (m *Shell) consultFor(id domain.FeatureID) *engine.ConsultSession {
+func (m *Shell) consultFor(id domain.SessionID) *engine.ConsultSession {
 	if m.engine == nil {
 		return nil
 	}
 	return m.engine.Consult(id)
 }
 
-// cardEventsMsg delivers one card's event log (state.CardEvent), loaded
+// cardEventsMsg delivers one session's event log (state.CardEvent), loaded
 // by loadCardEvents.
-type cardEventsMsg struct {
-	id     domain.FeatureID
-	events []state.CardEvent
+type sessionEventsMsg struct {
+	id     domain.SessionID
+	events []state.SessionEvent
 	err    error
 }
 
-// loadCardEvents reads one card's event log from the store — the
+// loadCardEvents reads one session's event log from the store — the
 // thread's folded stage receipts and live-stage fallback (thread.go).
-// Fired only for the selected card, when the card page opens and when
-// J/K moves the selection on it, never for the whole board: an unbounded
-// per-card read on every row would be exactly the IO-per-frame the row
+// Fired only for the selected session, when the session page opens and when
+// J/K moves the selection on it, never for the whole workspace: an unbounded
+// per-session read on every row would be exactly the IO-per-frame the row
 // snapshot in msgs.go exists to avoid. A detached shell (no store, as in
 // several UI tests) has nothing to read, so it returns nil rather than a
 // command that would panic on m.store.
-func (m *Shell) loadCardEvents(id domain.FeatureID) tea.Cmd {
+func (m *Shell) loadSessionEvents(id domain.SessionID) tea.Cmd {
 	if m.store == nil {
 		return nil
 	}
 	return func() tea.Msg {
 		evs, err := m.store.Events(context.Background(), id)
-		return cardEventsMsg{id: id, events: evs, err: err}
+		return sessionEventsMsg{id: id, events: evs, err: err}
 	}
 }
 
@@ -2002,7 +2002,7 @@ func (m *Shell) openInbox() {
 
 // suggestFor derives a feature's ranked next actions for the inbox
 // overlay (the dashboard's next block does the same via nextInputFor).
-func (m *Shell) suggestFor(id domain.FeatureID) []nextAction {
+func (m *Shell) suggestFor(id domain.SessionID) []nextAction {
 	for _, r := range m.rows {
 		if r.F.ID == id {
 			return nextActions(m.nextInputFor(r))
@@ -2013,18 +2013,18 @@ func (m *Shell) suggestFor(id domain.FeatureID) []nextAction {
 
 // topUpBudget durably raises a feature's envelope and resumes its
 // exhausted stage (the "top up" action of a budget gate).
-func (m *Shell) topUpBudget(id domain.FeatureID) tea.Cmd {
+func (m *Shell) topUpBudget(id domain.SessionID) tea.Cmd {
 	m.inbox.remove(id)
 	if m.engine == nil {
 		return nil
 	}
-	name := m.cardName(id)
+	name := m.sessionName(id)
 	return func() tea.Msg {
 		ctx := context.Background()
 		if err := m.engine.TopUp(ctx, id); err != nil {
 			return noticeMsg{text: err.Error(), isErr: true}
 		}
-		f, err := m.store.GetFeature(ctx, id)
+		f, err := m.store.GetSession(ctx, id)
 		if err != nil {
 			return noticeMsg{text: name + " topped up — resuming", reload: true}
 		}
@@ -2037,12 +2037,12 @@ func (m *Shell) topUpBudget(id domain.FeatureID) tea.Cmd {
 // figure (the u envelope dialog). Unlike topUpBudget it resumes
 // nothing: a budget-gated feature stays in the inbox, where enter or
 // its own u picks the work back up.
-func (m *Shell) setEnvelope(id domain.FeatureID, to int) tea.Cmd {
+func (m *Shell) setEnvelope(id domain.SessionID, to int) tea.Cmd {
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" — budgets meter agent spend"), isErr: true}
 		return nil
 	}
-	name := m.cardName(id)
+	name := m.sessionName(id)
 	return func() tea.Msg {
 		if err := m.engine.RaiseEnvelope(context.Background(), id, to); err != nil {
 			return noticeMsg{text: err.Error(), isErr: true}
@@ -2060,14 +2060,14 @@ func (m *Shell) setEnvelope(id domain.FeatureID, to int) tea.Cmd {
 //
 // It names the surface to act on rather than the keys to press, because
 // it is written once and read twice — on the inbox row, where u and x
-// really do top up and park, and as the reason the card's own history
-// gives for the run stopping. The card page composer owns every
+// really do top up and park, and as the reason the session's own history
+// gives for the run stopping. The session page composer owns every
 // printable key (BG-078), so a bare letter offered there types itself
 // into the message box one line under the sentence offering it. The
-// card page's own next step already points at the inbox; this is the
+// session page's own next step already points at the inbox; this is the
 // line that used to disagree with it.
 func budgetAttentionText(stage domain.Stage, committed bool) string {
-	// A freeform card has no stage to name and nothing to advance to: its
+	// A freeform session has no stage to name and nothing to advance to: its
 	// turns are committed as they happen, so the honest sentence is that
 	// the conversation has stopped and what would restart it.
 	if stage == domain.StageOpen {
@@ -2080,18 +2080,18 @@ func budgetAttentionText(stage domain.Stage, committed bool) string {
 }
 
 func (m *Shell) mainView(w, h int) string {
-	if m.boardSurfacesLive() {
-		// With a card page open, the artifact and the diff are that page's
+	if m.workspaceSurfacesLive() {
+		// With a session page open, the artifact and the diff are that page's
 		// tabs rather than surfaces that replaced it, so each draws the
 		// bar naming where it is and how to get back (cardtabs.go).
 		// Reached from the backlog list there is no page underneath and no
-		// bar — the same surface, mounted without a card page around it.
+		// bar — the same surface, mounted without a session page around it.
 		if m.draft != nil {
 			return m.draftView(w, h)
 		}
 		if m.stats != nil {
-			if m.cardOpen {
-				return m.cardSurface(cardTabStats, w, h, m.statsViewRender)
+			if m.sessionOpen {
+				return m.sessionSurface(sessionTabStats, w, h, m.statsViewRender)
 			}
 			return m.statsViewRender(w, h)
 		}
@@ -2103,14 +2103,14 @@ func (m *Shell) mainView(w, h int) string {
 		return m.inboxView(w, h)
 	}
 	if len(m.rows) > 0 {
-		// the board tab owns the whole pane: the backlog list, or one
-		// card's page opened out of it.
-		if m.cardOpen {
-			// no cardSurface here: the thread tab's bar rides the card
+		// the workspace tab owns the whole pane: the backlog list, or one
+		// session's page opened out of it.
+		if m.sessionOpen {
+			// no cardSurface here: the thread tab's bar rides the session
 			// page's own chrome line rather than taking a second row of
 			// its own (cardPageView). The artifact and diff have no such
 			// line, so those two get the standalone bar above.
-			return m.cardPageView(w, h)
+			return m.sessionPageView(w, h)
 		}
 		return m.backlogView(w, h)
 	}
@@ -2120,7 +2120,7 @@ func (m *Shell) mainView(w, h int) string {
 func (m *Shell) statusView(w int) string {
 	pills := []statusbar.Pill{
 		{Text: m.brand(), Kind: statusbar.KindMode},
-		{Text: m.boardCounts(), Kind: statusbar.KindNeutral},
+		{Text: m.workspaceCounts(), Kind: statusbar.KindNeutral},
 	}
 	if run := m.runCounts(); run != "" {
 		pills = append(pills, statusbar.Pill{Text: run, Kind: statusbar.KindNeutral})
@@ -2171,8 +2171,8 @@ func (m *Shell) runCounts() string {
 	if m.engine == nil {
 		return ""
 	}
-	// counted the way the board row and the web header count a running
-	// card (webRow): needs-you outranks busy, and anything else at work — a
+	// counted the way the workspace row and the web header count a running
+	// session (webRow): needs-you outranks busy, and anything else at work — a
 	// freeform turn, a check, a scribe pass — is running, so the status bar
 	// and the stats tab say one number
 	var running int
@@ -2180,7 +2180,7 @@ func (m *Shell) runCounts() string {
 		if _, needs := m.inbox.get(r.F.ID); needs {
 			continue
 		}
-		if m.cardBusy(r) {
+		if m.sessionBusy(r) {
 			running++
 		}
 	}
@@ -2199,13 +2199,13 @@ func (m *Shell) brand() string {
 	return "gummi · " + m.name
 }
 
-// rowByID is the board's row for id as it is now, or false for a card
+// rowByID is the workspace's row for id as it is now, or false for a session
 // that is gone.
-func (m *Shell) rowByID(id domain.FeatureID) (featureRow, bool) {
+func (m *Shell) rowByID(id domain.SessionID) (sessionRow, bool) {
 	for i := range m.rows {
 		if m.rows[i].F.ID == id {
 			return m.rows[i], true
 		}
 	}
-	return featureRow{}, false
+	return sessionRow{}, false
 }

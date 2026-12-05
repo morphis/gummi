@@ -1,7 +1,7 @@
 package webapi
 
 // Outcome is the body of a surface write that ran: what the TUI's status
-// band would have said about it. A write the board refused is a 409 whose
+// band would have said about it. A write the workspace refused is a 409 whose
 // Error carries the same sentence.
 type Outcome struct {
 	OK   bool   `json:"ok"`
@@ -59,6 +59,6 @@ type PushKeys struct {
 type PushPayload struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
-	// URL is the page to open on click: "/#<card id>".
+	// URL is the page to open on click: "/#<session id>".
 	URL string `json:"url"`
 }

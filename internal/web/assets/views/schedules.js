@@ -1,5 +1,5 @@
 // views/schedules.js — schedules and heartbeats (DESIGN §19.9): the
-// timed triggers for freeform sessions. A mint starts a NEW freeform card
+// timed triggers for freeform sessions. A mint starts a NEW freeform session
 // on a cron cadence with its own envelope (the brake); a heartbeat sends
 // a recurring turn into ONE existing session. Every definition is stored
 // off and stays off across an edit, so the page's job is to make the
@@ -10,7 +10,7 @@
 // no cron of its own), the backend and model come from the session
 // picker's catalog, and the timezone is a shortlist plus free text.
 
-import { h, clear, plural, cr, dollarsInput, parseDollars, cardName } from '../dom.js?v=__ASSET_V__'
+import { h, clear, plural, cr, dollarsInput, parseDollars, sessionName } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
 import { errorBox, confirmStrip, field, segmented } from './kit.js?v=__ASSET_V__'
 import { pairField } from '../modelpick.js?v=__ASSET_V__'
@@ -78,7 +78,7 @@ function when (iso) {
 // kindWords is a row's kind and what it acts on
 function kindWords (sc) {
   if (sc.kind === 'heartbeat') return `heartbeat → ${sc.target}`
-  if (sc.kind === 'run') return `run · ${cardName(sc.target)}${sc.spec ? ` · S${sc.spec}` : ''}`
+  if (sc.kind === 'run') return `run · ${sessionName(sc.target)}${sc.spec ? ` · S${sc.spec}` : ''}`
   return 'mint'
 }
 
@@ -102,7 +102,7 @@ function statusWords (status) { return STATUS[status] || String(status).replace(
 
 function fireText (fire) {
   if (fire.status === 'ok') {
-    return fire.kind === 'mint' ? `minted ${fire.card}` : fire.kind === 'run' ? (fire.detail || 'started its run') : 'sent its turn'
+    return fire.kind === 'mint' ? `minted ${fire.session}` : fire.kind === 'run' ? (fire.detail || 'started its run') : 'sent its turn'
   }
   if (fire.status === 'skipped-busy') return 'skipped — the session is mid-turn'
   return `${statusWords(fire.status)}${fire.detail ? ' — ' + fire.detail : ''}`
@@ -112,8 +112,8 @@ registerView('schedules', {
   title: 'Schedules',
   css: 'views/schedules.css',
   mount (body, ctx) {
-    // a card's own menu opens this view with params.heartbeat set: the form
-    // is already open, aimed at that card, and saving turns it on
+    // a session's own menu opens this view with params.heartbeat set: the form
+    // is already open, aimed at that session, and saving turns it on
     const seed = ctx.params?.heartbeat ? { target: String(ctx.params.heartbeat) } : null
     const v = { data: null, err: null, formOpen: !!seed, editing: null, catalog: null, busy: false, asking: null, notice: null }
     body.classList.add('sch')
@@ -128,7 +128,7 @@ registerView('schedules', {
     body.append(
       h('div', { class: 'sch-bar' }, count, newBtn),
       h('p', { class: 'sch-lede' },
-        'A mint starts a new freeform card on a cadence; a heartbeat sends a recurring turn into one session. Every schedule is off until you enable it, and an edit turns it off again.'),
+        'A mint starts a new freeform session on a cadence; a heartbeat sends a recurring turn into one session. Every schedule is off until you enable it, and an edit turns it off again.'),
       formSlot, list)
 
     function closeForm () {
@@ -145,7 +145,7 @@ registerView('schedules', {
       if (!v.catalog) {
         try { v.catalog = await ctx.api.get('/api/schedules/catalog') } catch (err) {
           // the form renders without rows; a pair it cannot offer is
-          // refused at save, in the board's own words
+          // refused at save, in the workspace's own words
         }
       }
       drawForm()
@@ -202,7 +202,7 @@ registerView('schedules', {
       if (!rows.length) {
         list.append(h('div', { class: 'empty', testid: 'schedules-empty' },
           h('b', null, 'No schedules yet'),
-          'Define one below. A cron that mints a card every night, or a heartbeat that checks in hourly — off until you switch it on.'))
+          'Define one below. A cron that mints a session every night, or a heartbeat that checks in hourly — off until you switch it on.'))
         return
       }
       for (const sc of rows) list.append(scheduleRow(ctx, sc, v, openForm, load, draw, act))
@@ -211,7 +211,7 @@ registerView('schedules', {
 
     drawForm()
     load()
-    const off = ctx.onEvent('board', debounce(load))
+    const off = ctx.onEvent('workspace', debounce(load))
     return () => { off() }
   }
 })
@@ -236,9 +236,9 @@ function scheduleRow (ctx, sc, v, openForm, reload, draw, act) {
     h('div', { class: 'sch-line' },
       h('code', { class: 'sch-cron' }, sc.cron),
       sc.timezone ? h('span', { class: 'sch-meta' }, sc.timezone) : null,
-      sc.envelope ? h('span', { class: 'sch-meta' }, `${cr(sc.envelope)} per card`) : null,
-      sc.lastCard ? h('span', { class: 'sch-meta' }, `last card ${sc.lastCard}`) : null,
-      sc.orphanCard ? h('span', { class: 'sch-meta warn', testid: `schedule-${sc.id}-orphan` }, `retrying ${cardName(sc.orphanCard)}`) : null),
+      sc.envelope ? h('span', { class: 'sch-meta' }, `${cr(sc.envelope)} per session`) : null,
+      sc.lastSession ? h('span', { class: 'sch-meta' }, `last session ${sc.lastSession}`) : null,
+      sc.orphanSession ? h('span', { class: 'sch-meta warn', testid: `schedule-${sc.id}-orphan` }, `retrying ${sessionName(sc.orphanSession)}`) : null),
     sc.lastDetail ? h('p', { class: 'sch-detail' }, sc.lastDetail) : null,
     h('div', { class: 'sch-actions' },
       h('button', {
@@ -288,10 +288,10 @@ function scheduleRow (ctx, sc, v, openForm, reload, draw, act) {
           ? `Fire ${sc.name || sc.id} now, once?`
           : `Delete ${sc.name || sc.id}?`,
       detail: what === 'enable'
-        ? 'It fires on its cadence from now, spending its card\'s envelope.'
+        ? 'It fires on its cadence from now, spending its session\'s envelope.'
         : what === 'run'
-          ? 'It fires once right now, even though the schedule is off. A mint starts a card with its envelope; a heartbeat sends the turn into the session.'
-          : 'The row goes; the cards it minted stay on the board.',
+          ? 'It fires once right now, even though the schedule is off. A mint starts a session with its envelope; a heartbeat sends the turn into the session.'
+          : 'The row goes; the sessions it minted stay in the workspace.',
       yes: what === 'enable' ? 'Enable' : what === 'run' ? 'Run' : 'Delete',
       danger: what === 'delete',
       testid: `schedule-${sc.id}-confirm`,
@@ -395,7 +395,7 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
   }
 
   // drawKind shows the fields each kind means: a heartbeat targets one
-  // card and has no agent, model or envelope of its own.
+  // session and has no agent, model or envelope of its own.
   function drawKind () {
     const hb = kind.value === 'heartbeat'
     targetField.style.display = hb ? '' : 'none'
@@ -434,7 +434,7 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
           results.delete(row.id)
         } else {
           const made = await ctx.api.post('/api/schedules', body)
-          // from a card's menu the person has just read the cadence and the
+          // from a session's menu the person has just read the cadence and the
           // prompt: saving is also switching it on
           if (seed && made?.id) await ctx.api.post(`/api/schedules/${encodeURIComponent(made.id)}/enable`, {})
         }

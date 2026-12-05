@@ -10,12 +10,12 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 )
 
-// The card thread's half of the session model picker (DESIGN §19.8): the
+// The session thread's half of the session model picker (DESIGN §19.8): the
 // web face's picker is the popover beside Send (session.js), and the TUI's
-// is this card page's "model" action — the same offer in both surfaces,
-// read from the same engine seam. A freeform card runs on the agent and
+// is this session page's "model" action — the same offer in both surfaces,
+// read from the same engine seam. A freeform session runs on the agent and
 // model its person picked, not on a profile role, so its menu switches
-// the model instead of the profile; a card in the workflow never reaches
+// the model instead of the profile; a session in the workflow never reaches
 // any of it.
 //
 // The offer is open on purpose: what a session's model picker lists is
@@ -27,10 +27,10 @@ import (
 // pattern — and the model tier opens on its message, never inline.
 
 // openCardModelPicker pushes the agent tier: one row per session backend,
-// dimmed when this host cannot start it, the one this card's session runs
+// dimmed when this host cannot start it, the one this session's conversation runs
 // on marked. Choosing one probes its models and opens the model tier on
 // the probe's message.
-func (m *Shell) openCardModelPicker() tea.Cmd {
+func (m *Shell) openSessionModelPicker() tea.Cmd {
 	r, ok := m.selected()
 	if !ok {
 		return nil
@@ -88,19 +88,19 @@ func (m *Shell) runSessionBackend(id string) tea.Cmd {
 
 // sessionModelsMsg is the probe's outcome: the merged model list for one
 // backend (empty when the agent cannot enumerate and no profile names
-// one), for the card the tier was opened on.
+// one), for the session the tier was opened on.
 type sessionModelsMsg struct {
-	id domain.FeatureID
+	id domain.SessionID
 	// draft is a probe for a new session's draft (sessiondraft.go), which
-	// has no card yet.
+	// has no session yet.
 	draft   bool
 	backend string
 	models  []string
 }
 
-// handleSessionModelsMsg opens the model tier. The card may have moved on
-// between the pick and the probe (a backend switch elsewhere, the card
-// deleted); a card that is no longer an open session gets nothing, since
+// handleSessionModelsMsg opens the model tier. The session may have moved on
+// between the pick and the probe (a backend switch elsewhere, the session
+// deleted); a session that is no longer an open session gets nothing, since
 // the picker's answer would land on a menu it cannot change.
 func (m *Shell) handleSessionModelsMsg(msg sessionModelsMsg) {
 	if msg.draft {
@@ -121,7 +121,7 @@ func (m *Shell) handleSessionModelsMsg(msg sessionModelsMsg) {
 // that the backend would refuse is refused by checkSessionPick at the
 // pick, in the engine's own words, the same courtesy rule the web
 // picker's pattern row follows.
-func (m *Shell) newSessionModelMenu(f domain.Feature, backend string, models []string) *commandMenu {
+func (m *Shell) newSessionModelMenu(f domain.Session, backend string, models []string) *commandMenu {
 	curBackend, curModel := m.engine.SessionModel(f)
 	needs, _, _ := engine.SessionModelRule(backend)
 	var rows []command
@@ -162,7 +162,7 @@ func (m *Shell) sessionModelRow(backend, model, curBackend, curModel, label stri
 // both faces switch (switchSessionModel): off the loop, with the
 // engine's refusals — a turn in flight, an id the backend would refuse —
 // in the notice where the picker was.
-func (m *Shell) runSessionModel(id domain.FeatureID, backend string) func(string) tea.Cmd {
+func (m *Shell) runSessionModel(id domain.SessionID, backend string) func(string) tea.Cmd {
 	return func(rowID string) tea.Cmd {
 		model, ok := strings.CutPrefix(rowID, "session-model:")
 		if !ok {

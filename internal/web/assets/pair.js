@@ -6,7 +6,7 @@
 // code can be asked for, and is printed in the terminal, never sent to the
 // page — while one is still live, asking only says so.
 //
-// Once a device has the board, a browser paired with a code other than the
+// Once a device has the workspace, a browser paired with a code other than the
 // one printed when the server started only waits to be let in (DESIGN
 // §20.3): showPending is that wait, until a paired page approves it,
 // rejects it, or it lapses — and the form, shown again, says which.
@@ -14,13 +14,13 @@
 import { $, h, clear } from './dom.js?v=__ASSET_V__'
 import { get, post } from './api.js?v=__ASSET_V__'
 
-// refusals are what the form says when a wait ended without the board.
+// refusals are what the form says when a wait ended without the workspace.
 const refusals = {
-  rejected: 'A device already at the board rejected this browser. If that was a mistake, pair again with a new code.',
-  expired: 'Nobody at the board approved this browser in time, so the request lapsed. Pair again with a new code.'
+  rejected: 'A device already at the workspace rejected this browser. If that was a mistake, pair again with a new code.',
+  expired: 'Nobody at the workspace approved this browser in time, so the request lapsed. Pair again with a new code.'
 }
 
-export function showPair (session, onPaired) {
+export function showPair (identity, onPaired) {
   const root = $('#pair')
   clear(root)
   // the name is not marked required: a code printed for a named person
@@ -29,8 +29,8 @@ export function showPair (session, onPaired) {
   const name = h('input', { id: 'pair-name', testid: 'pair-name', name: 'name', maxlength: '40', autocomplete: 'nickname', 'aria-describedby': 'pair-name-hint' })
   const code = h('input', { id: 'pair-code', testid: 'pair-code', class: 'code', name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: '6', placeholder: '······', spellcheck: 'false', required: true })
   const msg = h('p', { class: 'msg-err', testid: 'pair-error', role: 'alert' })
-  const refused = refusals[session.approval]
-    ? h('p', { class: 'msg-err', testid: 'pair-refused', role: 'alert' }, refusals[session.approval])
+  const refused = refusals[identity.approval]
+    ? h('p', { class: 'msg-err', testid: 'pair-refused', role: 'alert' }, refusals[identity.approval])
     : null
   const note = h('p', { class: 'msg-ok', testid: 'pair-note', role: 'status' })
   const btn = h('button', { class: 'btn pri', type: 'submit', testid: 'pair-submit' }, 'Pair')
@@ -77,13 +77,13 @@ export function showPair (session, onPaired) {
       }
     }
   }, 'Print a new code in the terminal')
-  root.append(h('section', { class: 'pair-card', 'aria-labelledby': 'pair-title' },
+  root.append(h('section', { class: 'pair-panel', 'aria-labelledby': 'pair-title' },
     h('div', { class: 'brand' }, h('i', { 'aria-hidden': 'true' }), 'gummi'),
     h('h1', { id: 'pair-title' }, 'Pair this browser'),
     refused,
-    h('p', null, session.pairingLive
+    h('p', null, identity.pairingLive
       ? ['gummi printed a six-digit code in the terminal running ', h('code', { class: 'mono' }, 'gummi web'), '. It is good for a few minutes and dies after three wrong guesses.']
-      : ['Run ', h('code', { class: 'mono' }, 'gummi web pair'), ' on the machine hosting the board, or ask for a code below; it is printed in that terminal.']),
+      : ['Run ', h('code', { class: 'mono' }, 'gummi web pair'), ' on the machine hosting the workspace, or ask for a code below; it is printed in that terminal.']),
     form, note, again))
   root.hidden = false
   name.focus()
@@ -92,12 +92,12 @@ export function showPair (session, onPaired) {
 // showPending is a paired browser's wait to be let in. It hears about
 // itself on the event stream (the one event a waiting device is sent) and
 // asks again every few seconds besides; once the answer is anything but
-// "still waiting", onDecided shows whatever the session now says.
-export function showPending (session, onDecided) {
+// "still waiting", onDecided shows whatever the identity now says.
+export function showPending (identity, onDecided) {
   const root = $('#pair')
   clear(root)
   const started = Date.now()
-  const total = session.expiresInSecs || 0
+  const total = identity.expiresInSecs || 0
   const count = h('b', { testid: 'pending-expires', class: 'mono' })
   const msg = h('p', { class: 'msg-err', testid: 'pending-error', role: 'alert' })
   let es = null
@@ -113,7 +113,7 @@ export function showPending (session, onDecided) {
   const check = async () => {
     if (done) return
     let s
-    try { s = await get('/api/session') } catch { return }
+    try { s = await get('/api/identity') } catch { return }
     if (done || s.approval === 'pending') return
     stop()
     onDecided()
@@ -132,14 +132,14 @@ export function showPending (session, onDecided) {
       onDecided()
     }
   }, 'Withdraw this request')
-  root.append(h('section', { class: 'pair-card', testid: 'pending', 'aria-labelledby': 'pending-title' },
+  root.append(h('section', { class: 'pair-panel', testid: 'pending', 'aria-labelledby': 'pending-title' },
     h('div', { class: 'brand' }, h('i', { 'aria-hidden': 'true' }), 'gummi'),
     h('h1', { id: 'pending-title' }, 'Waiting for approval'),
     h('p', { testid: 'pending-text' },
-      'This browser is paired as ', h('b', null, session.person || 'you'),
-      session.device ? [' on ', session.device] : null,
-      ', but it cannot see the board until a device already paired with it lets it in. ',
-      'The request is showing at the top of the board on every paired device — approve it there.'),
+      'This browser is paired as ', h('b', null, identity.person || 'you'),
+      identity.device ? [' on ', identity.device] : null,
+      ', but it cannot see the workspace until a device already paired with it lets it in. ',
+      'The request is showing at the top of the workspace on every paired device — approve it there.'),
     h('p', { class: 'pending-wait', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }),
       h('span', null, 'Waiting — the request lapses in ', count, ' if nobody answers.')),
     msg, cancel))

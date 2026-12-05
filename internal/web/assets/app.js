@@ -1,6 +1,6 @@
-// app.js — the page's entry. It asks who this browser is (GET /api/session)
-// and shows either the pairing form or the board; for the board it wires
-// the modules together, loads the rows and the card the address names, and
+// app.js — the page's entry. It asks who this browser is (GET /api/identity)
+// and shows either the pairing form or the workspace; for the workspace it wires
+// the modules together, loads the rows and the session the address names, and
 // opens the event stream that keeps them current.
 
 import { $, isMobile, ref } from './dom.js?v=__ASSET_V__'
@@ -30,7 +30,7 @@ import { showPair, showPending } from './pair.js?v=__ASSET_V__'
 import { initApprovals } from './approvals.js?v=__ASSET_V__'
 import { h } from './dom.js?v=__ASSET_V__'
 import {
-  initSelection, loadBoard, select, refresh, refreshAll, loadLive, pushLive, setStream, nextNeeding, nextRunning, step
+  initSelection, loadWorkspace, select, refresh, refreshAll, loadLive, pushLive, setStream, nextNeeding, nextRunning, step
 } from './selection.js?v=__ASSET_V__'
 import { registerWorker, openPush } from './push.js?v=__ASSET_V__'
 import { openCache, forgetAll } from './threadcache.js?v=__ASSET_V__'
@@ -42,31 +42,31 @@ async function boot () {
   initTheme()
   initViewport()
   initBack()
-  let session
+  let identity
   try {
-    session = await get('/api/session')
+    identity = await get('/api/identity')
   } catch (err) {
-    $('#boot').textContent = `The board did not answer: ${err.message}`
+    $('#boot').textContent = `The workspace did not answer: ${err.message}`
     return
   }
-  set({ session })
+  set({ identity })
   $('#boot').hidden = true
-  if (session.approval === 'pending') {
+  if (identity.approval === 'pending') {
     // paired, but not let in yet: the wait, until a paired page answers
     $('#app').hidden = true
-    showPending(session, () => { $('#pair').hidden = true; boot() })
+    showPending(identity, () => { $('#pair').hidden = true; boot() })
     return
   }
-  if (!session.authed && !session.openAccess) {
+  if (!identity.authed && !identity.openAccess) {
     // a browser asked to pair again keeps nothing it was shown before
     forgetAll()
     $('#app').hidden = true
-    showPair(session, () => { $('#pair').hidden = true; boot() })
+    showPair(identity, () => { $('#pair').hidden = true; boot() })
     return
   }
   $('#pair').hidden = true
   $('#app').hidden = false
-  startBoard()
+  startWorkspace()
 }
 
 function focusComposer () {
@@ -75,9 +75,9 @@ function focusComposer () {
 }
 
 // focusFilter puts the caret in the rail's filter, opening the rail when
-// it is folded and a phone's cards list when it is behind a card.
+// it is folded and a phone's sessions list when it is behind a session.
 function focusFilter () {
-  if (isMobile()) set({ view: 'cards' })
+  if (isMobile()) set({ view: 'sessions' })
   else if ($('#app').classList.contains('rail-compact')) set({ railManual: false })
   const box = $('#filter')
   box.focus()
@@ -108,17 +108,17 @@ async function unpair () {
   })
 }
 
-async function startBoard () {
+async function startWorkspace () {
   if (started) return
   started = true
-  openCache(`${state.session?.host || ''}/${state.session?.repo || ''}`)
+  openCache(`${state.identity?.host || ''}/${state.identity?.repo || ''}`)
   const ctx = {
     select: (id, o) => select(id, o),
     setTab,
     togglePanel,
     jumpToStage,
     refresh,
-    refreshBoard: () => loadBoard(),
+    refreshWorkspace: () => loadWorkspace(),
     clearComposer: () => {}
   }
   setViewContext(() => ({
@@ -129,11 +129,11 @@ async function startBoard () {
     onStore: on,
     onEvent,
     openModal,
-    refreshBoard: loadBoard
+    refreshWorkspace: loadWorkspace
   }))
-  // the palette opens what the rail's foot does, besides the cards and views
+  // the palette opens what the rail's foot does, besides the sessions and views
   const openPalette = () => palette(ctx.select, [
-    { id: 'newsession', label: 'New session', run: newSession },
+    { id: 'draft', label: 'New session', run: newSession },
     { id: 'push', label: 'Notifications on this device', run: openPush }
   ])
   initTop({ nextNeeding: () => nextNeeding(toast), nextRunning: () => nextRunning(toast), palette: openPalette, keysHelp, toggleRail })
@@ -177,46 +177,46 @@ async function startBoard () {
   })
 
   let routed = false
-  // a card opened before the board's first read answered was read before
+  // a session opened before the workspace's first read answered was read before
   // the id the stream would resume from: that first stream resyncs
   let early = false
   onRoute(async ({ id, tab }) => {
     routed = true
-    if (!state.board) early = true
+    if (!state.workspace) early = true
     if (!id) return
-    // a hash naming a card the board does not hold (once asked again: a
-    // card made a moment ago may not have reached this page yet) says so,
-    // as a fresh load does, and leaves the open card open
-    if (state.board && !rows().some(r => r.id === id)) {
-      await loadBoard()
+    // a hash naming a session the workspace does not hold (once asked again: a
+    // session made a moment ago may not have reached this page yet) says so,
+    // as a fresh load does, and leaves the open session open
+    if (state.workspace && !rows().some(r => r.id === id)) {
+      await loadWorkspace()
       if (!rows().some(r => r.id === id)) {
-        toast(`${ref(id)} is not on this board`)
+        toast(`${ref(id)} is not in this workspace`)
         restoreHash()
         return
       }
     }
-    // on a phone's cards a link to the card already picked (a boot's
+    // on a phone's sessions a link to the session already picked (a boot's
     // pick, kept out of the address) still opens its screen
-    const opens = isMobile() && state.view === 'cards'
+    const opens = isMobile() && state.view === 'sessions'
     // a link naming the tab already waiting behind a closed surface still opens it
     const closed = !!tab && !isMobile() && state.rightHidden
     if (id !== state.sel || (tab && tab !== state.tab) || opens || closed) select(id, { tab })
   }, () => ({ id: state.sel, tab: shownTab() }))
-  await loadBoard()
+  await loadWorkspace()
   if (routed && state.sel) { startFocus(); offerFirstRun(); return connectEvents(early) }
   const route = parse()
   if (route.tab) set({ tab: route.tab })
   const first = (route.id && rows().some(r => r.id === route.id) && route.id) ||
     rows().find(r => r.status === 'needs')?.id || rows()[0]?.id
-  if (route.id && first !== route.id) toast(`${ref(route.id)} is not on this board`)
+  if (route.id && first !== route.id) toast(`${ref(route.id)} is not in this workspace`)
   const tab = route.id === first ? route.tab : null
-  // a phone opens on the cards; only a route that names the card actually
+  // a phone opens on the sessions; only a route that names the session actually
   // shown (a deep link) moves to its screen — a plain open, and a deep
-  // link naming an id that is not on this board, stay there
+  // link naming an id that is not in this workspace, stay there
   const view = !!(route.id && first === route.id)
-  // the card a phone's plain open picked is not in the address: written
-  // there, a reload of the cards would read it as a deep link and open it.
-  // select leaves it out, and a hash that named a card not on this board
+  // the session a phone's plain open picked is not in the address: written
+  // there, a reload of the sessions would read it as a deep link and open it.
+  // select leaves it out, and a hash that named a session not in this workspace
   // is taken off in the same task, so a link arriving meanwhile is never
   // mistaken for the address already showing
   const named = !(isMobile() && !view)
@@ -229,7 +229,7 @@ async function startBoard () {
   connectEvents()
 }
 
-// offerFirstRun shows the first-run setup when the board says it is still
+// offerFirstRun shows the first-run setup when the workspace says it is still
 // pending (the start that seeded config.yaml). The page decides nothing:
 // it draws what GET /api/firstrun gives.
 async function offerFirstRun () {
@@ -241,9 +241,9 @@ async function offerFirstRun () {
   }
 }
 
-// startFocus puts a keyboard's start at the top of the board: with nothing
+// startFocus puts a keyboard's start at the top of the workspace: with nothing
 // focused, the first Tab would start from wherever the first draw left the
-// browser's starting point (the rail, past the selected card) and skip the
+// browser's starting point (the rail, past the selected session) and skip the
 // skip link and the top bar.
 function startFocus () {
   const a = document.activeElement
@@ -255,12 +255,12 @@ function startFocus () {
 
 function connectEvents (resync = false) {
   connect({
-    board: () => loadBoard(),
-    // a card that is gone has nothing to refetch: the board change that
+    workspace: () => loadWorkspace(),
+    // a session that is gone has nothing to refetch: the workspace change that
     // comes with it moves the page off it (initSelection)
-    card: (c) => { if (c.id === state.sel && !c.gone) refresh(c.id) },
+    session: (c) => { if (c.id === state.sel && !c.gone) refresh(c.id) },
     hello: (c) => setStream(c.stream),
-    // a live change for the card this page told the stream it shows
+    // a live change for the session this page told the stream it shows
     // carries the block; any other is word to fetch it
     live: (c) => { if (c.id === state.sel) c.live ? pushLive(c.id, c.live) : loadLive(c.id) },
     toast: (c) => toast(c.text, { err: c.err }),

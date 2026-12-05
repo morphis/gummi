@@ -26,15 +26,15 @@ type CuratorView struct {
 	Published  string // "" until the pack is made
 	Skills     []skillpack.Status
 	Runs       []CuratorRun // newest first
-	// Staged is every change card sessions staged (§23.5), pending and
-	// rejected, by card then skill.
+	// Staged is every change session sessions staged (§23.5), pending and
+	// rejected, by session then skill.
 	Staged []StagedChange
 }
 
-// StagedChange is one card's staged change, with the card's title.
+// StagedChange is one session's staged change, with the session's title.
 type StagedChange struct {
-	Card     string
-	CardName string // the card's title, quoted and cut short; "" when the card is gone
+	Session     string
+	SessionName string // the session's title, quoted and cut short; "" when the session is gone
 	skillpack.Staged
 }
 
@@ -132,7 +132,7 @@ func (e *Engine) PinSkill(ctx context.Context, name string, pinned bool) error {
 	return e.SkillPack().Pin(ctx, name, pinned)
 }
 
-// RequestCuratorRun asks this board to run the curator at its next tick.
+// RequestCuratorRun asks this workspace to run the curator at its next tick.
 func (e *Engine) RequestCuratorRun() error {
 	if e.CuratorConfig() == nil {
 		return errors.New("no curator is configured: set one up in the skills view, or add a curator block to .gummi/config.yaml")
@@ -143,24 +143,24 @@ func (e *Engine) RequestCuratorRun() error {
 	return CuratorRunNow(e.cfg.Workspace)
 }
 
-// stagedChanges lists every card's staged changes, by card then skill.
+// stagedChanges lists every session's staged changes, by session then skill.
 func (e *Engine) stagedChanges(ctx context.Context) []StagedChange {
-	all := e.SkillPack().StageCards()
-	cards := make([]string, 0, len(all))
+	all := e.SkillPack().StageSessions()
+	sessions := make([]string, 0, len(all))
 	for c := range all {
-		cards = append(cards, c)
+		sessions = append(sessions, c)
 	}
-	sort.Strings(cards)
+	sort.Strings(sessions)
 	var out []StagedChange
-	for _, c := range cards {
+	for _, c := range sessions {
 		name := ""
 		if e.cfg.Store != nil {
-			if f, err := e.cfg.Store.GetFeature(ctx, domain.FeatureID(c)); err == nil {
+			if f, err := e.cfg.Store.GetSession(ctx, domain.SessionID(c)); err == nil {
 				name = f.Name()
 			}
 		}
 		for _, s := range all[c] {
-			out = append(out, StagedChange{Card: c, CardName: name, Staged: s})
+			out = append(out, StagedChange{Session: c, SessionName: name, Staged: s})
 		}
 	}
 	return out

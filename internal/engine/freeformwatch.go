@@ -20,7 +20,7 @@ import (
 
 // A watch is gummi's own Monitor, for the backends that have none (every
 // one but Claude Code, agent.Capabilities.NativeWatch): the agent names a
-// command, gummi runs it in the card's worktree, and what it prints comes
+// command, gummi runs it in the session's worktree, and what it prints comes
 // back to the agent as a turn of its own. It lives in the freeform
 // session, not in the backend, so it outlasts the backend's idle close —
 // output that arrives after it is what respawns one.
@@ -131,8 +131,8 @@ func (ff *FreeformSession) Watches() []WatchInfo {
 // handleWatchTool answers watch and unwatch for a freeform session; a
 // stage session has neither.
 func (e *Engine) handleWatchTool(s *Conversation, tc *agent.ToolCall) {
-	ff := e.Freeform(s.Feature.ID)
-	if ff == nil || s.Feature.Stage != domain.StageOpen {
+	ff := e.Freeform(s.Session.ID)
+	if ff == nil || s.Session.Stage != domain.StageOpen {
 		e.resolveNow(s, tc.ID, tc.Name+" is only available in a freeform session")
 		return
 	}
@@ -164,7 +164,7 @@ func (e *Engine) handleWatchTool(s *Conversation, tc *agent.ToolCall) {
 	e.resolveNow(s, tc.ID, fmt.Sprintf("watching as %s — its output and exit will reach you as messages", id))
 }
 
-// startWatch runs command in the card's worktree until it exits, its
+// startWatch runs command in the session's worktree until it exits, its
 // deadline passes, or the session stops it.
 func (ff *FreeformSession) startWatch(command string, minutes int) (string, error) {
 	dir := ff.WorkDir()
@@ -200,7 +200,7 @@ func (ff *FreeformSession) startWatch(command string, minutes int) (string, erro
 	ff.watches = append(ff.watches, w)
 	ff.watchWG.Add(2)
 	ff.mu.Unlock()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 
 	go func() {
 		defer ff.watchWG.Done()
@@ -289,7 +289,7 @@ func (ff *FreeformSession) dropWatch(w *freeformWatch) {
 	// an ended watch still has its exit to report
 	ff.watchEnded = append(ff.watchEnded, w)
 	ff.mu.Unlock()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
 func (ff *FreeformSession) stopWatch(id string) bool {
@@ -446,14 +446,14 @@ func (ff *FreeformSession) sendNote(ctx context.Context, text, note string) erro
 	ff.engine.persist(sess)
 	sess.setBusy(true)
 	ff.armIdleTimer()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	if err := a.Send(ctx, text); err != nil {
 		if errors.Is(err, agent.ErrBusy) {
 			sess.setBusy(false)
 			return nil
 		}
 		sess.setError(err)
-		ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventError, Err: err})
+		ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventError, Err: err})
 		return err
 	}
 	return nil

@@ -2,9 +2,9 @@
 // time beside the conversation (never over it) — Memory, Cost and
 // Terminal. It starts closed; an icon opens its surface, the open one's
 // icon or `]` closes it, and every surface shares one width, which the
-// resizer changes. On a phone the same row leads the card's screen as
-// tabs, with its Thread first. It fetches the open tab for the open card,
-// refetches it when the card changes, and hands each tab module an entry
+// resizer changes. On a phone the same row leads the session's screen as
+// tabs, with its Thread first. It fetches the open tab for the open session,
+// refetches it when the session changes, and hands each tab module an entry
 // { data, fresh, err } to draw. A route the server does not answer yet shows a quiet "not
 // available yet" instead of an error.
 
@@ -23,19 +23,19 @@ const byName = Object.fromEntries(TABS.map(t => [t.name, t]))
 // between them in its header; `as` is what a tab is called there.
 const SURFACES = [
   { name: 'memory', label: 'Memory', icon: 'memory', tabs: [memoryTab] },
-  // what the card cost and how it ran
+  // what the session cost and how it ran
   { name: 'run', label: 'Cost', icon: 'fleet', tabs: [statsTab] },
   { name: 'terminal', label: 'Terminal', icon: 'terminal', tabs: [terminalTab] }
 ]
 const surfaceOf = (tab) => SURFACES.find(s => s.tabs.some(t => t.name === tab))
 
-// surfaces is what the open card has: a tab may hide itself for a kind of
-// card it has nothing for (the terminal, on a closed card), and a surface with no
+// surfaces is what the open session has: a tab may hide itself for a kind of
+// session it has nothing for (the terminal, on a closed session), and a surface with no
 // tab left has no icon
-const surfaces = () => SURFACES.map(s => ({ ...s, tabs: s.tabs.filter(t => !t.hidden?.(state.card)) })).filter(s => s.tabs.length)
+const surfaces = () => SURFACES.map(s => ({ ...s, tabs: s.tabs.filter(t => !t.hidden?.(state.session)) })).filter(s => s.tabs.length)
 
-// lastIn is the tab a person last had open on a surface of a card: where
-// its icon goes back to on that card
+// lastIn is the tab a person last had open on a surface of a session: where
+// its icon goes back to on that session
 const lastIn = {}
 const lastKey = (name) => `${state.sel} ${name}`
 
@@ -48,11 +48,11 @@ export function initPanel (c) {
   on(['sel'], () => {
     cache = {}
     cacheFor = state.sel
-    // no card (a new session's draft): nothing loads, so the pane and its
-    // tabs are cleared here or they keep the last card's
+    // no session (a new session's draft): nothing loads, so the pane and its
+    // tabs are cleared here or they keep the last session's
     applyHidden()
     if (!state.sel) {
-      // nor does the address bar keep naming the card that was open: a
+      // nor does the address bar keep naming the session that was open: a
       // reload must not reopen it under the draft
       if (location.hash) try { history.replaceState(history.state, '', location.pathname + location.search) } catch {}
       renderTabs()
@@ -62,30 +62,30 @@ export function initPanel (c) {
     load(state.tab)
   })
   on(['tab'], () => {
-    // however the tab came to show (a press, a link, a card's own last
+    // however the tab came to show (a press, a link, a session's own last
     // one), it is where its surface's icon goes back to
     const s = surfaceOf(state.tab)
     if (s) lastIn[lastKey(s.name)] = state.tab
     load(state.tab); renderTabs(); applyWidth(); renderPane(false)
   })
-  on(['cardRev'], () => {
+  on(['sessionRev'], () => {
     for (const k of Object.keys(cache)) cache[k].stale = true
     load(state.tab, true)
   })
-  on(['card'], () => {
-    // the card has just said it has no such tab: move to its cost
+  on(['session'], () => {
+    // the session has just said it has no such tab: move to its cost
     // (without opening the panel the way a person's choice of a tab does).
-    // No card yet is the next card's head still in flight, which says
+    // No session yet is the next session's head still in flight, which says
     // nothing: a tab only a session has must survive the switch to one.
-    if (state.card && byName[state.tab]?.hidden?.(state.card)) { set({ tab: 'stats' }); writeHash(state.sel, shownTab()) }
+    if (state.session && byName[state.tab]?.hidden?.(state.session)) { set({ tab: 'stats' }); writeHash(state.sel, shownTab()) }
     renderTabs()
     // the tab may have been drawn before the head arrived (its read can
     // answer first), or the head has moved what a tab draws from it (a
-    // card that closed, an action offered or taken away): it is redrawn
-    if (drawnClosed !== null && drawnKey !== paneKey(state.card)) renderPane(true)
+    // session that closed, an action offered or taken away): it is redrawn
+    if (drawnClosed !== null && drawnKey !== paneKey(state.session)) renderPane(true)
   })
   on(['rightHidden'], applyHidden)
-  // on a phone the row holds the card's Thread too, and says which is shown
+  // on a phone the row holds the session's Thread too, and says which is shown
   on(['view'], renderTabs)
   // a window that crossed a phone's width shows a different thing beside
   // (or instead of) the thread: the address follows what shows now
@@ -96,7 +96,7 @@ export function initPanel (c) {
 }
 
 export function setTab (t) {
-  if (!byName[t] || byName[t].hidden?.(state.card)) return
+  if (!byName[t] || byName[t].hidden?.(state.session)) return
   // a phone's tab opens its document's screen; only beside the thread is
   // there a surface to open, and to find open again on the next visit
   if (isMobile()) set({ view: 'panel' })
@@ -127,7 +127,7 @@ export function togglePanel () {
 }
 
 function applyHidden () {
-  // no card (a new session's draft, an empty board) has no documents and
+  // no session (a new session's draft, an empty workspace) has no documents and
   // no icons to close one with: nothing stands open beside it
   $('#app').classList.toggle('no-right', !!state.rightHidden || !state.sel)
   renderTabs()
@@ -183,7 +183,7 @@ function load (name, refresh = false) {
     e.loading = false
     e.stale = false
     if (!unchanged) renderTabs()
-    if (name === state.tab && (!unchanged || drawnKey !== paneKey(state.card))) renderPane(true)
+    if (name === state.tab && (!unchanged || drawnKey !== paneKey(state.session))) renderPane(true)
     if (e.again) { e.again = false; load(name, true) }
   })
 }
@@ -195,7 +195,7 @@ function renderTabs () {
   const a = document.activeElement
   const hadFocus = box.contains(a) && a.getAttribute('role') === 'tab' ? (a.dataset.surface || a.dataset.tab) : null
   clear(box)
-  // a phone's card screen has one row of tabs: its thread, then its
+  // a phone's session screen has one row of tabs: its thread, then its
   // documents. Beside the thread they are a column of icons.
   const phone = isMobile()
   const list = h('div', { class: 'tablist', role: 'tablist', 'aria-label': 'Documents', 'aria-orientation': phone ? 'horizontal' : 'vertical' })
@@ -345,15 +345,15 @@ function tabKeys (e) {
   $(`#tab-${s.tabs[0].name}`)?.focus()
 }
 
-// a closed card takes no more input
-function isClosed () { return state.card?.stage === 'done' }
+// a closed session takes no more input
+function isClosed () { return state.session?.stage === 'done' }
 
 // drawnClosed is isClosed() as the pane last drew a tab, null when it drew
 // none
 let drawnClosed = null
-// paneKey is what the tabs read of the card's head besides their own
+// paneKey is what the tabs read of the session's head besides their own
 // document — its stage, its title and its actions (a tab's buttons are the
-// card's own actions) — and drawnKey is it as the pane was last drawn. A
+// session's own actions) — and drawnKey is it as the pane was last drawn. A
 // head that moved otherwise (what it spent, its busy word) leaves the pane
 // as the reader has it.
 function paneKey (c) {
@@ -371,15 +371,15 @@ function renderPane (keepScroll) {
   const typing = pane.contains(a) && a.closest?.('[data-draft]') ? { key: a.closest('[data-draft]').dataset.draft, from: a.selectionStart, to: a.selectionEnd } : null
   clear(pane)
   drawnClosed = null
-  drawnKey = paneKey(state.card)
+  drawnKey = paneKey(state.session)
   pane.dataset.tab = state.tab
   const tab = byName[state.tab]
   const e = entry(state.tab)
-  // no card (a new session's draft): nothing exists yet to have documents
+  // no session (a new session's draft): nothing exists yet to have documents
   if (!state.sel) return
   if (e.err) {
     pane.append(e.err.notBuilt
-      ? h('div', { class: 'empty', testid: 'panel-unavailable' }, h('b', null, `The ${tab.label} tab is not available yet`), 'This board’s server does not serve it yet.')
+      ? h('div', { class: 'empty', testid: 'panel-unavailable' }, h('b', null, `The ${tab.label} tab is not available yet`), 'This workspace’s server does not serve it yet.')
       : h('div', { class: 'empty err', testid: 'panel-error' }, h('b', null, `The ${tab.label} tab did not load`), e.err.message,
         h('button', { class: 'btn', type: 'button', onclick: () => { e.err = null; e.stale = true; load(state.tab) } }, 'Try again')))
   } else if (!e.data && e.loading) {
@@ -388,9 +388,9 @@ function renderPane (keepScroll) {
     drawnClosed = isClosed()
     const tctx = {
       id: state.sel,
-      card: state.card,
+      session: state.session,
       closed: drawnClosed,
-      person: state.session?.person,
+      person: state.identity?.person,
       setTab,
       select: ctx.select,
       rerender: () => renderPane(true),

@@ -18,18 +18,18 @@ import (
 // on Shell, not one rebuilt per render — so an unsent draft survives
 // leaving the tab and coming back (boardSurfacesLive hides, never
 // destroys, exactly like the chat pane's m.chat). There is only ever one
-// widget, but not one draft: threadDrafts (backlog.go) holds every card's
+// widget, but not one draft: threadDrafts (backlog.go) holds every session's
 // line except the one currently loaded into the widget, keyed by
 // feature, and openCard/stepCard/closeCard swap the buffer in and out of
-// it on every card change — so the persistence is per card, not global.
+// it on every session change — so the persistence is per session, not global.
 //
-// It is FOCUSED the moment a card page opens, the way a coding agent's
+// It is FOCUSED the moment a session page opens, the way a coding agent's
 // composer is: the thread is a conversation, and a conversation you have
 // to unlock before you can answer it is a worse conversation. Typing
 // goes straight in.
 //
 // It also never gives the keyboard back on esc. That was the original
-// trade — esc blurred to the card's single-letter accelerators, esc again
+// trade — esc blurred to the session's single-letter accelerators, esc again
 // left the page — and it stopped paying: the accelerator layer it landed
 // in has no surface of its own since the action list became an overlay,
 // so the first esc appeared to open a mode rather than back out of
@@ -50,7 +50,7 @@ import (
 //     answered above every surface.
 //
 // The blurred accelerator layer still exists (backlog.go's backlogKey),
-// but only a card another process drives can be in it: that card
+// but only a session another process drives can be in it: that session
 // withholds the composer, so there is nothing for esc to leave from.
 //
 // While a decision is open the composer and the decision are one control
@@ -68,7 +68,7 @@ import (
 // The composer's placeholder is the one place the action inventory can
 // be advertised, because it occupies exactly the state that opens it: an
 // empty line. It is not decoration — with esc no longer blurring, up is
-// how the card's actions are reached by key at all, and a route with no
+// how the session's actions are reached by key at all, and a route with no
 // visible sign of itself is the thing this whole change is undoing.
 //
 // There used to be a second, quieter placeholder for while a decision was
@@ -78,20 +78,20 @@ import (
 // while the decision is open, but off the top of it the very same key
 // escapes into the inventory — one route, reachable everywhere the
 // composer is empty — so the two placeholders collapsed back into one.
-const placeholderText = "ask about this retired card, or ↑ for actions"
+const placeholderText = "ask about this retired session, or ↑ for actions"
 
-// researchPlaceholderText is the same promise for a card with no branch.
+// researchPlaceholderText is the same promise for a session with no branch.
 // The verb vocabulary is shared across kinds (verbs.go), but `diff` is
-// the one entry that cannot mean anything on a research card — there is
+// the one entry that cannot mean anything on a research session — there is
 // no worktree and no branch to diff — so naming it as the example is an
 // example of what not to type. `ask` takes its place: it is in the same
-// closed vocabulary and it is on a research card's own action inventory.
-const researchPlaceholderText = "ask about this retired card, /spec /ask…, or ↑ for actions"
+// closed vocabulary and it is on a research session's own action inventory.
+const researchPlaceholderText = "ask about this retired session, /spec /ask…, or ↑ for actions"
 
-// composerPlaceholder is the placeholder for a card the reader can type
+// composerPlaceholder is the placeholder for a session the reader can type
 // to. The examples are illustrative rather than exhaustive — the ↑
 // inventory is the real list — but an example has to be something the
-// card can actually do, or the one line telling a newcomer that verbs
+// session can actually do, or the one line telling a newcomer that verbs
 // exist teaches them a verb that will refuse.
 func composerPlaceholder(k domain.Kind) string {
 	switch k {
@@ -108,13 +108,13 @@ func composerPlaceholder(k domain.Kind) string {
 // actions, so those are what it names.
 const freeformPlaceholderText = "say what to do next — ↑ for actions"
 
-// drivenAbroadPlaceholderText is the composer's placeholder on a card
+// drivenAbroadPlaceholderText is the composer's placeholder on a session
 // another gummi process is driving: no verb vocabulary reaches it (this
 // is the one row where every line is consult prose, implicitly and
 // permanently, per the Chosen approach), so the placeholder says that
 // rather than advertising verbs and an inventory that would silently
 // do nothing here.
-const drivenAbroadPlaceholderText = "ask a question — read-only while another process drives this card"
+const drivenAbroadPlaceholderText = "ask a question — read-only while another process drives this session"
 
 // threadInputMaxHeight caps how many rows the composer (newThreadInput's
 // DynamicHeight) can grow to before it scrolls internally instead of
@@ -194,9 +194,9 @@ func newThreadInput(s *theme.Styles) textarea.Model {
 	return in
 }
 
-// focusThreadInput gives the thread's input the keyboard. A card driven
+// focusThreadInput gives the thread's input the keyboard. A session driven
 // by another process gets it too now — its lines go straight to that
-// card's consult session (submitThreadLine's own DrivenAbroad branch),
+// session's consult session (submitThreadLine's own DrivenAbroad branch),
 // never through the verb parser or anything that would touch a lock this
 // process does not hold — so there is nothing left here to withhold the
 // composer for.
@@ -207,14 +207,14 @@ func (m *Shell) focusThreadInput() {
 	m.threadInput.Focus()
 }
 
-// blurThreadInput hands the keyboard back to the card's accelerators
+// blurThreadInput hands the keyboard back to the session's accelerators
 // without discarding the draft — "leaving hides, never discards" applies
 // within the page too, not just across a tab switch. Arming ends with
 // the blur: refocusing returns to the picker contract (threadinput.go's
 // doc comment owns the full story).
 //
 // esc is no longer a caller — leaving the page keeps the composer focused
-// (closeCard). This now runs only for the no-selected-card guard below,
+// (closeCard). This now runs only for the no-selected-session guard below,
 // which is not reachable in practice.
 func (m *Shell) blurThreadInput() {
 	m.threadInput.Blur()
@@ -236,7 +236,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	r, ok := m.selected()
 	if !ok {
 		// Not reachable in practice — focusThreadInput already refuses —
-		// but never leave a focused input feeding no selected card.
+		// but never leave a focused input feeding no selected session.
 		m.blurThreadInput()
 		return nil
 	}
@@ -248,7 +248,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	// chip died for nothing and the key still did not fire. Hoisted above
 	// the chip branch, they leave it standing: a pending chip is exactly
 	// when you might want to scroll up and check what you are about to
-	// confirm, or step to another card without losing your place in this
+	// confirm, or step to another session without losing your place in this
 	// one's.
 	//
 	// alt+o, not ctrl+o: zellij binds ctrl+o to session mode, so the
@@ -259,15 +259,15 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.threadOutputs = !m.threadOutputs
 		return nil
 	}
-	// alt+j/alt+k are the board's J/K, which type here: stepping to the
-	// previous or next card is the one thing the retired blur layer
+	// alt+j/alt+k are the workspace's J/K, which type here: stepping to the
+	// previous or next session is the one thing the retired blur layer
 	// offered that nothing else does, so it needs a key a focused
 	// composer can't swallow. Alt for the same reason alt+o takes it.
 	switch msg.String() {
 	case "alt+k":
-		return m.stepCard(-1)
+		return m.stepSession(-1)
 	case "alt+j":
-		return m.stepCard(1)
+		return m.stepSession(1)
 	case "alt+u":
 		m.unqueueFreeform(r)
 		return nil
@@ -297,10 +297,10 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		// nothing pending: esc leaves the page. The composer keeps both
-		// its focus and its draft — the card page hides, it is never
+		// its focus and its draft — the session page hides, it is never
 		// discarded (backlog.go's closeCard), so coming back finds the
 		// line exactly as it was.
-		m.closeCard()
+		m.leaveSession()
 		return nil
 	case "enter":
 		text := strings.TrimSpace(m.threadInput.Value())
@@ -319,7 +319,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			// no decision, and enter must not treat them alike. Acting on
 			// a picker the reader cannot see is the bug BG-058 fixed, so
 			// this still refuses to answer — but it says why, instead of
-			// swallowing the keystroke and leaving the card parked on a
+			// swallowing the keystroke and leaving the session parked on a
 			// question the reader believes they just answered.
 			if m.openDecision(r) != nil {
 				m.notice = noticeMsg{text: "the decision needs more room than this window has — make the terminal taller to answer it", isErr: true}
@@ -353,7 +353,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 					// second key to already know about, and no wrap to
 					// make "the top" ambiguous (moveDecision no longer
 					// wraps, for the same reason).
-					m.openCardActions(r)
+					m.openSessionActions(r)
 					return nil
 				}
 				delta := 1
@@ -368,7 +368,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		// nothing to move through, so it stays ordinary textarea input).
 		if strings.TrimSpace(m.threadInput.Value()) == "" {
 			if msg.String() == "up" {
-				m.openCardActions(r)
+				m.openSessionActions(r)
 				return nil
 			}
 		}
@@ -455,14 +455,14 @@ func (m *Shell) updateThreadInput(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (m *Shell) openCardActions(r featureRow) {
-	l := m.cardActions()
-	d := newCardActionsDialog(r.F.Name(), l, func(cursor int, expanded bool) {
+func (m *Shell) openSessionActions(r sessionRow) {
+	l := m.sessionActions()
+	d := newSessionActionsDialog(r.F.Name(), l, func(cursor int, expanded bool) {
 		m.actionCursor = cursor
 		m.actionsExpanded = expanded
-	}, func(a cardAction) tea.Cmd {
+	}, func(a sessionAction) tea.Cmd {
 		m.clearTransientNotice()
-		return m.runCardAction(a)
+		return m.runSessionAction(a)
 	})
 	m.Overlay.Push(d)
 }
@@ -484,13 +484,13 @@ func (m *Shell) handleThreadPaste(msg tea.PasteMsg) tea.Cmd {
 // belongs at the point of action. Prose nothing consumes, and the chip's
 // esc contract, send as a message — always safe prose (§6.3).
 //
-// A card driven by another process outranks all of it: it has no verb
+// A session driven by another process outranks all of it: it has no verb
 // vocabulary here at all (Chosen approach) — every submitted line is
 // consult prose, verbatim, so this never even reaches parseInput for
-// such a row. That is what keeps a foreign card's composer from ever
+// such a row. That is what keeps a foreign session's composer from ever
 // reaching fireVerb/engine.Send against a lock this process does not
 // hold.
-func (m *Shell) submitThreadLine(r featureRow, text string) tea.Cmd {
+func (m *Shell) submitThreadLine(r sessionRow, text string) tea.Cmd {
 	return m.routeThreadLine(r, text, func() *threadDecision { return m.visibleDecision(r) })
 }
 
@@ -501,15 +501,15 @@ func (m *Shell) submitThreadLine(r featureRow, text string) tea.Cmd {
 type lineRoute int
 
 const (
-	// lineConsult: a card another process drives — consult, verbatim.
+	// lineConsult: a session another process drives — consult, verbatim.
 	lineConsult lineRoute = iota
-	// lineFreeformTurn: prose on a freeform card is a turn.
+	// lineFreeformTurn: prose on a freeform session is a turn.
 	lineFreeformTurn
 	// lineAskAnswer: prose (or the armed channel) at an open ask is its
 	// answer.
 	lineAskAnswer
 	// lineWords: prose at a stop goes with the answer that takes words —
-	// the follow-up session, a legacy card's re-run or send-back.
+	// the follow-up session, a legacy session's re-run or send-back.
 	lineWords
 	// lineInput: no decision claims the line — verbs, or a message.
 	lineInput
@@ -525,16 +525,16 @@ type lineClass struct {
 
 // classifyThreadLine decides where a line goes, reading the model and
 // changing nothing. decide yields the decision the line meets; it is only
-// asked once the card is one whose decisions can take a line at all, the
+// asked once the session is one whose decisions can take a line at all, the
 // order the routing has always asked in.
-func (m *Shell) classifyThreadLine(r featureRow, text string, decide func() *threadDecision) lineClass {
+func (m *Shell) classifyThreadLine(r sessionRow, text string, decide func() *threadDecision) lineClass {
 	if r.DrivenAbroad {
 		return lineClass{route: lineConsult}
 	}
 	prose := parseInput(text).Kind == verbNone
-	// EVERY PROSE LINE ON A FREEFORM CARD IS A TURN. It must not reach the
+	// EVERY PROSE LINE ON A FREEFORM SESSION IS A TURN. It must not reach the
 	// decision reader below, and the reason is not only that the answer is
-	// always the same: the reader is a MODEL PASS. On a card whose answer
+	// always the same: the reader is a MODEL PASS. On a session whose answer
 	// set is permanently on screen ("read the diff / land it / hand off" —
 	// there is no gate, so it never goes away) every sentence typed would
 	// be classified before being delivered, at a real turn's cost and
@@ -542,16 +542,16 @@ func (m *Shell) classifyThreadLine(r featureRow, text string, decide func() *thr
 	// this as the status line "could not tell what kind of change that is
 	// — sent as a message instead".
 	//
-	// A verb still keeps the parser: "/land" on a freeform card means what
+	// A verb still keeps the parser: "/land" on a freeform session means what
 	// it says, and the branches below own it.
 	//
 	// The one prose line that is not a turn is the answer to a question the
 	// session's agent is asking. The agent is blocked inside its ask_user
 	// call, so a second turn is refused; the words belong to the question,
-	// as they do on a stage card. The only read added here is decide(). On the
+	// as they do on a stage session. The only read added here is decide(). On the
 	// TUI that is visibleDecision, which re-renders the thread to confirm the
 	// question is drawn before it is answered, so every prose submit on a
-	// freeform card pays that redraw. It stops at "is there an ask" — the
+	// freeform session pays that redraw. It stops at "is there an ask" — the
 	// decision reader's model pass is never reached from this branch.
 	if r.F.IsFreeform() && (prose || m.isProjectCommand(r, text)) {
 		if prose {
@@ -593,7 +593,7 @@ func (m *Shell) classifyThreadLine(r featureRow, text string, decide func() *thr
 		return c
 	}
 	// Prose at a stop goes with the answer that takes words, when the
-	// stop offers one; otherwise it is a message to the card's agent.
+	// stop offers one; otherwise it is a message to the session's agent.
 	if i := d.wordConsumer(); i >= 0 {
 		c.route, c.consumer = lineWords, i
 		return c
@@ -604,7 +604,7 @@ func (m *Shell) classifyThreadLine(r featureRow, text string, decide func() *thr
 
 // deliverWords carries a line to the answer that takes words: the
 // follow-up session.
-func (m *Shell) deliverWords(r featureRow, id, note string) tea.Cmd {
+func (m *Shell) deliverWords(r sessionRow, id, note string) tea.Cmd {
 	switch id {
 	case "newbug":
 		return m.bugFromLine(r, note)
@@ -613,7 +613,7 @@ func (m *Shell) deliverWords(r featureRow, id, note string) tea.Cmd {
 }
 
 // routeThreadLine carries a line where classifyThreadLine sends it.
-func (m *Shell) routeThreadLine(r featureRow, text string, decide func() *threadDecision) tea.Cmd {
+func (m *Shell) routeThreadLine(r sessionRow, text string, decide func() *threadDecision) tea.Cmd {
 	c := m.classifyThreadLine(r, text, decide)
 	if c.d != nil {
 		m.syncDecision(c.d)
@@ -641,7 +641,7 @@ func (m *Shell) routeThreadLine(r featureRow, text string, decide func() *thread
 //     pane's own send path does.
 //   - verbMenu -> the same command menu overlay boardKey's
 //     space key opens, pre-filtered by whatever followed the "/". On a
-//     card page that menu now also carries the selected card's own
+//     session page that menu now also carries the selected session's own
 //     action inventory (globalCommands), so "/envelope", "/duplicate"
 //     and the rest of cardactions.go's list — none of them in the verb
 //     vocabulary — find something too, instead of needing a second,
@@ -650,7 +650,7 @@ func (m *Shell) routeThreadLine(r featureRow, text string, decide func() *thread
 //     screen; otherwise opens the same menu, pre-filtered to it (the
 //     on-screen rule, below). Nothing confirms: the sigil already said
 //     this was meant as a verb.
-func (m *Shell) submitThreadInput(r featureRow) tea.Cmd {
+func (m *Shell) submitThreadInput(r sessionRow) tea.Cmd {
 	text := strings.TrimSpace(m.threadInput.Value())
 	if text == "" {
 		return nil
@@ -660,7 +660,7 @@ func (m *Shell) submitThreadInput(r featureRow) tea.Cmd {
 	case verbMenu:
 		return m.openCommandMenu(parsed.Remainder)
 	case verbCommand:
-		// ON SCREEN = ACTIONABLE. A verb naming an option the card is
+		// ON SCREEN = ACTIONABLE. A verb naming an option the session is
 		// actually offering fires; every other verb degrades to the menu
 		// with itself typed into the filter, one enter from running.
 		//
@@ -673,7 +673,7 @@ func (m *Shell) submitThreadInput(r featureRow) tea.Cmd {
 		//
 		// The degradation is existing machinery, not new work: parseInput
 		// already carries a filter for the menu, and the menu already
-		// carries the selected card's whole action inventory
+		// carries the selected session's whole action inventory
 		// (globalCommands' cardCommands branch), so everything a verb can
 		// name is in there to be filtered down to.
 		//
@@ -709,11 +709,11 @@ func (m *Shell) openCommandMenu(filter string) tea.Cmd {
 }
 
 // verbActionIDs maps the composer's verb vocabulary (verbs.go) onto the
-// action ids the card's answer set and its tabs are built from, so
+// action ids the session's answer set and its tabs are built from, so
 // "is this verb on screen" is asked of the same table the screen is
 // rendered from rather than of a second list free to drift.
 var verbActionIDs = map[string]string{
-	// model is the freeform card's own switch (DESIGN §19.8): a setting
+	// model is the freeform session's own switch (DESIGN §19.8): a setting
 	// the person changes, not a workflow answer, so it is never in the
 	// answer set — the word degrades to the menu, whose row opens the
 	// model picker on both faces.
@@ -721,8 +721,8 @@ var verbActionIDs = map[string]string{
 	// land maps to merge, the action it performs (verbKeys sends it to
 	// "m").
 	"land": "merge",
-	// close is hand-off: close the card without landing it. It maps to the
-	// handoff id. The word is not "handoff": on a freeform card
+	// close is hand-off: close the session without landing it. It maps to the
+	// handoff id. The word is not "handoff": on a freeform session
 	// that is the session's own command (engine's freeformbuiltins.go),
 	// and a verb is parsed first, so it would shadow it.
 	"close":  "handoff",
@@ -740,29 +740,29 @@ var verbActionIDs = map[string]string{
 // Three cases, and the third is why this is not simply "is it on
 // screen":
 //
-//   - ON SCREEN — an answer in the card's set, or one of its tabs. It
+//   - ON SCREEN — an answer in the session's set, or one of its tabs. It
 //     fires, with its remainder.
-//   - VALID BUT OFF SCREEN — legal on this card, just not one of the
+//   - VALID BUT OFF SCREEN — legal on this session, just not one of the
 //     answers to "what now" (rebase, merge, the autopilot switch). It
 //     degrades to the menu, pre-filtered, one enter from firing.
-//   - NOT VALID AT ALL — "/diff" on a research card, which carries no
+//   - NOT VALID AT ALL — "/diff" on a research session, which carries no
 //     branch and never gets a worktree. It must NOT degrade: the menu is
 //     built from this same validity table (globalCommands' cardCommands
 //     branch), so filtering it by a word nothing valid answers to opens
 //     an empty list, which is a worse dead end than the refusal it
-//     replaced. It routes instead, and boardVerb says why the card
+//     replaced. It routes instead, and boardVerb says why the session
 //     cannot do it.
 //
 // The third case is the one an "on screen = actionable" rule read
 // literally gets wrong, and it is not a rare corner — every
-// worktree-gated verb hits it on every research card.
-func (m *Shell) verbDegrades(r featureRow, verb string) bool {
+// worktree-gated verb hits it on every research session.
+func (m *Shell) verbDegrades(r sessionRow, verb string) bool {
 	// The rule is about what is on screen, so it needs a screen. With no
-	// card page open there is no answer set and no tab bar to be off, and
-	// — decisively — globalCommands only merges the card's inventory in
+	// session page open there is no answer set and no tab bar to be off, and
+	// — decisively — globalCommands only merges the session's inventory in
 	// when a page is open, so the menu this would degrade INTO carries no
-	// card actions at all. Degrading there would open an empty list.
-	if !m.cardOpen {
+	// session actions at all. Degrading there would open an empty list.
+	if !m.sessionOpen {
 		return false
 	}
 	id, ok := verbActionIDs[verb]
@@ -772,11 +772,11 @@ func (m *Shell) verbDegrades(r featureRow, verb string) bool {
 	return !m.verbOnScreen(r, verb) && m.verbValid(r, id)
 }
 
-// verbValid reports whether id is legal on this card at all, asked of
-// the card's own action inventory so the answer is the same one the "/"
+// verbValid reports whether id is legal on this session at all, asked of
+// the session's own action inventory so the answer is the same one the "/"
 // menu and the ↑ list are built from.
-func (m *Shell) verbValid(r featureRow, id string) bool {
-	for _, a := range cardActionsFor(m.nextInputFor(r), r) {
+func (m *Shell) verbValid(r sessionRow, id string) bool {
+	for _, a := range sessionActionsFor(m.nextInputFor(r), r) {
 		if a.id == id {
 			return true
 		}
@@ -785,7 +785,7 @@ func (m *Shell) verbValid(r featureRow, id string) bool {
 }
 
 // verbOnScreen reports whether the verb names something the reader can
-// currently see: an option in the card's answer set, or one of the
+// currently see: an option in the session's answer set, or one of the
 // page's tabs.
 //
 // The tabs count as on screen because they are — permanently, by
@@ -795,9 +795,9 @@ func (m *Shell) verbValid(r featureRow, id string) bool {
 //
 // "ask" is deliberately absent from the table and answers true: asking
 // needs no live session, no lock and no stage (cardactions.go's own
-// note), so it is valid on every card in every state and has nothing to
+// note), so it is valid on every session in every state and has nothing to
 // degrade to.
-func (m *Shell) verbOnScreen(r featureRow, verb string) bool {
+func (m *Shell) verbOnScreen(r sessionRow, verb string) bool {
 	if verb == "ask" {
 		return true
 	}
@@ -818,7 +818,7 @@ func (m *Shell) verbOnScreen(r featureRow, verb string) bool {
 // start with a verb word, so there is nothing left for a confirm to
 // protect against. This is the whole of what the inline confirm chip used
 // to do, minus the confirm.
-func (m *Shell) routeVerb(f domain.Feature, verb, remainder string) tea.Cmd {
+func (m *Shell) routeVerb(f domain.Session, verb, remainder string) tea.Cmd {
 	if verb == "ask" {
 		// ask spends its remainder rather than dropping it — arm the
 		// composer against the consult session and, when the line carried
@@ -835,23 +835,23 @@ func (m *Shell) routeVerb(f domain.Feature, verb, remainder string) tea.Cmd {
 	return m.fireVerb(verb, remainder)
 }
 
-// verbKeys maps a parsed verb to the board accelerator that performs the
+// verbKeys maps a parsed verb to the workspace accelerator that performs the
 // same action (shell.go's boardVerb), for the verbs already wired to one.
 // Every entry here has to land on a boardVerb case that means what the
 // word means for every state that case can run in — not just the state
 // someone happened to test it in — because fireVerb hands the key
-// straight to boardVerb with no card-page context of its own.
+// straight to boardVerb with no session-page context of its own.
 //
 // squash maps to "z", not the "S" its own key would suggest: "S" is
 // already bound to the backlog's sort-order toggle (shell.go's boardVerb),
-// and "z" is the board's actual squash-in-place accelerator. Mapping to
+// and "z" is the workspace's actual squash-in-place accelerator. Mapping to
 // "S" here would silently reorder the backlog instead of squashing.
 //
 // park is deliberately ABSENT, not mapped to "p": boardVerb's "p" case is
-// two board-only actions sharing one reused key — pause a live
+// two workspace-only actions sharing one reused key — pause a live
 // autonomous session, or (with nothing to pause) open the dependency
 // picker. That fallback is fine for a physical key someone can see is
-// dual-purpose from the board itself, but a word typed on purpose never
+// dual-purpose from the workspace itself, but a word typed on purpose never
 // means "open something unrelated" — a user who types "park" means pause,
 // full stop, the same thing cardevents.go's own comments call "a human
 // parked them with p" (ParkPayload, QuitStopped). fireVerb special-cases
@@ -862,8 +862,8 @@ var verbKeys = map[string]string{
 }
 
 // fireVerb performs a parsed verb's action: routes to the same key
-// boardVerb already answers when one is mapped (against whichever card is
-// currently selected — the same card the chip and the input belong to),
+// boardVerb already answers when one is mapped (against whichever session is
+// currently selected — the same session the chip and the input belong to),
 // special-cases "park" (verbKeys' doc comment has the why), otherwise
 // (changes, bounce, autopilot) reports that it isn't wired to an action
 // yet rather than inventing new engine behaviour for it.
@@ -872,7 +872,7 @@ func (m *Shell) fireVerb(verb, remainder string) tea.Cmd {
 		return m.parkVerb()
 	}
 	if key, ok := verbKeys[verb]; ok {
-		return m.boardVerb(key)
+		return m.workspaceVerb(key)
 	}
 	return m.notWiredVerb(verb, remainder)
 }
@@ -894,7 +894,7 @@ func (m *Shell) notWiredVerb(verb, remainder string) tea.Cmd {
 }
 
 // sendThreadMessage delivers a line typed into the thread as a turn — to
-// the card's own live stage session when one is genuinely steerable
+// the session's own live stage session when one is genuinely steerable
 // (Session.Live()), or to its consult session otherwise. This is the fix
 // for every non-live row in the Problem table at once: a session that is
 // merely absent, not-yet-attached, paused, restored, or done all read
@@ -915,27 +915,27 @@ func (m *Shell) notWiredVerb(verb, remainder string) tea.Cmd {
 // the transcript as a "you" message, and then refused by the adapter —
 // and the refusal was routed through failRun, so typing a second thought
 // while the spinner was up both lost the thought and killed the stage.
-func (m *Shell) sendThreadMessage(f domain.Feature, text string) tea.Cmd {
+func (m *Shell) sendThreadMessage(f domain.Session, text string) tea.Cmd {
 	images := m.intentImages()
-	// A freeform card has one session and every line is a turn to it: no
+	// A freeform session has one session and every line is a turn to it: no
 	// stage to steer, and no read-only consult fallback either, since the
-	// session this card has is the one that can actually act on it.
+	// session this session has is the one that can actually act on it.
 	if f.IsFreeform() {
 		return m.sendFreeformTurn(f, text, images)
 	}
-	// a retired workflow card runs no agent: a line on it is a question
+	// a retired workflow session runs no agent: a line on it is a question
 	// to its read-only consult session
 	return m.sendConsultMessage(f, text, images)
 }
 
-// sendConsultMessage delivers a line to the card's consult session,
-// opening one first if this is the first question asked about this card
+// sendConsultMessage delivers a line to the session's consult session,
+// opening one first if this is the first question asked about this session
 // (engine.Engine.OpenConsult is idempotent, so every later call just
 // reuses it). Unlike sendThreadMessage's steer path, there is no
 // live-session precondition to fail against synchronously — a consult
 // session takes no lock and competes with nothing — so the
 // composer always clears here.
-func (m *Shell) sendConsultMessage(f domain.Feature, text string, images []engine.AttachmentRef) tea.Cmd {
+func (m *Shell) sendConsultMessage(f domain.Session, text string, images []engine.AttachmentRef) tea.Cmd {
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" (set a model/provider to enable agents)")}
 		return nil
@@ -949,7 +949,7 @@ func (m *Shell) sendConsultMessage(f domain.Feature, text string, images []engin
 	// having been thrown away, and is what an esc out of the re-entry
 	// chip used to look like.
 	if m.consultSending == nil {
-		m.consultSending = map[domain.FeatureID]string{}
+		m.consultSending = map[domain.SessionID]string{}
 	}
 	m.consultSending[f.ID] = text
 	eng := m.engine
@@ -967,24 +967,24 @@ func (m *Shell) sendConsultMessage(f domain.Feature, text string, images []engin
 	}
 }
 
-// sendFreeformTurn delivers a line to a freeform card's session, opening
-// one first if this is the first thing said to this card
+// sendFreeformTurn delivers a line to a session's conversation, opening
+// one first if this is the first thing said to this session
 // (Engine.OpenFreeform is idempotent, so every later line reuses it).
 //
 // It is sendConsultMessage's shape and shares its in-flight marker, for
 // the same reason: opening the session is itself a model call, and without
 // the marker the composer clears and the line exists nowhere the reader
 // can see for those seconds. What differs is what the session may do —
-// this one writes, holds the card's worktree and commits every turn — so
+// this one writes, holds the session's worktree and commits every turn — so
 // the two can never be the same call.
-func (m *Shell) sendFreeformTurn(f domain.Feature, text string, images []engine.AttachmentRef) tea.Cmd {
+func (m *Shell) sendFreeformTurn(f domain.Session, text string, images []engine.AttachmentRef) tea.Cmd {
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" (set a model/provider to enable agents)")}
 		return nil
 	}
 	m.threadInput.Reset()
 	if m.consultSending == nil {
-		m.consultSending = map[domain.FeatureID]string{}
+		m.consultSending = map[domain.SessionID]string{}
 	}
 	m.consultSending[f.ID] = text
 	eng := m.engine
@@ -1002,11 +1002,11 @@ func (m *Shell) sendFreeformTurn(f domain.Feature, text string, images []engine.
 	}
 }
 
-// isProjectCommand reports whether a line on a freeform card invokes one
+// isProjectCommand reports whether a line on a freeform session invokes one
 // of the repository's own command files (engine.ProjectCommand): a turn,
 // which the session expands, rather than a word for the "/" menu. gummi's
 // own verbs are parsed first and so win a clash.
-func (m *Shell) isProjectCommand(r featureRow, text string) bool {
+func (m *Shell) isProjectCommand(r sessionRow, text string) bool {
 	if m.engine == nil || parseInput(text).Kind != verbMenu {
 		return false
 	}
@@ -1025,7 +1025,7 @@ func (m *Shell) isProjectCommand(r featureRow, text string) bool {
 // (engine.FreeformSession.Rewind — the conversation, never the branch).
 // Pressed again with that line still untouched in the composer, it goes
 // one message further back; any other draft is never overwritten.
-func (m *Shell) rewindFreeform(r featureRow) {
+func (m *Shell) rewindFreeform(r sessionRow) {
 	if !r.F.IsFreeform() || m.engine == nil {
 		return
 	}
@@ -1044,7 +1044,7 @@ func (m *Shell) rewindFreeform(r featureRow) {
 		return
 	}
 	if m.rewound == nil {
-		m.rewound = map[domain.FeatureID]string{}
+		m.rewound = map[domain.SessionID]string{}
 	}
 	m.rewound[r.F.ID] = text
 	m.threadInput.SetValue(text)
@@ -1053,10 +1053,10 @@ func (m *Shell) rewindFreeform(r featureRow) {
 }
 
 // unqueueFreeform takes the newest line still waiting for a freeform
-// card's turn in flight back into the composer, to be edited or dropped
+// session's turn in flight back into the composer, to be edited or dropped
 // before the agent hears it (engine.FreeformSession.Unqueue). Only into
 // an empty composer: a draft is never overwritten.
-func (m *Shell) unqueueFreeform(r featureRow) {
+func (m *Shell) unqueueFreeform(r sessionRow) {
 	if !r.F.IsFreeform() || m.engine == nil || strings.TrimSpace(m.threadInput.Value()) != "" {
 		return
 	}
@@ -1073,15 +1073,15 @@ func (m *Shell) unqueueFreeform(r featureRow) {
 	}
 }
 
-// interruptFreeform stops a freeform card's turn in flight, reporting
-// whether it took the keystroke at all. It is what p means on such a card
+// interruptFreeform stops a freeform session's turn in flight, reporting
+// whether it took the keystroke at all. It is what p means on such a session
 // while it is working: the session is interactive, so nothing else on this
-// board would have stopped it, and a turn a reader can see going the wrong
+// workspace would have stopped it, and a turn a reader can see going the wrong
 // way is one they should not have to pay out.
 //
 // Only a BUSY session is interrupted. Between turns there is nothing to
-// stop, so the key falls through to what it does on every other card.
-func (m *Shell) interruptFreeform(f domain.Feature) (tea.Cmd, bool) {
+// stop, so the key falls through to what it does on every other session.
+func (m *Shell) interruptFreeform(f domain.Session) (tea.Cmd, bool) {
 	if !f.IsFreeform() || m.engine == nil {
 		return nil, false
 	}
@@ -1090,7 +1090,7 @@ func (m *Shell) interruptFreeform(f domain.Feature) (tea.Cmd, bool) {
 		return nil, false
 	}
 	eng, id := m.engine, f.ID
-	name := m.cardName(id)
+	name := m.sessionName(id)
 	return func() tea.Msg {
 		if err := eng.InterruptFreeform(context.Background(), id); err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true, id: id}
@@ -1099,19 +1099,19 @@ func (m *Shell) interruptFreeform(f domain.Feature) (tea.Cmd, bool) {
 	}, true
 }
 
-// startFreeform opens a freeform card's session and hands it the text the
-// card was created with as its first turn (FreeformSession.KickoffWith),
-// every line of it — the card itself keeps only a title. It is what
-// creating such a card does: the description IS the task, and a card that
+// startFreeform opens a session's conversation and hands it the text the
+// session was created with as its first turn (FreeformSession.KickoffWith),
+// every line of it — the session itself keeps only a title. It is what
+// creating such a session does: the description IS the task, and a session that
 // sat waiting for the reader to retype it would be waiting for nothing —
 // there is no gate to start it at and no backlog for it to wait in.
-func (m *Shell) startFreeform(f domain.Feature, opening string) tea.Cmd {
+func (m *Shell) startFreeform(f domain.Session, opening string) tea.Cmd {
 	if m.engine == nil {
 		return nil
 	}
 	eng := m.engine
 	id := f.ID
-	// the brief is the line of whoever created the card: on a board
+	// the brief is the line of whoever created the session: on a workspace
 	// several people share, it is theirs, not every viewer's "you"
 	who := engine.WithActor(context.Background(), m.lineActor())
 	return func() tea.Msg {
@@ -1129,25 +1129,25 @@ func (m *Shell) startFreeform(f domain.Feature, opening string) tea.Cmd {
 // consultSentMsg settles one consult delivery: the session has the line
 // (and renders it from its own transcript from here on), or it never
 // took it. Either way the asking marker comes down — a marker that
-// outlived its send would leave a card reading busy forever.
+// outlived its send would leave a session reading busy forever.
 type consultSentMsg struct {
-	id  domain.FeatureID
+	id  domain.SessionID
 	err error
 }
 
 // inputBlock is the thread's bottom input slot (thread.go's threadView).
-// A card owned by another process gets the composer too now, ask-only —
-// every line it accepts goes straight to that card's consult session
+// A session owned by another process gets the composer too now, ask-only —
+// every line it accepts goes straight to that session's consult session
 // (submitThreadLine's DrivenAbroad branch), never through the verb
 // vocabulary, so there is nothing here left to withhold.
-func (m *Shell) inputBlock(_ *theme.Styles, r featureRow, w int) string {
+func (m *Shell) inputBlock(_ *theme.Styles, r sessionRow, w int) string {
 	if r.DrivenAbroad {
 		m.threadInput.Placeholder = drivenAbroadPlaceholderText
 	} else {
 		// up reaches the inventory whether or not a decision is pinned
 		// above the line (F11), so the placeholder no longer has to pick
 		// between two versions of that promise — only between the verb
-		// examples the card in front of the reader can actually run.
+		// examples the session in front of the reader can actually run.
 		m.threadInput.Placeholder = composerPlaceholder(r.F.Kind)
 	}
 	// SetWidth reruns the widget's own recalculateHeight (DynamicHeight,
@@ -1162,7 +1162,7 @@ func (m *Shell) inputBlock(_ *theme.Styles, r featureRow, w int) string {
 	return m.threadInput.View()
 }
 
-// threadInputBindings is the card page's key table while the thread
+// threadInputBindings is the session page's key table while the thread
 // input has the keyboard — cardPageBindings' focused branch (backlog.go),
 // the same filtering-split convention bugIngestView.bindings() uses. The
 // enter row names what enter will do in THIS state: the highlighted
@@ -1173,13 +1173,13 @@ func (m *Shell) threadInputBindings() []binding {
 	if m.threadAsk {
 		// armed by `ask`: the composer owns the keyboard the way the
 		// free-form answer channel does, but every line goes to the
-		// card's consult session instead of a decision — sticky, so it
+		// session's consult session instead of a decision — sticky, so it
 		// stays armed across a follow-up question without retyping `ask`.
-		return m.withCardTabs([]binding{
+		return m.withSessionTabs([]binding{
 			{key: "enter", label: "ask", help: "your line is the next consult question — empty sends nothing", bar: true, sticky: true},
 			{key: "pgup/pgdn", label: "scroll", help: "scroll the thread without leaving the line", bar: true},
 			m.threadOutputsBinding(),
-			{key: "alt+j/k", label: "prev/next", help: "next / previous card without leaving the page"},
+			{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"},
 			{key: "esc", label: "steer", help: "drop the consult channel — a plain line steers again (the draft is kept)", bar: true},
 		})
 	}
@@ -1191,7 +1191,7 @@ func (m *Shell) threadInputBindings() []binding {
 			if m.threadFreeForm && d.ask != nil {
 				// armed: the composer owns the keyboard the way a plain
 				// input does; enter delivers the line as the answer
-				return m.withCardTabs([]binding{
+				return m.withSessionTabs([]binding{
 					// sticky (F15): this enter delivers the line as the
 					// decision's answer — on a gate that can mean
 					// attaching an agent — so a tight bar sheds pgup/pgdn
@@ -1200,7 +1200,7 @@ func (m *Shell) threadInputBindings() []binding {
 					{key: "enter", label: "answer", help: "your line is the answer — empty sends nothing", bar: true, sticky: true},
 					{key: "pgup/pgdn", label: "scroll", help: "scroll the history above the pinned decision", bar: true},
 					m.threadOutputsBinding(),
-					{key: "alt+j/k", label: "prev/next", help: "next / previous card without leaving the page"},
+					{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"},
 					{key: "esc", label: "picker", help: "drop the free-form channel — the decision's own keys come back (the draft is kept)", bar: true},
 				})
 			}
@@ -1252,7 +1252,7 @@ func (m *Shell) threadInputBindings() []binding {
 				// sticky (F15): this row names what enter actually commits —
 				// an option label that can read "start the architect", an
 				// attach that spends credits. A tight bar (a 120-column
-				// terminal with the board's usual pills and a long option
+				// terminal with the workspace's usual pills and a long option
 				// label falls a few characters short of fitting everything)
 				// must shed pgup/pgdn and outputs first; silently collapsing
 				// to "↑↓ choose · esc backlog" would drop the one row saying
@@ -1267,11 +1267,11 @@ func (m *Shell) threadInputBindings() []binding {
 				bs = append(bs, binding{key: "o", label: "own answer", help: "type your own answer — the digits stop picking while it's armed", bar: true})
 			}
 			bs = append(bs, m.threadOutputsBinding(),
-				binding{key: "alt+j/k", label: "prev/next", help: "next / previous card without leaving the page"})
+				binding{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"})
 			// esc stays last: the status bar drops hints from the
 			// second-to-last backwards precisely so the surface's escape
 			// hatch outlives every other row (statusbar.Render).
-			return m.withCardTabs(append(bs, binding{key: "esc", label: "board", help: "back to the board (the draft is kept)", bar: true}))
+			return m.withSessionTabs(append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true}))
 		}
 	}
 	var unqueue []binding
@@ -1287,12 +1287,12 @@ func (m *Shell) threadInputBindings() []binding {
 		{key: "↑", label: "actions", help: "open the action inventory while the line is empty (the placeholder says so too)", bar: true},
 		{key: "pgup/pgdn", label: "scroll", help: "scroll the thread without leaving the line", bar: true},
 		m.threadOutputsBinding(),
-		{key: "alt+j/k", label: "prev/next", help: "next / previous card without leaving the page"},
+		{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"},
 	}...)
 	// esc last, for the reason the decision table gives above: the bar
 	// sheds the second-to-last hint first, so the way out is the last
 	// thing to go.
-	return m.withCardTabs(append(bs, binding{key: "esc", label: "board", help: "back to the board (the draft is kept)", bar: true}))
+	return m.withSessionTabs(append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true}))
 }
 
 // threadEnterLabel names what enter will actually do with a verb-leading
@@ -1320,14 +1320,14 @@ func verbEnterLabel(verb, remainder string) (label, help string) {
 		// a remainder here is not dropped — it is delivered as the first
 		// consult turn in the same motion (routeVerb's own "ask" branch).
 		if remainder == "" {
-			return "ask", "arm the composer against the card's consult session"
+			return "ask", "arm the composer against the session's consult session"
 		}
 		return "ask", "arm and ask this question"
 	}
 	return verb, "run " + verb
 }
 
-// threadOutputsBinding is the alt+o row every card-page table carries:
+// threadOutputsBinding is the alt+o row every session-page table carries:
 // the toggle that expands (or folds back) the captured tool outputs in
 // the thread, working mid-draft like pgup/pgdn — it is not text. The
 // label names what alt+o will do NEXT, the same convention the decision

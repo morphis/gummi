@@ -1,6 +1,6 @@
 package ui
 
-// The first-run setup as the terminal draws it: an overlay over the board
+// The first-run setup as the terminal draws it: an overlay over the workspace
 // with at most two screens — the agent, then its model. The rules (which
 // agents, which model is preselected) are internal/firstrun's; this file
 // only draws them and moves a cursor.

@@ -53,17 +53,17 @@ func TestCuratorShapes(t *testing.T) {
 				Digest: "skill curator failed: the session could not start",
 			}},
 			Staged: []CuratorStaged{{
-				Card: "FD-7", CardName: "\"rate limits\"", Name: "always-sleep", Op: "write", Status: "rejected",
+				Session: "FD-7", SessionName: "\"rate limits\"", Name: "always-sleep", Op: "write", Status: "rejected",
 				Verdict: "a sleep hides the race instead of fixing it", At: curatorAt.Add(-30 * time.Hour),
 			}, {
-				Card: "FF-21", CardName: "\"tidy the lint config\"", Name: "old-lint-trick", Op: "archive", Status: "pending",
+				Session: "FF-21", SessionName: "\"tidy the lint config\"", Name: "old-lint-trick", Op: "archive", Status: "pending",
 				Why: "golangci-lint v2 dropped the flag", At: curatorAt.Add(-time.Hour),
 			}},
 		},
 		Off: Curator{PackDir: "/work/.gummi/skills", Skills: []CuratorSkill{}, Runs: []CuratorRun{}, Staged: []CuratorStaged{}},
 		Doc: CuratorDoc{Name: "make-ci", Text: "---\nname: make-ci\n---\n\nRun make ci.\n"},
 		Staged: CuratorDoc{
-			Name: "make-ci", Card: "FF-21", CardName: "\"tidy the lint config\"", Op: "write", Status: "pending",
+			Name: "make-ci", Session: "FF-21", SessionName: "\"tidy the lint config\"", Op: "write", Status: "pending",
 			Text: "---\nname: make-ci\n---\n\nRun make ci with GUMMI_SPAWNED unset.\n", Published: "---\nname: make-ci\n---\n\nRun make ci.\n",
 			Diff: "--- published\n+++ staged\n@@ -3,1 +3,1 @@\n-Run make ci.\n+Run make ci with GUMMI_SPAWNED unset.\n",
 		},

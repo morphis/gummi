@@ -11,14 +11,14 @@ import (
 )
 
 // TestTranscriptLabelsSeededTurnsWithTheirOwnRole: Engine.OpenConsult
-// seeds a consult session with the card's stage transcript, and those
+// seeds a consult session with the session's stage transcript, and those
 // turns keep the role that produced them (engine.Message.Role). The
 // renderer must use it.
 //
 // Labelling every assistant turn with the session's current role is what
 // made the plan stage's kickoff and the reviewer's own "VERDICT: pass"
 // render once under `reviewer` in the stage segment and again, fifteen
-// lines down the same card page, under `consult` — inside a block
+// lines down the same session page, under `consult` — inside a block
 // captioned with the architect's model.
 func TestTranscriptLabelsSeededTurnsWithTheirOwnRole(t *testing.T) {
 	s := theme.New(theme.GummiDark())

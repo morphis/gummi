@@ -1,7 +1,7 @@
 {
-  "name": "gummi board",
+  "name": "gummi workspace",
   "short_name": "gummi",
-  "description": "The gummi board, served from your machine.",
+  "description": "The gummi workspace, served from your machine.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

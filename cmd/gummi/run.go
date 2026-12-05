@@ -25,7 +25,7 @@ const defaultRunTimeout = 20 * time.Minute
 // the prompt and driven to its end with no person at the keyboard (package
 // driver), streaming NDJSON on stdout and exiting with the end's status.
 // The envelope is required, and an agent must start: both fail before any
-// card is minted.
+// session is minted.
 func runRun(fl cliFlags, args []string) error {
 	opts, err := runOptions(fl)
 	if err != nil {
@@ -65,9 +65,9 @@ func runRun(fl cliFlags, args []string) error {
 		return fmt.Errorf("no coding agent could start (%s); a run needs one — see `gummi doctor`", why)
 	}
 	defer func() { _ = eng.Close(); closeAgents(agents) }()
-	// the engine holds the card it mints for the length of the drive: a board open on the workspace sees the session
+	// the engine holds the session it mints for the length of the drive: a workspace open on the workspace sees the session
 	// but cannot drive it at the same time
-	eng.UseCardLocks(state.NewCardLocks(ws))
+	eng.UseSessionLocks(state.NewSessionLocks(ws))
 
 	if path := fl.String("jsonl"); path != "" {
 		f, err := os.Create(path)

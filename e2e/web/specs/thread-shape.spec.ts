@@ -6,10 +6,10 @@ import { expect, test } from '../fixtures/test';
 // composer, and a file can be named by "@".
 test('a session thread has bubbles, reply footers, step rows and changed files', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Shape of the thread' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Shape of the thread' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
@@ -18,7 +18,7 @@ test('a session thread has bubbles, reply footers, step rows and changed files',
   await input.click();
   await input.fill('first line\nsecond line');
   await page.keyboard.press('Enter');
-  // the card's first turn already said it: this line's reply is the second
+  // the session's first turn already said it: this line's reply is the second
   await expect(page.getByTestId('reply').filter({ hasText: 'Done: noted it in NOTES.md.' })).toHaveCount(2, { timeout: 30_000 });
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 10_000 });
 

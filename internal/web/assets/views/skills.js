@@ -2,7 +2,7 @@
 // §23). The curator writes skills with no person before it; a person
 // acts afterwards (§23.6): pins a skill the curator would otherwise
 // rewrite or archive, reverts a run that changed the pack, or asks for a
-// run now. Everything shown is the board's one read (GET /api/curator);
+// run now. Everything shown is the workspace's one read (GET /api/curator);
 // the page derives nothing — which skill may be pinned, which run may be
 // reverted and each run's line all come from the server.
 
@@ -60,7 +60,7 @@ registerView('skills', {
   css: 'views/skills.css',
   mount (body, ctx) {
     // form is the curator's settings form while it is open: built once from
-    // the read it opened on, so a board event's redraw keeps what is typed.
+    // the read it opened on, so a workspace event's redraw keeps what is typed.
     // docs are the SKILL.md reads a person has open, by key: each keeps
     // the version it was read at (the published revision, or the staged
     // change's time and status) and is read again only when that moves.
@@ -86,7 +86,7 @@ registerView('skills', {
       draw()
     })
 
-    // act runs one write; its answer (or the board's refusal) is the line
+    // act runs one write; its answer (or the workspace's refusal) is the line
     // the view shows, and the read is fetched again either way.
     async function act (path) {
       v.busy = true
@@ -178,7 +178,7 @@ registerView('skills', {
       const runBtn = h('button', {
         class: 'btn', type: 'button', testid: 'skills-run',
         disabled: v.busy || !c || d.running,
-        title: !c ? 'No curator is configured' : d.running ? 'A curator run is already going' : 'Run the curator at the board’s next tick',
+        title: !c ? 'No curator is configured' : d.running ? 'A curator run is already going' : 'Run the curator at the workspace’s next tick',
         onclick: () => { v.asking = { what: 'run' }; draw() }
       }, 'Run now')
       const setBtn = h('button', {
@@ -202,7 +202,7 @@ registerView('skills', {
       if (v.asking?.what === 'run') {
         head.append(confirmStrip({
           question: 'Run the skill curator now?',
-          detail: `It starts at the board’s next tick and may spend up to ${cr(c?.budget)} of this month’s budget.`,
+          detail: `It starts at the workspace’s next tick and may spend up to ${cr(c?.budget)} of this month’s budget.`,
           yes: 'Run',
           testid: 'skills-run-confirm',
           onYes: () => act('/api/curator/run'),
@@ -230,7 +230,7 @@ registerView('skills', {
     function closeForm () { v.form = null; draw() }
 
     // saveConfig writes the curator block (null: none). A refusal stays in
-    // the form; the board's answer is the read the view draws next.
+    // the form; the workspace's answer is the read the view draws next.
     async function saveConfig (body, errBox) {
       v.busy = true
       v.asking = null
@@ -365,8 +365,8 @@ registerView('skills', {
       })
     }
 
-    // drawStaged lists what card sessions staged for the curator (§23.5):
-    // only that card's sessions see a pending change until the curator
+    // drawStaged lists what sessions staged for the curator (§23.5):
+    // only that session's sessions see a pending change until the curator
     // reviews it; a rejected one stays with the curator's reason.
     function drawStaged (d) {
       const rows = d.staged || []
@@ -377,19 +377,19 @@ registerView('skills', {
       if (!rows.length) {
         staged.append(h('div', { class: 'empty', testid: 'staged-empty' },
           h('b', null, 'Nothing staged'),
-          'A session stages a skill it wrote or one it would archive; only its own card sees it until the curator reviews it.'))
+          'A session stages a skill it wrote or one it would archive; only its own session sees it until the curator reviews it.'))
         return
       }
       const list = h('ul', { class: 'sk-staged', testid: 'staged' })
       for (const c of [...pending, ...rejected]) {
-        const id = `staged-${c.card}-${c.name}`
-        const key = `staged:${c.card}/${c.name}`
-        const open = doc(key, `${c.at}|${c.status}|${d.published}`, `/api/curator/staged/${encodeURIComponent(c.card)}/${encodeURIComponent(c.name)}`)
+        const id = `staged-${c.session}-${c.name}`
+        const key = `staged:${c.session}/${c.name}`
+        const open = doc(key, `${c.at}|${c.status}|${d.published}`, `/api/curator/staged/${encodeURIComponent(c.session)}/${encodeURIComponent(c.name)}`)
         list.append(h('li', { testid: id, data: { status: c.status } },
           h('div', { class: 'sk-staged-head' },
             h('span', { class: 'sk-staged-op' }, c.op === 'archive' ? 'archive' : 'write'),
             h('b', { class: 'sk-staged-name' }, c.name),
-            h('span', { class: 'mute', testid: `staged-${c.card}-${c.name}-card` }, `from ${c.cardName || c.card}`),
+            h('span', { class: 'mute', testid: `staged-${c.session}-${c.name}-session` }, `from ${c.sessionName || c.session}`),
             c.at ? h('span', { class: 'mute' }, clock(c.at)) : null,
             h('span', { class: 'grow' }),
             c.status === 'rejected'
@@ -401,14 +401,14 @@ registerView('skills', {
             }, open ? 'Close' : 'Review')),
           c.why ? h('div', { class: 'sk-staged-why' }, c.why) : null,
           c.status === 'rejected' && c.verdict
-            ? h('div', { class: 'sk-staged-verdict', testid: `staged-${c.card}-${c.name}-verdict` }, `the curator: ${c.verdict}`)
+            ? h('div', { class: 'sk-staged-verdict', testid: `staged-${c.session}-${c.name}-verdict` }, `the curator: ${c.verdict}`)
             : null,
           open ? stagedDoc(open, id) : null))
       }
       staged.append(list)
     }
 
-    // skillOf is a run's reviewed change, card/name, as its skill's name.
+    // skillOf is a run's reviewed change, session/name, as its skill's name.
     const skillOf = (ref) => ref.slice(ref.indexOf('/') + 1)
 
     function drawRuns (d) {
@@ -457,7 +457,7 @@ registerView('skills', {
 
     draw()
     load()
-    const off = ctx.onEvent('board', load)
+    const off = ctx.onEvent('workspace', load)
     return () => { off() }
   }
 })

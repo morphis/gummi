@@ -16,8 +16,8 @@
         "lastRun": "2026-10-03T09:00:00Z",
         "nextRun": "2026-10-03T10:00:00Z",
         "lastStatus": "ok",
-        "lastCard": "FF-012",
-        "orphanCard": "FF-014",
+        "lastSession": "FF-012",
+        "orphanSession": "FF-014",
         "createdAt": "2026-10-02T08:00:00Z"
       },
       {
@@ -52,7 +52,7 @@
     "name": "hourly",
     "kind": "heartbeat",
     "status": "ok",
-    "card": "FF-007",
+    "session": "FF-007",
     "at": "2026-10-03T10:00:00Z"
   },
   "forced": {
@@ -62,7 +62,7 @@
     "forced": true,
     "status": "paused-exhausted",
     "detail": "FF-012 has spent its envelope of 50 credits; raise it to carry on",
-    "card": "FF-012",
+    "session": "FF-012",
     "orphan": "FF-012",
     "at": "2026-10-03T10:00:00Z"
   },
@@ -79,7 +79,7 @@
       "2026-10-03T11:00:00Z",
       "2026-10-03T12:00:00Z"
     ],
-    "envelopeHint": "the envelope caps what one minted card may spend"
+    "envelopeHint": "the envelope caps what one minted session may spend"
   },
   "refused": {
     "error": "invalid cron \"0 0 30 2 *\": the day-of-month never exists in the months given"

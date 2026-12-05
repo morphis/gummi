@@ -1,8 +1,8 @@
-// Package web serves the gummi board to a browser as a page of its own
-// (DESIGN §20): the rail of cards, the open card's conversation, and its
+// Package web serves the gummi workspace to a browser as a page of its own
+// (DESIGN §20): the rail of sessions, the open session's conversation, and its
 // spec, diff, pull request and stats beside it.
 //
-// The server holds no board of its own. `gummi web` builds the board
+// The server holds no workspace of its own. `gummi web` builds the workspace
 // exactly as the TUI does and runs the TUI's model without a screen
 // (internal/ui's Bridge); every route here reads a projection of that
 // model or runs an intent on it through Bridge.Do, and marshals a value
@@ -46,8 +46,8 @@ var (
 
 // Options configures a Server.
 type Options struct {
-	// Board is the running board's model, reached only through Do.
-	Board *ui.Bridge
+	// Workspace is the running workspace's model, reached only through Do.
+	Workspace *ui.Bridge
 	// Devices is the paired-device store.
 	Devices *Devices
 	// Pairing holds the live pairing code.
@@ -64,7 +64,7 @@ type Options struct {
 	// WebDir is the workspace's .gummi/state/web, for state a route keeps
 	// on disk (push subscriptions, the VAPID key).
 	WebDir string
-	// OpenAccess serves the board without pairing. Only ever set for a
+	// OpenAccess serves the workspace without pairing. Only ever set for a
 	// loopback-only listener; the caller enforces that.
 	OpenAccess bool
 	// Hosts are the names the server answers to beyond its listener's own
@@ -91,8 +91,8 @@ type Options struct {
 	// nil serves the route as not set up. It returns at once: the host
 	// unwinds and starts again after the answer is written.
 	Restart func()
-	// Terminal serves a shell in each card's worktree to a paired device
-	// (routes_term.go). It is more than the board: arbitrary commands as
+	// Terminal serves a shell in each session's worktree to a paired device
+	// (routes_term.go). It is more than the workspace: arbitrary commands as
 	// whoever runs the server. Refused together with OpenAccess.
 	Terminal bool
 	// Now is injectable for tests.
@@ -103,7 +103,7 @@ type Options struct {
 	Coalesce  time.Duration
 }
 
-// Server is the board's HTTP face.
+// Server is the workspace's HTTP face.
 type Server struct {
 	opt     Options
 	now     func() time.Time
@@ -113,7 +113,7 @@ type Server struct {
 	assets  map[string]asset
 	assetV  string // the version stamped into every asset link
 	hub     *hub
-	// filesSecret keys the URLs a card's files are served at
+	// filesSecret keys the URLs a session's files are served at
 	// (routes_files.go); drawn per start, so they lapse with the server.
 	filesSecret []byte
 	// terms holds the shells of the Terminal tab; nil unless Options.Terminal.
@@ -125,8 +125,8 @@ type Server struct {
 
 // New builds the server. It does not listen; the caller owns the listeners.
 func New(o Options) (*Server, error) {
-	if o.Board == nil {
-		return nil, errors.New("no board to serve")
+	if o.Workspace == nil {
+		return nil, errors.New("no workspace to serve")
 	}
 	if o.Devices == nil || o.Pairing == nil {
 		return nil, errors.New("no pairing store to authenticate against")
@@ -177,7 +177,7 @@ func New(o Options) (*Server, error) {
 	if o.Push != nil && !o.OpenAccess {
 		// A subscription outlives nothing its device does not: a device
 		// unpaired while this server was down (or by an older gummi) is
-		// dropped the first time the board would have notified it.
+		// dropped the first time the workspace would have notified it.
 		o.Push.Notifier.Paired = o.Devices.Has
 	}
 	s.routes()
@@ -197,15 +197,15 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) secure(r *http.Request) bool { return s.opt.Secure || r.TLS != nil }
 
 // Publish fans a change out to every connected page. It never blocks: it
-// is the board model's change hook (ui.Shell.SetChangeHook).
+// is the workspace model's change hook (ui.Shell.SetChangeHook).
 func (s *Server) Publish(c webapi.Change) { s.hub.publish(c) }
 
 // fillTimeout bounds the read of a live block a live change carries: a
-// board that does not answer in time sends the change bare, and the page
+// workspace that does not answer in time sends the change bare, and the page
 // fetches it as it would have.
 const fillTimeout = 2 * time.Second
 
-// fillLive is card id's live block for the streams focused on it (hub.fill),
+// fillLive is session id's live block for the streams focused on it (hub.fill),
 // or nil when it cannot be read.
 func (s *Server) fillLive(id string) *webapi.Live {
 	ctx, cancel := context.WithTimeout(context.Background(), fillTimeout)

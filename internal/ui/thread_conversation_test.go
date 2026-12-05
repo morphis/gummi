@@ -32,12 +32,12 @@ func agentWorkspace(t *testing.T, ag agent.Agent) (*Shell, *engine.Engine) {
 func agentWorkspaceWith(t *testing.T, ag agent.Agent, opts ...func(*engine.Config)) (*Shell, *engine.Engine) {
 	t.Helper()
 	m, eng := engineWorkspace(t, ag, opts...)
-	// a legacy workflow card at its design stage, as an older board left it
-	f := &domain.Feature{
+	// a legacy workflow session at its design stage, as an older workspace left it
+	f := &domain.Session{
 		ID: "FD-001", Num: 1, Kind: domain.KindFeature, Title: "Dark mode", Slug: "dark-mode",
 		Stage: domain.StagePlan, CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
-	if err := m.store.CreateFeature(context.Background(), f); err != nil {
+	if err := m.store.CreateSession(context.Background(), f); err != nil {
 		t.Fatal(err)
 	}
 	m = pump(t, m, m.loadRows)
@@ -45,25 +45,25 @@ func agentWorkspaceWith(t *testing.T, ag agent.Agent, opts ...func(*engine.Confi
 }
 
 // sessionID is the session sessionWorkspace opens.
-const sessionID domain.FeatureID = "FF-001"
+const sessionID domain.SessionID = "FF-001"
 
-// sessionWorkspace is a board with one session, FF-001 "Dark mode", whose
-// card page is open and whose opening turn (its title) has been sent.
+// sessionWorkspace is a workspace with one session, FF-001 "Dark mode", whose
+// session page is open and whose opening turn (its title) has been sent.
 func sessionWorkspace(t *testing.T, ag agent.Agent) (*Shell, *engine.Engine) {
 	t.Helper()
 	m, eng := engineWorkspace(t, ag)
 	ctx := context.Background()
-	f := &domain.Feature{
+	f := &domain.Session{
 		ID: sessionID, Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
 		Stage: domain.StageOpen, CreatedAt: fixedTime, UpdatedAt: fixedTime,
 		Budget: domain.Budget{Envelope: DefaultEnvelopeCredits},
 	}
-	if err := m.store.CreateFeature(ctx, f); err != nil {
+	if err := m.store.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	m = pump(t, m, m.loadRows)
 	m.sel = 0
-	m = openCardPage(t, m)
+	m = openSessionPage(t, m)
 	ff, err := eng.OpenFreeform(ctx, *f)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func sessionWorkspace(t *testing.T, ag agent.Agent) (*Shell, *engine.Engine) {
 }
 
 // askWorkspace is sessionWorkspace whose agent asked a question on its
-// opening turn: the card page is open with the ask pinned as its decision.
+// opening turn: the session page is open with the ask pinned as its decision.
 func askWorkspace(t *testing.T) *Shell {
 	t.Helper()
 	m, eng := sessionWorkspace(t, askingFake())
@@ -83,8 +83,8 @@ func askWorkspace(t *testing.T) *Shell {
 	return pump(t, m, nil)
 }
 
-// engineWorkspace is a board over a fresh repository with an engine
-// wired to ag, and no cards.
+// engineWorkspace is a workspace over a fresh repository with an engine
+// wired to ag, and no sessions.
 func engineWorkspace(t *testing.T, ag agent.Agent, opts ...func(*engine.Config)) (*Shell, *engine.Engine) {
 	t.Helper()
 	root := t.TempDir()
@@ -129,11 +129,11 @@ func chatWorkspace(t *testing.T, ag agent.Agent) (*Shell, *engine.Engine) {
 // settleChat waits for sessionWorkspace's session to finish a turn.
 func settleChat(t *testing.T, eng *engine.Engine) {
 	t.Helper()
-	settleCard(t, eng, sessionID)
+	settleSession(t, eng, sessionID)
 }
 
 // settleCard is settleChat for any session.
-func settleCard(t *testing.T, eng *engine.Engine, id domain.FeatureID) {
+func settleSession(t *testing.T, eng *engine.Engine, id domain.SessionID) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
 	for {
@@ -151,13 +151,13 @@ func settleCard(t *testing.T, eng *engine.Engine, id domain.FeatureID) {
 	}
 }
 
-// toKeys hands the keyboard from the card page's composer back to its
+// toKeys hands the keyboard from the session page's composer back to its
 // single-letter accelerators, so a test can drive the page with bare keys
 // (p, q, J, g) the way boardVerb sees them.
 //
 // It blurs directly rather than pressing esc. esc leaves the page now —
 // the accelerator layer has no surface of its own and is reached only by
-// a card another process drives (threadinput.go) — so a keypress is no
+// a session another process drives (threadinput.go) — so a keypress is no
 // longer the honest way in, and a helper that pretended otherwise would
 // have every one of these tests asserting a route that does not exist.
 func toKeys(t *testing.T, m *Shell) *Shell {
@@ -166,7 +166,7 @@ func toKeys(t *testing.T, m *Shell) *Shell {
 	return m
 }
 
-// TestThreadSendsToTheSession is the retirement's core contract: the card
+// TestThreadSendsToTheSession is the retirement's core contract: the session
 // page is the conversation. Enter starts the stage's agent, the composer
 // steers it, the thread shows the whole exchange, and esc — which used
 // to detach a separate pane — now just leaves the page while the session
@@ -194,7 +194,7 @@ func TestThreadSendsToTheSession(t *testing.T) {
 	if len(snap.Transcript) != 4 {
 		t.Fatalf("transcript = %+v", snap.Transcript)
 	}
-	// the opening turn is the person's own line: the card's title
+	// the opening turn is the person's own line: the session's title
 	if snap.Transcript[0].Author != engine.AuthorUser || snap.Transcript[0].Content != "Dark mode" {
 		t.Errorf("opening turn wrong: %+v", snap.Transcript[0])
 	}
@@ -207,13 +207,13 @@ func TestThreadSendsToTheSession(t *testing.T) {
 
 	// esc leaves the page; the session stays alive and the draft with it
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.cardOpen {
-		t.Fatal("esc did not leave the card page")
+	if m.sessionOpen {
+		t.Fatal("esc did not leave the session page")
 	}
 	if eng.Freeform(sessionID) == nil {
 		t.Fatal("leaving the page killed the engine session")
 	}
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // back onto the card
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // back onto the session
 
 	// the thread holds the whole conversation: every one of the four
 	// turns is in the body, not just the last assistant message
@@ -226,9 +226,9 @@ func TestThreadSendsToTheSession(t *testing.T) {
 
 	// Talking again reuses the same session rather than starting a second
 	// one: the transcript grows, it does not restart. The composer is the
-	// whole door — there is nothing to re-attach to, because the card
+	// whole door — there is nothing to re-attach to, because the session
 	// never stopped being the conversation.
-	// reopening the card found the composer focused, as it always is
+	// reopening the session found the composer focused, as it always is
 	m = typeString(t, m, "synced, then")
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	waitForTurns(t, eng, 6)
@@ -245,7 +245,7 @@ func TestThreadSendsToTheSession(t *testing.T) {
 }
 
 // TestThreadConversationGolden is the thread's conversation review
-// surface: after a real two-turn design pass the card page carries every
+// surface: after a real two-turn design pass the session page carries every
 // turn, the kickoff labelled gummi and the user turn labelled you, with
 // the composer ready below.
 func TestThreadConversationGolden(t *testing.T) {
@@ -656,7 +656,7 @@ func TestThreadAltOExpandsToolOutput(t *testing.T) {
 
 // TestThreadShowsSessionError: a session that errored renders its
 // wrapped diagnosis in the live stage block — a failure is never silent
-// on the card that owns it.
+// on the session that owns it.
 func TestThreadShowsSessionError(t *testing.T) {
 	m, _ := sessionWorkspace(t, &agent.Fake{
 		Responder: func(_ agent.SessionOpts, _ string) []agent.Event {
@@ -719,7 +719,7 @@ func TestThreadOArmsFreeForm(t *testing.T) {
 	}
 }
 
-// TestThreadEscDisarmsFreeFormBeforeLeaving: esc leaves the card page in
+// TestThreadEscDisarmsFreeFormBeforeLeaving: esc leaves the session page in
 // one press, with one exception — an armed free-form channel is a state
 // the user just entered deliberately, and the decision above the line
 // shows it, so esc backs out of that first. It is not the old blur: the
@@ -739,7 +739,7 @@ func TestThreadEscDisarmsFreeFormBeforeLeaving(t *testing.T) {
 	if m.threadFreeForm {
 		t.Fatal("esc did not disarm the free-form channel")
 	}
-	if !m.cardOpen {
+	if !m.sessionOpen {
 		t.Fatal("esc left the page instead of disarming the pending channel first")
 	}
 	if !m.threadInput.Focused() {
@@ -750,8 +750,8 @@ func TestThreadEscDisarmsFreeFormBeforeLeaving(t *testing.T) {
 	}
 
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.cardOpen {
-		t.Fatal("esc with nothing pending should leave the card page")
+	if m.sessionOpen {
+		t.Fatal("esc with nothing pending should leave the session page")
 	}
 }
 
@@ -768,7 +768,7 @@ func TestOpenThreadNeverExpandsAFoldedReceipt(t *testing.T) {
 	exit, _ := json.Marshal(map[string]any{"verdict": "pass"})
 	// a finished design stage carries a real conversation; the implement
 	// stage is the open (current) one
-	m.cardEvents[id] = []state.CardEvent{
+	m.sessionEvents[id] = []state.SessionEvent{
 		{Kind: state.EventStageEnter, Stage: domain.StagePlan, At: at, Payload: string(enter)},
 		{
 			Kind: state.EventMessage, Stage: domain.StagePlan, At: at,
@@ -779,8 +779,8 @@ func TestOpenThreadNeverExpandsAFoldedReceipt(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		m.openThread(m.rows[m.sel].F)
-		if !m.cardOpen {
-			t.Fatal("t did not open the card page")
+		if !m.sessionOpen {
+			t.Fatal("t did not open the session page")
 		}
 		view := ansi.Strip(m.threadView(100, 30))
 		if strings.Contains(view, "persist per-device, sync later") {
@@ -793,7 +793,7 @@ func TestOpenThreadNeverExpandsAFoldedReceipt(t *testing.T) {
 }
 
 // A still-open Monitor watch folds into its turn's summary as "watching",
-// not as a call in flight, so the thread says the card is listening.
+// not as a call in flight, so the thread says the session is listening.
 func TestActivityRowNamesAnOpenWatch(t *testing.T) {
 	s := theme.New(theme.GummiDark())
 	run := []engine.Message{

@@ -103,8 +103,8 @@ func TestDrawDimsBackdropAndCentersDialog120(t *testing.T) {
 // A double-width grapheme survives the dim. drawScene's backdrop is
 // ASCII-only, which is why the goldens above never caught this: every
 // cell there is width 1 and has no placeholder to trample. gummi renders
-// ⚡ as its autopilot badge on the board, so opening any dialog over a
-// board with autopilot on used to eat the badge and shift the rest of
+// ⚡ as its autopilot badge on the workspace, so opening any dialog over a
+// workspace with autopilot on used to eat the badge and shift the rest of
 // that row one column left.
 func TestDimPreservesWideGraphemes(t *testing.T) {
 	s := theme.New(theme.GummiDark())

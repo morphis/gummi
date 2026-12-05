@@ -6,10 +6,10 @@ import { expect, test } from '../fixtures/test';
 // strip says so, the rail marks the row, and the strip's clear removes it.
 test('a session runs an objective set from the composer, and the strip clears it', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(120_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Objective' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Objective' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   const says = page.getByTestId('composer-says');
   await expect(says).not.toContainText('stop this turn', { timeout: 30_000 });
@@ -30,7 +30,7 @@ test('a session runs an objective set from the composer, and the strip clears it
   if (info.project.name !== 'phone') await expect(page.getByTestId(`rail-row-objective-${id}`)).toContainText('stuck');
   await page.screenshot({ path: `screens/objective-${info.project.name}.png` });
 
-  const live = (await api('GET', `/api/cards/${id}/live`)).json;
+  const live = (await api('GET', `/api/sessions/${id}/live`)).json;
   expect(live.freeform?.objective).toMatchObject({ state: 'stuck', turns: 2, cap: 20 });
   expect(live.freeform?.turns?.some((t: { by?: string }) => t.by === 'gummi')).toBe(true);
 

@@ -134,7 +134,7 @@ func TestOpencodeIntegration(t *testing.T) {
 		deadline := time.After(60 * time.Second)
 		for {
 			if stub.sawCallTool("ping") {
-				verifyChildFeature(t, stub)
+				verifyChildSession(t, stub)
 				return
 			}
 			select {
@@ -311,7 +311,7 @@ func (s *ocStub) serve(conn net.Conn) {
 			first = false
 			s.log("hello", "")
 			var p struct {
-				Feature string `json:"feature"`
+				Feature string `json:"session"`
 			}
 			_ = json.Unmarshal(req.Params, &p)
 			if len(req.ID) > 0 {
@@ -347,13 +347,13 @@ func (s *ocStub) serve(conn net.Conn) {
 
 // verifyChildFeature checks that the __mcp child connected to the stub was
 // launched with --feature FD-011, by finding its command line in /proc.
-func verifyChildFeature(t *testing.T, stub *ocStub) {
+func verifyChildSession(t *testing.T, stub *ocStub) {
 	t.Helper()
 	matches := findChildArgv(t, gummiBinPath())
 	if matches == "" {
 		t.Skip("could not locate the __mcp child's cmdline")
 	}
-	if !strings.Contains(matches, "--feature") || !strings.Contains(matches, "FD-011") {
+	if !strings.Contains(matches, "--session") || !strings.Contains(matches, "FD-011") {
 		t.Errorf("__mcp child cmdline %q missing --feature FD-011", matches)
 	}
 }

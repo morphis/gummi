@@ -32,9 +32,9 @@ func TestPublishLine(t *testing.T) {
 // its thread; a message outside a segment is the live transcript's, not
 // the fold's.
 func TestASessionsThreadSaysWhatWasPublished(t *testing.T) {
-	evs := []state.CardEvent{
-		{Seq: 1, Feature: "FF-001", Kind: state.EventMessage, Payload: `{"author":"agent","content":"done"}`},
-		{Seq: 2, Feature: "FF-001", Kind: state.EventPublish, Payload: `{"act":"create","number":12}`},
+	evs := []state.SessionEvent{
+		{Seq: 1, Session: "FF-001", Kind: state.EventMessage, Payload: `{"author":"agent","content":"done"}`},
+		{Seq: 2, Session: "FF-001", Kind: state.EventPublish, Payload: `{"act":"create","number":12}`},
 	}
 	items := Items(evs, Options{})
 	if len(items) != 1 || items[0].T != ItemReceipt || items[0].Receipt == nil || items[0].Receipt.Kind != "publish" {

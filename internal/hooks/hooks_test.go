@@ -37,11 +37,11 @@ func waitFor(t *testing.T, read func() []byte, what string) []byte {
 }
 
 // recordingHook returns a hook script that appends one line per run —
-// argv[1], GUMMI_EVENT, GUMMI_CARD, the cwd — to out, plus the raw stdin
+// argv[1], GUMMI_EVENT, GUMMI_SESSION, the cwd — to out, plus the raw stdin
 // body beside it. The body is written first: a test waits for the line,
 // and must then find the body whole, not a file `cat` has only opened.
 func recordingHook(out string) Hook {
-	return Hook{Run: `cat > ` + out + `.json; printf '%s|%s|%s|%s\n' "$1" "$GUMMI_EVENT" "$GUMMI_CARD" "$(pwd)" >> ` + out}
+	return Hook{Run: `cat > ` + out + `.json; printf '%s|%s|%s|%s\n' "$1" "$GUMMI_EVENT" "$GUMMI_SESSION" "$(pwd)" >> ` + out}
 }
 
 // mustJSON marshals v or fails the test — payload JSON in a test input is
@@ -70,8 +70,8 @@ func TestDispatcherRunsScript(t *testing.T) {
 	d := New([]Hook{recordingHook(out)}, dir, nil)
 	defer d.Close()
 
-	d.Observe(state.CardEvent{
-		Feature: "FD-004", Stage: "verify", Kind: state.EventPark,
+	d.Observe(state.SessionEvent{
+		Session: "FD-004", Stage: "verify", Kind: state.EventPark,
 		Payload: mustJSON(t, state.ParkPayload{Reason: state.ParkReasonNeedsYou, Detail: "verify failed"}),
 		At:      time.Date(2026, 9, 20, 12, 0, 0, 0, time.UTC),
 	})
@@ -79,13 +79,13 @@ func TestDispatcherRunsScript(t *testing.T) {
 	line := readLine(t, out)
 	parts := strings.Split(line, "|")
 	if len(parts) != 4 {
-		t.Fatalf("recording line = %q, want event|event|card|cwd", line)
+		t.Fatalf("recording line = %q, want event|event|session|cwd", line)
 	}
-	if parts[0] != EventCardParked || parts[1] != EventCardParked {
-		t.Errorf("argv[1]=%q GUMMI_EVENT=%q, want both %q", parts[0], parts[1], EventCardParked)
+	if parts[0] != EventSessionParked || parts[1] != EventSessionParked {
+		t.Errorf("argv[1]=%q GUMMI_EVENT=%q, want both %q", parts[0], parts[1], EventSessionParked)
 	}
 	if parts[2] != "FD-004" {
-		t.Errorf("GUMMI_CARD = %q, want FD-004", parts[2])
+		t.Errorf("GUMMI_SESSION = %q, want FD-004", parts[2])
 	}
 	if !strings.HasSuffix(parts[3], dir) {
 		t.Errorf("cwd = %q, want the workspace root %q", parts[3], dir)
@@ -99,7 +99,7 @@ func TestDispatcherRunsScript(t *testing.T) {
 	if err := json.Unmarshal(body, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Event != EventCardParked || p.ID != "FD-004" || p.Reason != state.ParkReasonNeedsYou || p.Stage != "verify" {
+	if p.Event != EventSessionParked || p.ID != "FD-004" || p.Reason != state.ParkReasonNeedsYou || p.Stage != "verify" {
 		t.Errorf("payload = %+v", p)
 	}
 	if p.Workspace != dir {
@@ -117,9 +117,9 @@ func TestDispatcherFilter(t *testing.T) {
 	}, dir, nil)
 	defer d.Close()
 
-	d.Observe(state.CardEvent{Feature: "FD-001", Stage: "todo", Kind: state.EventCreated, At: time.Now()})
-	d.Observe(state.CardEvent{
-		Feature: "FD-001", Stage: "todo", Kind: state.EventDecisionOpen, At: time.Now(),
+	d.Observe(state.SessionEvent{Session: "FD-001", Stage: "todo", Kind: state.EventCreated, At: time.Now()})
+	d.Observe(state.SessionEvent{
+		Session: "FD-001", Stage: "todo", Kind: state.EventDecisionOpen, At: time.Now(),
 		Payload: mustJSON(t, state.DecisionPayload{ID: "d-1", Kind: state.DecisionKindGate, Question: "approve?"}),
 	})
 
@@ -141,14 +141,14 @@ func TestTranslateMapsDecisionKinds(t *testing.T) {
 		{state.DecisionKindGate, EventGateWaiting},
 		{state.DecisionKindAsk, EventAskWaiting},
 		{state.DecisionKindBudget, EventBudgetGone},
-		{state.DecisionKindVerify, EventCardFailed},
-		{state.DecisionKindConflict, EventCardFailed},
-		{state.DecisionKindIdle, EventCardFailed},
+		{state.DecisionKindVerify, EventSessionFailed},
+		{state.DecisionKindConflict, EventSessionFailed},
+		{state.DecisionKindIdle, EventSessionFailed},
 	}
 	for _, c := range cases {
 		payload, _ := json.Marshal(state.DecisionPayload{ID: "d-9", Kind: c.kind, Question: "why"})
-		p, ok := d.translate(state.CardEvent{
-			Feature: "FD-002", Stage: "implement", Kind: state.EventDecisionOpen,
+		p, ok := d.translate(state.SessionEvent{
+			Session: "FD-002", Stage: "implement", Kind: state.EventDecisionOpen,
 			Payload: string(payload), At: time.Now(),
 		})
 		if !ok {
@@ -166,44 +166,44 @@ func TestTranslateMapsDecisionKinds(t *testing.T) {
 func TestTranslateGateAndPark(t *testing.T) {
 	d := &Dispatcher{}
 	gp, _ := json.Marshal(state.GatePayload{From: "verify", To: "done", Actor: "auto"})
-	p, ok := d.translate(state.CardEvent{
-		Feature: "FD-003", Kind: state.EventGate, Payload: string(gp), At: time.Now(),
+	p, ok := d.translate(state.SessionEvent{
+		Session: "FD-003", Kind: state.EventGate, Payload: string(gp), At: time.Now(),
 	})
 	if !ok || p.Event != EventStageEnter || p.From != "verify" || p.To != "done" || p.Actor != "auto" {
 		t.Errorf("gate → %+v ok=%v", p, ok)
 	}
 
 	pp, _ := json.Marshal(state.ParkPayload{Reason: "gave-up", Detail: "rounds exhausted"})
-	p, ok = d.translate(state.CardEvent{
-		Feature: "FD-003", Kind: state.EventPark, Payload: string(pp), At: time.Now(),
+	p, ok = d.translate(state.SessionEvent{
+		Session: "FD-003", Kind: state.EventPark, Payload: string(pp), At: time.Now(),
 	})
-	if !ok || p.Event != EventCardParked || p.Reason != "gave-up" || p.Detail != "rounds exhausted" {
+	if !ok || p.Event != EventSessionParked || p.Reason != "gave-up" || p.Detail != "rounds exhausted" {
 		t.Errorf("park → %+v ok=%v", p, ok)
 	}
 }
 
 func TestTranslateSyntheticsAndSkipsNarration(t *testing.T) {
 	d := &Dispatcher{}
-	p, ok := d.translate(state.CardEvent{Feature: "FD-004", Kind: state.EventCreated, At: time.Now()})
-	if !ok || p.Event != EventCardCreated {
+	p, ok := d.translate(state.SessionEvent{Session: "FD-004", Kind: state.EventCreated, At: time.Now()})
+	if !ok || p.Event != EventSessionCreated {
 		t.Errorf("created → %+v ok=%v", p, ok)
 	}
-	p, ok = d.translate(state.CardEvent{Feature: "FD-004", Kind: state.EventVerified, At: time.Now()})
-	if !ok || p.Event != EventCardVerified {
+	p, ok = d.translate(state.SessionEvent{Session: "FD-004", Kind: state.EventVerified, At: time.Now()})
+	if !ok || p.Event != EventSessionVerified {
 		t.Errorf("verified → %+v ok=%v", p, ok)
 	}
 	for _, kind := range []string{state.EventMessage, state.EventTool, state.EventToolResult, state.EventStageEnter, state.EventAsk, state.EventAutopilot} {
-		if _, ok := d.translate(state.CardEvent{Kind: kind, At: time.Now()}); ok {
+		if _, ok := d.translate(state.SessionEvent{Kind: kind, At: time.Now()}); ok {
 			t.Errorf("kind %q reported as hookable", kind)
 		}
 	}
 }
 
-func TestDispatcherEnrichesFromFeatures(t *testing.T) {
+func TestDispatcherEnrichesFromSessions(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "body.json")
-	feats := stubFeatures{{
-		f: domain.Feature{
+	feats := stubSessions{{
+		f: domain.Session{
 			ID: "BG-007", Num: 7, Kind: domain.KindBug, Title: "Crash on empty input",
 			Slug: "crash-on-empty-input", Stage: domain.StageImplement,
 		},
@@ -211,7 +211,7 @@ func TestDispatcherEnrichesFromFeatures(t *testing.T) {
 	d := New([]Hook{{Run: `cat > ` + out}}, dir, feats)
 	defer d.Close()
 
-	d.Observe(state.CardEvent{Feature: "BG-007", Stage: "implement", Kind: state.EventDecisionOpen, At: time.Now()})
+	d.Observe(state.SessionEvent{Session: "BG-007", Stage: "implement", Kind: state.EventDecisionOpen, At: time.Now()})
 
 	var p Payload
 	body := waitFor(t, func() []byte {
@@ -221,22 +221,22 @@ func TestDispatcherEnrichesFromFeatures(t *testing.T) {
 	if err := json.Unmarshal(body, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Title != "Crash on empty input" || p.CardKind != string(domain.KindBug) || p.Stage != "implement" {
+	if p.Title != "Crash on empty input" || p.SessionKind != string(domain.KindBug) || p.Stage != "implement" {
 		t.Errorf("enrichment missing: %+v", p)
 	}
 }
 
-type stubFeatures []struct {
-	f domain.Feature
+type stubSessions []struct {
+	f domain.Session
 }
 
-func (s stubFeatures) GetFeature(_ context.Context, id domain.FeatureID) (domain.Feature, error) {
+func (s stubSessions) GetSession(_ context.Context, id domain.SessionID) (domain.Session, error) {
 	for _, e := range s {
 		if e.f.ID == id {
 			return e.f, nil
 		}
 	}
-	return domain.Feature{}, errNotFoundStub
+	return domain.Session{}, errNotFoundStub
 }
 
 var errNotFoundStub = jsonStubError("not found")
@@ -296,7 +296,7 @@ func TestDispatcherCloseDrainsQueue(t *testing.T) {
 	out := filepath.Join(dir, "drain.log")
 	d := New([]Hook{{Run: `echo "$1" >> ` + out}}, dir, nil)
 	for range 10 {
-		d.enqueue(Payload{Event: EventCardCreated})
+		d.enqueue(Payload{Event: EventSessionCreated})
 	}
 	d.Close() // must drain what is queued, not abandon it
 	b, _ := os.ReadFile(out)
@@ -309,7 +309,7 @@ func TestDispatcherCloseDrainsQueue(t *testing.T) {
 
 func TestNilDispatcherInert(t *testing.T) {
 	var d *Dispatcher
-	d.Observe(state.CardEvent{Kind: state.EventCreated, At: time.Now()})
+	d.Observe(state.SessionEvent{Kind: state.EventCreated, At: time.Now()})
 	d.Close()
 	if d.Dropped() != 0 {
 		t.Error("nil dispatcher dropped something impossible")
@@ -331,7 +331,7 @@ func TestValidEvent(t *testing.T) {
 			t.Errorf("ValidEvent(%q) = false, want true", ev)
 		}
 	}
-	for _, bad := range []string{"", "card", "stage", "gate-waiting", "Card.Created"} {
+	for _, bad := range []string{"", "session", "stage", "gate-waiting", "Session.Created"} {
 		if ValidEvent(bad) {
 			t.Errorf("ValidEvent(%q) = true, want false", bad)
 		}
@@ -352,17 +352,17 @@ func TestRunLineIsACommandLineNotAProgram(t *testing.T) {
 	t.Setenv("OUT", filepath.Join(dir, "bare.log"))
 
 	bare := New([]Hook{{Run: script}}, dir, nil)
-	bare.Observe(state.CardEvent{Feature: "FD-001", Kind: state.EventCreated, At: time.Now()})
+	bare.Observe(state.SessionEvent{Session: "FD-001", Kind: state.EventCreated, At: time.Now()})
 	bare.Close()
-	if got := readLine(t, filepath.Join(dir, "bare.log")); got != "|"+EventCardCreated {
+	if got := readLine(t, filepath.Join(dir, "bare.log")); got != "|"+EventSessionCreated {
 		t.Errorf("a bare script line gave argv[1]=%q; want none, with the event only in the environment", got)
 	}
 
 	t.Setenv("OUT", filepath.Join(dir, "fwd.log"))
 	fwd := New([]Hook{{Run: script + ` "$1"`}}, dir, nil)
-	fwd.Observe(state.CardEvent{Feature: "FD-001", Kind: state.EventCreated, At: time.Now()})
+	fwd.Observe(state.SessionEvent{Session: "FD-001", Kind: state.EventCreated, At: time.Now()})
 	fwd.Close()
-	if got := readLine(t, filepath.Join(dir, "fwd.log")); got != EventCardCreated+"|"+EventCardCreated {
+	if got := readLine(t, filepath.Join(dir, "fwd.log")); got != EventSessionCreated+"|"+EventSessionCreated {
 		t.Errorf("a forwarding line gave %q, want the event in both argv[1] and the environment", got)
 	}
 }
@@ -412,14 +412,14 @@ func TestFailuresAreCountedAndReported(t *testing.T) {
 	var summary bytes.Buffer
 	d := New([]Hook{{Run: filepath.Join(dir, "not-there.sh")}}, dir, nil)
 	d.SetWarn(&summary)
-	d.Observe(state.CardEvent{Feature: "FD-001", Kind: state.EventCreated, At: time.Now()})
+	d.Observe(state.SessionEvent{Session: "FD-001", Kind: state.EventCreated, At: time.Now()})
 	d.Close()
 
 	if d.Failed() != 1 {
 		t.Fatalf("Failed() = %d, want 1", d.Failed())
 	}
 	got := summary.String()
-	if !strings.Contains(got, "1 script run failed") || !strings.Contains(got, EventCardCreated) {
+	if !strings.Contains(got, "1 script run failed") || !strings.Contains(got, EventSessionCreated) {
 		t.Errorf("summary = %q, want it to name the failed run and its event", got)
 	}
 	if !strings.Contains(got, "not found") && !strings.Contains(got, "not-there.sh") {
@@ -434,7 +434,7 @@ func TestCleanRunReportsNothing(t *testing.T) {
 	var summary bytes.Buffer
 	d := New([]Hook{{Run: "true"}}, dir, nil)
 	d.SetWarn(&summary)
-	d.Observe(state.CardEvent{Feature: "FD-001", Kind: state.EventCreated, At: time.Now()})
+	d.Observe(state.SessionEvent{Session: "FD-001", Kind: state.EventCreated, At: time.Now()})
 	d.Close()
 	if got := summary.String(); got != "" {
 		t.Errorf("a clean run printed %q, want silence", got)

@@ -7,15 +7,15 @@ import (
 )
 
 func (s *Server) createRoutes() {
-	s.api("POST /api/cards", s.handleCreateCard)
+	s.api("POST /api/sessions", s.handleCreateSession)
 	s.api("GET /api/form", s.handleForm)
 }
 
-// handleForm is GET /api/form: the new-card form's choices, the
+// handleForm is GET /api/form: the new-session form's choices, the
 // session model picker's included — with each installed agent's own model
 // catalog merged in (Bridge.Form, off the loop).
 func (s *Server) handleForm(w http.ResponseWriter, r *http.Request) {
-	f, err := s.opt.Board.Form(r.Context())
+	f, err := s.opt.Workspace.Form(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -23,15 +23,15 @@ func (s *Server) handleForm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, f)
 }
 
-// handleCreateCard is POST /api/cards: the form, submitted. It answers
-// the new card.
-func (s *Server) handleCreateCard(w http.ResponseWriter, r *http.Request) {
-	var body webapi.CreateCardRequest
+// handleCreateCard is POST /api/sessions: the form, submitted. It answers
+// the new session.
+func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
+	var body webapi.CreateSessionRequest
 	if err := readJSON(w, r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, bodyError(err, "expected the new-card form as JSON"))
+		writeError(w, http.StatusBadRequest, bodyError(err, "expected the new-session form as JSON"))
 		return
 	}
-	c, err := s.opt.Board.CreateCard(r.Context(), body, person(r))
+	c, err := s.opt.Workspace.CreateSession(r.Context(), body, person(r))
 	if err != nil {
 		s.fail(w, err)
 		return

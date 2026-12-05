@@ -34,7 +34,7 @@ func scheduleRow(t *testing.T, store *state.Store, id string) domain.Schedule {
 // TestScheduleRoutesCreateDisabled: a POST stores the definition off —
 // off by default is the feature's own rule, and the page must see it too.
 func TestScheduleRoutesCreateDisabled(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
 	var row map[string]any
 	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody()), &row)
@@ -59,11 +59,11 @@ func TestScheduleRoutesCreateDisabled(t *testing.T) {
 }
 
 // TestScheduleRoutesEnableRun: enabling arms the first fire; a forced
-// run fires through the board's engine and answers with the outcome.
+// run fires through the workspace's engine and answers with the outcome.
 func TestScheduleRoutesEnableRun(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
-	// A heartbeat against a card the store has.
+	// A heartbeat against a session the store has.
 	f := persistFreeform(t, b.store, 1, "watch the deploy")
 	body := `{"name":"hourly","kind":"heartbeat","target":"` + string(f.ID) + `","every":"5m","prompt":"keep going"}`
 	var row map[string]any
@@ -89,7 +89,7 @@ func TestScheduleRoutesEnableRun(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("run = %d %v", code, fire)
 	}
-	// A heartbeat's outcome names no card: the target is on the row.
+	// A heartbeat's outcome names no session: the target is on the row.
 	if fire["status"] != "ok" {
 		t.Fatalf("run outcome = %v; want ok against the target", fire)
 	}
@@ -115,9 +115,9 @@ func TestScheduleRoutesEnableRun(t *testing.T) {
 
 // TestScheduleRoutesRefusals: a body the store's rules refuse stores
 // nothing; the same routes behind no device token or a foreign origin
-// are refused before the board is asked anything.
+// are refused before the workspace is asked anything.
 func TestScheduleRoutesRefusals(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
 	// The store's structural rules front-run the store write, so a mint
 	// without a brake and a heartbeat without a target are refused here —
@@ -126,7 +126,7 @@ func TestScheduleRoutesRefusals(t *testing.T) {
 		name, body, want string
 	}{
 		{"brakeless mint", `{"name":"brakeless","kind":"mint","every":"1h","prompt":"p"}`, "brake"},
-		{"targetless heartbeat", `{"name":"targetless","kind":"heartbeat","every":"1h","prompt":"p"}`, "names the freeform card"},
+		{"targetless heartbeat", `{"name":"targetless","kind":"heartbeat","every":"1h","prompt":"p"}`, "names the freeform session"},
 	} {
 		var out map[string]any
 		code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(tc.body), &out)
@@ -153,7 +153,7 @@ func TestScheduleRoutesRefusals(t *testing.T) {
 	}
 
 	// A cross-origin POST: refused by the same-origin check before the
-	// board is asked anything.
+	// workspace is asked anything.
 	paired := b.client()
 	b.pair(paired, "Cross")
 	if code := postStatus(t, b, paired, "/api/schedules", scheduleMintBody(), "https://evil.example"); code != http.StatusForbidden {
@@ -164,7 +164,7 @@ func TestScheduleRoutesRefusals(t *testing.T) {
 // TestScheduleRouteDeleteAndEdit: an edit disables the row until it is
 // re-enabled, and a delete removes it.
 func TestScheduleRouteDeleteAndEdit(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
 	var row map[string]any
 	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody()), &row)
@@ -199,10 +199,10 @@ func TestScheduleRouteDeleteAndEdit(t *testing.T) {
 }
 
 // TestScheduleRouteRunNowOnDisabledRowRefusedNothing: the route's own
-// contract is "a person at the board confirms"; a fire of a disabled row
+// contract is "a person at the workspace confirms"; a fire of a disabled row
 // goes through, stays disabled, and the row never arms.
 func TestScheduleRouteRunNowOnDisabledRow(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 	f := persistFreeform(t, b.store, 1, "watch the deploy")
 	body := `{"name":"hourly","kind":"heartbeat","target":"` + string(f.ID) + `","every":"1h","prompt":"keep going"}`
 	var row map[string]any
@@ -225,7 +225,7 @@ func TestScheduleRouteRunNowOnDisabledRow(t *testing.T) {
 // page's typing debounce is not a failed request. It is the same
 // question the terminal's dialog answers locally, asked over JSON.
 func TestSchedulePreview(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
 	var out struct {
 		Cron         string   `json:"cron"`
@@ -303,10 +303,10 @@ func TestSchedulePreview(t *testing.T) {
 
 // TestScheduleCatalogRoute: the schedule form's pickers are fed by the
 // session picker's catalog — the same rows, served on their own route so
-// the page does not drag the card form's payload for one picker pair.
+// the page does not drag the session form's payload for one picker pair.
 func TestScheduleCatalogRoute(t *testing.T) {
 	t.Setenv("GUMMI_AGENT_CMD", "true") // headless answers installed
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
 	var cat struct {
 		Default struct {
@@ -354,7 +354,7 @@ func TestScheduleCatalogRoute(t *testing.T) {
 // the session picker applies is applied here too — a pair the engine
 // would refuse is refused at save, not at the first fire.
 func TestScheduleRoutesRefuseAPairNoSessionCouldRun(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
 	var refused map[string]any
 	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(
@@ -387,7 +387,7 @@ func TestScheduleRoutesRefuseAPairNoSessionCouldRun(t *testing.T) {
 // postStatus is one POST with a raw string body and a chosen Origin,
 // answered with its status: the origin is a header choice, not the
 // client's cookie, so the origin checks are asserted on it directly.
-func postStatus(t *testing.T, b *boardHarness, c *http.Client, path, body, origin string) int {
+func postStatus(t *testing.T, b *workspaceHarness, c *http.Client, path, body, origin string) int {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, b.http.URL+path, strings.NewReader(body))
 	if err != nil {
@@ -402,8 +402,8 @@ func postStatus(t *testing.T, b *boardHarness, c *http.Client, path, body, origi
 	return res.StatusCode
 }
 
-// persistFreeform stores an FF card, so a heartbeat has a target.
-func persistFreeform(t *testing.T, store *state.Store, num int, title string) domain.Feature {
+// persistFreeform stores an FF session, so a heartbeat has a target.
+func persistFreeform(t *testing.T, store *state.Store, num int, title string) domain.Session {
 	t.Helper()
 	id, err := domain.NewID(domain.KindFreeform, num)
 	if err != nil {
@@ -414,12 +414,12 @@ func persistFreeform(t *testing.T, store *state.Store, num int, title string) do
 		t.Fatal(err)
 	}
 	now := time.Now()
-	f := domain.Feature{
+	f := domain.Session{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug,
 		Stage: domain.StageOpen, Budget: domain.Budget{Envelope: 400},
 		CreatedAt: now, UpdatedAt: now,
 	}
-	if err := store.CreateFeature(context.Background(), &f); err != nil {
+	if err := store.CreateSession(context.Background(), &f); err != nil {
 		t.Fatal(err)
 	}
 	return f

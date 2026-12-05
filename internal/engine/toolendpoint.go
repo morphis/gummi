@@ -22,7 +22,7 @@ import (
 // __mcp --feature <id>` shim dials. It is the consult endpoint's shape with
 // the tool list and dispatch passed in, so the curator
 // reaches exactly its own tools and nothing else.
-func (e *Engine) startToolEndpoint(ctx context.Context, id domain.FeatureID, label string, tools func() []agent.ToolDef, dispatch func(context.Context, string, json.RawMessage) (string, error)) (string, func(), error) {
+func (e *Engine) startToolEndpoint(ctx context.Context, id domain.SessionID, label string, tools func() []agent.ToolDef, dispatch func(context.Context, string, json.RawMessage) (string, error)) (string, func(), error) {
 	path := filepath.Join(e.cfg.Workspace.StateDir(), "mcp", fmt.Sprintf("%s-%s-%s.sock", label, id, mcpNonce()))
 	if len(path) > unixPathMax {
 		sum := sha256.Sum256([]byte(path))
@@ -71,14 +71,14 @@ func (e *Engine) startToolEndpoint(ctx context.Context, id domain.FeatureID, lab
 				first = false
 				var h helloParams
 				_ = json.Unmarshal(req.Params, &h)
-				if req.Method != "hello" || h.Feature != string(id) {
+				if req.Method != "hello" || h.Session != string(id) {
 					if len(req.ID) > 0 {
-						write(mcp.ErrorObject{JSONRPC: mcp.JSONRPC, ID: req.ID, Error: mcp.ErrorData{Code: mcp.FeatureMismatch, Message: "feature mismatch"}})
+						write(mcp.ErrorObject{JSONRPC: mcp.JSONRPC, ID: req.ID, Error: mcp.ErrorData{Code: mcp.SessionMismatch, Message: "feature mismatch"}})
 					}
 					return
 				}
 				if len(req.ID) > 0 {
-					write(mcp.Response{JSONRPC: mcp.JSONRPC, ID: req.ID, Result: json.RawMessage(fmt.Sprintf(`{"feature":%q}`, h.Feature))})
+					write(mcp.Response{JSONRPC: mcp.JSONRPC, ID: req.ID, Result: json.RawMessage(fmt.Sprintf(`{"session":%q}`, h.Session))})
 				}
 				continue
 			}

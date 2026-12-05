@@ -11,7 +11,7 @@ import (
 )
 
 // A question the flow stopped at — an input it needs, a confirmation, a
-// line that reads as a new card — is not an HTTP error: it is answered
+// line that reads as a new session — is not an HTTP error: it is answered
 // 202 with the same body a refusal carries, so no browser logs it as a
 // failed load. A refusal (moved, answered, busy, not offered) stays a 409,
 // and a bad request a 400.
@@ -24,8 +24,8 @@ func TestAQuestionIsNotAnHTTPError(t *testing.T) {
 	}{
 		{"needs", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictNeeds, Needs: string(webapi.ActionNeedsMessage), Text: "read the landing message", Draft: &draft}, webapi.StatusQuestion},
 		{"confirm", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictConfirm, Needs: string(webapi.ActionNeedsConfirm), Text: "delete FD-001?", Confirm: "c123"}, webapi.StatusQuestion},
-		{"newcard", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictNewCard, Text: "a separate line"}, webapi.StatusQuestion},
-		{"moved", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictMoved, Text: "the card moved since you read it"}, http.StatusConflict},
+		{"newsession", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictNewSession, Text: "a separate line"}, webapi.StatusQuestion},
+		{"moved", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictMoved, Text: "the session moved since you read it"}, http.StatusConflict},
 		{"answered", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictAnswered, Text: "someone answered it first", By: "alice"}, http.StatusConflict},
 		{"busy", &ui.WebError{Code: ui.WebConflict, Reason: webapi.ConflictBusy, Text: "a line"}, http.StatusConflict},
 		{"refused", &ui.WebError{Code: ui.WebConflict, Text: "merge is not offered on FD-001 right now"}, http.StatusConflict},

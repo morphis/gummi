@@ -31,7 +31,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// harness is a server over a real, screenless board model — a Shell with
+// harness is a server over a real, screenless workspace model — a Shell with
 // no workspace, which is all the session, pairing and event routes need.
 type harness struct {
 	t       *testing.T
@@ -50,7 +50,7 @@ func newHarness(t *testing.T, mutate ...func(*Options)) *harness {
 	shell := ui.NewShell(theme.GummiDark(), "v0-test")
 	shell.SetCopilotHint(false)
 	shell.SetMotion(false)
-	// the hook must be set before the board runs (SetChangeHook); the
+	// the hook must be set before the workspace runs (SetChangeHook); the
 	// server it publishes to does not exist yet, so it is reached through
 	// this once it does
 	var publish atomic.Pointer[func(webapi.Change)]
@@ -69,7 +69,7 @@ func newHarness(t *testing.T, mutate ...func(*Options)) *harness {
 	}
 	h := &harness{t: t, bridge: bridge, pairing: NewPairing(nil), devices: devices}
 	opt := Options{
-		Board:      bridge,
+		Workspace:  bridge,
 		Devices:    devices,
 		Pairing:    h.pairing,
 		Repo:       "demo",
@@ -305,18 +305,18 @@ func TestPairingWithANameIssuesAnHttpOnlyCookie(t *testing.T) {
 	h := newHarness(t)
 	c := h.client()
 
-	_, body := h.do(c, http.MethodGet, "/api/session", "")
+	_, body := h.do(c, http.MethodGet, "/api/identity", "")
 	if body["authed"] != false {
 		t.Fatalf("unpaired session = %v", body)
 	}
-	// what the board is and where it runs is for a paired browser
+	// what the workspace is and where it runs is for a paired browser
 	for _, k := range []string{"repo", "host", "version", "pairingFor"} {
 		if _, ok := body[k]; ok {
 			t.Errorf("unpaired session carries %s: %v", k, body)
 		}
 	}
-	if res, _ := h.do(c, http.MethodGet, "/api/board", ""); res.StatusCode != http.StatusUnauthorized {
-		t.Errorf("GET /api/board unpaired = %d, want 401", res.StatusCode)
+	if res, _ := h.do(c, http.MethodGet, "/api/workspace", ""); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /api/workspace unpaired = %d, want 401", res.StatusCode)
 	}
 
 	code, _, _ := h.pairing.Mint()
@@ -341,7 +341,7 @@ func TestPairingWithANameIssuesAnHttpOnlyCookie(t *testing.T) {
 		t.Error("the device token travelled in the JSON body")
 	}
 
-	_, body = h.do(c, http.MethodGet, "/api/session", "")
+	_, body = h.do(c, http.MethodGet, "/api/identity", "")
 	if body["authed"] != true || body["person"] != "Simon" {
 		t.Errorf("paired session = %v", body)
 	}
@@ -421,12 +421,12 @@ func TestWritesMustBeSameOrigin(t *testing.T) {
 		{"another origin", []string{"Origin", "https://evil.example"}, http.StatusForbidden},
 		{"null origin", []string{"Origin", "null"}, http.StatusForbidden},
 		{"cross-site fetch", []string{"Origin", "", "Sec-Fetch-Site", "cross-site"}, http.StatusForbidden},
-		// through the check to the handler, which has no such card
+		// through the check to the handler, which has no such session
 		{"same-origin fetch", []string{"Origin", "", "Sec-Fetch-Site", "same-origin"}, http.StatusNotFound},
 		{"matching origin", nil, http.StatusNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, body := h.do(c, http.MethodPost, "/api/cards/FD-001/send", `{"text":"hi"}`, tc.hdr...)
+			res, body := h.do(c, http.MethodPost, "/api/sessions/FD-001/send", `{"text":"hi"}`, tc.hdr...)
 			if res.StatusCode != tc.want {
 				t.Errorf("POST = %d %v, want %d", res.StatusCode, body, tc.want)
 			}
@@ -449,8 +449,8 @@ func TestAPairedBrowserCanUnpairItself(t *testing.T) {
 	if h.devices.Count() != 0 {
 		t.Error("the device is still paired")
 	}
-	if res, _ := h.do(c, http.MethodGet, "/api/board", ""); res.StatusCode != http.StatusUnauthorized {
-		t.Errorf("board after unpair = %d, want 401", res.StatusCode)
+	if res, _ := h.do(c, http.MethodGet, "/api/workspace", ""); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("workspace after unpair = %d, want 401", res.StatusCode)
 	}
 }
 
@@ -472,31 +472,31 @@ func TestAdminPairNeedsTheToken(t *testing.T) {
 func TestOpenAccessSkipsPairing(t *testing.T) {
 	h := newHarness(t, func(o *Options) { o.OpenAccess = true })
 	c := h.client()
-	_, body := h.do(c, http.MethodGet, "/api/session", "")
+	_, body := h.do(c, http.MethodGet, "/api/identity", "")
 	if body["authed"] != true || body["openAccess"] != true {
 		t.Errorf("open session = %v", body)
 	}
-	if res, _ := h.do(c, http.MethodGet, "/api/board", ""); res.StatusCode != http.StatusOK {
-		t.Errorf("open board = %d", res.StatusCode)
+	if res, _ := h.do(c, http.MethodGet, "/api/workspace", ""); res.StatusCode != http.StatusOK {
+		t.Errorf("open workspace = %d", res.StatusCode)
 	}
 }
 
-func TestBoardAndCardAnswerFromTheModel(t *testing.T) {
+func TestWorkspaceAndSessionAnswerFromTheModel(t *testing.T) {
 	h := newHarness(t)
 	c := h.client()
 	h.pair(c, "Simon")
-	res, body := h.do(c, http.MethodGet, "/api/board", "")
+	res, body := h.do(c, http.MethodGet, "/api/workspace", "")
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("board = %d %v", res.StatusCode, body)
+		t.Fatalf("workspace = %d %v", res.StatusCode, body)
 	}
 	if rows, ok := body["rows"].([]any); !ok || len(rows) != 0 || body["repo"] != "demo" {
-		t.Errorf("board = %v, want an empty rail for repo demo", body)
+		t.Errorf("workspace = %v, want an empty rail for repo demo", body)
 	}
-	if res, _ := h.do(c, http.MethodGet, "/api/cards/FD-404", ""); res.StatusCode != http.StatusNotFound {
-		t.Errorf("unknown card = %d, want 404", res.StatusCode)
+	if res, _ := h.do(c, http.MethodGet, "/api/sessions/FD-404", ""); res.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown session = %d, want 404", res.StatusCode)
 	}
-	if res, _ := h.do(c, http.MethodGet, "/api/cards/FD-404/thread", ""); res.StatusCode != http.StatusNotFound {
-		t.Errorf("unknown card's thread = %d, want 404", res.StatusCode)
+	if res, _ := h.do(c, http.MethodGet, "/api/sessions/FD-404/thread", ""); res.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown session's thread = %d, want 404", res.StatusCode)
 	}
 }
 
@@ -576,7 +576,7 @@ func (r *sseReader) until(event string) sseMsg {
 }
 
 // The whole path: pair, open the stream, change something inside the
-// board's model, and see the page told — then reconnect and resume.
+// workspace's model, and see the page told — then reconnect and resume.
 func TestAChangeInTheModelReachesAnOpenPage(t *testing.T) {
 	h := newHarness(t)
 	c := h.client()
@@ -589,21 +589,21 @@ func TestAChangeInTheModelReachesAnOpenPage(t *testing.T) {
 	if err := json.Unmarshal([]byte(v.data), &ch); err != nil || len(ch.Viewers) != 1 || ch.Viewers[0].Person != "Simon" {
 		t.Fatalf("viewers event = %q (%v)", v.data, err)
 	}
-	_, body := h.do(c, http.MethodGet, "/api/board", "")
+	_, body := h.do(c, http.MethodGet, "/api/workspace", "")
 	if vs, _ := body["viewers"].([]any); len(vs) != 1 {
-		t.Errorf("board viewers = %v, want Simon", body["viewers"])
+		t.Errorf("workspace viewers = %v, want Simon", body["viewers"])
 	}
 
 	// a notice raised inside Update is a toast on the page
 	if err := h.bridge.Do(context.Background(), func(m *ui.Shell) tea.Cmd {
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: "FD-007"})
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: "FD-007"})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got := stream.until("card")
+	got := stream.until("session")
 	if err := json.Unmarshal([]byte(got.data), &ch); err != nil || ch.ID != "FD-007" || got.id == "" {
-		t.Fatalf("card event = %+v", got)
+		t.Fatalf("session event = %+v", got)
 	}
 
 	// a page that drops and comes back with its last id gets what it missed
@@ -620,19 +620,19 @@ func TestAChangeInTheModelReachesAnOpenPage(t *testing.T) {
 	}
 }
 
-// A page's first stream resumes from the id its board read began at: what
+// A page's first stream resumes from the id its workspace read began at: what
 // changed after that read is replayed, and nothing tells it to refetch
 // what it has just read. An id the server cannot vouch for still resyncs.
-func TestTheFirstStreamResumesFromTheBoardRead(t *testing.T) {
+func TestTheFirstStreamResumesFromTheWorkspaceRead(t *testing.T) {
 	h := newHarness(t)
 	c := h.client()
 	h.pair(c, "Simon")
-	_, body := h.do(c, http.MethodGet, "/api/board", "")
+	_, body := h.do(c, http.MethodGet, "/api/workspace", "")
 	since, _ := body["eventId"].(string)
 	if since == "" {
-		t.Fatalf("the board read carries no eventId: %v", body)
+		t.Fatalf("the workspace read carries no eventId: %v", body)
 	}
-	h.srv.Publish(webapi.Change{Kind: webapi.ChangeCard, ID: "FD-007"})
+	h.srv.Publish(webapi.Change{Kind: webapi.ChangeSession, ID: "FD-007"})
 	open := func(id string) *sseReader {
 		req, _ := http.NewRequest(http.MethodGet, h.http.URL+"/api/events?since="+id, nil)
 		res, err := c.Do(req)
@@ -644,7 +644,7 @@ func TestTheFirstStreamResumesFromTheBoardRead(t *testing.T) {
 	}
 	// the change waits out its coalescing window before it has an id
 	for deadline := time.Now().Add(5 * time.Second); ; {
-		_, b := h.do(c, http.MethodGet, "/api/board", "")
+		_, b := h.do(c, http.MethodGet, "/api/workspace", "")
 		if b["eventId"] != since || time.Now().After(deadline) {
 			break
 		}
@@ -654,9 +654,9 @@ func TestTheFirstStreamResumesFromTheBoardRead(t *testing.T) {
 	for {
 		m := stream.next()
 		if m.event == webapi.EventResync {
-			t.Fatal("a stream resuming from the board read was told to resync")
+			t.Fatal("a stream resuming from the workspace read was told to resync")
 		}
-		if m.event == "card" {
+		if m.event == "session" {
 			break
 		}
 	}
@@ -712,7 +712,7 @@ func TestANamedCodePairsAsItsPerson(t *testing.T) {
 
 	c := h.client()
 	// the name a code was printed for is not told to whoever asks
-	_, sess := h.do(c, http.MethodGet, "/api/session", "")
+	_, sess := h.do(c, http.MethodGet, "/api/identity", "")
 	if _, ok := sess["pairingFor"]; ok || sess["pairingLive"] != true {
 		t.Errorf("session = %v, want a live code and no name", sess)
 	}
@@ -803,7 +803,7 @@ func TestAskingForACodeNeverReplacesALiveOne(t *testing.T) {
 // Too many wrong guesses from one address lock that address out, say so
 // in the terminal, and refuse both its guessing and its asking for a code
 // — but not the operator's own code (`gummi web pair`), which pairs even
-// from that address, and whose pairing every page already on the board
+// from that address, and whose pairing every page already on the workspace
 // is told about.
 func TestTooManyWrongGuessesLockPairing(t *testing.T) {
 	h := newHarness(t)
@@ -842,7 +842,7 @@ func TestTooManyWrongGuessesLockPairing(t *testing.T) {
 	if !h.logged("via the local CLI") {
 		t.Errorf("the pairing was not logged with where its code came from: %v", h.log)
 	}
-	// and the device already on the board hears of it, as a request
+	// and the device already on the workspace hears of it, as a request
 	ev := events.until(string(webapi.ChangePairing))
 	if !strings.Contains(ev.data, fmt.Sprint(body["deviceId"])) {
 		t.Errorf("pairing event = %s, want it about %v", ev.data, body["deviceId"])
@@ -904,7 +904,7 @@ func TestAStreamClosesOnceItsDeviceIsUnpairedElsewhere(t *testing.T) {
 }
 
 // The same, at the default heartbeat: a device revoked from the terminal
-// stops hearing about the board within a couple of seconds, not at the
+// stops hearing about the workspace within a couple of seconds, not at the
 // next heartbeat a quarter-minute away.
 func TestARevokedDevicesStreamClosesPromptly(t *testing.T) {
 	h := newHarness(t)
@@ -931,11 +931,11 @@ func TestADeviceTokenIsBoundToWhereItPaired(t *testing.T) {
 	h := newHarness(t)
 	c := h.client()
 	h.pair(c, "Simon")
-	if _, body := h.do(c, http.MethodGet, "/api/session", ""); body["authed"] != true {
+	if _, body := h.do(c, http.MethodGet, "/api/identity", ""); body["authed"] != true {
 		t.Fatalf("the paired browser is not authed: %v", body)
 	}
 	_, port, _ := net.SplitHostPort(strings.TrimPrefix(h.http.URL, "http://"))
-	if _, body := h.do(c, http.MethodGet, "/api/session", "", "Host", "localhost:"+port); body["authed"] == true {
+	if _, body := h.do(c, http.MethodGet, "/api/identity", "", "Host", "localhost:"+port); body["authed"] == true {
 		t.Errorf("the token was honoured under another host: %v", body)
 	}
 }
@@ -954,7 +954,7 @@ func TestTheCookieSlidesWithLastSeen(t *testing.T) {
 	h.pair(b, "Simon")
 	renewed := func() *http.Cookie {
 		t.Helper()
-		res, _ := h.do(b, http.MethodGet, "/api/session", "")
+		res, _ := h.do(b, http.MethodGet, "/api/identity", "")
 		for _, ck := range res.Cookies() {
 			if ck.Name == cookieName {
 				return ck
@@ -972,9 +972,9 @@ func TestTheCookieSlidesWithLastSeen(t *testing.T) {
 	}
 	// an authenticated route slides it too
 	c.add(lastSeenResolution)
-	res, _ := h.do(b, http.MethodGet, "/api/board", "")
+	res, _ := h.do(b, http.MethodGet, "/api/workspace", "")
 	if res.StatusCode != http.StatusOK || len(res.Cookies()) == 0 {
-		t.Errorf("GET /api/board an hour on = %d with cookies %v", res.StatusCode, res.Cookies())
+		t.Errorf("GET /api/workspace an hour on = %d with cookies %v", res.StatusCode, res.Cookies())
 	}
 }
 
@@ -1010,7 +1010,7 @@ func testSubscription(t *testing.T, device string) push.Subscription {
 	}
 }
 
-// The "new device paired" notice is for everyone else at the board: the
+// The "new device paired" notice is for everyone else at the workspace: the
 // device that just paired is the one place its "if that was not you" is
 // never shown — not live, and not in the backlog a reconnect resumes.
 func TestTheNewDeviceNoticeSkipsTheDeviceItIsAbout(t *testing.T) {
@@ -1038,7 +1038,7 @@ func TestTheNewDeviceNoticeSkipsTheDeviceItIsAbout(t *testing.T) {
 }
 
 // A stream opens gzipped with a hello naming it, and its page sets the
-// card it shows by that name; another device cannot.
+// session it shows by that name; another device cannot.
 func TestAStreamIsNamedAndItsPageSetsItsFocus(t *testing.T) {
 	h := newHarness(t)
 	c, other := h.client(), h.client()
@@ -1054,7 +1054,7 @@ func TestAStreamIsNamedAndItsPageSetsItsFocus(t *testing.T) {
 		t.Fatalf("hello = %+v (%v), want a stream name and no id", hello, err)
 	}
 	focus := func(cl *http.Client, stream string) int {
-		body, _ := json.Marshal(webapi.FocusRequest{Stream: stream, Card: "FD-007"})
+		body, _ := json.Marshal(webapi.FocusRequest{Stream: stream, Session: "FD-007"})
 		res, _ := h.do(cl, http.MethodPost, "/api/events/focus", string(body))
 		return res.StatusCode
 	}

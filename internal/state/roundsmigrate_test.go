@@ -24,7 +24,7 @@ func TestRoundsMigrationFreshDBHasNoLegacyColumns(t *testing.T) {
 	defer s.Close()
 
 	f := feat(1, "Fresh")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Rounds(ctx, f.ID, domain.RoundKindPlan); err != nil || got != 0 {
@@ -32,7 +32,7 @@ func TestRoundsMigrationFreshDBHasNoLegacyColumns(t *testing.T) {
 	}
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT name FROM pragma_table_info('features') WHERE name IN ('plan_rounds', 'review_rounds')`)
+		`SELECT name FROM pragma_table_info('sessions') WHERE name IN ('plan_rounds', 'review_rounds')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,11 +59,11 @@ func TestRoundsMigrationCopiesLegacyColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	f1 := feat(1, "Has rounds")
-	if err := s.CreateFeature(ctx, f1); err != nil {
+	if err := s.CreateSession(ctx, f1); err != nil {
 		t.Fatal(err)
 	}
 	f2 := feat(2, "No rounds")
-	if err := s.CreateFeature(ctx, f2); err != nil {
+	if err := s.CreateSession(ctx, f2); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -77,9 +77,9 @@ func TestRoundsMigrationCopiesLegacyColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
-		`ALTER TABLE features ADD COLUMN plan_rounds INTEGER NOT NULL DEFAULT 0`,
-		`ALTER TABLE features ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0`,
-		`UPDATE features SET plan_rounds = 1, review_rounds = 2 WHERE id = 'FD-001'`,
+		`ALTER TABLE sessions ADD COLUMN plan_rounds INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE sessions ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0`,
+		`UPDATE sessions SET plan_rounds = 1, review_rounds = 2 WHERE id = 'FD-001'`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("building old-schema db: %v", err)
@@ -108,12 +108,12 @@ func TestRoundsMigrationCopiesLegacyColumns(t *testing.T) {
 	}
 
 	// GetFeature must still scan a valid row post-rebuild.
-	if _, err := s.GetFeature(ctx, f1.ID); err != nil {
+	if _, err := s.GetSession(ctx, f1.ID); err != nil {
 		t.Fatalf("GetFeature after rebuild: %v", err)
 	}
 
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT name FROM pragma_table_info('features') WHERE name IN ('plan_rounds', 'review_rounds')`)
+		`SELECT name FROM pragma_table_info('sessions') WHERE name IN ('plan_rounds', 'review_rounds')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestRoundsMigrationIdempotentOnReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := feat(1, "Migrate once")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	seedRounds(t, s, f.ID, domain.RoundKindPlan, 2)

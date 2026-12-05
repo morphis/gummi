@@ -20,7 +20,7 @@ import (
 	"github.com/morphis/gummi/internal/atomicfile"
 )
 
-// How a browser earns the right to the board, in two steps.
+// How a browser earns the right to the workspace, in two steps.
 //
 // Step one is a **pairing code**: six digits gummi prints in the terminal
 // running the server, live for three minutes and dead after three wrong
@@ -34,7 +34,7 @@ import (
 // leaked devices.json being an inconvenience and being a key — gummi
 // never needs the token back, only the ability to recognize it.
 //
-// Once a device has the board, those two steps pair a new browser but do
+// Once a device has the workspace, those two steps pair a new browser but do
 // not yet let it in: unless it used the code printed at start, it waits
 // until a person on a paired device approves it (approval.go).
 const (
@@ -114,11 +114,11 @@ func (o CodeOrigin) Via() string {
 func (o CodeOrigin) ViaPage() string {
 	switch o {
 	case OriginCLI:
-		return "with a code minted on the machine hosting the board"
+		return "with a code minted on the machine hosting the workspace"
 	case OriginBrowser:
 		return "with a code a browser asked for"
 	}
-	return "with the code printed when the board's web server started"
+	return "with the code printed when the workspace's web server started"
 }
 
 // Pairing errors the HTTP layer turns into status codes. Redeeming
@@ -127,7 +127,7 @@ func (o CodeOrigin) ViaPage() string {
 var (
 	// ErrNoCode is returned when no code has been minted (or the last one
 	// was already redeemed).
-	ErrNoCode = errors.New("no pairing code is live; ask for one below, or run gummi web pair on the machine hosting the board")
+	ErrNoCode = errors.New("no pairing code is live; ask for one below, or run gummi web pair on the machine hosting the workspace")
 	// ErrCodeExpired is returned for a code past its three minutes.
 	ErrCodeExpired = errors.New("that pairing code expired")
 	// ErrCodeBurned is returned once the guess budget is spent.
@@ -150,9 +150,9 @@ type LockedError struct {
 
 func (e *LockedError) Error() string {
 	if e.Source {
-		return "this address is locked out of pairing after too many wrong guesses; try again later, or run gummi web pair on the machine hosting the board"
+		return "this address is locked out of pairing after too many wrong guesses; try again later, or run gummi web pair on the machine hosting the workspace"
 	}
-	return "pairing is locked after too many wrong guesses; try again later, or run gummi web pair on the machine hosting the board"
+	return "pairing is locked after too many wrong guesses; try again later, or run gummi web pair on the machine hosting the workspace"
 }
 
 // Redeemed is what a correct guess redeemed: the person the code was
@@ -466,11 +466,11 @@ func (p *Pairing) RedeemFrom(source, guess string) (Redeemed, error) {
 // token is honoured there and nowhere else (Devices.VerifyAt). A browser
 // sends a cookie to every port of the host that set it, so a token can
 // reach another server on this machine; bound to its origin, it is no key
-// to this board through any other name or port. Via says how it paired
+// to this workspace through any other name or port. Via says how it paired
 // (CodeOrigin.Via), for `gummi web devices`.
 //
-// Status is where the device stands with the board (approval.go): empty
-// for a device that has the board, StatusPending while it waits for a
+// Status is where the device stands with the workspace (approval.go): empty
+// for a device that has the workspace, StatusPending while it waits for a
 // paired device to let it in, and StatusRejected or StatusExpired once
 // that wait ended without it. Source and UserAgent are what the request
 // to be let in showed the people asked; DecidedAt and DecidedBy record
@@ -621,7 +621,7 @@ func (d *Devices) Pair(person, name string) (token string, dev Device, err error
 }
 
 // PairAt is Pair for a device bound to origin (see Device), paired via
-// the code origin named. The device has the board at once: the server's
+// the code origin named. The device has the workspace at once: the server's
 // own pairings go through Request, which decides that.
 func (d *Devices) PairAt(person, name, origin string, via CodeOrigin) (token string, dev Device, err error) {
 	token, dev, err = d.mint(person, name, Arrival{Origin: origin, Via: via})
@@ -677,7 +677,7 @@ func (d *Devices) addLocked(dev Device) error {
 }
 
 // Verify recognizes a token, expiring devices unseen for deviceTTL. It
-// touches last-seen at most once an hour so an open board does not
+// touches last-seen at most once an hour so an open workspace does not
 // rewrite the file on every request.
 func (d *Devices) Verify(token string) (Device, bool) {
 	dev, ok, _ := d.VerifyTouch(token)
@@ -698,7 +698,7 @@ func (d *Devices) VerifyTouch(token string) (dev Device, ok, touched bool) {
 // bound to the first origin it is presented at. An empty origin checks
 // nothing.
 //
-// ok is true for a device that has the board and for one still waiting to
+// ok is true for a device that has the workspace and for one still waiting to
 // be let in; the returned device's Status says which (approval.go). A
 // device whose wait ended without it comes back with its Status and ok
 // false, so the page can say what happened; one the store does not honour
@@ -754,9 +754,9 @@ func (d *Devices) VerifyAt(token, origin string) (dev Device, ok, touched bool) 
 	return Device{}, false, false
 }
 
-// Has reports whether device id has the board: paired, let in, and not
+// Has reports whether device id has the workspace: paired, let in, and not
 // expired. An open event stream asks on every heartbeat, so a device
-// unpaired from another terminal stops hearing about the board; a device
+// unpaired from another terminal stops hearing about the workspace; a device
 // still waiting to be let in does not have it, and is sent nothing.
 func (d *Devices) Has(id string) bool {
 	d.mu.Lock()
@@ -837,9 +837,9 @@ func (d *Devices) ForgetAll() (int, error) {
 	return n, nil
 }
 
-// Count reports how many devices have the board: paired and let in. A
+// Count reports how many devices have the workspace: paired and let in. A
 // device still waiting to be let in is not counted — with none let in, the
-// next pairing is the board's first (approval.go).
+// next pairing is the workspace's first (approval.go).
 func (d *Devices) Count() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -2,20 +2,20 @@ import { expect, ref, test, type GummiServer } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 import { shot } from '../fixtures/shots';
 
-// A card's menu against a real `gummi web`: every entry collects what it
-// needs first (a number, cards, a message, a yes), prefilled with what the
-// board suggests, and runs through the code the TUI's key runs.
+// A session's menu against a real `gummi web`: every entry collects what it
+// needs first (a number, sessions, a message, a yes), prefilled with what the
+// workspace suggests, and runs through the code the TUI's key runs.
 
 async function open(page: Page, server: GummiServer, id: string, phone: boolean) {
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   if (phone) await page.getByTestId('tab-thread').click();
 }
 
 async function menu(page: Page, action: string) {
-  await page.getByTestId('card-actions').click();
-  await expect(page.getByTestId('card-actions-menu')).toBeVisible();
+  await page.getByTestId('session-actions').click();
+  await expect(page.getByTestId('session-actions-menu')).toBeVisible();
   await page.getByTestId(`action-${action}`).click();
 }
 
@@ -34,8 +34,8 @@ test.describe('a session', () => {
     await shot(page, info, 'action-budget');
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('action-dialog')).toHaveCount(0);
-    await expect(page.getByTestId('card-spend')).toContainText('/ $25.00');
-    expect((await api('GET', `/api/cards/${ids[0]}`)).json.envelope).toBe(2500);
+    await expect(page.getByTestId('session-spend')).toContainText('/ $25.00');
+    expect((await api('GET', `/api/sessions/${ids[0]}`)).json.envelope).toBe(2500);
   });
 
   test('a budget that is not a dollar amount is said in the dialog, not sent', async ({ pairedPage: page, server }, info) => {
@@ -53,7 +53,7 @@ test.describe('a session', () => {
     expect(sent).toEqual([]);
   });
 
-  test('delete asks first, then the card is gone', async ({ pairedPage: page, server, api }, info) => {
+  test('delete asks first, then the session is gone', async ({ pairedPage: page, server, api }, info) => {
     const id = ids[1];
     await open(page, server, id, phone(info));
     const sent: any[] = [];
@@ -66,38 +66,38 @@ test.describe('a session', () => {
     expect(sent[0].confirm).toBeUndefined();
     await shot(page, info, 'action-delete');
     await page.getByTestId('action-cancel').click();
-    expect((await api('GET', `/api/cards/${id}`)).status).toBe(200);
+    expect((await api('GET', `/api/sessions/${id}`)).status).toBe(200);
     // a bare yes is not one
-    expect((await api('POST', `/api/cards/${id}/actions/delete`, { confirm: true })).status).toBe(400);
+    expect((await api('POST', `/api/sessions/${id}/actions/delete`, { confirm: true })).status).toBe(400);
     await menu(page, 'delete');
     await page.getByTestId('action-confirm').click();
     // the yes is the token the question came with
     await expect.poll(() => sent.length).toBe(3);
     expect(typeof sent[2].confirm).toBe('string');
     expect(sent[2].confirm.length).toBeGreaterThan(8);
-    await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).status).toBe(404);
+    await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).status).toBe(404);
     // where it was open, it is said to be gone; the page does not move
-    // itself onto another card (on a phone it is this screen's own delete,
-    // so the page is back on the cards already)
-    await expect(page.getByTestId('card-title')).toHaveText(`${ref(id)} · deleted`);
-    await expect(page.getByTestId('card-id')).toHaveCount(0);
+    // itself onto another session (on a phone it is this screen's own delete,
+    // so the page is back on the sessions already)
+    await expect(page.getByTestId('session-title')).toHaveText(`${ref(id)} · deleted`);
+    await expect(page.getByTestId('session-id')).toHaveCount(0);
     await expect(page.getByTestId(`rail-row-${id}`)).toHaveCount(0);
   });
 });
 
-test.describe('a running card', () => {
+test.describe('a running session', () => {
   test.use({ workspaceEnv: { GUMMI_E2E_SLOW_SECONDS: '30' } });
 
   test('stops its turn from the head’s button', async ({ pairedPage: page, server, api }, info) => {
-    const c = (await api('POST', '/api/cards', { kind: 'freeform', title: '[slow] Add a lazy helper' })).json;
-    await expect.poll(async () => (await api('GET', `/api/cards/${c.id}`)).json.status).toBe('running');
+    const c = (await api('POST', '/api/sessions', { kind: 'freeform', title: '[slow] Add a lazy helper' })).json;
+    await expect.poll(async () => (await api('GET', `/api/sessions/${c.id}`)).json.status).toBe('running');
     await open(page, server, c.id, phone(info));
     const pause = page.getByTestId('action-btn-pause');
     await expect(pause).toBeVisible();
     await shot(page, info, 'running');
     await pause.click();
-    await expect.poll(async () => (await api('GET', `/api/cards/${c.id}`)).json.status).not.toBe('running');
-    if (phone(info)) await page.getByTestId('card-back').click();
+    await expect.poll(async () => (await api('GET', `/api/sessions/${c.id}`)).json.status).not.toBe('running');
+    if (phone(info)) await page.getByTestId('session-back').click();
     await expect(page.getByTestId(`rail-row-${c.id}`)).not.toHaveAttribute('data-status', 'running');
   });
 });

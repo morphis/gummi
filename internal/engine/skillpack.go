@@ -35,8 +35,8 @@ func (e *Engine) SkillPack() *skillpack.Pack {
 // the revision it was first given (§23.2), a new one takes the published
 // revision. A backend that cannot take a skill directory gets none (doctor
 // says so), and a pack that cannot be read is no reason to refuse a
-// card's work: the session runs without it.
-func (e *Engine) skillDirsFor(ctx context.Context, ag agent.Agent, f *domain.Feature, key string, continuing bool) []string {
+// session's work: the session runs without it.
+func (e *Engine) skillDirsFor(ctx context.Context, ag agent.Agent, f *domain.Session, key string, continuing bool) []string {
 	if ag == nil || !ag.Capabilities().SkillDirs || e.cfg.Workspace.Root == "" {
 		return nil
 	}
@@ -52,7 +52,7 @@ func (e *Engine) skillDirsFor(ctx context.Context, ag agent.Agent, f *domain.Fea
 	if err != nil || dir == "" {
 		return dirs // `gummi curator status` and doctor show a pack that cannot be read
 	}
-	// The card's own staged changes, over the pinned revision (§23.5).
+	// The session's own staged changes, over the pinned revision (§23.5).
 	if dir, err = e.SkillPack().Overlay(dir, string(f.ID)); err != nil {
 		return dirs
 	}
@@ -84,7 +84,7 @@ func (e *Engine) PackRepos() []string { return nil }
 
 // skillUsage is the pack's use: a file of its own, counted as sessions
 // call a skill, because no log keeps a session's tool calls whole — a
-// freeform card's never reach the card-event log, and a stage's details
+// freeform session's never reach the session-event log, and a stage's details
 // are pruned when it ends.
 type skillUsage struct {
 	Skills map[string]skillpack.Use `json:"skills"`
@@ -145,32 +145,32 @@ func skillCalled(tool, detail string) (name string, view bool) {
 	return "", false
 }
 
-// noteSkillUse counts one tool call of card's session toward the skill it
+// noteSkillUse counts one tool call of session's conversation toward the skill it
 // used, if any. It is called for every session's tool calls, stage and
 // freeform alike; a name the pack does not hold is counted harmlessly and
 // never read.
-func (e *Engine) noteSkillUse(card domain.FeatureID, tool, detail string, at time.Time) {
+func (e *Engine) noteSkillUse(session domain.SessionID, tool, detail string, at time.Time) {
 	name, view := skillCalled(tool, detail)
 	if name == "" {
 		return
 	}
-	e.countSkillUseAt(string(card), name, view, at)
+	e.countSkillUseAt(string(session), name, view, at)
 }
 
-// countSkillUse counts one use of name by card's session, now.
-func (e *Engine) countSkillUse(card, name string, view bool) {
-	e.countSkillUseAt(card, name, view, time.Now())
+// countSkillUse counts one use of name by session's conversation, now.
+func (e *Engine) countSkillUse(session, name string, view bool) {
+	e.countSkillUseAt(session, name, view, time.Now())
 }
 
-// countSkillUseAt counts one use. A use of a skill the card has staged a
+// countSkillUseAt counts one use. A use of a skill the session has staged a
 // write of is a use of its staged copy, counted apart (§23.5).
-func (e *Engine) countSkillUseAt(card, name string, view bool, at time.Time) {
+func (e *Engine) countSkillUseAt(session, name string, view bool, at time.Time) {
 	if e.cfg.Workspace.StateDir() == "" {
 		return
 	}
 	staged := false
-	if card != "" {
-		for _, s := range e.SkillPack().StagedFor(card) {
+	if session != "" {
+		for _, s := range e.SkillPack().StagedFor(session) {
 			if s.Name == name && s.Pending() && s.Op == skillpack.OpWrite {
 				staged = true
 			}
@@ -178,7 +178,7 @@ func (e *Engine) countSkillUseAt(card, name string, view bool, at time.Time) {
 	}
 	e.usageMu.Lock()
 	defer e.usageMu.Unlock()
-	e.noteSkillAskLocked(card, name)
+	e.noteSkillAskLocked(session, name)
 	u := e.readSkillUsage()
 	use := u.Skills[name]
 	switch {
@@ -241,13 +241,13 @@ func (e *Engine) SweepPack(ctx context.Context, now time.Time) ([]string, error)
 }
 
 // releasePackRevisions lets go of the revisions only finished or gone
-// cards were reading.
+// sessions were reading.
 func (e *Engine) releasePackRevisions(ctx context.Context) {
 	if e.cfg.Store == nil {
 		return
 	}
-	live := func(card string) bool {
-		f, err := e.cfg.Store.GetFeature(ctx, domain.FeatureID(card))
+	live := func(session string) bool {
+		f, err := e.cfg.Store.GetSession(ctx, domain.SessionID(session))
 		return err == nil && f.Stage != domain.StageDone
 	}
 	e.SkillPack().Release(ctx, live)
@@ -255,13 +255,13 @@ func (e *Engine) releasePackRevisions(ctx context.Context) {
 }
 
 // SkillDoc is one skill's SKILL.md as a person reviews it (§23.6): the
-// published one, or a card's staged change beside the published one it
+// published one, or a session's staged change beside the published one it
 // would replace.
 type SkillDoc struct {
 	Name string
-	// Card, Op and Status are a staged change's; empty for a published
+	// Session, Op and Status are a staged change's; empty for a published
 	// skill.
-	Card, Op, Status string
+	Session, Op, Status string
 	// Text is the SKILL.md under review: the published one, or the
 	// staged write's. Empty for a staged archive.
 	Text string
@@ -270,10 +270,10 @@ type SkillDoc struct {
 	Published string
 }
 
-// SkillDoc reads name's SKILL.md: published with card empty, else card's
+// SkillDoc reads name's SKILL.md: published with session empty, else session's
 // staged change to it, pending or rejected. A person's read is not a
 // session's: it counts no use.
-func (e *Engine) SkillDoc(ctx context.Context, card, name string) (SkillDoc, error) {
+func (e *Engine) SkillDoc(ctx context.Context, session, name string) (SkillDoc, error) {
 	pack := e.SkillPack()
 	rev := pack.Published(ctx)
 	published := func() string {
@@ -286,28 +286,28 @@ func (e *Engine) SkillDoc(ctx context.Context, card, name string) (SkillDoc, err
 		}
 		return endLine(md)
 	}
-	if card == "" {
+	if session == "" {
 		md := published()
 		if md == "" {
 			return SkillDoc{}, fmt.Errorf("no skill %q in the pack", name)
 		}
 		return SkillDoc{Name: name, Text: md}, nil
 	}
-	for _, st := range pack.StagedFor(card) {
+	for _, st := range pack.StagedFor(session) {
 		if st.Name != name {
 			continue
 		}
-		d := SkillDoc{Name: name, Card: card, Op: st.Op, Status: st.Status, Published: published()}
+		d := SkillDoc{Name: name, Session: session, Op: st.Op, Status: st.Status, Published: published()}
 		if st.Op != skillpack.OpArchive {
-			md, ok := pack.StagedFile(card, name, "SKILL.md")
+			md, ok := pack.StagedFile(session, name, "SKILL.md")
 			if !ok {
-				return SkillDoc{}, fmt.Errorf("no skill %q staged by %s", name, card)
+				return SkillDoc{}, fmt.Errorf("no skill %q staged by %s", name, session)
 			}
 			d.Text = endLine(md)
 		}
 		return d, nil
 	}
-	return SkillDoc{}, fmt.Errorf("no skill %q staged by %s", name, card)
+	return SkillDoc{}, fmt.Errorf("no skill %q staged by %s", name, session)
 }
 
 // endLine ends md in one newline: the pack's read trims it and a staged

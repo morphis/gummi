@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/morphis/gummi/internal/cardrun"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/sessionrun"
 	"github.com/morphis/gummi/internal/state"
 )
 
@@ -17,9 +17,9 @@ var base = time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC)
 
 var wsWindow = Window{From: base, To: base.Add(24 * time.Hour)}
 
-func wsCard(num int, title string) Card {
-	id, _ := domain.NewFeatureID(num)
-	return Card{Feature: domain.Feature{ID: id, Num: num, Title: title, Slug: "x", Stage: domain.StageImplement, Kind: domain.KindFeature}}
+func wsSession(num int, title string) Session {
+	id, _ := domain.NewSessionID(num)
+	return Session{Session: domain.Session{ID: id, Num: num, Title: title, Slug: "x", Stage: domain.StageImplement, Kind: domain.KindFeature}}
 }
 
 // exitPayloadFor is a stage_exit's payload with a cost. Reading a pass's
@@ -47,28 +47,28 @@ func decisionOpen(id string) string {
 	return string(b)
 }
 
-func ev(c Card, stage domain.Stage, kind, payload string, at time.Time) state.CardEvent {
-	return state.CardEvent{Feature: c.Feature.ID, Stage: stage, Kind: kind, Payload: payload, At: at}
+func ev(c Session, stage domain.Stage, kind, payload string, at time.Time) state.SessionEvent {
+	return state.SessionEvent{Session: c.Session.ID, Stage: stage, Kind: kind, Payload: payload, At: at}
 }
 
-func fold(cards []Card, rows ...AllTimeRow) Report {
+func fold(sessions []Session, rows ...AllTimeRow) Report {
 	if len(rows) == 0 {
-		for _, c := range cards {
-			rows = append(rows, AllTimeRow{Feature: c.Feature})
+		for _, c := range sessions {
+			rows = append(rows, AllTimeRow{Session: c.Session})
 		}
 	}
-	return Fold(Input{Now: wsWindow.To, Window: wsWindow, Cards: cards, Rows: rows})
+	return Fold(Input{Now: wsWindow.To, Window: wsWindow, Sessions: sessions, Rows: rows})
 }
 
-// laneOf finds one card's lane or fails looking.
-func laneOf(t *testing.T, rep Report, want domain.FeatureID) Lane {
+// laneOf finds one session's lane or fails looking.
+func laneOf(t *testing.T, rep Report, want domain.SessionID) Lane {
 	t.Helper()
 	for _, l := range rep.Lanes {
 		if l.ID == want {
 			return l
 		}
 	}
-	t.Fatalf("no lane for card %s in %d lanes", want, len(rep.Lanes))
+	t.Fatalf("no lane for session %s in %d lanes", want, len(rep.Lanes))
 	return Lane{}
 }
 
@@ -79,7 +79,7 @@ func laneOf(t *testing.T, rep Report, want domain.FeatureID) Lane {
 // credits across two windows; a rule that did the first would let one
 // window hold the same pass twice.
 func TestTheWindowChargesAPassToWhereItStarted(t *testing.T) {
-	c := wsCard(1, "windowing")
+	c := wsSession(1, "windowing")
 
 	// started before the window, ends inside it: drawn clipped, not charged.
 	pre := base.Add(-30 * time.Minute)
@@ -98,10 +98,10 @@ func TestTheWindowChargesAPassToWhereItStarted(t *testing.T) {
 		ev(c, domain.StagePlan, state.EventStageEnter, enterFor("architect"), late),
 		ev(c, domain.StagePlan, state.EventStageExit, exitPayloadFor(9), late.Add(time.Hour)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := fold([]Card{c})
-	l := laneOf(t, rep, c.Feature.ID)
+	rep := fold([]Session{c})
+	l := laneOf(t, rep, c.Session.ID)
 	if l.Credits != 3 {
 		t.Errorf("window credits = %.2f, want 3 — the pass that started inside", l.Credits)
 	}
@@ -119,18 +119,18 @@ func TestTheWindowChargesAPassToWhereItStarted(t *testing.T) {
 // TestAnOpenSessionRunsToTheRightEdge: the one thing a timeline owes a
 // reader watching a lane is that its block is still growing. An open
 // session's block runs to the window's right edge, the lane reads as
-// running, and its agent time counts to the edge — where the card's own
+// running, and its agent time counts to the edge — where the session's own
 // tab would still show nothing (its clock stops at the last closed
 // session, fleetrun's doc owns the difference).
 func TestAnOpenSessionRunsToTheRightEdge(t *testing.T) {
-	c := wsCard(2, "running")
+	c := wsSession(2, "running")
 	c.Events = append(c.Events,
 		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base.Add(time.Hour)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := fold([]Card{c})
-	l := laneOf(t, rep, c.Feature.ID)
+	rep := fold([]Session{c})
+	l := laneOf(t, rep, c.Session.ID)
 	if len(l.Blocks) != 1 || !l.Blocks[0].Open {
 		t.Fatalf("blocks = %+v, want one open block", l.Blocks)
 	}
@@ -147,23 +147,23 @@ func TestAnOpenSessionRunsToTheRightEdge(t *testing.T) {
 
 // TestConcurrencyCountsHalfOpenIntervals: two lanes where one ends
 // exactly as the other starts ran one at a time, not two. The peak is
-// the board's parallelism; inflating it by a shared boundary would be a
-// fact about the sweep, not about the board.
+// the workspace's parallelism; inflating it by a shared boundary would be a
+// fact about the sweep, not about the workspace.
 func TestConcurrencyCountsHalfOpenIntervals(t *testing.T) {
-	touching := func() []Card {
-		a := wsCard(1, "ends")
+	touching := func() []Session {
+		a := wsSession(1, "ends")
 		a.Events = append(a.Events,
 			ev(a, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base),
 			ev(a, domain.StageImplement, state.EventStageExit, exitPayloadFor(1), base.Add(time.Hour)),
 		)
-		a.Run = cardrun.Report(cardrun.Input{Feature: a.Feature, Events: a.Events})
-		b := wsCard(2, "starts")
+		a.Run = sessionrun.Report(sessionrun.Input{Session: a.Session, Events: a.Events})
+		b := wsSession(2, "starts")
 		b.Events = append(b.Events,
 			ev(b, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base.Add(time.Hour)),
 			ev(b, domain.StageImplement, state.EventStageExit, exitPayloadFor(1), base.Add(2*time.Hour)),
 		)
-		b.Run = cardrun.Report(cardrun.Input{Feature: b.Feature, Events: b.Events})
-		return []Card{a, b}
+		b.Run = sessionrun.Report(sessionrun.Input{Session: b.Session, Events: b.Events})
+		return []Session{a, b}
 	}
 	if rep := fold(touching()); rep.PeakLanes != 1 {
 		t.Errorf("touching lanes: peak = %d, want 1", rep.PeakLanes)
@@ -171,37 +171,37 @@ func TestConcurrencyCountsHalfOpenIntervals(t *testing.T) {
 
 	overlapping := touching()
 	overlapping[1].Events[0].At = base.Add(30 * time.Minute)
-	overlapping[1].Run = cardrun.Report(cardrun.Input{Feature: overlapping[1].Feature, Events: overlapping[1].Events})
+	overlapping[1].Run = sessionrun.Report(sessionrun.Input{Session: overlapping[1].Session, Events: overlapping[1].Events})
 	if rep := fold(overlapping); rep.PeakLanes != 2 {
 		t.Errorf("overlapping lanes: peak = %d, want 2", rep.PeakLanes)
 	}
 }
 
-// TestAFreeformCardDrawsItsOwnBlocks: a freeform card logs no
+// TestAFreeformCardDrawsItsOwnBlocks: a freeform session logs no
 // stage_enter/stage_exit, so cardrun.Report never gives it a Session to
 // draw a bar from (TestALaneAddsUpToItsCard's "which logs no passes"
 // case). Its timeline bar instead comes straight off its spend rows —
 // one block per backend spawn, clipped to the window, with the last one
-// left open if the board still reads the card as running.
-func TestAFreeformCardDrawsItsOwnBlocks(t *testing.T) {
-	c := wsCard(1, "freeform")
-	c.Feature.Kind = domain.KindFreeform
-	c.Feature.Stage = domain.StageOpen
+// left open if the workspace still reads the session as running.
+func TestAFreeformSessionDrawsItsOwnBlocks(t *testing.T) {
+	c := wsSession(1, "freeform")
+	c.Session.Kind = domain.KindFreeform
+	c.Session.Stage = domain.StageOpen
 
 	first := base.Add(time.Hour)
 	second := base.Add(3 * time.Hour)
 	c.Spend = []state.StageSpend{
-		{Stage: domain.StageOpen, Session: keyOf(first), Role: "implementer", Model: "m", Credits: 5, UpdatedAt: first.Add(20 * time.Minute)},
-		{Stage: domain.StageOpen, Session: keyOf(second), Role: "implementer", Model: "m", Credits: 7, UpdatedAt: second.Add(40 * time.Minute)},
+		{Stage: domain.StageOpen, Pass: keyOf(first), Role: "implementer", Model: "m", Credits: 5, UpdatedAt: first.Add(20 * time.Minute)},
+		{Stage: domain.StageOpen, Pass: keyOf(second), Role: "implementer", Model: "m", Credits: 7, UpdatedAt: second.Add(40 * time.Minute)},
 	}
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Spend: c.Spend})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Spend: c.Spend})
 
 	rep := Fold(Input{
-		Now: wsWindow.To, Window: wsWindow, Cards: []Card{c},
-		Rows: []AllTimeRow{{Feature: c.Feature, StageSpend: c.Spend}},
-		Busy: map[domain.FeatureID]bool{c.Feature.ID: true},
+		Now: wsWindow.To, Window: wsWindow, Sessions: []Session{c},
+		Rows: []AllTimeRow{{Session: c.Session, StageSpend: c.Spend}},
+		Busy: map[domain.SessionID]bool{c.Session.ID: true},
 	})
-	l := laneOf(t, rep, c.Feature.ID)
+	l := laneOf(t, rep, c.Session.ID)
 	if len(l.Blocks) != 2 {
 		t.Fatalf("blocks = %+v, want 2 — one per backend spawn", l.Blocks)
 	}
@@ -221,19 +221,19 @@ func TestAFreeformCardDrawsItsOwnBlocks(t *testing.T) {
 // keeps every hour above zero, so the winner is the hour something else
 // ran beside it.
 func TestTheBusiestStretchIsNamed(t *testing.T) {
-	a := wsCard(1, "all day")
+	a := wsSession(1, "all day")
 	a.Events = append(a.Events,
 		ev(a, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base),
 	)
-	a.Run = cardrun.Report(cardrun.Input{Feature: a.Feature, Events: a.Events})
-	b := wsCard(2, "one hour")
+	a.Run = sessionrun.Report(sessionrun.Input{Session: a.Session, Events: a.Events})
+	b := wsSession(2, "one hour")
 	b.Events = append(b.Events,
 		ev(b, domain.StageVerify, state.EventStageEnter, enterFor("implementer"), base.Add(2*time.Hour)),
 		ev(b, domain.StageVerify, state.EventStageExit, exitPayloadFor(1), base.Add(3*time.Hour)),
 	)
-	b.Run = cardrun.Report(cardrun.Input{Feature: b.Feature, Events: b.Events})
+	b.Run = sessionrun.Report(sessionrun.Input{Session: b.Session, Events: b.Events})
 
-	rep := fold([]Card{a, b})
+	rep := fold([]Session{a, b})
 	if !rep.Busiest.Equal(base.Add(2 * time.Hour)) {
 		t.Errorf("busiest = %v, want the hour lane two ran in (%v)", rep.Busiest, base.Add(2*time.Hour))
 	}
@@ -248,16 +248,16 @@ func TestTheBusiestStretchIsNamed(t *testing.T) {
 // past the residual, because a decision can stand open while a session
 // runs and that time is the agent's.
 func TestAWaitingLaneNamesItsPark(t *testing.T) {
-	c := wsCard(3, "parked")
+	c := wsSession(3, "parked")
 	c.Events = append(c.Events,
 		ev(c, domain.StagePlan, state.EventStageEnter, enterFor("architect"), base),
 		ev(c, domain.StagePlan, state.EventStageExit, exitPayloadFor(1), base.Add(time.Hour)),
 		ev(c, domain.StagePlan, state.EventDecisionOpen, decisionOpen("d1"), base.Add(4*time.Hour)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := fold([]Card{c})
-	l := laneOf(t, rep, c.Feature.ID)
+	rep := fold([]Session{c})
+	l := laneOf(t, rep, c.Session.ID)
 	if !l.OpenWaitFrom.Equal(base.Add(4 * time.Hour)) {
 		t.Errorf("open wait from %v, want when the decision was raised", l.OpenWaitFrom)
 	}
@@ -269,12 +269,12 @@ func TestAWaitingLaneNamesItsPark(t *testing.T) {
 	}
 }
 
-// TestARedoThatCostsMoreIsTheNote: the top-cards note is the same
-// comparison the card's run tab makes — a redo costing more than the
+// TestARedoThatCostsMoreIsTheNote: the top-sessions note is the same
+// comparison the session's run tab makes — a redo costing more than the
 // pass it redid — read at fleet grain. A lane that merely reworked
 // without getting dearer says what it did instead of nothing.
 func TestARedoThatCostsMoreIsTheNote(t *testing.T) {
-	c := wsCard(4, "reworked twice")
+	c := wsSession(4, "reworked twice")
 	for i, credits := range []float64{4, 6} {
 		at := base.Add(time.Duration(14+i) * time.Hour)
 		c.Events = append(c.Events,
@@ -282,10 +282,10 @@ func TestARedoThatCostsMoreIsTheNote(t *testing.T) {
 			ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(credits), at.Add(30*time.Minute)),
 		)
 	}
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := fold([]Card{c})
-	l := laneOf(t, rep, c.Feature.ID)
+	rep := fold([]Session{c})
+	l := laneOf(t, rep, c.Session.ID)
 	if l.Note != "the redo cost more than the first pass" {
 		t.Errorf("note = %q, want the cost comparison", l.Note)
 	}
@@ -293,14 +293,14 @@ func TestARedoThatCostsMoreIsTheNote(t *testing.T) {
 		t.Errorf("redo = %.2f, folded rework = %.2f, corrected = %.2f — want 6 in each", l.Redo, rep.Rework, rep.Corrected)
 	}
 	if len(rep.Top) != 1 || rep.Top[0].ID != l.ID {
-		t.Errorf("top = %+v, want the reworked card alone", rep.Top)
+		t.Errorf("top = %+v, want the reworked session alone", rep.Top)
 	}
 }
 
 // TestARebasedLaneSaysSo: two passes of the same work after a rebase are
 // not a verdict's doing, and the note must not call them one.
 func TestARebasedLaneSaysSo(t *testing.T) {
-	c := wsCard(5, "rebased")
+	c := wsSession(5, "rebased")
 	rebaseFor := func(role string) string {
 		b, _ := json.Marshal(struct {
 			Role   string `json:"role"`
@@ -316,10 +316,10 @@ func TestARebasedLaneSaysSo(t *testing.T) {
 		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base.Add(5*time.Hour)),
 		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(2), base.Add(6*time.Hour)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := fold([]Card{c})
-	l := laneOf(t, rep, c.Feature.ID)
+	rep := fold([]Session{c})
+	l := laneOf(t, rep, c.Session.ID)
 	if l.Note != "re-proved once after a rebase" {
 		t.Errorf("note = %q, want the reproof", l.Note)
 	}
@@ -329,14 +329,14 @@ func TestARebasedLaneSaysSo(t *testing.T) {
 }
 
 // TestTheAllTimeLedgerNeedsNoWindow: the counters are already totals,
-// so a card with nothing in the window still counts there — the fold
-// draws its lanes from the window and its ledger from the board.
+// so a session with nothing in the window still counts there — the fold
+// draws its lanes from the window and its ledger from the workspace.
 func TestTheAllTimeLedgerNeedsNoWindow(t *testing.T) {
-	c := wsCard(6, "quiet")
-	c.Feature.Spend = domain.Spend{Credits: 12, EstimatedCredits: 2}
-	c.Feature.Stage = domain.StageDone
-	c.Feature.LandedSHA = "abc123"
-	row := AllTimeRow{Feature: c.Feature}
+	c := wsSession(6, "quiet")
+	c.Session.Spend = domain.Spend{Credits: 12, EstimatedCredits: 2}
+	c.Session.Stage = domain.StageDone
+	c.Session.LandedSHA = "abc123"
+	row := AllTimeRow{Session: c.Session}
 
 	rep := fold(nil, row)
 	if len(rep.Lanes) != 0 {
@@ -348,10 +348,10 @@ func TestTheAllTimeLedgerNeedsNoWindow(t *testing.T) {
 	if rep.AllTime.Settled != 1 || rep.AllTime.Landed != 1 {
 		t.Errorf("settled = %d, landed = %d, want one of each", rep.AllTime.Settled, rep.AllTime.Landed)
 	}
-	// A board the ledger can count is not an empty workspace: its
+	// A workspace the ledger can count is not an empty workspace: its
 	// all-time column still draws, whatever the window says.
 	if rep.Empty() {
-		t.Error("a board with cards but no window activity reads as empty")
+		t.Error("a workspace with sessions but no window activity reads as empty")
 	}
 }
 
@@ -360,7 +360,7 @@ func TestTheAllTimeLedgerNeedsNoWindow(t *testing.T) {
 func TestAFoldOfNothingIsNothing(t *testing.T) {
 	rep := fold(nil)
 	if !rep.Empty() {
-		t.Error("a fold of no cards and no rows is not empty")
+		t.Error("a fold of no sessions and no rows is not empty")
 	}
 	if rep.PeakLanes != 0 || rep.Running != 0 || len(rep.Top) != 0 {
 		t.Errorf("empty fold carried figures: peak %d running %d top %d", rep.PeakLanes, rep.Running, len(rep.Top))
@@ -368,18 +368,18 @@ func TestAFoldOfNothingIsNothing(t *testing.T) {
 }
 
 // TestAnAllHistoryRateRunsFromFirstActivity: an "all" window with a
-// first card an hour old reports a rate over that hour, not over the
+// first session an hour old reports a rate over that hour, not over the
 // zero it would have divided by otherwise.
 func TestAnAllHistoryRateRunsFromFirstActivity(t *testing.T) {
-	c := wsCard(7, "young")
+	c := wsSession(7, "young")
 	all := Window{To: base.Add(time.Hour)}
 	c.Events = append(c.Events,
 		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base),
 		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(2), base.Add(30*time.Minute)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := Fold(Input{Now: all.To, Window: all, Cards: []Card{c}})
+	rep := Fold(Input{Now: all.To, Window: all, Sessions: []Session{c}})
 	if rep.RateSpan != time.Hour {
 		t.Errorf("rate span = %v, want first activity to now", rep.RateSpan)
 	}
@@ -391,18 +391,18 @@ func TestAnAllHistoryRateRunsFromFirstActivity(t *testing.T) {
 // TestAnAllHistoryBusiestStretchStartsInTheHistory: an all-history window
 // reads its busiest stretch in whole days, and the first day is clipped
 // to where the history begins — a stretch reported from midnight, hours
-// before anything ran, would say the board was busy while it was empty.
+// before anything ran, would say the workspace was busy while it was empty.
 func TestAnAllHistoryBusiestStretchStartsInTheHistory(t *testing.T) {
-	c := wsCard(7, "today only")
+	c := wsSession(7, "today only")
 	start := base.Add(90 * time.Minute) // 11:30, the history's first activity
 	now := base.Add(3 * time.Hour)
 	c.Events = append(c.Events,
 		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), start),
 		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(2), start.Add(30*time.Minute)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := Fold(Input{Now: now, Window: Window{To: now}, Cards: []Card{c}})
+	rep := Fold(Input{Now: now, Window: Window{To: now}, Sessions: []Session{c}})
 	if !rep.Busiest.Equal(start) {
 		t.Errorf("busiest from %v, want the history's start %v", rep.Busiest, start)
 	}
@@ -421,7 +421,7 @@ func TestAnAllHistoryBusiestStretchStartsInTheHistory(t *testing.T) {
 // is charged by its row's last sample, tokens and credits alike —
 // while the all-time count is every rollup row.
 func TestTokensAreChargedWhereTheCreditsAre(t *testing.T) {
-	c := wsCard(10, "metered")
+	c := wsSession(10, "metered")
 	pre := base.Add(-2 * time.Hour)
 	inside := base.Add(time.Hour)
 	c.Events = append(c.Events,
@@ -432,11 +432,11 @@ func TestTokensAreChargedWhereTheCreditsAre(t *testing.T) {
 	)
 	rows := []state.StageSpend{
 		{
-			Stage: domain.StagePlan, Session: "s1", Role: "architect", Model: "m",
+			Stage: domain.StagePlan, Pass: "s1", Role: "architect", Model: "m",
 			Credits: 4, InputTokens: 5000, OutputTokens: 900, UpdatedAt: pre,
 		},
 		{
-			Stage: domain.StageImplement, Session: "s2", Role: "implementer", Model: "m",
+			Stage: domain.StageImplement, Pass: "s2", Role: "implementer", Model: "m",
 			Credits: 6, InputTokens: 1000, CachedTokens: 400, OutputTokens: 200, UpdatedAt: inside,
 		},
 		// A one-shot: no session key, so no pass holds it. Its row's last
@@ -446,10 +446,10 @@ func TestTokensAreChargedWhereTheCreditsAre(t *testing.T) {
 			Credits: 1, InputTokens: 300, OutputTokens: 50, UpdatedAt: inside,
 		},
 	}
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events, Spend: rows})
-	c.Feature.Spend = domain.Spend{Credits: 11}
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events, Spend: rows})
+	c.Session.Spend = domain.Spend{Credits: 11}
 
-	rep := fold([]Card{c}, AllTimeRow{Feature: c.Feature, StageSpend: rows})
+	rep := fold([]Session{c}, AllTimeRow{Session: c.Session, StageSpend: rows})
 
 	want := Tokens{Input: 1300, Cached: 400, Output: 250}
 	if rep.Tokens != want {
@@ -458,7 +458,7 @@ func TestTokensAreChargedWhereTheCreditsAre(t *testing.T) {
 	if rep.Credits != 7 {
 		t.Errorf("window credits = %.2f, want 7 — the same two the tokens cover", rep.Credits)
 	}
-	if l := laneOf(t, rep, c.Feature.ID); l.Tokens != want {
+	if l := laneOf(t, rep, c.Session.ID); l.Tokens != want {
 		t.Errorf("lane tokens = %+v, want the same %+v the report summed", l.Tokens, want)
 	}
 	if got, want := rep.Tokens.CacheReadRatio(), 400.0/1700.0; got != want {
@@ -478,14 +478,14 @@ func TestTokensAreChargedWhereTheCreditsAre(t *testing.T) {
 // ratio is zero either way; Zero is what tells a display which of the
 // two it is holding.
 func TestATokenlessBackendSaysNothingRatherThanZero(t *testing.T) {
-	c := wsCard(11, "silent")
+	c := wsSession(11, "silent")
 	c.Events = append(c.Events,
 		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base.Add(time.Hour)),
 		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(3), base.Add(2*time.Hour)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 
-	rep := fold([]Card{c})
+	rep := fold([]Session{c})
 	if rep.Credits != 3 {
 		t.Fatalf("credits = %.2f, want 3 — the pass still cost what it cost", rep.Credits)
 	}
@@ -494,23 +494,23 @@ func TestATokenlessBackendSaysNothingRatherThanZero(t *testing.T) {
 	}
 }
 
-// A card blocked on an agent's question keeps its session open — the
+// A session blocked on an agent's question keeps its session open — the
 // session is inside the ask tool — yet nothing but the reader can move
 // it. The window clock charges that stretch to you, the same stretch the
 // lane draws as a wait, so the headline and the lane cannot disagree
-// about whom the card is waiting on.
+// about whom the session is waiting on.
 func TestAnOpenAskIsTimeOnYouNotAgentTime(t *testing.T) {
-	c := wsCard(1, "asks")
+	c := wsSession(1, "asks")
 	q, _ := json.Marshal(state.DecisionPayload{ID: "q1", Kind: state.DecisionKindAsk, Question: "which store?"})
 	c.Events = append(c.Events,
 		ev(c, domain.StagePlan, state.EventStageEnter, enterFor("architect"), base.Add(time.Hour)),
 		ev(c, domain.StagePlan, state.EventDecisionOpen, string(q), base.Add(time.Hour+10*time.Minute)),
 	)
-	c.Run = cardrun.Report(cardrun.Input{Feature: c.Feature, Events: c.Events})
+	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
 	now := base.Add(4 * time.Hour)
-	rep := Fold(Input{Now: now, Window: wsWindow, Cards: []Card{c}, Rows: []AllTimeRow{{Feature: c.Feature}}})
+	rep := Fold(Input{Now: now, Window: wsWindow, Sessions: []Session{c}, Rows: []AllTimeRow{{Session: c.Session}}})
 
-	l := laneOf(t, rep, c.Feature.ID)
+	l := laneOf(t, rep, c.Session.ID)
 	if want := base.Add(time.Hour + 10*time.Minute); !l.OpenWaitFrom.Equal(want) {
 		t.Fatalf("lane waits on you since %v, want %v", l.OpenWaitFrom, want)
 	}

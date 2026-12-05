@@ -32,7 +32,7 @@ envelope stops the run.
 
 The stream is NDJSON on stdout. The exit status is 0 when the session is done,
 1 on an error, 3 when the envelope is spent and 4 on --timeout. The session
-stays on the board, with its branch, for a person to read.`,
+stays on the workspace, with its branch, for a person to read.`,
 	Example: `  gummi run --envelope 5 "tidy the README"
   gummi run --envelope 2 --backend claude --model sonnet "fix the flaky test"`,
 	Args: cobra.ArbitraryArgs,
@@ -41,11 +41,11 @@ stays on the board, with its branch, for a person to read.`,
 	},
 }
 
-// webCmd implements `gummi web`: the board in a browser, hosted by this
+// webCmd implements `gummi web`: the workspace in a browser, hosted by this
 // process with the TUI's own model running without a screen.
 var webCmd = &cobra.Command{
 	Use:   "web [--addr host:port] [--allow-host names] [--tls-cert file --tls-key file] [--tailscale [--ts-hostname name] [--ts-authkey key] [--ts-tls] [--verbose]] [--no-pairing] [--terminal]",
-	Short: "Serve the board to a browser",
+	Short: "Serve the workspace to a browser",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runWeb(cmdFlags(cmd), args)
 	},
@@ -53,7 +53,7 @@ var webCmd = &cobra.Command{
 
 var webPairCmd = &cobra.Command{
 	Use:   "pair [--name person]",
-	Short: "Print a pairing code from the running web board",
+	Short: "Print a pairing code from the running web workspace",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runWebPair(cmdFlags(cmd))
 	},
@@ -61,7 +61,7 @@ var webPairCmd = &cobra.Command{
 
 var webDevicesCmd = &cobra.Command{
 	Use:   "devices [--json]",
-	Short: "List the browsers paired with this board, and any waiting to be let in",
+	Short: "List the browsers paired with this workspace, and any waiting to be let in",
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		return runWebDevices(cmdFlags(cmd))
 	},
@@ -105,13 +105,13 @@ func bindRunFlags(fs *pflag.FlagSet) {
 
 // bindWebFlags declares `gummi web`'s flags.
 func bindWebFlags(fs *pflag.FlagSet) {
-	fs.String("addr", "", "address to serve the board on (default "+defaultWebAddr+"; falls back to GUMMI_WEB_ADDR)")
-	fs.String("allow-host", "", "comma-separated names the board also answers to, e.g. a reverse proxy's (`tailscale serve`); "+
+	fs.String("addr", "", "address to serve the workspace on (default "+defaultWebAddr+"; falls back to GUMMI_WEB_ADDR)")
+	fs.String("allow-host", "", "comma-separated names the workspace also answers to, e.g. a reverse proxy's (`tailscale serve`); "+
 		"it always answers to its own address, localhost, the --addr name, the certificate's names and the tailnet's")
 	fs.String("tls-cert", "", "serve HTTPS with this certificate (PEM; needs --tls-key)")
 	fs.String("tls-key", "", "the private key for --tls-cert (PEM)")
 	fs.Bool("tailscale", false, "also serve on your tailnet as its own node (embedded tsnet; no tailscaled, no port forwarding)")
-	fs.String("ts-hostname", defaultTSHostname, "the board's node name on your tailnet (with --tailscale)")
+	fs.String("ts-hostname", defaultTSHostname, "the workspace's node name on your tailnet (with --tailscale)")
 	fs.String("ts-authkey", "", "tailnet auth key instead of a browser login (with --tailscale); a flag shows in ps, "+
 		"so prefer TS_AUTHKEY in the environment, read when the flag is not given")
 	fs.Bool("ts-tls", false, "serve HTTPS on 443 with a tailnet certificate (with --tailscale; needs MagicDNS and HTTPS enabled for the tailnet)")

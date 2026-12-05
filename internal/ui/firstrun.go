@@ -111,7 +111,7 @@ func (o firstRunOps) save(_ context.Context, w firstrun.Wizard, a firstrun.Answe
 	return nil
 }
 
-// firstRunLoadedMsg carries the wizard's facts to the board.
+// firstRunLoadedMsg carries the wizard's facts to the workspace.
 type firstRunLoadedMsg struct{ w firstrun.Wizard }
 
 // firstRunDoneMsg is a save's outcome: the notice, or what went wrong.

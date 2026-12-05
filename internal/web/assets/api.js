@@ -4,15 +4,15 @@
 // is not built yet.
 //
 // A question the server stopped at — an input a flow needs, a confirmation
-// to give, a line that reads as a new card — comes back 202 Accepted with
+// to give, a line that reads as a new session — comes back 202 Accepted with
 // that same body (webapi.StatusQuestion): it is ordinary control flow, not a
 // failed load, so the browser logs nothing. Here it becomes the very ApiError
-// a 409 "needs" / "confirm" / "newcard" used to, status 409 and all, so
+// a 409 "needs" / "confirm" / "newsession" used to, status 409 and all, so
 // every caller asks it exactly as it always has.
 
 // QUESTIONS are the error words a 202 carries a question with
 // (webapi.IsQuestion).
-const QUESTIONS = new Set(['needs', 'confirm', 'newcard'])
+const QUESTIONS = new Set(['needs', 'confirm', 'newsession'])
 
 export class ApiError extends Error {
   constructor (status, data, fallback) {
@@ -22,9 +22,9 @@ export class ApiError extends Error {
   }
 
   // notBuilt is a route this server does not answer yet (501), or at all:
-  // a 404 only when nothing answered it — the server's own "no such card"
-  // is a 404 too, but it carries its sentence (webapi.Error), and a card
-  // that is not on the board is not a route that is missing.
+  // a 404 only when nothing answered it — the server's own "no such session"
+  // is a 404 too, but it carries its sentence (webapi.Error), and a session
+  // that is not in the workspace is not a route that is missing.
   get notBuilt () {
     return this.status === 501 || this.status === 405 || (this.status === 404 && !this.data.error)
   }
@@ -36,7 +36,7 @@ export class ApiError extends Error {
 let onUnauthorized = null
 export function setUnauthorizedHandler (fn) { onUnauthorized = fn }
 
-// A read that failed on the way (the board unreachable, a 5xx) was
+// A read that failed on the way (the workspace unreachable, a 5xx) was
 // usually asked for by an event saying something changed; nothing will
 // say so again, so the page would keep drawing what it had. onMissed is
 // told of each such failure and onRead of each read that went through,
@@ -56,7 +56,7 @@ export async function api (method, path, body) {
     res = await fetch(path, init)
   } catch (err) {
     if (read) reads.missed?.()
-    throw new ApiError(0, null, 'the board cannot be reached')
+    throw new ApiError(0, null, 'the workspace cannot be reached')
   }
   if (read) {
     if (res.status >= 500 && res.status !== 501) reads.missed?.()
@@ -86,9 +86,9 @@ export const del = (path) => api('DELETE', path)
 export const put = (path, body = {}) => api('PUT', path, body)
 export const patch = (path, body = {}) => api('PATCH', path, body)
 
-// cardPath builds /api/cards/<id>/<rest> with the id escaped.
-export function cardPath (id, rest = '') {
-  return `/api/cards/${encodeURIComponent(id)}${rest ? '/' + rest : ''}`
+// sessionPath builds /api/sessions/<id>/<rest> with the id escaped.
+export function sessionPath (id, rest = '') {
+  return `/api/sessions/${encodeURIComponent(id)}${rest ? '/' + rest : ''}`
 }
 
 // uploadAttachment POSTs a File/Blob's raw bytes to /api/attachments,

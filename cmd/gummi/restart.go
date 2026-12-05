@@ -9,18 +9,18 @@ import (
 	"syscall"
 )
 
-// restartRequested is set by whatever asks the running board to restart —
+// restartRequested is set by whatever asks the running workspace to restart —
 // SIGUSR1, the terminal's restart command, the web page's restart button.
-// The board then unwinds the way a quit does (the instance lock released,
+// The workspace then unwinds the way a quit does (the instance lock released,
 // the store closed) and main replaces the process with the same command
 // line, so a changed binary or a setting read only at start takes effect.
 var restartRequested atomic.Bool
 
-// requestRestart marks the running board for a restart. It does not stop
-// the board: the caller does that in the way its host quits.
+// requestRestart marks the running workspace for a restart. It does not stop
+// the workspace: the caller does that in the way its host quits.
 func requestRestart() { restartRequested.Store(true) }
 
-// restartOnSignal makes SIGUSR1 a restart: it marks the board and calls
+// restartOnSignal makes SIGUSR1 a restart: it marks the workspace and calls
 // quit, the host's own way out. The returned func stops listening.
 func restartOnSignal(quit func()) func() {
 	ch := make(chan os.Signal, 1)
@@ -52,7 +52,7 @@ func executablePath() (string, error) {
 }
 
 // restartIfRequested replaces this process with the same binary and
-// arguments when a restart was asked for and the board has finished
+// arguments when a restart was asked for and the workspace has finished
 // unwinding. It returns only when there is nothing to do or the exec
 // failed; on success it does not return.
 func restartIfRequested() error {

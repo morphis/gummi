@@ -97,8 +97,8 @@
     ],
     "staged": [
       {
-        "card": "FD-7",
-        "cardName": "\"rate limits\"",
+        "session": "FD-7",
+        "sessionName": "\"rate limits\"",
         "name": "always-sleep",
         "op": "write",
         "status": "rejected",
@@ -106,8 +106,8 @@
         "at": "2026-10-12T21:00:00Z"
       },
       {
-        "card": "FF-21",
-        "cardName": "\"tidy the lint config\"",
+        "session": "FF-21",
+        "sessionName": "\"tidy the lint config\"",
         "name": "old-lint-trick",
         "op": "archive",
         "status": "pending",
@@ -130,8 +130,8 @@
   },
   "staged": {
     "name": "make-ci",
-    "card": "FF-21",
-    "cardName": "\"tidy the lint config\"",
+    "session": "FF-21",
+    "sessionName": "\"tidy the lint config\"",
     "op": "write",
     "status": "pending",
     "text": "---\nname: make-ci\n---\n\nRun make ci with GUMMI_SPAWNED unset.\n",

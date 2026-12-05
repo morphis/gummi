@@ -7,11 +7,11 @@ import (
 )
 
 // TestSessionModelsShape: what a session's model picker is offered, and
-// the pair a session card reports it runs on (DESIGN §19.8).
+// the pair a session reports it runs on (DESIGN §19.8).
 func TestSessionModelsShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, struct {
 		Sessions SessionModels `json:"sessions"`
-		Card     Card          `json:"card"`
+		Session  Session       `json:"session"`
 		Switch   ActionRequest `json:"switch"`
 	}{
 		Sessions: SessionModels{
@@ -22,10 +22,10 @@ func TestSessionModelsShape(t *testing.T) {
 			},
 			Recent: []SessionModel{{Backend: "opencode", Model: "openai/gpt-5"}},
 		},
-		Card: Card{
+		Session: Session{
 			Row:     Row{ID: "FF-003", Kind: "freeform", Type: "Session", Title: "Tidy the help text", Stage: "open", Status: StatusRunning, Spend: 12, Envelope: 150},
 			Actions: []Action{{ID: "model", Label: "model", Needs: ActionNeedsModel, Default: "opencode openai/gpt-5"}},
-			Session: &SessionModel{Backend: "opencode", Model: "openai/gpt-5"},
+			Model:   &SessionModel{Backend: "opencode", Model: "openai/gpt-5"},
 		},
 		Switch: ActionRequest{Backend: "claude", Model: "claude-sonnet-5-5"},
 	}))

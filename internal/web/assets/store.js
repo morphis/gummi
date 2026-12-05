@@ -7,12 +7,12 @@
 import { storage, nameRows } from './dom.js?v=__ASSET_V__'
 
 export const state = {
-  session: null, // webapi.Session
-  board: null, // webapi.Board
-  sel: null, // selected card id
+  identity: null, // webapi.Identity
+  workspace: null, // webapi.Workspace
+  sel: null, // selected session id
   tab: 'stats', // the tab that shows, or waits, beside the thread
-  card: null, // webapi.Card of sel
-  cardErr: null,
+  session: null, // webapi.Session of sel
+  sessionErr: null,
   thread: null, // { items: Item[], lastSeq, unavailable?, err? }
   live: null, // webapi.Live or null
   conn: 'connecting', // connecting | live | reconnecting
@@ -21,14 +21,14 @@ export const state = {
   picked: [], // option ids picked on a multi-pick question
   decNote: null, // { text, tone, testid }: what happened to the last answer
   decConfirm: null, // { question, yes, go }: a confirmation an answer's flow asked for
-  showNext: null, // id of the next card needing you, after an answer
+  showNext: null, // id of the next session needing you, after an answer
   railManual: storage.get('railManual', null), // null: follow the width
   rightHidden: storage.get('rightHidden', true), // the surface beside the thread starts closed
-  view: 'cards', // phone view: cards | thread | panel — the cards are the root screen
+  view: 'sessions', // phone view: sessions | thread | panel — the sessions are the root screen
   mdecOpen: false,
   decAll: false, // a phone's pinned decision shows every answer, not its first alone
   filter: '',
-  kinds: [], // the rail's kind filter: card id prefixes, none meaning all
+  kinds: [], // the rail's kind filter: session id prefixes, none meaning all
   statuses: [], // and its status filter: the rail's groups, none meaning all
   railShow: storage.get('railShow', ['spend']), // what a row's second line adds
   doneAll: false,
@@ -61,8 +61,8 @@ export function set (patch) {
 // value changed in place).
 export function emit (key) { set({ [key]: state[key] }) }
 
-// rows is the board's rows, or none yet.
-export function rows () { return state.board?.rows || [] }
+// rows is the workspace's rows, or none yet.
+export function rows () { return state.workspace?.rows || [] }
 export function row (id) { return rows().find(r => r.id === id) || null }
 nameRows(row)
 

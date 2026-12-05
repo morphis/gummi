@@ -18,8 +18,8 @@ func TestNewIDByKind(t *testing.T) {
 	}
 }
 
-func TestFeatureIDKind(t *testing.T) {
-	cases := map[FeatureID]Kind{
+func TestSessionIDKind(t *testing.T) {
+	cases := map[SessionID]Kind{
 		"FD-001": KindFeature,
 		"BG-007": KindBug,
 		"RS-042": KindResearch,
@@ -31,21 +31,21 @@ func TestFeatureIDKind(t *testing.T) {
 	}
 }
 
-func TestParseFeatureIDAcceptsBothKinds(t *testing.T) {
+func TestParseSessionIDAcceptsBothKinds(t *testing.T) {
 	for _, id := range []string{"FD-001", "BG-042", "FD-1000"} {
-		if _, err := ParseFeatureID(id); err != nil {
+		if _, err := ParseSessionID(id); err != nil {
 			t.Errorf("ParseFeatureID(%q) errored: %v", id, err)
 		}
 	}
 	for _, bad := range []string{"XX-001", "BG-1", "bug-001", "FD001", ""} {
-		if _, err := ParseFeatureID(bad); err == nil {
+		if _, err := ParseSessionID(bad); err == nil {
 			t.Errorf("ParseFeatureID(%q) should have errored", bad)
 		}
 	}
 }
 
 func TestBugValidateAndPaths(t *testing.T) {
-	b := &Feature{ID: "BG-007", Num: 7, Kind: KindBug, Title: "Crash on empty input", Slug: "crash-on-empty-input", Stage: StageTodo}
+	b := &Session{ID: "BG-007", Num: 7, Kind: KindBug, Title: "Crash on empty input", Slug: "crash-on-empty-input", Stage: StageTodo}
 	if err := b.Validate(); err != nil {
 		t.Fatalf("valid bug rejected: %v", err)
 	}
@@ -54,13 +54,13 @@ func TestBugValidateAndPaths(t *testing.T) {
 	}
 
 	// a bug ID with a feature kind (or vice versa) is a corrupt row.
-	mismatch := &Feature{ID: "BG-007", Num: 7, Kind: KindFeature, Title: "x", Slug: "x", Stage: StageTodo}
+	mismatch := &Session{ID: "BG-007", Num: 7, Kind: KindFeature, Title: "x", Slug: "x", Stage: StageTodo}
 	if err := mismatch.Validate(); err == nil {
 		t.Error("BG- id with feature kind should fail validation")
 	}
 
 	// features still route to the spec path.
-	f := &Feature{ID: "FD-007", Num: 7, Title: "Dark mode", Slug: "dark-mode", Stage: StageTodo}
+	f := &Session{ID: "FD-007", Num: 7, Title: "Dark mode", Slug: "dark-mode", Stage: StageTodo}
 	if got := f.ArtifactPath(); got != f.SpecPath() {
 		t.Errorf("feature ArtifactPath = %q, want SpecPath %q", got, f.SpecPath())
 	}

@@ -14,17 +14,17 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// A session — a freeform card — runs on the agent and model chosen for it
+// A session — a freeform session — runs on the agent and model chosen for it
 // (DESIGN §19.8): by the person, by the agent that started it, or else the
 // workspace default. Everything here is the engine's half of that: which
-// agent a session resolves to, starting a backend the board did not
+// agent a session resolves to, starting a backend the workspace did not
 // launch, and switching a live session to another model with its
 // conversation intact.
 
 // SessionBackends is every backend name a session may be pointed at. It is
 // the adapters startAdapter in cmd/gummi knows how to build; whether one is
 // installed on this host is a separate question (agentcli.Detect) that the
-// board asks when it offers the list.
+// workspace asks when it offers the list.
 var SessionBackends = []string{"claude", "copilot", "opencode", "headless"}
 
 // ErrSessionBusy refuses a model switch while the session is mid-turn:
@@ -32,9 +32,9 @@ var SessionBackends = []string{"claude", "copilot", "opencode", "headless"}
 // its backend under it would lose the reply.
 var ErrSessionBusy = errors.New("the session is mid-turn; stop the turn or wait for it before switching models")
 
-// sessionRole is a freeform card's agent and backend: the agent and model
+// sessionRole is a freeform session's agent and backend: the agent and model
 // chosen for it when it names them, else the workspace default.
-func (e *Engine) sessionRole(f domain.Feature) (agentChoice, string) {
+func (e *Engine) sessionRole(f domain.Session) (agentChoice, string) {
 	if f.SessionBackend != "" || f.SessionModel != "" {
 		return agentChoice{Model: f.SessionModel, Backend: f.SessionBackend}, f.SessionBackend
 	}
@@ -42,11 +42,11 @@ func (e *Engine) sessionRole(f domain.Feature) (agentChoice, string) {
 	return d, d.Backend
 }
 
-// SessionModel reports the backend and model a freeform card's session
+// SessionModel reports the backend and model a session's conversation
 // runs on, resolved the way its next spawn will resolve them. An empty
-// backend is the board's default agent, named here so the page can show
+// backend is the workspace's default agent, named here so the page can show
 // what actually runs.
-func (e *Engine) SessionModel(f domain.Feature) (backend, model string) {
+func (e *Engine) SessionModel(f domain.Session) (backend, model string) {
 	rc, b := e.sessionRole(f)
 	if b == "" {
 		if a := e.agentFor(""); a != nil {
@@ -57,8 +57,8 @@ func (e *Engine) SessionModel(f domain.Feature) (backend, model string) {
 }
 
 // sessionAgent returns the agent a session runs on, starting it when the
-// board did not: a session that asks for a backend the board was not
-// launched with (a person picking opencode on a claude board) is what
+// workspace did not: a session that asks for a backend the workspace was not
+// launched with (a person picking opencode on a claude workspace) is what
 // StartAgent exists for.
 // Unlike agentFor it never falls back to the default for a name it does
 // not know: a session that asked for opencode and silently got claude would
@@ -79,7 +79,7 @@ func (e *Engine) sessionAgent(backend string) (agent.Agent, error) {
 		return a, nil
 	}
 	if e.cfg.StartAgent == nil {
-		return nil, fmt.Errorf("this board did not start %s and cannot start one", backend)
+		return nil, fmt.Errorf("this workspace did not start %s and cannot start one", backend)
 	}
 	a, err := e.cfg.StartAgent(backend)
 	if err != nil {
@@ -156,29 +156,29 @@ func CheckSessionModel(backend, model string) error {
 	return nil
 }
 
-// SwitchSessionModel moves a freeform card's session to another agent and
-// model. The choice is stored on the card, so it survives a restart and is
+// SwitchSessionModel moves a session's conversation to another agent and
+// model. The choice is stored on the session, so it survives a restart and is
 // what the next spawn resolves; a live backend is stopped, and the next
 // turn respawns on the new model with the conversation replayed to it
 // (freeformReplayHint) rather than resumed, since a conversation id belongs
 // to the backend and model that kept it.
 //
-// It refuses a card in the workflow (its stages take their agents from its
-// profile), a closed card, a pair CheckSessionModel refuses, and a session
+// It refuses a session in the workflow (its stages take their agents from its
+// profile), a closed session, a pair CheckSessionModel refuses, and a session
 // that is mid-turn (ErrSessionBusy).
-func (e *Engine) SwitchSessionModel(ctx context.Context, id domain.FeatureID, backend, model string) error {
+func (e *Engine) SwitchSessionModel(ctx context.Context, id domain.SessionID, backend, model string) error {
 	model = strings.TrimSpace(model)
 	if err := CheckSessionModel(backend, model); err != nil {
 		return err
 	}
 	e.freeformMu.Lock()
 	defer e.freeformMu.Unlock()
-	f, err := e.feature(ctx, id)
+	f, err := e.session(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !f.IsFreeform() {
-		return fmt.Errorf("%s is a %s card: its stages take their agents from its profile", f.ID, f.Kind)
+		return fmt.Errorf("%s is a %s session: its stages take their agents from its profile", f.ID, f.Kind)
 	}
 	if f.Stage == domain.StageDone {
 		return fmt.Errorf("%s is closed", f.ID)
@@ -191,7 +191,7 @@ func (e *Engine) SwitchSessionModel(ctx context.Context, id domain.FeatureID, ba
 		return ErrSessionBusy
 	}
 	f.SessionBackend, f.SessionModel = backend, model
-	if err := e.cfg.Store.UpdateFeature(ctx, &f); err != nil {
+	if err := e.cfg.Store.UpdateSession(ctx, &f); err != nil {
 		return err
 	}
 	if ff == nil {
@@ -250,7 +250,7 @@ func (e *Engine) SessionSuggestions() map[string][]string {
 }
 
 // HasAgent reports whether this engine already holds a backend named name,
-// started with the board or since, for a session.
+// started with the workspace or since, for a session.
 func (e *Engine) HasAgent(name string) bool {
 	return name != "" && e.knownAgent(name) != nil
 }
@@ -258,7 +258,7 @@ func (e *Engine) HasAgent(name string) bool {
 // SessionCreditRate is the token→credit rate the workspace can price a
 // session pair at — the agent's own answer for the model named (a BYOK
 // backend's operator-configured rate, for instance), asked of an agent
-// the board already holds. It never starts a backend to ask, and zero
+// the workspace already holds. It never starts a backend to ask, and zero
 // means the workspace cannot price the pair: named models on managed
 // backends carry no rate here, and none is invented for them.
 func (e *Engine) SessionCreditRate(backend, model string) float64 {
@@ -312,10 +312,10 @@ type modelCatalogEntry struct {
 }
 
 // SessionModelCatalog reports the model ids backend offers by itself —
-// the agent's own answer, asked live: from an adapter this board already
+// the agent's own answer, asked live: from an adapter this workspace already
 // runs when it can enumerate (agent.ModelCataloger), or, for opencode,
 // from its CLI, which answers without an adapter to start. It never
-// starts a backend just to be asked, so a board that runs no copilot
+// starts a backend just to be asked, so a workspace that runs no copilot
 // reports no copilot catalog and the picker falls back to the profile
 // ids and typed entry. ok is false when this backend cannot say, or its
 // probe failed or timed out — or ctx ended before the answer came. Answers
@@ -328,7 +328,7 @@ type modelCatalogEntry struct {
 // runs at a time, bounded by its own timeout, and every caller with nothing
 // cached waits on it for as long as its own context allows. A caller that
 // stops waiting neither kills the probe nor keeps its answer out of the
-// cache, so a reader with a short deadline (the new-card form) costs the
+// cache, so a reader with a short deadline (the new-session form) costs the
 // next reader nothing.
 func (e *Engine) SessionModelCatalog(ctx context.Context, backend string) ([]string, bool) {
 	if backend == "" {
@@ -353,7 +353,7 @@ func (e *Engine) SessionModelCatalog(ctx context.Context, backend string) ([]str
 	}
 	e.catalogMu.Unlock()
 	if asking == nil && !cached {
-		// the board is closing: nothing is asked any more
+		// the workspace is closing: nothing is asked any more
 		return nil, false
 	}
 	if cached {
@@ -380,7 +380,7 @@ func (e *Engine) catalogBaseLocked() context.Context {
 }
 
 // stopCatalogProbes cancels every probe under way and waits for each to be
-// gone, its process group with it, so none outlives the board.
+// gone, its process group with it, so none outlives the workspace.
 func (e *Engine) stopCatalogProbes() {
 	e.catalogMu.Lock()
 	e.catalogBaseLocked()

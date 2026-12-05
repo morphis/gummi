@@ -12,9 +12,9 @@ import (
 // Helpers for the routes that run an intent to its end and answer with
 // what it did (ui.Bridge.Await), rather than the ones that only read.
 
-// fail answers err: a board refusal with its class, a question the flow
+// fail answers err: a workspace refusal with its class, a question the flow
 // stopped at with 202 (webapi.StatusQuestion — it is not an error, so no
-// browser logs it as a failed load), a board that has stopped with 503,
+// browser logs it as a failed load), a workspace that has stopped with 503,
 // a browser that went away with nothing.
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	if we, ok := ui.IsWebError(err); ok {
@@ -40,7 +40,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	}
 	switch {
 	case errors.Is(err, ui.ErrBridgeStopped):
-		writeError(w, http.StatusServiceUnavailable, "the board has stopped")
+		writeError(w, http.StatusServiceUnavailable, "the workspace has stopped")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		// the browser went away; nobody is left to answer
 	default:
@@ -50,7 +50,7 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 
 // answer writes an intent's outcome: 200 with what it said, or 409 when
 // what it said is a failure — the same sentence the TUI's status band
-// would have shown, since the board refused it after all.
+// would have shown, since the workspace refused it after all.
 func (s *Server) answer(w http.ResponseWriter, out ui.WebOutcome) {
 	switch {
 	case out.Err:

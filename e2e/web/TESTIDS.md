@@ -8,11 +8,11 @@ in `internal/web/assets/*.js`; keep this list in step when adding one.
 
 | id | what |
 |---|---|
-| `boot` | the "Opening the board…" placeholder |
-| `app` | the board (hidden while pairing) |
+| `boot` | the "Opening the workspace…" placeholder |
+| `app` | the workspace (hidden while pairing) |
 | `topbar` | the header bar |
 | `workspace`, `ws-repo` | the workspace's folder name in the header |
-| `pill-needs` | "N need you" — click opens the next card that needs you (`n`) |
+| `pill-needs` | "N need you" — click opens the next session that needs you (`n`) |
 | `pill-running`, `pill-today` | running count, today's spend |
 | `conn` | connection pill; `data-state` = `connecting` \| `live` \| `reconnecting` (a dot alone at ≤ 1100px and on a phone, its words in its label) |
 | `presence`, `viewer` | who is viewing; one `viewer` per person |
@@ -27,12 +27,12 @@ in `internal/web/assets/*.js`; keep this list in step when adding one.
 (wrong code, with "N tries left"), `pair-note`, `pair-new` (print a new code),
 `pair-refused` (the form shown again after a request was rejected or lapsed).
 
-A browser paired while another has the board, with a code other than the one
+A browser paired while another has the workspace, with a code other than the one
 printed at start, waits to be let in: `pending` (the waiting screen),
 `pending-text`, `pending-expires` (m:ss left), `pending-error`,
 `pending-cancel` (withdraw the request).
 
-On a page at the board: `approvals-slot` (always present, hidden when nobody
+On a page at the workspace: `approvals-slot` (always present, hidden when nobody
 waits), `approvals` (the request banner), `approval-<deviceId>` (one request),
 and inside it `approval-person`, `approval-device`, `approval-source`,
 `approval-via`, `approval-time`, `approval-ua`, `approval-approve`,
@@ -46,13 +46,13 @@ request once).
 | `rail` | the rail landmark |
 | `rail-filter` | filter box |
 | `rail-kinds`, `rail-kind-<TAG>` | kind chips (`all`, `FD`, `BG`, `RS`, `FF`, `GL`, `AG` for agents) |
-| `rail-cards` | the scrolling list |
+| `rail-sessions` | the scrolling list |
 | `rail-group-<status>` | `needs`, `running`, `paused`, `idle`, `todo`, `done` |
-| `rail-row-<ID>` | a card row; `data-status`, `aria-current="true"` when open. It shows the card's number (`#12`), never its id |
-| `rail-row-type-<ID>` | what kind of card the row is, in a word (Feature, Bug, Research, Goal, Session, Agent) |
-| `rail-more-done`, `rail-empty` | "Show all N" closed ("+N" on the compact rail); no cards / no match |
+| `rail-row-<ID>` | a session row; `data-status`, `aria-current="true"` when open. It shows the session's number (`#12`), never its id |
+| `rail-row-type-<ID>` | what kind of session the row is, in a word (Feature, Bug, Research, Goal, Session, Agent) |
+| `rail-more-done`, `rail-empty` | "Show all N" closed ("+N" on the compact rail); no sessions / no match |
 | `rail-filtered` | compact rail only: a filter still applies; opens the full rail |
-| `rail-foot`, `rail-new-session`, `rail-new`, `rail-fleet`, `rail-more` | foot buttons (`rail-new-session` opens a session draft, `rail-new`, behind the button's arrow, the new-card form) |
+| `rail-foot`, `rail-new-session`, `rail-new`, `rail-fleet`, `rail-more` | foot buttons (`rail-new-session` opens a session draft, `rail-new`, behind the button's arrow, the new-session form) |
 | `rail-group-agents` | the agents' own group, above the status groups |
 | `rail-more-menu`, `menu-schedules`, `menu-skills`, `menu-doctor`, `menu-push`, `menu-unpair` | the More menu |
 
@@ -62,19 +62,19 @@ request once).
 `denied` | `unsupported` | `insecure` | `unavailable` | `unknown`),
 `push-on`, `push-off`, `push-error`.
 
-## Card head
+## Session head
 
-`card-head`, `card-kind` (the type word; `data-kind` = `FD` | `BG` | `RS` | `GL` | `FF` | `AG`),
-`card-id` (shows the card's number, `#12`; `data-id` = its id — read the id from there), `card-title`, `card-stages`,
+`session-head`, `session-kind` (the type word; `data-kind` = `FD` | `BG` | `RS` | `GL` | `FF` | `AG`),
+`session-id` (shows the session's number, `#12`; `data-id` = its id — read the id from there), `session-title`, `session-stages`,
 `stage-<stage>` (a past stage jumps to it in the thread),
-`card-spend`, `card-context` (context-window meter, shown once the running
-session reports a limit), `card-error`, `toggle-panel` (`]`), `card-actions` (menu),
-`card-actions-menu`, `action-<id>` (menu item), `action-btn-<id>` (pause/resume
+`session-spend`, `session-context` (context-window meter, shown once the running
+session reports a limit), `session-error`, `toggle-panel` (`]`), `session-actions` (menu),
+`session-actions-menu`, `action-<id>` (menu item), `action-btn-<id>` (pause/resume
 shown as a button), `action-dialog`, `action-question` (what it asks, or the
 server's question (a 202) — verbatim, line breaks kept; an action that asks a
 yes is sent bare first and never pre-confirmed, and its yes is the token the
 question came with), `action-input` (the field its `needs` asks for,
-prefilled with its default), `action-error` (the board's refusal, in the
+prefilled with its default), `action-error` (the workspace's refusal, in the
 dialog), `action-confirm`, `action-cancel`.
 
 ## Thread
@@ -101,11 +101,11 @@ dialog), `action-confirm`, `action-cancel`.
 | `decision-question`, `decision-against`, `decision-more` | its parts |
 | `decision-option-<optionId>` | a numbered answer (`aria-pressed` = highlighted; on a multi-pick question, picked) |
 | `decision-all` | a phone's "More answers": the pinned decision shows its first answer alone until pressed |
-| `decision-note` and its kinds `decision-answered`, `decision-moved`, `decision-needs`, `decision-busy`, `decision-newcard`, `decision-error`, `decision-pick` | what happened to the last answer (a 409 said who got there first or that the card moved; a 202 question what it still needs; enter with nothing highlighted) |
+| `decision-note` and its kinds `decision-answered`, `decision-moved`, `decision-needs`, `decision-busy`, `decision-newsession`, `decision-error`, `decision-pick` | what happened to the last answer (a 409 said who got there first or that the session moved; a 202 question what it still needs; enter with nothing highlighted) |
 | `decision-confirm`, `decision-confirm-question`, `decision-confirm-yes`, `decision-confirm-no` | a confirmation an answer's flow asked for (a 202 `confirm` question), drawn beside the decision (never inside its capped box) and focused when it appears; the question is the server's, verbatim (line breaks kept); yes sends the answer again with the token it came with as `confirm` |
 | `nextup-slot`, `nextup` | "X also needs you" chip after an answer (on a phone's document tab, in the docked bar) |
 | `dock`, `composer`, `composer-input`, `composer-says`, `composer-send` | composer; `composer-says` is the enter line (the server's reading of the line, or the decision's answer) |
-| `composer-model`, `model-picker-btn` | a session's model beside Send (a draft's, or an open session's); absent on a card of the retired kinds |
+| `composer-model`, `model-picker-btn` | a session's model beside Send (a draft's, or an open session's); absent on a session of the retired kinds |
 | `model-picker`, `model-search`, `model-<agent>-<model>`, `model-typed-<agent>`, `model-recent-<agent>-<model>` | the picker: search or type an id; a suggested model (`default` for the agent's own), a typed id, a recent pair |
 | `composer-draft`, `draft-budget`, `draft-budget-pop`, `draft-budget-<n>`, `draft-budget-input`, `draft-budget-set`, `draft-budget-error` | a session draft's row above the line: its budget (`0` is uncapped) |
 | `draft-hero`, `draft-starter`, `draft-cancel` | a session draft's empty conversation, its starter lines, and leaving the draft |
@@ -117,8 +117,8 @@ dialog), `action-confirm`, `action-cancel`.
 |---|---|
 | `panel` | the right landmark |
 | `panel-tabs`, `tab-memory`, `tab-stats` | tabs (`aria-selected`) |
-| `tab-terminal` | the Terminal tab (a board served with `--terminal`, an open session or a card with a worktree); a phone reaches it from the card's menu, `action-terminal`, and shows the tab only while it is open |
-| `terminal`, `terminal-screen`, `terminal-note`, `terminal-again`, `terminal-off` | the shell (`data-state` = `open` \| `closed`), xterm's screen, the note over it (opening, reconnecting, exited), its retry / new-shell button, and the pane on a card with no worktree |
+| `tab-terminal` | the Terminal tab (a workspace served with `--terminal`, an open session or a session with a worktree); a phone reaches it from the session's menu, `action-terminal`, and shows the tab only while it is open |
+| `terminal`, `terminal-screen`, `terminal-note`, `terminal-again`, `terminal-off` | the shell (`data-state` = `open` \| `closed`), xterm's screen, the note over it (opening, reconnecting, exited), its retry / new-shell button, and the pane on a session with no worktree |
 | `terminal-end` | end the shell (a second press confirms) |
 | `terminal-keys`, `terminal-key-<id>` | a touch screen's key bar and its keys: `esc`, `tab`, `ctrl`, `alt` (`aria-pressed` while held), `left`, `down`, `up`, `right`, `home`, `end`, `pgup`, `pgdn`, `dash`, `slash`, `pipe`, `tilde` |
 | `panel-close` | hide the panel |
@@ -130,7 +130,7 @@ dialog), `action-confirm`, `action-cancel`.
 Memory: `memory`, `memory-src` (where the files live), `memory-global`,
 `memory-plan`, `memory-dead-ends` (a document's title and its rendered
 markdown; nothing written yet reads as a placeholder), `memory-none`
-(why a card has none — the answer for a card of the retired kinds).
+(why a session has none — the answer for a session of the retired kinds).
 
 Stats: `stats`, `stats-spent`, `stats-left` (a session's), `stats-passes`,
 `stats-rework`, `stats-models` (a session's), `stats-table`, `stats-none`,
@@ -141,11 +141,11 @@ Stats: `stats`, `stats-spent`, `stats-left` (a session's), `stats-passes`,
 
 ## Phone (≤ 760px)
 
-`mobile-card` (a card's screen bar: hidden over the cards), `card-back` (back
-to the cards), `card-back-needs` (its count of cards that need you),
-`tab-thread` (the card's thread, first in its tab row; `aria-selected` on the
-shown one), `mdec-card` (the card the docked decision bar is for, over the
-cards), `mobile-decision` (docked decision bar), `mdec-toggle`, `mdec-go` (the
+`mobile-session` (a session's screen bar: hidden over the sessions), `session-back` (back
+to the sessions), `session-back-needs` (its count of sessions that need you),
+`tab-thread` (the session's thread, first in its tab row; `aria-selected` on the
+shown one), `mdec-session` (the session the docked decision bar is for, over the
+sessions), `mobile-decision` (docked decision bar), `mdec-toggle`, `mdec-go` (the
 first answer as one button, while the bar is folded),
 `mdec-option-<optionId>`, `mdec-note`, `mdec-confirm`, `mdec-confirm-question`,
 `mdec-confirm-yes`, `mdec-confirm-no` (the bar's own copy of the confirmation).
@@ -155,11 +155,11 @@ first answer as one button, while the bar is folded),
 | id | what |
 |---|---|
 | `scrim` | any overlay's backdrop |
-| `palette`, `palette-input`, `palette-results`, `palette-row-<ID>`, `palette-view-<name>` (a view, or `newsession`, `push`) | ⌘K |
+| `palette`, `palette-input`, `palette-results`, `palette-row-<ID>`, `palette-view-<name>` (a view such as `newsession`, the form; or `draft`, a new session in the conversation column; or `push`) | ⌘K |
 | `keys-help` | the `?` sheet |
-| `menu` | a popup menu opened with `openMenu` (its `testid` option overrides `menu`, e.g. `rail-more-menu`, `card-actions-menu`) |
+| `menu` | a popup menu opened with `openMenu` (its `testid` option overrides `menu`, e.g. `rail-more-menu`, `session-actions-menu`) |
 | `modal`, `modal-close` | a dialog opened with `openModal` (its `testid` option overrides `modal`) |
-| `view-<name>`, `view-<name>-body` | a registered view (`newcard`, `fleet`, `schedules`, `doctor`) |
+| `view-<name>`, `view-<name>-body` | a registered view (`newsession`, `fleet`, `schedules`, `doctor`) |
 | `not-available` | body of a view nobody registered yet |
 | `unpair-dialog`, `unpair-confirm` | unpairing |
 
@@ -223,11 +223,11 @@ Fleet stats (`fleet`): `fleet`, `fleet-window` (the window switch),
 `fleet-timeline-scroll`, `fleet-legend`, `fleet-lane-<ID>` (marks inside:
 `.blk.st-<stage>` a session, `.open` still running; `.wait` / `.wait.open`
 on you; `.gate`; `.land`), `fleet-lane-curator` (the skill curator's
-lane, above the cards'; `.blk.cur` a run), `fleet-curator-spent`,
+lane, above the sessions'; `.blk.cur` a run), `fleet-curator-spent`,
 `fleet-tip`, `fleet-empty`, `fleet-error`.
-New card (`view-newcard`): `newcard-loading`, `newcard-form`,
-`newcard-about`, `newcard-title`, `newcard-desc`,
-`newcard-agent`, `newcard-model`, `newcard-envelope`,
-`newcard-error` (a refusal no field owns), `newcard-error-<field>` (beside
-its field: `title`, `desc`, `envelope`, `agent`), `newcard-create`,
-`newcard-cancel`.
+New session (`view-newsession`): `newsession-loading`, `newsession-form`,
+`newsession-about`, `newsession-title`, `newsession-desc`,
+`newsession-agent`, `newsession-model`, `newsession-envelope`,
+`newsession-error` (a refusal no field owns), `newsession-error-<field>` (beside
+its field: `title`, `desc`, `envelope`, `agent`), `newsession-create`,
+`newsession-cancel`.

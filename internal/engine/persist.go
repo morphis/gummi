@@ -69,8 +69,8 @@ func (e *Engine) persist(s *Conversation) {
 func (e *Engine) saveLocked(s *Conversation) {
 	snap := s.Snapshot()
 	rec := state.ConversationSnapshot{
-		Feature:      snap.Feature.ID,
-		Stage:        snap.Feature.Stage,
+		Session:      snap.Session.ID,
+		Stage:        snap.Session.Stage,
 		Role:         string(snap.Role),
 		Flavor:       flavorString(s.flavor()),
 		State:        string(snap.State),
@@ -108,7 +108,7 @@ func (e *Engine) saveLocked(s *Conversation) {
 }
 
 // persistDelete removes a feature's persisted session.
-func (e *Engine) persistDelete(id domain.FeatureID) {
+func (e *Engine) persistDelete(id domain.SessionID) {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return
 	}
@@ -119,8 +119,8 @@ func (e *Engine) persistDelete(id domain.FeatureID) {
 
 // Restore reloads persisted sessions into the engine as transcript-carrying
 // sessions with no backend, which their next turn brings up. It must be
-// called once, before the UI starts. Rows whose card has since moved on are
-// skipped (the store is the source of truth for the card's stage).
+// called once, before the UI starts. Rows whose session has since moved on are
+// skipped (the store is the source of truth for the session's stage).
 func (e *Engine) Restore(ctx context.Context) error {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return nil
@@ -132,7 +132,7 @@ func (e *Engine) Restore(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, snap := range snaps {
-		f, err := e.cfg.Store.GetFeature(ctx, snap.Feature)
+		f, err := e.cfg.Store.GetSession(ctx, snap.Session)
 		if err == nil && f.IsFreeform() && f.Stage == domain.StageDone && snap.Stage == domain.StageOpen {
 			e.restoreClosedFreeformLocked(f, snap)
 			continue
@@ -140,7 +140,7 @@ func (e *Engine) Restore(ctx context.Context) error {
 		if err != nil || f.Stage != snap.Stage {
 			continue // stale session for a since-advanced feature
 		}
-		// Only a session's row rebuilds a session: a legacy workflow card's
+		// Only a session's row rebuilds a session: a legacy workflow session's
 		// stage session is never run again, so its row is left where it is.
 		// A session already open in this process is newer than its row, and
 		// replacing it would orphan its backend.
@@ -151,12 +151,12 @@ func (e *Engine) Restore(ctx context.Context) error {
 	return nil
 }
 
-// openAskFor returns the ask a card is durably waiting on at stage,
+// openAskFor returns the ask a session is durably waiting on at stage,
 // re-armed for the session being restored, or nil when no open ask
 // decision names it. The newest open ask wins. Best-effort: an unreadable
 // log degrades to today's behavior (the ask evaporates) rather than
 // failing the restore.
-func (e *Engine) openAskFor(ctx context.Context, id domain.FeatureID, stage domain.Stage) *Ask {
+func (e *Engine) openAskFor(ctx context.Context, id domain.SessionID, stage domain.Stage) *Ask {
 	opens, err := e.cfg.Store.OpenDecisions(ctx)
 	if err != nil {
 		return nil

@@ -15,7 +15,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// The Bridge runs the board's model without a screen, for `gummi web`
+// The Bridge runs the workspace's model without a screen, for `gummi web`
 // (DESIGN §20.2). The Shell stays the one conductor — review loop,
 // autopilot, the goal and stack ticks, landing, the needs-you queue — and
 // a web request reaches it only through Do, which runs a function inside
@@ -25,7 +25,7 @@ import (
 // same goroutine.
 
 // ErrBridgeStopped is Do's answer once the program has exited.
-var ErrBridgeStopped = errors.New("the board is not running")
+var ErrBridgeStopped = errors.New("the workspace is not running")
 
 // headlessWidth and headlessHeight are the window a screenless Shell is
 // told it has. Nothing is drawn, but layout code runs on every Update and
@@ -44,38 +44,38 @@ type Bridge struct {
 	once    sync.Once
 	err     error
 
-	// turns holds one turn per card while anyone holds or waits for it:
-	// writes to one card are made one after another (answerTurn), and a
-	// card nobody is writing to has no entry.
+	// turns holds one turn per session while anyone holds or waits for it:
+	// writes to one session are made one after another (answerTurn), and a
+	// session nobody is writing to has no entry.
 	turnsMu sync.Mutex
-	turns   map[string]*cardTurn
-	// answered is the last web answer per card (webintents.go), under
+	turns   map[string]*sessionTurn
+	// answered is the last web answer per session (webintents.go), under
 	// turnsMu.
 	answered map[string]webAnswerRecord
 }
 
-// cardTurn is one card's turn: a chan of one, and how many requests hold
+// cardTurn is one session's turn: a chan of one, and how many requests hold
 // or wait for it, so the entry goes when the last one leaves.
-type cardTurn struct {
+type sessionTurn struct {
 	ch    chan struct{}
 	users int
 }
 
-// answerTurn waits for the card's answer turn and returns what gives it
+// answerTurn waits for the session's answer turn and returns what gives it
 // back. Two people answering the same decision at once would otherwise
 // both read it open, and the second could read it halfway through the
 // first's crossing — the spec already stamped, the stage not yet moved —
-// and be told the card "moved" when what happened is that someone answered
-// it. In turn, the second answer reads the card after the first has
+// and be told the session "moved" when what happened is that someone answered
+// it. In turn, the second answer reads the session after the first has
 // settled, and is told who answered.
 func (b *Bridge) answerTurn(ctx context.Context, id string) (func(), error) {
 	b.turnsMu.Lock()
 	if b.turns == nil {
-		b.turns = map[string]*cardTurn{}
+		b.turns = map[string]*sessionTurn{}
 	}
 	t := b.turns[id]
 	if t == nil {
-		t = &cardTurn{ch: make(chan struct{}, 1)}
+		t = &sessionTurn{ch: make(chan struct{}, 1)}
 		b.turns[id] = t
 	}
 	t.users++
@@ -143,7 +143,7 @@ func (b *Bridge) Done() <-chan struct{} { return b.stopped }
 //
 // If ctx ends before the loop picks fn up, fn never runs and Do returns
 // ctx's error; once fn has started, Do waits for it. A panic in fn is
-// recovered and returned as an error rather than taking the board down
+// recovered and returned as an error rather than taking the workspace down
 // with a web request.
 func (b *Bridge) Do(ctx context.Context, fn func(m *Shell) tea.Cmd) error {
 	req := &bridgeMsg{fn: fn, done: make(chan error, 1)}
@@ -186,7 +186,7 @@ func (r *bridgeMsg) run(m *Shell) (cmd tea.Cmd) {
 	defer func() {
 		if p := recover(); p != nil {
 			cmd = nil
-			r.done <- fmt.Errorf("board: %v", p)
+			r.done <- fmt.Errorf("workspace: %v", p)
 		}
 	}()
 	cmd = r.fn(m)
@@ -198,8 +198,8 @@ func (r *bridgeMsg) run(m *Shell) (cmd tea.Cmd) {
 }
 
 // PutAttachment stores an uploaded image via the workspace's attachment
-// store (internal/attachment), independent of any card — the store is a
-// plain directory on disk, not board state, so this bypasses Do rather
+// store (internal/attachment), independent of any session — the store is a
+// plain directory on disk, not workspace state, so this bypasses Do rather
 // than block the Update loop for the write. Errors are the store's own
 // (attachment.ErrNotImage, ErrTooLarge); internal/web maps them to their
 // HTTP statuses directly.
@@ -230,8 +230,8 @@ func (b *Bridge) AttachmentPath(id string) (path, mediaType string, err error) {
 	return path, ref.MediaType, err
 }
 
-// SetRestartHook gives the board a "restart" command: fn marks the host for
-// a restart and the board quits, so the host starts the same binary again.
+// SetRestartHook gives the workspace a "restart" command: fn marks the host for
+// a restart and the workspace quits, so the host starts the same binary again.
 func (m *Shell) SetRestartHook(fn func()) { m.restart = fn }
 
 // SetChangeHook installs the function the Shell calls after it handled
@@ -246,9 +246,9 @@ func (m *Shell) SetChangeHook(fn func(webapi.Change)) {
 		m.inbox.onChange = nil
 		return
 	}
-	m.inbox.onChange = func(id domain.FeatureID) {
-		fn(webapi.Change{Kind: webapi.ChangeBoard})
-		fn(webapi.Change{Kind: webapi.ChangeCard, ID: string(id)})
+	m.inbox.onChange = func(id domain.SessionID) {
+		fn(webapi.Change{Kind: webapi.ChangeWorkspace})
+		fn(webapi.Change{Kind: webapi.ChangeSession, ID: string(id)})
 	}
 }
 
@@ -264,12 +264,12 @@ func (m *Shell) EmitChange(c webapi.Change) {
 // changed. It is a whitelist on purpose: the spinner, the polls that found
 // nothing and every keystroke-only message change nothing a page shows,
 // and a hook fired on each of them would have every open page refetching
-// the board several times a second.
+// the workspace several times a second.
 func (m *Shell) emitChanges(msg tea.Msg) {
 	if m.changeHook == nil {
 		return
 	}
-	// whatever the message was, a card whose busy word, session state or
+	// whatever the message was, a session whose busy word, session state or
 	// chip moved is reported (freshness.go): the whitelist below covers
 	// what a message says, this covers what it did
 	defer m.syncWebLive()
@@ -277,29 +277,29 @@ func (m *Shell) emitChanges(msg tea.Msg) {
 	case rowsMsg:
 		m.emitRowChanges(msg)
 	case openDecisionsMsg:
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeBoard})
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeWorkspace})
 	case noticeMsg:
 		if msg.text != "" {
 			m.EmitChange(webapi.Change{Kind: webapi.ChangeToast, ID: string(msg.id), Text: msg.webText(), Err: msg.isErr})
 		}
-	case cardEventsMsg:
+	case sessionEventsMsg:
 		if msg.err == nil {
-			m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: string(msg.id)})
+			m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: string(msg.id)})
 		}
 	case engineClosedMsg:
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeBoard})
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeWorkspace})
 	case todaySpentMsg:
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeBoard})
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeWorkspace})
 	case engineEventMsg:
 		m.emitEngineChange(msg.ev)
 	}
 }
 
 // emitEngineChange maps one engine event. A streaming update moves only
-// the card's live block; every other kind can move the card's head, its
-// decision and the board row too.
+// the session's live block; every other kind can move the session's head, its
+// decision and the workspace row too.
 func (m *Shell) emitEngineChange(ev engine.Event) {
-	id := string(ev.Feature)
+	id := string(ev.Session)
 	switch ev.Kind {
 	case engine.EventUpdated:
 		if id == "" {
@@ -308,59 +308,59 @@ func (m *Shell) emitEngineChange(ev engine.Event) {
 		m.EmitChange(webapi.Change{Kind: webapi.ChangeLive, ID: id})
 		// A freeform turn ends with nothing but an update (its session
 		// clears busy and says so), and so does a live stage conversation's
-		// reply. What the card offers turns on that flag — "stop this turn"
+		// reply. What the session offers turns on that flag — "stop this turn"
 		// or the review answers, what enter would do — so the update that
-		// flips it moves the card, not only its live block.
+		// flips it moves the session, not only its live block.
 		// the open watch is taken alongside the busy flag: a turn that
 		// starts and ends a watch can be read after it is already over, so
 		// the busy flag alone may never flip where the row's word changes
-		busy, watching := m.webCardBusy(ev.Feature), m.webCardWatching(ev.Feature)
-		was, seen := m.webBusy[ev.Feature]
-		wasWatching := m.webWatching[ev.Feature]
+		busy, watching := m.webSessionBusy(ev.Session), m.webSessionWatching(ev.Session)
+		was, seen := m.webBusy[ev.Session]
+		wasWatching := m.webWatching[ev.Session]
 		if !seen || was != busy || wasWatching != watching {
-			m.setWebState(ev.Feature, busy, watching)
-			m.EmitChange(webapi.Change{Kind: webapi.ChangeBoard})
-			m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: id})
-			m.emitDispatcherChange(ev.Feature)
+			m.setWebState(ev.Session, busy, watching)
+			m.EmitChange(webapi.Change{Kind: webapi.ChangeWorkspace})
+			m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: id})
+			m.emitDispatcherChange(ev.Session)
 		}
 		return
 	}
-	m.EmitChange(webapi.Change{Kind: webapi.ChangeBoard})
-	m.emitDispatcherChange(ev.Feature)
+	m.EmitChange(webapi.Change{Kind: webapi.ChangeWorkspace})
+	m.emitDispatcherChange(ev.Session)
 	if id != "" {
-		// every other kind moves the card anyway; the busy flag is taken
+		// every other kind moves the session anyway; the busy flag is taken
 		// again here too, or a turn that ended in exhaustion or an error
 		// would leave it standing and the next turn's start would look
 		// like no change at all
-		m.setWebState(ev.Feature, m.webCardBusy(ev.Feature), m.webCardWatching(ev.Feature))
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: id})
+		m.setWebState(ev.Session, m.webSessionBusy(ev.Session), m.webSessionWatching(ev.Session))
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: id})
 		m.EmitChange(webapi.Change{Kind: webapi.ChangeLive, ID: id})
 	}
 }
 
-// emitDispatcherChange moves the agent that dispatched card id: its thread
+// emitDispatcherChange moves the agent that dispatched session id: its thread
 // draws a block for the session, so a change of the session's is one of its.
-func (m *Shell) emitDispatcherChange(id domain.FeatureID) {
+func (m *Shell) emitDispatcherChange(id domain.SessionID) {
 	if r, ok := m.rowByID(id); ok && r.DispatchedBy != "" {
-		m.EmitChange(webapi.Change{Kind: webapi.ChangeCard, ID: string(r.DispatchedBy)})
+		m.EmitChange(webapi.Change{Kind: webapi.ChangeSession, ID: string(r.DispatchedBy)})
 	}
 }
 
-// setWebState records what the web last saw of card id: busy and watching.
-func (m *Shell) setWebState(id domain.FeatureID, busy, watching bool) {
+// setWebState records what the web last saw of session id: busy and watching.
+func (m *Shell) setWebState(id domain.SessionID, busy, watching bool) {
 	if m.webBusy == nil {
-		m.webBusy = map[domain.FeatureID]bool{}
+		m.webBusy = map[domain.SessionID]bool{}
 	}
 	if m.webWatching == nil {
-		m.webWatching = map[domain.FeatureID]bool{}
+		m.webWatching = map[domain.SessionID]bool{}
 	}
 	m.webBusy[id] = busy
 	m.webWatching[id] = watching
 }
 
-// webCardWatching is whether card id has a watch open, gummi's or the
-// backend's own, whether or not a turn is running (freeform cards only).
-func (m *Shell) webCardWatching(id domain.FeatureID) bool {
+// webCardWatching is whether session id has a watch open, gummi's or the
+// backend's own, whether or not a turn is running (freeform sessions only).
+func (m *Shell) webSessionWatching(id domain.SessionID) bool {
 	if m.engine == nil {
 		return false
 	}
@@ -368,8 +368,8 @@ func (m *Shell) webCardWatching(id domain.FeatureID) bool {
 	return ff != nil && ff.Watching()
 }
 
-// webCardBusy is whether card id has an agent mid-turn in its session.
-func (m *Shell) webCardBusy(id domain.FeatureID) bool {
+// webCardBusy is whether session id has an agent mid-turn in its session.
+func (m *Shell) webSessionBusy(id domain.SessionID) bool {
 	if m.engine != nil {
 		if ff := m.engine.Freeform(id); ff != nil {
 			return ff.Busy()

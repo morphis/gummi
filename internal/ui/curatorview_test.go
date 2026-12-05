@@ -54,10 +54,10 @@ func curatorFixture() engine.CuratorView {
 			{ID: "CR-001", Start: fixedTime.Add(-50 * time.Hour), Outcome: engine.CuratorFailed, Detail: "the backend would not start"},
 		},
 		Staged: []engine.StagedChange{
-			{Card: "FD-007", CardName: `"rate limits"`, Staged: skillpack.Staged{
+			{Session: "FD-007", SessionName: `"rate limits"`, Staged: skillpack.Staged{
 				Name: "always-sleep", Op: skillpack.OpWrite, Status: skillpack.StatusRejected, Verdict: "a sleep hides the race",
 			}},
-			{Card: "FF-021", CardName: `"tidy the lint config"`, Staged: skillpack.Staged{
+			{Session: "FF-021", SessionName: `"tidy the lint config"`, Staged: skillpack.Staged{
 				Name: "old-flag", Op: skillpack.OpArchive, Status: skillpack.StatusPending, Why: "the flag is gone in v2",
 			}},
 		},
@@ -80,10 +80,10 @@ func TestCuratorViewEmpty(t *testing.T) {
 	golden.RequireEqual(t, []byte(m.View().Content))
 }
 
-// TestCuratorViewOpensFromTheBoard: E opens the view from the board, and
+// TestCuratorViewOpensFromTheBoard: E opens the view from the workspace, and
 // with no engine the read says why instead of hanging on "reading".
-func TestCuratorViewOpensFromTheBoard(t *testing.T) {
-	m := scheduleFormBoard(t)
+func TestCuratorViewOpensFromTheWorkspace(t *testing.T) {
+	m := scheduleFormWorkspace(t)
 	m.engine = nil
 	m = press(t, m, tea.KeyPressMsg{Code: 'E', Text: "E"})
 	d, ok := m.Overlay.Top().(*curatorDialog)
@@ -167,11 +167,11 @@ func TestCuratorRevertAsks(t *testing.T) {
 	}
 }
 
-// TestCuratorPinsThroughTheEngine: on a board with an engine, p pins the
+// TestCuratorPinsThroughTheEngine: on a workspace with an engine, p pins the
 // selected curator skill in the pack itself, reports it as a notice and
 // redraws the row from a fresh read.
 func TestCuratorPinsThroughTheEngine(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	ctx := context.Background()
 	l, err := m.engine.SkillPack().Write(ctx, skillpack.Draft{
 		Name: "make-test", Description: "Use when running this repository's tests.",
@@ -186,7 +186,7 @@ func TestCuratorPinsThroughTheEngine(t *testing.T) {
 		t.Fatalf("the view read %T err=%q skills=%v", m.Overlay.Top(), d.err, d.view.Skills)
 	}
 	if !strings.Contains(m.View().Content, "curator off") {
-		t.Error("a board with no curator block did not say the curator is off")
+		t.Error("a workspace with no curator block did not say the curator is off")
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: 'p', Text: "p"})
 	if m.notice.isErr || !strings.Contains(m.notice.text, "make-test pinned") {

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { expect, showTab, test, type BoundApi } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 
-// `gummi web --terminal` gives a card a Terminal tab: a shell in its
+// `gummi web --terminal` gives a session a Terminal tab: a shell in its
 // workspace, drawn by a vendored xterm.js. The page's CSP allows no inline
 // style, which is how xterm.js sizes its rows and colours its cells, so
 // the vendored copy is patched (scripts/vendor-xterm.sh); these tests are
@@ -11,17 +11,17 @@ import type { Page } from '@playwright/test';
 
 const desktopOnly = () => test.skip(test.info().project.name !== 'desktop', 'the shell and its socket are the same on every viewport');
 
-async function sessionCard(api: BoundApi, title = 'Poke around'): Promise<{ id: string; dir: string }> {
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title });
+async function mintSession(api: BoundApi, title = 'Poke around'): Promise<{ id: string; dir: string }> {
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title });
   expect(made.json?.id, JSON.stringify(made.json)).toBeTruthy();
   const id = String(made.json.id);
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.files?.dir, { timeout: 30_000 }).toBeTruthy();
-  return { id, dir: (await api('GET', `/api/cards/${id}`)).json.files.dir };
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.files?.dir, { timeout: 30_000 }).toBeTruthy();
+  return { id, dir: (await api('GET', `/api/sessions/${id}`)).json.files.dir };
 }
 
 const rows = (page: Page) => page.locator('.xterm-rows');
 
-test.describe('a board served with --terminal', () => {
+test.describe('a workspace served with --terminal', () => {
   test.use({ serverArgs: ['--terminal'], workspaceEnv: { SHELL: '/bin/sh' } });
 
   test('the Terminal tab is a shell in the workspace', async ({ pairedPage: page, server, api }) => {
@@ -30,11 +30,11 @@ test.describe('a board served with --terminal', () => {
     const refused: string[] = [];
     page.on('console', (m) => { if (/Content Security Policy|Refused to/i.test(m.text())) refused.push(m.text()); });
 
-    const { id, dir } = await sessionCard(api);
+    const { id, dir } = await mintSession(api);
     fs.writeFileSync(path.join(dir, 'marker-quokka.txt'), 'here\n');
 
     await page.goto(`${server.url}/#${id}`);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
     await showTab(page, 'terminal');
     const term = page.getByTestId('terminal');
     await expect(term).toHaveAttribute('data-state', 'open');
@@ -54,12 +54,12 @@ test.describe('a board served with --terminal', () => {
     expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBeGreaterThanOrEqual(3);
     expect(await rows(page).evaluate((el) => getComputedStyle(el.firstElementChild as Element).height)).not.toBe('auto');
 
-    // the pane is redrawn when the card changes; the keyboard stays put
-    await page.evaluate(async () => { (await import('/assets/store.js' + new URL((document.querySelector('script[type=module]') as HTMLScriptElement).src).search)).set({ cardRev: Date.now() }); });
+    // the pane is redrawn when the session changes; the keyboard stays put
+    await page.evaluate(async () => { (await import('/assets/store.js' + new URL((document.querySelector('script[type=module]') as HTMLScriptElement).src).search)).set({ sessionRev: Date.now() }); });
     await page.keyboard.type('echo kept-$((1+1))\n');
     await expect(rows(page)).toContainText('kept-2');
 
-    // the shell is the card's: leaving the tab and coming back finds it
+    // the shell is the session's: leaving the tab and coming back finds it
     await showTab(page, 'stats');
     await expect(term).toHaveCount(0);
     await showTab(page, 'terminal');
@@ -98,39 +98,39 @@ test.describe('a board served with --terminal', () => {
     expect(server.log).toContain(`ended the terminal in ${id}`);
   });
 
-  test('a shell past the board’s limit is refused in words', async ({ pairedPage: page, server, api }) => {
+  test('a shell past the workspace’s limit is refused in words', async ({ pairedPage: page, server, api }) => {
     desktopOnly();
     test.setTimeout(120_000);
-    const cards: string[] = [];
-    for (let i = 0; i < 5; i++) cards.push((await sessionCard(api, `Poke around ${i}`)).id);
-    for (const id of cards.slice(0, 4)) {
+    const sessions: string[] = [];
+    for (let i = 0; i < 5; i++) sessions.push((await mintSession(api, `Poke around ${i}`)).id);
+    for (const id of sessions.slice(0, 4)) {
       await page.goto(`${server.url}/#${id}/terminal`);
-      await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+      await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
       await expect(page.getByTestId('terminal')).toHaveAttribute('data-state', 'open');
     }
-    await page.goto(`${server.url}/#${cards[4]}/terminal`);
-    await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', cards[4]);
+    await page.goto(`${server.url}/#${sessions[4]}/terminal`);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', sessions[4]);
     await expect(page.getByTestId('terminal-note')).toContainText('too many terminals are open');
 
     // exiting one makes room
-    await page.goto(`${server.url}/#${cards[0]}/terminal`);
+    await page.goto(`${server.url}/#${sessions[0]}/terminal`);
     await expect(page.getByTestId('terminal')).toHaveAttribute('data-state', 'open');
     await page.keyboard.type('exit\n');
     await expect(page.getByTestId('terminal-note')).toContainText('The shell exited');
-    await page.goto(`${server.url}/#${cards[4]}/terminal`);
+    await page.goto(`${server.url}/#${sessions[4]}/terminal`);
     await expect(page.getByTestId('terminal')).toHaveAttribute('data-state', 'open');
   });
 });
 
 // A phone's keyboard has no esc, tab, ctrl or arrows: the bar under the
 // shell has them. bash, because these are its line editor's keys.
-test.describe('a phone at a board served with --terminal', () => {
+test.describe('a phone at a workspace served with --terminal', () => {
   test.use({ serverArgs: ['--terminal'], workspaceEnv: { SHELL: '/bin/bash' } });
 
   test('the key bar types what the phone’s keyboard cannot', async ({ pairedPage: page, server, api }) => {
     test.skip(test.info().project.name !== 'phone', 'the key bar is a touch screen’s');
     test.setTimeout(90_000);
-    const { id, dir } = await sessionCard(api);
+    const { id, dir } = await mintSession(api);
     fs.writeFileSync(path.join(dir, 'marker-quokka.txt'), 'here\n');
 
     await page.goto(`${server.url}/#${id}`);
@@ -217,11 +217,11 @@ test.describe('a phone at a board served with --terminal', () => {
   });
 });
 
-test('a board served without --terminal has no Terminal tab', async ({ pairedPage: page, server, api }) => {
+test('a workspace served without --terminal has no Terminal tab', async ({ pairedPage: page, server, api }) => {
   desktopOnly();
-  const { id } = await sessionCard(api);
+  const { id } = await mintSession(api);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('tab-stats')).toBeVisible();
   await expect(page.getByTestId('tab-terminal')).toHaveCount(0);
 });

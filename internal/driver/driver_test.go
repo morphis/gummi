@@ -74,7 +74,7 @@ func TestASpentEnvelopeStopsTheRun(t *testing.T) {
 	}
 }
 
-// A run with no prompt or no envelope fails before any card is minted.
+// A run with no prompt or no envelope fails before any session is minted.
 func TestARunNeedsAPromptAndAnEnvelope(t *testing.T) {
 	h := newHarness(t, newSessionFake("reply"))
 	for _, c := range []struct {
@@ -86,8 +86,8 @@ func TestARunNeedsAPromptAndAnEnvelope(t *testing.T) {
 			t.Fatalf("Run(%+v, %q) = %+v, %v; want an error", c.opts, c.prompt, out, err)
 		}
 	}
-	if all, _ := h.store.ListFeatures(context.Background()); len(all) != 0 {
-		t.Fatalf("a refused run minted %d cards", len(all))
+	if all, _ := h.store.ListSessions(context.Background()); len(all) != 0 {
+		t.Fatalf("a refused run minted %d sessions", len(all))
 	}
 	if ev := h.last("error"); ev == nil || ev["error"] == "" {
 		t.Fatalf("error event %v", ev)

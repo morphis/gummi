@@ -93,19 +93,19 @@ func TestInstanceHeldMessage(t *testing.T) {
 	}{
 		{
 			"web", &InstanceHolder{Host: HostWeb, PID: 4411, Hostname: "box", URL: "http://127.0.0.1:7878", Since: since},
-			"this board is served by gummi web at http://127.0.0.1:7878 (since 09:12, pid 4411). Open it there, or stop it.",
+			"this workspace is served by gummi web at http://127.0.0.1:7878 (since 09:12, pid 4411). Open it there, or stop it.",
 		},
 		{
 			"tui", &InstanceHolder{Host: HostTUI, PID: 4411, Hostname: "box", Since: since},
-			"this board is open in the TUI on box (since 09:12, pid 4411). Use it there, or close it.",
+			"this workspace is open in the TUI on box (since 09:12, pid 4411). Use it there, or close it.",
 		},
 		{
 			"yesterday", &InstanceHolder{Host: HostTUI, PID: 7, Hostname: "box", Since: since.AddDate(0, 0, -1)},
-			"this board is open in the TUI on box (since Sep 26 09:12, pid 7). Use it there, or close it.",
+			"this workspace is open in the TUI on box (since Sep 26 09:12, pid 7). Use it there, or close it.",
 		},
 		{
 			"unrecorded", nil,
-			"this board is already open in another gummi process. Close it there, or stop it.",
+			"this workspace is already open in another gummi process. Close it there, or stop it.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

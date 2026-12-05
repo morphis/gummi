@@ -15,7 +15,7 @@ import (
 // ProjectCommand is a prompt the repository carries for its agents as a
 // file, invoked as "/name args" — Claude Code's .claude/commands,
 // opencode's .opencode/command and Copilot's .github/prompts. A freeform
-// session reads them from its card's own worktree, so what a command says
+// session reads them from its session's own worktree, so what a command says
 // is what the branch says, and expands them itself rather than trusting
 // each backend to: the same line then means the same thing whichever
 // agent the session runs.

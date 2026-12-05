@@ -12,7 +12,7 @@ import (
 // TestAnswerAbandonedResolverMustNotReturnNilSilently locks, for the one
 // path that reaches it without a resolver at all: a restored ask.
 //
-// A card parked on an ask_user question keeps the question (the durable
+// A session parked on an ask_user question keeps the question (the durable
 // decision_open row) but not the process. On restore, openAskFor re-arms
 // the ask with no CallID, so the answer rides a turn — and no backend is
 // behind the session to take one. The answer used to be taken, recorded
@@ -22,7 +22,7 @@ import (
 // brings the backend up itself and lands, as the driver's resume does.
 func TestAnswerRestoredAskWithNoAgentMustNotSwallowIt(t *testing.T) {
 	ctx := context.Background()
-	f := freeformCard(1, "Greeting prefix")
+	f := freeformSession(1, "Greeting prefix")
 
 	e := newEngine(t, agent.NewFake(""))
 	s := attach(t, e, f)

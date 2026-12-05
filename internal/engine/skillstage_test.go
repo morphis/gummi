@@ -16,10 +16,10 @@ import (
 	"github.com/morphis/gummi/internal/skillpack"
 )
 
-func cardSkill(t *testing.T, e *Engine, card, tool string, args map[string]any) string {
+func sessionSkill(t *testing.T, e *Engine, session, tool string, args map[string]any) string {
 	t.Helper()
 	raw, _ := json.Marshal(args)
-	out, err := e.cardSkillCall(context.Background(), card, tool, raw)
+	out, err := e.sessionSkillCall(context.Background(), session, tool, raw)
 	if err != nil {
 		t.Fatalf("%s %v: %v", tool, args, err)
 	}
@@ -50,7 +50,7 @@ func TestAStagedChangeStartsAReview(t *testing.T) {
 	if tick(now) {
 		t.Fatal("a run started with nothing staged")
 	}
-	cardSkill(t, e, "FF-1", skillManageTool, map[string]any{
+	sessionSkill(t, e, "FF-1", skillManageTool, map[string]any{
 		"action": "write", "name": "make-test", "description": "Use when running tests.", "body": "Run `make test`.",
 	})
 	if tick(now.Add(stagedQuiet / 2)) {
@@ -86,44 +86,44 @@ func TestAStagedChangeStartsAReview(t *testing.T) {
 	}
 }
 
-// A card stages a skill: it reads it at once and its next session gets
-// it, no other card does, and the curator's review takes it into the pack
-// or sends it back with a reason the card reads.
-func TestAStagedSkillReachesItsCardUntilTheCuratorDecides(t *testing.T) {
+// A session stages a skill: it reads it at once and its next session gets
+// it, no other session does, and the curator's review takes it into the pack
+// or sends it back with a reason the session reads.
+func TestAStagedSkillReachesItsSessionUntilTheCuratorDecides(t *testing.T) {
 	ctx := context.Background()
 	cf := newCuratorFake([]agent.Event{
-		toolCall("1", stagedReadTool, map[string]any{"card": "FF-1", "name": "make-test"}),
-		toolCall("2", stagedDecideTool, map[string]any{"card": "FF-1", "name": "make-test", "decision": "accept", "reason": "true and recurring"}),
-		toolCall("3", stagedDecideTool, map[string]any{"card": "FF-1", "name": "one-off", "decision": "reject", "reason": "a one-off fact"}),
+		toolCall("1", stagedReadTool, map[string]any{"session": "FF-1", "name": "make-test"}),
+		toolCall("2", stagedDecideTool, map[string]any{"session": "FF-1", "name": "make-test", "decision": "accept", "reason": "true and recurring"}),
+		toolCall("3", stagedDecideTool, map[string]any{"session": "FF-1", "name": "one-off", "decision": "reject", "reason": "a one-off fact"}),
 	})
 	e := curatorEngine(t, cf, &config.Curator{Budget: 100})
 
-	out := cardSkill(t, e, "FF-1", skillManageTool, map[string]any{
+	out := sessionSkill(t, e, "FF-1", skillManageTool, map[string]any{
 		"action": "write", "name": "gummi-make-test", "description": "Use when running this repository's tests.",
 		"body": "Run `make test`; a bare `go test` misses the pin build tag.",
 	})
 	if !strings.HasPrefix(out, "staged make-test") {
 		t.Fatalf("write said %q", out)
 	}
-	cardSkill(t, e, "FF-1", skillManageTool, map[string]any{
+	sessionSkill(t, e, "FF-1", skillManageTool, map[string]any{
 		"action": "write", "name": "one-off", "description": "Use when x.", "body": "y",
 	})
-	if got := cardSkill(t, e, "FF-1", skillReadTool, map[string]any{"name": "gummi-skills:make-test"}); !strings.Contains(got, "staged by this card") {
-		t.Errorf("the card reads %q, want its staged copy", got)
+	if got := sessionSkill(t, e, "FF-1", skillReadTool, map[string]any{"name": "gummi-skills:make-test"}); !strings.Contains(got, "staged by this session") {
+		t.Errorf("the session reads %q, want its staged copy", got)
 	}
-	if _, err := e.cardSkillCall(ctx, "FF-2", skillReadTool, json.RawMessage(`{"name":"make-test"}`)); err == nil {
-		t.Error("another card read a skill FF-1 only staged")
+	if _, err := e.sessionSkillCall(ctx, "FF-2", skillReadTool, json.RawMessage(`{"name":"make-test"}`)); err == nil {
+		t.Error("another session read a skill FF-1 only staged")
 	}
 	if u := e.SkillUsage(ctx)["make-test"]; u.Staged != 1 || u.Count != 0 {
 		t.Errorf("usage = %+v, want one use of the staged copy", u)
 	}
 
 	cf.Caps.SkillNamespace = true
-	mine := e.skillDirsFor(ctx, cf, &domain.Feature{ID: "FF-1"}, "FF-1", false)
+	mine := e.skillDirsFor(ctx, cf, &domain.Session{ID: "FF-1"}, "FF-1", false)
 	if got := baseNames(mine); got != "make-test,one-off" {
 		t.Errorf("FF-1's session gets %q", got)
 	}
-	if got := e.skillDirsFor(ctx, cf, &domain.Feature{ID: "FF-2"}, "FF-2", false); len(got) != 0 {
+	if got := e.skillDirsFor(ctx, cf, &domain.Session{ID: "FF-2"}, "FF-2", false); len(got) != 0 {
 		t.Errorf("FF-2's session gets %v", got)
 	}
 
@@ -141,10 +141,10 @@ func TestAStagedSkillReachesItsCardUntilTheCuratorDecides(t *testing.T) {
 	if md, err := pack.Show(ctx, pack.Published(ctx), "make-test"); err != nil || !strings.Contains(md, "pin build tag") {
 		t.Errorf("published make-test = %q, %v", md, err)
 	}
-	if got := cardSkill(t, e, "FF-1", skillManageTool, map[string]any{"action": "list"}); !strings.Contains(got, "one-off: rejected — the curator: a one-off fact") || strings.Contains(got, "make-test") {
+	if got := sessionSkill(t, e, "FF-1", skillManageTool, map[string]any{"action": "list"}); !strings.Contains(got, "one-off: rejected — the curator: a one-off fact") || strings.Contains(got, "make-test") {
 		t.Errorf("FF-1's list = %q", got)
 	}
-	if got := baseNames(e.skillDirsFor(ctx, cf, &domain.Feature{ID: "FF-2"}, "FF-2", false)); got != "make-test" {
+	if got := baseNames(e.skillDirsFor(ctx, cf, &domain.Session{ID: "FF-2"}, "FF-2", false)); got != "make-test" {
 		t.Errorf("after the review FF-2 gets %q, want the accepted skill", got)
 	}
 }
@@ -154,12 +154,12 @@ func TestSkillToolsFollowThePack(t *testing.T) {
 	e := curatorEngine(t, newCuratorFake(nil), nil)
 	with := agent.NewFake("")
 	with.Caps = agent.Capabilities{ClientTools: true, SkillDirs: true}
-	if got := e.cardSkillToolsFor(with); len(got) != 2 {
+	if got := e.sessionSkillToolsFor(with); len(got) != 2 {
 		t.Errorf("a pack backend gets %d skill tools", len(got))
 	}
 	without := agent.NewFake("")
 	without.Caps = agent.Capabilities{ClientTools: true}
-	if got := e.cardSkillToolsFor(without); got != nil {
+	if got := e.sessionSkillToolsFor(without); got != nil {
 		t.Errorf("a backend the pack does not reach gets %v", got)
 	}
 }
@@ -220,8 +220,8 @@ func TestASessionIsAskedOnceWhetherASkillHeldUp(t *testing.T) {
 	}
 	e := curatorEngine(t, ag, nil)
 	ctx := context.Background()
-	f := freeformCard(1, "uses a skill")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "uses a skill")
+	createSession(t, e.cfg.Store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestCuratorIsToldWhichSkillsADeadEndNames(t *testing.T) {
 	}
 	dead := func(id, body string) {
 		t.Helper()
-		path, _ := memoryPath(e.cfg.Workspace, domain.FeatureID(id), memoryDeadEnds)
+		path, _ := memoryPath(e.cfg.Workspace, domain.SessionID(id), memoryDeadEnds)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -297,10 +297,10 @@ func TestCuratorIsToldWhichSkillsADeadEndNames(t *testing.T) {
 	}
 	for _, line := range strings.Split(in, "\n") {
 		if strings.HasPrefix(line, "- make-test: ") && (!strings.Contains(line, "FF-1") || !strings.Contains(line, "FF-2")) {
-			t.Errorf("make-test is not traced to both cards: %s", line)
+			t.Errorf("make-test is not traced to both sessions: %s", line)
 		}
 		if strings.HasPrefix(line, "- make: ") || strings.HasPrefix(line, "- run-e2e: ") || strings.Contains(line, "FF-3") && strings.Contains(line, "make") {
-			t.Errorf("a skill is listed by part of another's name, or a card that names none: %s", line)
+			t.Errorf("a skill is listed by part of another's name, or a session that names none: %s", line)
 		}
 	}
 	ct.reviewOnly = true

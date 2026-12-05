@@ -12,7 +12,7 @@ import (
 // PastMessage is one turn of a session's stored conversation, as
 // PastMessages finds it.
 type PastMessage struct {
-	Feature domain.FeatureID
+	Session domain.SessionID
 	// At is when the turn was written; zero for a turn stored before
 	// turns carried a time.
 	At      time.Time
@@ -21,15 +21,15 @@ type PastMessage struct {
 }
 
 // PastQuery is what PastMessages looks for. Every term must appear in a
-// turn (case-insensitive, ASCII); Card, when set, keeps to one card's
-// conversation, and Skip leaves one out (the asking card's own). Limit
-// caps the answer, newest first; Card with no terms reads that
+// turn (case-insensitive, ASCII); Session, when set, keeps to one session's
+// conversation, and Skip leaves one out (the asking session's own). Limit
+// caps the answer, newest first; Session with no terms reads that
 // conversation oldest first.
 type PastQuery struct {
-	Terms []string
-	Card  domain.FeatureID
-	Skip  domain.FeatureID
-	Limit int
+	Terms   []string
+	Session domain.SessionID
+	Skip    domain.SessionID
+	Limit   int
 }
 
 // PastMessages searches what every session said: the person's and the
@@ -39,12 +39,12 @@ type PastQuery struct {
 func (s *Store) PastMessages(ctx context.Context, q PastQuery) ([]PastMessage, error) {
 	where := []string{"author IN ('user', 'assistant')", "content != ''"}
 	var args []any
-	if q.Card != "" {
-		where = append(where, "feature_id = ?")
-		args = append(args, string(q.Card))
+	if q.Session != "" {
+		where = append(where, "session_id = ?")
+		args = append(args, string(q.Session))
 	}
 	if q.Skip != "" {
-		where = append(where, "feature_id != ?")
+		where = append(where, "session_id != ?")
 		args = append(args, string(q.Skip))
 	}
 	for _, t := range q.Terms {
@@ -52,7 +52,7 @@ func (s *Store) PastMessages(ctx context.Context, q PastQuery) ([]PastMessage, e
 		args = append(args, "%"+likeEscape(t)+"%")
 	}
 	order := "seq DESC"
-	if q.Card != "" && len(q.Terms) == 0 {
+	if q.Session != "" && len(q.Terms) == 0 {
 		order = "ord ASC"
 	}
 	limit := q.Limit
@@ -61,7 +61,7 @@ func (s *Store) PastMessages(ctx context.Context, q PastQuery) ([]PastMessage, e
 	}
 	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT feature_id, at, author, content FROM session_messages
+		SELECT session_id, at, author, content FROM conversation_messages
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY `+order+` LIMIT ?`, args...) // #nosec G202 -- the clauses are fixed strings; every value is a bound argument
 	if err != nil {
@@ -75,10 +75,10 @@ func (s *Store) PastMessages(ctx context.Context, q PastQuery) ([]PastMessage, e
 		if err := rows.Scan(&fid, &at, &m.Author, &m.Content); err != nil {
 			return nil, err
 		}
-		m.Feature = domain.FeatureID(fid)
+		m.Session = domain.SessionID(fid)
 		if at != "" {
 			if m.At, err = time.Parse(timeFmt, at); err != nil {
-				return nil, fmt.Errorf("corrupt session_messages timestamp %q: %w", at, err)
+				return nil, fmt.Errorf("corrupt conversation_messages timestamp %q: %w", at, err)
 			}
 		}
 		out = append(out, m)

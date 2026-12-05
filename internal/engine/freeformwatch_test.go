@@ -38,8 +38,8 @@ func TestAFreeformWatchReportsBackAsATurn(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := freeformCard(1, "fix the build")
-	createFeature(t, store, f)
+	f := freeformSession(1, "fix the build")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -110,8 +110,8 @@ func TestANativeWatchBackendIsNotOfferedGummis(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, "fix the build")
-	createFeature(t, store, f)
+	f := freeformSession(1, "fix the build")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +133,8 @@ func TestUnwatchStopsAWatch(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, "tail it")
-	createFeature(t, store, f)
+	f := freeformSession(1, "tail it")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)

@@ -16,7 +16,7 @@ func paste(t *testing.T, m *Shell, text string) *Shell {
 	return pump(t, model.(*Shell), cmd)
 }
 
-func TestPasteIntoFeatureForm(t *testing.T) {
+func TestPasteIntoSessionForm(t *testing.T) {
 	m, _ := newWorkspace(t)
 	m = pump(t, m, m.Init())
 
@@ -34,9 +34,9 @@ func TestPasteIntoFeatureForm(t *testing.T) {
 
 	// a paste is prose: with a setting that takes no text focused, it is
 	// the message, and the cursor goes back to the composer with it
-	m.cardOpen = false
+	m.sessionOpen = false
 	m = openSessionForm(t, m)
-	m.draft.models = true // the model chip, as a board with an engine offers it
+	m.draft.models = true // the model chip, as a workspace with an engine offers it
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if !m.draft.chips || m.draft.chip == chipBudget {
 		t.Fatalf("shift+tab focused chips=%v chip=%d, want a setting that takes no text", m.draft.chips, m.draft.chip)
@@ -49,7 +49,7 @@ func TestPasteIntoFeatureForm(t *testing.T) {
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	// a dialog without an input swallows the paste instead of leaking it
-	m.cardOpen = false // creating the session opened its page; ? is the board's
+	m.sessionOpen = false // creating the session opened its page; ? is the workspace's
 	m.blurThreadInput()
 	m = press(t, m, tea.KeyPressMsg{Code: '?', Text: "?"})
 	m = paste(t, m, "leak")

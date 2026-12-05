@@ -8,7 +8,7 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-func TestFeatureSpendMeteredAcrossTurns(t *testing.T) {
+func TestSessionSpendMeteredAcrossTurns(t *testing.T) {
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
 		return []agent.Event{
 			{Kind: agent.EventUsage, Usage: agent.Usage{Credits: 2, OutputTokens: 40}},
@@ -20,14 +20,14 @@ func TestFeatureSpendMeteredAcrossTurns(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(1, "impl")
-	createFeature(t, store, f)
+	f := freeformSession(1, "impl")
+	createSession(t, store, f)
 
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
 	// the feature's persisted spend reflects the metered usage
-	got, err := store.GetFeature(ctx, "FF-001")
+	got, err := store.GetSession(ctx, "FF-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestFeatureSpendMeteredAcrossTurns(t *testing.T) {
 	waitFreeformIdle(t, e.Freeform("FF-001"))
 	waitFor(t, e, EventUpdated)
 
-	got, _ = store.GetFeature(ctx, "FF-001")
+	got, _ = store.GetSession(ctx, "FF-001")
 	if got.Spend.Credits != 4 {
 		t.Errorf("cumulative spend after two turns = %v, want 4", got.Spend.Credits)
 	}
@@ -56,7 +56,7 @@ func TestFeatureSpendMeteredAcrossTurns(t *testing.T) {
 // carries only tokens (no provider credits — e.g. the copilot CLI's
 // message fallback) and checks the whole sample lands in the estimated
 // accumulator, feature-level and in the stage breakdown.
-func TestFeatureSpendTokenDerivedIsEstimated(t *testing.T) {
+func TestSessionSpendTokenDerivedIsEstimated(t *testing.T) {
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
 		return []agent.Event{
 			{Kind: agent.EventUsage, Usage: agent.Usage{OutputTokens: 4000, Model: "m"}},
@@ -68,14 +68,14 @@ func TestFeatureSpendTokenDerivedIsEstimated(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(1, "impl")
-	createFeature(t, store, f)
+	f := freeformSession(1, "impl")
+	createSession(t, store, f)
 
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
 	// 4000 tokens at the default 0.5 credits/1K → 2 credits, all estimated
-	got, err := store.GetFeature(ctx, "FF-001")
+	got, err := store.GetSession(ctx, "FF-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,12 +115,12 @@ func TestSettledUsageClearsEstimates(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(1, "impl")
-	createFeature(t, store, f)
+	f := freeformSession(1, "impl")
+	createSession(t, store, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
-	got, err := store.GetFeature(ctx, "FF-001")
+	got, err := store.GetSession(ctx, "FF-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,12 +155,12 @@ func TestUnsettledEstimatesStayLabeled(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
-	f := freeformCard(1, "impl")
-	createFeature(t, store, f)
+	f := freeformSession(1, "impl")
+	createSession(t, store, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
-	got, err := store.GetFeature(context.Background(), "FF-001")
+	got, err := store.GetSession(context.Background(), "FF-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,12 +188,12 @@ func TestMeteredUsageNeverTokenPriced(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
-	f := freeformCard(1, "impl")
-	createFeature(t, store, f)
+	f := freeformSession(1, "impl")
+	createSession(t, store, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
-	got, err := store.GetFeature(context.Background(), "FF-001")
+	got, err := store.GetSession(context.Background(), "FF-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,8 +226,8 @@ func TestHelperSpendAttributedToHelperRole(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "sonnet", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
-	f := freeformCard(1, "plan")
-	createFeature(t, store, f)
+	f := freeformSession(1, "plan")
+	createSession(t, store, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -251,7 +251,7 @@ func TestHelperSpendAttributedToHelperRole(t *testing.T) {
 		t.Fatalf("helper call not attributed to the helper role: %+v", rows)
 	}
 	// the helper's cost still reaches the feature total
-	got, _ := store.GetFeature(context.Background(), "FF-001")
+	got, _ := store.GetSession(context.Background(), "FF-001")
 	if got.Spend.Credits != 10.2 {
 		t.Errorf("feature total = %v, want 10.2 (session + helper)", got.Spend.Credits)
 	}

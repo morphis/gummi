@@ -21,7 +21,7 @@ const (
 	decisionBudget  decisionKind = "budget"
 	decisionFailure decisionKind = "failure"
 	decisionIdle    decisionKind = "idle"
-	// decisionClosed is a card that has ended. It is a decision in the
+	// decisionClosed is a session that has ended. It is a decision in the
 	// same sense the others are — it names what is true and offers the
 	// answers that remain — but the thing it reports has already
 	// happened, so its head is a statement rather than a question.
@@ -32,8 +32,8 @@ const (
 // Step 4 makes open decisions durable; until then asks come from the live
 // session and workflow options are regenerated from nextActions.
 type threadDecision struct {
-	// card is the card the decision is about.
-	card     domain.FeatureID
+	// session is the session the decision is about.
+	session  domain.SessionID
 	key      string
 	kind     decisionKind
 	question string
@@ -41,11 +41,11 @@ type threadDecision struct {
 	ask      *engine.Ask
 }
 
-// liveSessionFor is the card's session, if one is open: every place that
+// liveSessionFor is the session's conversation, if one is open: every place that
 // answers an ask_user question reaches it through this, and it takes eng
 // rather than m so it can run unchanged inside a tea.Cmd closure created
 // before the answer.
-func liveConversationFor(eng *engine.Engine, r featureRow) *engine.Conversation {
+func liveConversationFor(eng *engine.Engine, r sessionRow) *engine.Conversation {
 	if eng == nil || !r.F.IsFreeform() {
 		return nil
 	}
@@ -55,18 +55,18 @@ func liveConversationFor(eng *engine.Engine, r featureRow) *engine.Conversation 
 	return nil
 }
 
-func (m *Shell) openDecision(r featureRow) *threadDecision {
+func (m *Shell) openDecision(r sessionRow) *threadDecision {
 	if r.DrivenAbroad {
 		// Nothing here could answer: the pending ask's resolver lives in
 		// the owning process, and nextActions' suggestions are about
-		// driving the card locally, which would be a lie on screen. The
+		// driving the session locally, which would be a lie on screen. The
 		// question itself is not swallowed — the followed session's own
 		// footer (follow.go) names it and says which pid to answer it
 		// from. A picker that can answer across the process boundary is
 		// later work (PLAN R5).
 		//
 		// The composer is NOT withheld, as this said: submitThreadLine
-		// routes a foreign card's line to its consult session instead.
+		// routes a foreign session's line to its consult session instead.
 		return nil
 	}
 	// the session agent's own question first, as decisions.Rank ranks it:
@@ -76,7 +76,7 @@ func (m *Shell) openDecision(r featureRow) *threadDecision {
 	if sess != nil {
 		if ask := sess.Snapshot().PendingAsk; ask != nil {
 			key := "ask|" + string(r.F.ID) + "|" + ask.CallID + "|" + ask.Question
-			return &threadDecision{card: r.F.ID, key: key, kind: decisionAsk, question: ask.Question, ask: ask}
+			return &threadDecision{session: r.F.ID, key: key, kind: decisionAsk, question: ask.Question, ask: ask}
 		}
 	}
 	if sess != nil {
@@ -99,7 +99,7 @@ func (m *Shell) openDecision(r featureRow) *threadDecision {
 	in := m.nextInputFor(r)
 	// stageActions, not nextActions: the picker renders the ANSWER SET —
 	// the workflow answers to "what now" — while nextActions is the
-	// action inventory's ranking feed and carries the per-card nudges
+	// action inventory's ranking feed and carries the per-session nudges
 	// (the PR-review pull) that are reading surfaces rather than answers.
 	// Rendering those here is what made the control a flat list of
 	// equal-weight options in the first place (nextsteps.go's own doc).
@@ -109,9 +109,9 @@ func (m *Shell) openDecision(r featureRow) *threadDecision {
 	}
 	kind := decisionIdle
 	switch {
-	// First, because a closed card is not any of the states below and
+	// First, because a closed session is not any of the states below and
 	// used to be excluded here rather than classified: this arm and
-	// stageActions' own closed arm are what put a finished card's ending
+	// stageActions' own closed arm are what put a finished session's ending
 	// and its remaining answers on the page at all.
 	case in.closed():
 		kind = decisionClosed
@@ -138,7 +138,7 @@ func (m *Shell) openDecision(r featureRow) *threadDecision {
 		ids = append(ids, action.id)
 	}
 	key := strings.Join([]string{string(kind), string(r.F.ID), string(r.F.Stage), strings.Join(ids, ",")}, "|")
-	return &threadDecision{card: r.F.ID, key: key, kind: kind, question: question, actions: actions}
+	return &threadDecision{session: r.F.ID, key: key, kind: kind, question: question, actions: actions}
 }
 
 // visibleDecision is openDecision narrowed to a decision that is also
@@ -160,11 +160,11 @@ func (m *Shell) openDecision(r featureRow) *threadDecision {
 //
 // The render is forced at cardThreadSize, not the raw m.width/m.height:
 // the frame threadView actually paints is narrower and shorter than the
-// bare shell dimensions by the main pane's own gutter and the card
+// bare shell dimensions by the main pane's own gutter and the session
 // page's crumb/blank chrome (cardPageView), and checking against the
 // wrong box answers "would this draw" for a frame the reader never
 // sees (BG-058 review).
-func (m *Shell) visibleDecision(r featureRow) *threadDecision {
+func (m *Shell) visibleDecision(r sessionRow) *threadDecision {
 	d := m.openDecision(r)
 	if d == nil {
 		return nil
@@ -174,7 +174,7 @@ func (m *Shell) visibleDecision(r featureRow) *threadDecision {
 		// itself refuses to draw at this size, so nothing is on screen.
 		return nil
 	}
-	w, h := m.cardThreadSize()
+	w, h := m.sessionThreadSize()
 	m.threadRender(w, h, false)
 	if !m.decisionDrawn {
 		return nil
@@ -183,7 +183,7 @@ func (m *Shell) visibleDecision(r featureRow) *threadDecision {
 }
 
 // cardThreadSize is the width and height threadView is actually given
-// when it paints the open card's page: the main pane less the -3
+// when it paints the open session's page: the main pane less the -3
 // column gutter and any notice band Draw reserves before ever calling
 // mainView, then cardPageView's own crumb/blank rows on top. It exists
 // so visibleDecision's forced re-render measures the same box as the
@@ -191,21 +191,21 @@ func (m *Shell) visibleDecision(r featureRow) *threadDecision {
 // threadSize (shell.go) answers a related but distinct question (the
 // scroll step) and does not subtract the gutter, so it is not reused
 // here.
-func (m *Shell) cardThreadSize() (int, int) {
+func (m *Shell) sessionThreadSize() (int, int) {
 	l := m.computeLayout()
 	w := max(l.Main.Dx()-3, 0)
 	h := l.Main.Dy()
 	if band := m.noticeBand(w); len(band) > 0 {
 		h = max(h-len(band)-1, 0)
 	}
-	crumb, blank := cardPageChrome(h)
+	crumb, blank := sessionPageChrome(h)
 	return w, max(h-crumb-blank, 1)
 }
 
 // wordConsumer is the index of the option that consumes the composer's
 // line, or -1 when none does: the follow-up session, whose row IS the
-// composer's words — on a closed card the line someone types is what is
-// wrong with the work, and the follow-up card is where that sentence
+// composer's words — on a closed session the line someone types is what is
+// wrong with the work, and the follow-up session is where that sentence
 // belongs. Everything else has nowhere to spend words, so a typed line
 // sends as a turn instead (DESIGN §6.3: prose is always accepted and
 // always safe; it becomes a turn, never an action nobody offered).
@@ -240,7 +240,7 @@ func (d *threadDecision) askOptions() []decisions.Option {
 	return decisions.AskOptions(d.ask)
 }
 
-// pickerView is the shared inline decision picker. The card thread feeds
+// pickerView is the shared inline decision picker. The session thread feeds
 // it a live ask_user question; it also renders regenerated workflow
 // actions. Selection state is explicit so neither caller has to fake the
 // other's model merely to reuse its renderer.
@@ -325,7 +325,7 @@ func pickerView(s *theme.Styles, title, question string, options []decisions.Opt
 // (decisionArmed): the highlighted row wears its bright marker and title
 // paint only while armed. The moment something else has taken the
 // composer's line — a verb, the confirm chip, an armed free-form channel
-// — the row falls back to the same dim, unfocused paint board.go gives a
+// — the row falls back to the same dim, unfocused paint workspace.go gives a
 // remembered-but-not-armed cursor (SelMarkerDim, s.Base, no bright band),
 // so the picker never keeps claiming enter after the bar has already
 // named a different destination for it.
@@ -367,7 +367,7 @@ func pickerOptionLines(s *theme.Styles, option decisions.Option, i, selected int
 	// grows from is already spent — so the detail gets maxExtra rows, not
 	// maxExtra+1. Budgeting the wrap as if the head were free let a
 	// one-row allowance turn one row into three, which at 36×9 pushed the
-	// masthead off the page and left the card being decided about unnamed
+	// masthead off the page and left the session being decided about unnamed
 	// — the exact trade thread.go reserves a head row to prevent.
 	if len(wrapped) > maxExtra {
 		wrapped = wrapped[:maxExtra]
@@ -382,7 +382,7 @@ func pickerOptionLines(s *theme.Styles, option decisions.Option, i, selected int
 }
 
 // endingWord is the ending as the head of a closed decision says it —
-// the same word the board badges, so the row and the page a reader opens
+// the same word the workspace badges, so the row and the page a reader opens
 // from it agree. Spelled out rather than taken from the domain constant
 // because handed_off is a wire value and this is a sentence.
 func endingWord(e domain.Ending) string {
@@ -395,13 +395,13 @@ func endingWord(e domain.Ending) string {
 	return "nothing landed"
 }
 
-func decisionQuestion(kind decisionKind, r featureRow, in nextInput) string {
+func decisionQuestion(kind decisionKind, r sessionRow, in nextInput) string {
 	switch kind {
 	case decisionClosed:
 		// A statement, not a question. Every other head here asks a
 		// person for something; this one tells them what happened and
 		// then offers whatever is still open. Phrasing it as a question
-		// ("what now?") would invite a decision the card no longer has.
+		// ("what now?") would invite a decision the session no longer has.
 		return r.F.Name() + " is closed — " + endingWord(in.ending) + "."
 	case decisionBudget:
 		if r.F.IsFreeform() {
@@ -418,7 +418,7 @@ func decisionQuestion(kind decisionKind, r featureRow, in nextInput) string {
 		// a lie one line above an explanation of why nothing is.
 		// The cause goes in the question: in the thread alone it was one
 		// scroll away from the options that answer it, and a reader who
-		// opened the card on its decision never saw why it failed.
+		// opened the session on its decision never saw why it failed.
 		if cause := strings.TrimSpace(in.attnText); cause != "" {
 			return string(r.F.Stage) + " failed: " + cause + " — choose what happens next."
 		}
@@ -516,7 +516,7 @@ func (m *Shell) syncDecision(d *threadDecision) {
 	}
 }
 
-func (m *Shell) openDecisionBlock(s *theme.Styles, r featureRow, w, maxRows int) []string {
+func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int) []string {
 	d := m.openDecision(r)
 	m.syncDecision(d)
 	if d == nil {
@@ -542,7 +542,7 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r featureRow, w, maxRows int)
 		for i, action := range d.actions {
 			// the aimed row's label names what enter will do with the
 			// words before it does it (DESIGN §6.3) — the only render that
-			// follows the composer's text rather than the card's state
+			// follows the composer's text rather than the session's state
 			label := action.label
 			if i == aim {
 				label += " with your words"
@@ -594,11 +594,11 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r featureRow, w, maxRows int)
 // question" directly above the question would be the page explaining
 // itself to itself. It is also the settled answer to whether a pending
 // ask keeps the full answer set: it replaces it, narration included.
-func (m *Shell) narrationBlock(s *theme.Styles, d *threadDecision, r featureRow, width int) []string {
+func (m *Shell) narrationBlock(s *theme.Styles, d *threadDecision, r sessionRow, width int) []string {
 	if d == nil || d.ask != nil {
 		return nil
 	}
-	claims := m.cardNarration(m.nextInputFor(r))
+	claims := m.sessionNarration(m.nextInputFor(r))
 	if len(claims) == 0 {
 		return nil
 	}
@@ -616,7 +616,7 @@ func (m *Shell) narrationBlock(s *theme.Styles, d *threadDecision, r featureRow,
 
 // fitNarration sheds the paragraph from the END until it fits budget,
 // dropping whole rows rather than truncating a sentence mid-word — a
-// half-claim about why a card stopped is worse than no claim.
+// half-claim about why a session stopped is worse than no claim.
 //
 // budget is what is left once the picker's head and its highlighted
 // answer are paid for, so a page too short for both simply has no
@@ -759,7 +759,7 @@ func (m *Shell) proseAnswersAsk() bool {
 // so the composer (and the free-form arming) clears only once a session
 // is confirmed live — a line typed with nothing to answer stays put
 // rather than vanishing under the notice explaining why it wasn't sent.
-func (m *Shell) answerAskWith(r featureRow, text string) tea.Cmd {
+func (m *Shell) answerAskWith(r sessionRow, text string) tea.Cmd {
 	sess := liveConversationFor(m.engine, r)
 	if sess == nil {
 		m.notice = noticeMsg{text: r.F.Name() + ": no live session to answer — attach first (enter)"}
@@ -782,15 +782,15 @@ func (m *Shell) answerAskWith(r featureRow, text string) tea.Cmd {
 	}
 }
 
-func (m *Shell) answerDecision(r featureRow, d *threadDecision) tea.Cmd {
+func (m *Shell) answerDecision(r sessionRow, d *threadDecision) tea.Cmd {
 	return m.answerDecisionAt(r, d, m.decisionCursor, m.decisionPicked)
 }
 
 // answerDecisionAt answers d with the option at cursor (and, for a
-// multi-pick ask, the picked set) — enter's body on the card page, and
+// multi-pick ask, the picked set) — enter's body on the session page, and
 // the web face's answer. The answer is recorded as the person acting
 // (humanActor).
-func (m *Shell) answerDecisionAt(r featureRow, d *threadDecision, cursor int, picked map[int]bool) tea.Cmd {
+func (m *Shell) answerDecisionAt(r sessionRow, d *threadDecision, cursor int, picked map[int]bool) tea.Cmd {
 	if d.ask != nil {
 		if cursor == len(d.ask.Options) {
 			// the synthetic "Chat about this" row is selected: there is no
@@ -804,7 +804,7 @@ func (m *Shell) answerDecisionAt(r featureRow, d *threadDecision, cursor int, pi
 		if answer == "" {
 			// Belt to parseAsk's braces. Nothing that reaches here should
 			// be able to resolve to an empty answer, but if it ever does,
-			// say so: a picker that swallows enter and leaves the card
+			// say so: a picker that swallows enter and leaves the session
 			// parked on an unanswerable question is the worst outcome
 			// available, and strictly worse than an error the reader can
 			// act on.
@@ -829,7 +829,7 @@ func (m *Shell) answerDecisionAt(r featureRow, d *threadDecision, cursor int, pi
 	}
 	action := d.actions[cursor]
 	m.clearTransientNotice()
-	return m.runCardAction(cardAction{
+	return m.runSessionAction(sessionAction{
 		id: action.id, key: action.key, label: action.label,
 		why: action.detail, danger: action.danger,
 	})

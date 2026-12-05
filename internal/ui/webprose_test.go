@@ -14,7 +14,7 @@ func TestProseAtAStopNoAnswerTakesWordsIsReadNotAnswered(t *testing.T) {
 	for i := range m.rows {
 		r := m.rows[i]
 		func() {
-			leave := m.enterCard(r.F.ID, true)
+			leave := m.enterSession(r.F.ID, true)
 			defer leave()
 			od := m.webOpenDecision(r)
 			if od == nil || od.api.Kind == webapi.DecisionAsk {
@@ -47,7 +47,7 @@ func TestProseGoingWithAStopsAnswerIsNotRead(t *testing.T) {
 	for i := range m.rows {
 		r := m.rows[i]
 		func() {
-			leave := m.enterCard(r.F.ID, true)
+			leave := m.enterSession(r.F.ID, true)
 			defer leave()
 			od := m.webOpenDecision(r)
 			if od == nil {

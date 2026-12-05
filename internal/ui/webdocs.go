@@ -10,17 +10,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morphis/gummi/internal/cardrun"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/fleetrun"
+	"github.com/morphis/gummi/internal/sessionrun"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/threadfold"
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// The card's documents for the web face: its thread, spec, diff, pull
-// request and run. Unlike the board projections these read the disk, the
+// The session's documents for the web face: its thread, spec, diff, pull
+// request and run. Unlike the workspace projections these read the disk, the
 // store, git and gh, so they cannot run inside Update. WebDocs takes what
 // they need from the model inside Update — through the Bridge — and the
 // reads then run on the web request's own goroutine, the way the TUI's
@@ -31,14 +31,14 @@ import (
 // Errors the document readers and writers report, for the server to map
 // onto a status.
 var (
-	// ErrNoCard: the board has no such card, or none of that kind of
+	// ErrNoCard: the workspace has no such session, or none of that kind of
 	// thing (an annotation) on it.
-	ErrNoCard = errors.New("not found")
+	ErrNoSession = errors.New("not found")
 	// ErrMoved: what the request was made against is not there any more
 	// — the line a note was on, the diff line a comment named.
 	ErrMoved = errors.New("moved")
-	// ErrDetached: the board has no workspace to read from.
-	ErrDetached = errors.New("the board has no workspace")
+	// ErrDetached: the workspace has no workspace to read from.
+	ErrDetached = errors.New("the workspace has no workspace")
 )
 
 // InvalidError is a request the readers refuse as malformed.
@@ -48,42 +48,42 @@ func (e *InvalidError) Error() string { return e.Msg }
 
 func invalid(format string, a ...any) error { return &InvalidError{Msg: fmt.Sprintf(format, a...)} }
 
-// WebDocs is one card's documents, as captured from the model.
+// WebDocs is one session's documents, as captured from the model.
 type WebDocs struct {
-	f     domain.Feature
+	f     domain.Session
 	store *state.Store
 	ws    state.Workspace
 	now   func() time.Time
 	live  *webapi.Live
-	// locks is the board's per-card lock registry (nil in a scaffold), and
-	// busy whether an agent had the card mid-turn when it was captured: the
+	// locks is the workspace's per-session lock registry (nil in a scaffold), and
+	// busy whether an agent had the session mid-turn when it was captured: the
 	// two things a history rewrite asks of the model.
-	locks *state.CardLocks
+	locks *state.SessionLocks
 	busy  bool
-	// eng is the board's engine, which makes a session's directory for a
-	// shell; nil on a board with none.
+	// eng is the workspace's engine, which makes a session's directory for a
+	// shell; nil on a workspace with none.
 	eng *engine.Engine
 }
 
-// WebDocs captures card id's documents for reading off the loop. It
-// fails with ErrNoCard for a card the board does not have and
-// ErrDetached for a board with no workspace.
+// WebDocs captures session id's documents for reading off the loop. It
+// fails with ErrNoCard for a session the workspace does not have and
+// ErrDetached for a workspace with no workspace.
 func (m *Shell) WebDocs(id string) (*WebDocs, error) {
-	r, ok := m.rowByID(domain.FeatureID(id))
+	r, ok := m.rowByID(domain.SessionID(id))
 	if !ok {
-		return nil, ErrNoCard
+		return nil, ErrNoSession
 	}
 	return m.webDocsFor(r)
 }
 
 // webDocsFor captures row r's documents.
-func (m *Shell) webDocsFor(r featureRow) (*WebDocs, error) {
+func (m *Shell) webDocsFor(r sessionRow) (*WebDocs, error) {
 	if !m.attached() || m.store == nil || m.ws.Root == "" {
 		return nil, ErrDetached
 	}
 	d := &WebDocs{
 		f: r.F, store: m.store, ws: m.ws,
-		now: m.now, locks: m.locks, busy: m.webCardBusy(r.F.ID) || m.cardBusy(r),
+		now: m.now, locks: m.locks, busy: m.webSessionBusy(r.F.ID) || m.sessionBusy(r),
 		eng: m.engine,
 	}
 	return d, nil
@@ -107,11 +107,11 @@ func liveWorthSending(l webapi.Live) bool {
 		l.Consult != nil || l.Freeform != nil || l.Elsewhere != nil
 }
 
-// fresh re-reads the card: the board row is a snapshot of the last
-// refresh, and a route that reports what the card is linked to or what
+// fresh re-reads the session: the workspace row is a snapshot of the last
+// refresh, and a route that reports what the session is linked to or what
 // it cost must not answer from one.
-func (d *WebDocs) fresh(ctx context.Context) domain.Feature {
-	if f, err := d.store.GetFeature(ctx, d.f.ID); err == nil {
+func (d *WebDocs) fresh(ctx context.Context) domain.Session {
+	if f, err := d.store.GetSession(ctx, d.f.ID); err == nil {
 		return f
 	}
 	return d.f
@@ -119,7 +119,7 @@ func (d *WebDocs) fresh(ctx context.Context) domain.Feature {
 
 // ---------------------------------------------------------------- thread
 
-// Thread is the card's folded log (threadfold.Items) with the items
+// Thread is the session's folded log (threadfold.Items) with the items
 // newer than after, and the live block. d must come from WebThreadDocs.
 func (d *WebDocs) Thread(ctx context.Context, after int64) (webapi.Thread, error) {
 	evs, err := d.store.Events(ctx, d.f.ID)
@@ -192,22 +192,22 @@ func (d *WebDocs) rel(path string) string {
 
 // ---------------------------------------------------------------- memory
 
-// Memory is a freeform card's project memory as it stands: the
-// workspace's global memory and the card's own session memory — the
+// Memory is a freeform session's project memory as it stands: the
+// workspace's global memory and the session's own session memory — the
 // documents its session reads at spawn (engine.memoryCard) and fills as
-// it works, shown the way a workflow card's spec is. A workflow card
-// answers None with Why, the way Spec answers a freeform card: its
+// it works, shown the way a workflow session's spec is. A workflow session
+// answers None with Why, the way Spec answers a freeform session: its
 // document is its spec, and memory belongs to no stage of it.
 //
 // A read, like Spec's: it reports what is on disk and says nothing about
 // the session — the files are plain markdown, editable by hand. The
-// card's session memory is migrated off its former file name first, so a
-// card whose notes still sit in plan.md reads them under the current
+// session's memory is migrated off its former file name first, so a
+// session whose notes still sit in plan.md reads them under the current
 // one; the migration never replaces an existing file, so it needs no
 // lock.
 func (d *WebDocs) Memory() (webapi.Memory, error) {
 	if !d.f.IsFreeform() {
-		return webapi.Memory{None: true, Why: "memory is a freeform session's; this card's documents are its stages'"}, nil
+		return webapi.Memory{None: true, Why: "memory is a freeform session's; this session's documents are its stages'"}, nil
 	}
 	global, err := d.memoryDoc(d.ws.GlobalMemoryFile())
 	if err != nil {
@@ -250,12 +250,12 @@ func (d *WebDocs) memoryDoc(path string) (webapi.MemoryDoc, error) {
 // ----------------------------------------------------------------- files
 
 // FilesDir is the workspace, the one directory the page may open files
-// from (webapi.Files); ok is false for a card that works in none.
+// from (webapi.Files); ok is false for a session that works in none.
 func (d *WebDocs) FilesDir(_ context.Context) (string, bool) {
 	return filesDir(d.ws, d.f)
 }
 
-// TermDir is where a shell in the card opens (the web face's Terminal
+// TermDir is where a shell in the session opens (the web face's Terminal
 // tab): the workspace, for an open session. create is kept for the
 // route's shape; nothing is made.
 func (d *WebDocs) TermDir(_ context.Context, _ bool) (string, error) {
@@ -265,14 +265,14 @@ func (d *WebDocs) TermDir(_ context.Context, _ bool) (string, error) {
 	return "", refuse(WebNotFound, d.f.Name()+" is not an open session")
 }
 
-// termMakeable is whether a card may have a shell opened in it: an open
+// termMakeable is whether a session may have a shell opened in it: an open
 // session.
-func termMakeable(f domain.Feature) bool {
+func termMakeable(f domain.Session) bool {
 	return f.IsFreeform() && !f.IsChild() && f.Stage != domain.StageDone
 }
 
-// filesDir is the workspace for a session; a retired card works in none.
-func filesDir(ws state.Workspace, f domain.Feature) (string, bool) {
+// filesDir is the workspace for a session; a retired session works in none.
+func filesDir(ws state.Workspace, f domain.Session) (string, bool) {
 	if ws.Root == "" || !f.IsFreeform() || f.IsChild() {
 		return "", false
 	}
@@ -281,22 +281,22 @@ func filesDir(ws state.Workspace, f domain.Feature) (string, bool) {
 
 // ----------------------------------------------------------------- stats
 
-// Stats is the card's run: cardrun's report over the inputs every
+// Stats is the session's run: cardrun's report over the inputs every
 // surface gathers (cardrun.Gather).
-func (d *WebDocs) Stats(ctx context.Context) (webapi.CardStats, error) {
+func (d *WebDocs) Stats(ctx context.Context) (webapi.SessionStats, error) {
 	f := d.fresh(ctx)
-	in, err := cardrun.Gather(ctx, d.store, f)
+	in, err := sessionrun.Gather(ctx, d.store, f)
 	if err != nil {
-		return webapi.CardStats{}, err
+		return webapi.SessionStats{}, err
 	}
-	return WebCardStats(cardrun.Report(in)), nil
+	return WebSessionStats(sessionrun.Report(in)), nil
 }
 
-// WebCardStats projects a card's run onto the wire.
-func WebCardStats(r cardrun.Run) webapi.CardStats {
-	out := webapi.CardStats{
+// WebCardStats projects a session's run onto the wire.
+func WebSessionStats(r sessionrun.Run) webapi.SessionStats {
+	out := webapi.SessionStats{
 		ID: string(r.ID), Title: r.Title, Kind: string(r.Kind), Stage: string(r.Stage),
-		Sessions: make([]webapi.StatSession, 0, len(r.Sessions)),
+		Passes: make([]webapi.StatPass, 0, len(r.Passes)),
 		Money: webapi.StatMoney{
 			Credits: r.Money.Credits, Estimated: r.Money.Estimated,
 			FirstPass: r.Money.FirstPass, Rework: r.Money.Rework,
@@ -313,8 +313,8 @@ func WebCardStats(r cardrun.Run) webapi.CardStats {
 		Judgment: webStatJudgment(r.Judgment),
 		Envelope: webapi.StatEnvelope{Credits: r.Envelope.Granted, Left: float64(r.Envelope.Granted) - r.Envelope.Spent},
 	}
-	for _, s := range r.Sessions {
-		ws := webapi.StatSession{
+	for _, s := range r.Passes {
+		ws := webapi.StatPass{
 			Stage: string(s.Stage), Role: s.Role, Flavor: s.Flavor, Model: s.Model, Started: s.Started,
 			EndInferred: s.EndInferred, Turns: s.Turns, Tools: s.Tools, ToolFails: s.ToolFails,
 			Credits: s.Credits, Estimated: s.Estimated, Verdict: s.Verdict,
@@ -325,16 +325,16 @@ func WebCardStats(r cardrun.Run) webapi.CardStats {
 		if s.Closed {
 			ws.Ended = s.Ended
 		}
-		out.Sessions = append(out.Sessions, ws)
+		out.Passes = append(out.Passes, ws)
 	}
 	return out
 }
 
-// webStatHands projects the card's hands. Tools keeps nil as nil: the
+// webStatHands projects the session's hands. Tools keeps nil as nil: the
 // wire's absent array is "this backend reports no tool calls", a fact
-// about the record that an empty array ("this card made none") must not
+// about the record that an empty array ("this session made none") must not
 // collapse into.
-func webStatHands(h cardrun.Hands) webapi.StatHands {
+func webStatHands(h sessionrun.Hands) webapi.StatHands {
 	out := webapi.StatHands{
 		Turns: h.Turns, ToolCalls: h.ToolCalls, ToolFails: h.ToolFails,
 		Skills:    make([]webapi.StatToolUse, 0, len(h.Skills)),
@@ -359,14 +359,14 @@ func webStatHands(h cardrun.Hands) webapi.StatHands {
 	return out
 }
 
-func webStatToolUse(t cardrun.ToolUse) webapi.StatToolUse {
+func webStatToolUse(t sessionrun.ToolUse) webapi.StatToolUse {
 	return webapi.StatToolUse{Name: t.Name, Calls: t.Calls, Fails: t.Fails, Detail: t.Detail, TotalMs: t.Total.Milliseconds()}
 }
 
-// webStatJudgment projects what the card decided. The parks pass through
-// as-is: the fold already leaves out the parks a board quit made, and a
+// webStatJudgment projects what the session decided. The parks pass through
+// as-is: the fold already leaves out the parks a workspace quit made, and a
 // second copy of that exclusion here is one more rule to keep in step.
-func webStatJudgment(j cardrun.Judgment) webapi.StatJudgment {
+func webStatJudgment(j sessionrun.Judgment) webapi.StatJudgment {
 	out := webapi.StatJudgment{
 		Gates: webStatAnswered(j.Gates), Asks: webStatAnswered(j.Asks),
 		Parks: make([]webapi.StatPark, 0, len(j.Parks)),
@@ -377,7 +377,7 @@ func webStatJudgment(j cardrun.Judgment) webapi.StatJudgment {
 	return out
 }
 
-func webStatAnswered(a cardrun.Answered) webapi.StatAnswered {
+func webStatAnswered(a sessionrun.Answered) webapi.StatAnswered {
 	return webapi.StatAnswered{Total: a.Total, ByYou: a.ByYou, ByMachine: a.ByMachine}
 }
 
@@ -385,7 +385,7 @@ func webTokens(t fleetrun.Tokens) webapi.Tokens {
 	return webapi.Tokens{Input: t.Input, Cached: t.Cached, Output: t.Output}
 }
 
-func webBuckets(bs []cardrun.Bucket) []webapi.Bucket {
+func webBuckets(bs []sessionrun.Bucket) []webapi.Bucket {
 	out := make([]webapi.Bucket, 0, len(bs))
 	for _, b := range bs {
 		out = append(out, webapi.Bucket{Name: b.Name, Credits: b.Credits})
@@ -395,29 +395,29 @@ func webBuckets(bs []cardrun.Bucket) []webapi.Bucket {
 
 // ----------------------------------------------------------------- fleet
 
-// WebFleet is the board's stats tab over any window, captured from the
+// WebFleet is the workspace's stats tab over any window, captured from the
 // model for reading off the loop.
 type WebFleet struct {
 	store *state.Store
-	rows  []featureRow
-	// busy is the board's running set at capture (Shell.boardBusy), so
+	rows  []sessionRow
+	// busy is the workspace's running set at capture (Shell.boardBusy), so
 	// the page's "running now" is the header pill's count.
-	busy map[domain.FeatureID]bool
-	// children are the sessions' hidden child cards, folded into their
+	busy map[domain.SessionID]bool
+	// children are the sessions' hidden child sessions, folded into their
 	// session's row (withChildren).
-	children map[domain.FeatureID]domain.Feature
+	children map[domain.SessionID]domain.Session
 	now      func() time.Time
-	// eng reads the skill curator's ledger (curatorRuns); nil on a board
+	// eng reads the skill curator's ledger (curatorRuns); nil on a workspace
 	// with no engine.
 	eng *engine.Engine
 }
 
-// WebFleet captures the board's rows for the fleet report.
+// WebFleet captures the workspace's rows for the fleet report.
 func (m *Shell) WebFleet() (*WebFleet, error) {
 	if !m.attached() || m.store == nil {
 		return nil, ErrDetached
 	}
-	return &WebFleet{store: m.store, rows: append([]featureRow(nil), m.rows...), children: m.children, busy: m.boardBusy(), now: m.now, eng: m.engine}, nil
+	return &WebFleet{store: m.store, rows: append([]sessionRow(nil), m.rows...), children: m.children, busy: m.workspaceBusy(), now: m.now, eng: m.engine}, nil
 }
 
 // FleetDefaultWindow is the window the fleet opens on when the page asks
@@ -453,7 +453,7 @@ func WebFleetReport(r fleetrun.Report) webapi.Fleet {
 		Running:   r.Running, PeakLanes: r.PeakLanes,
 		Tokens:         webTokens(r.Tokens),
 		Lanes:          make([]webapi.Lane, 0, len(r.Lanes)),
-		AllTimeCredits: r.AllTime.Credits, AllTimeCards: r.AllTime.Cards,
+		AllTimeCredits: r.AllTime.Credits, AllTimeSessions: r.AllTime.Sessions,
 	}
 	// An all-history window starts at the zero time in the fold; on the
 	// wire it starts where the history does — the first activity the

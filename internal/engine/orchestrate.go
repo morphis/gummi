@@ -1,14 +1,14 @@
 package engine
 
-// A session orchestrates sessions of its own (DESIGN §30): every card is
+// A session orchestrates sessions of its own (DESIGN §30): every session is
 // an agent in the one workspace, and under a person's standing allowance
 // it starts another with a prompt and an envelope carved out of its own
 // pool, reads what it is doing, steers it, stops its turn, answers its
 // questions or hands them to the person, and closes it. Everything here
-// answers only for the sessions the calling card started.
+// answers only for the sessions the calling session started.
 //
 // gummi still decides two things and nothing else: money — a child's
-// envelope comes out of its parent's pool, and no card raises its own —
+// envelope comes out of its parent's pool, and no session raises its own —
 // and the person's say — the allowance, and a question the parent cannot
 // settle reaching them. Where a session works in the workspace, and how it
 // plans, branches, commits, pushes or opens a pull request, is its own
@@ -22,9 +22,9 @@ import (
 	"strings"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/cardmint"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/schedule"
+	"github.com/morphis/gummi/internal/sessionmint"
 	"github.com/morphis/gummi/internal/state"
 )
 
@@ -59,7 +59,7 @@ func isAgentTool(name string) bool {
 }
 
 func agentTools() []agent.ToolDef {
-	card := str("The session's id, as session_start returned it or session_list lists it.")
+	session := str("The session's id, as session_start returned it or session_list lists it.")
 	return []agent.ToolDef{
 		mkTool(sessionStartToolName,
 			"Start a session: a coding agent of its own in this same workspace, opened with your prompt. Its "+
@@ -77,25 +77,25 @@ func agentTools() []agent.ToolDef {
 			map[string]any{}),
 		mkTool(sessionStatusToolName,
 			"One session you started, in full: its state, spend, its open question and the tail of its conversation.",
-			map[string]any{"card": card, "turns": map[string]any{"type": "integer", "description": "How many of its latest messages to include (default 6)."}},
-			"card"),
+			map[string]any{"session": session, "turns": map[string]any{"type": "integer", "description": "How many of its latest messages to include (default 6)."}},
+			"session"),
 		mkTool(sessionSendToolName,
 			"Send a turn into a session you started: the next piece of work, or a correction. Queued behind a turn in "+
 				"flight. Refused for a closed session, one that has spent its envelope, and while your own is spent.",
-			map[string]any{"card": card, "text": str("The message.")}, "card", "text"),
+			map[string]any{"session": session, "text": str("The message.")}, "session", "text"),
 		mkTool(sessionStopToolName,
 			"Interrupt the turn a session you started is taking. It stays open and keeps what it wrote.",
-			map[string]any{"card": card}, "card"),
+			map[string]any{"session": session}, "session"),
 		mkTool(sessionCloseToolName,
 			"Close a session you started: its turn stops and it is done. What it left in the workspace stays.",
-			map[string]any{"card": card}, "card"),
+			map[string]any{"session": session}, "session"),
 		mkTool(sessionAnswerToolName,
 			"Answer the question a session you started is waiting on: one of its options' labels, or your own words.",
-			map[string]any{"card": card, "answer": str("The answer.")}, "card", "answer"),
+			map[string]any{"session": session, "answer": str("The answer.")}, "session", "answer"),
 		mkTool(sessionEscalateToolName,
 			"Hand the question a session you started is waiting on to the person, when it is theirs to decide. The "+
-				"session keeps waiting; the person answers it on the session's card.",
-			map[string]any{"card": card, "why": str("One line on why this is the person's call.")}, "card"),
+				"session keeps waiting; the person answers it on the session itself.",
+			map[string]any{"session": session, "why": str("One line on why this is the person's call.")}, "session"),
 		mkTool(scheduleProposeToolName,
 			"Propose a schedule that wakes you on a cadence with a prompt of your own. It is stored OFF; the person "+
 				"enables it from the schedules view, and you never enable, edit or delete one.",
@@ -111,17 +111,17 @@ func agentTools() []agent.ToolDef {
 
 const agentToolHint = `You work in the person's one workspace, beside the other sessions in it; where in it you work, and how you keep out of another session's way (a git worktree or clone of your own, say), is yours to decide. You may hand work to sessions of your own: session_start opens one with a prompt and an envelope out of your own, in this same workspace, with whatever git, gh and credentials its environment has. Tell it where to work. Watch them with session_list and session_status, steer them with session_send, interrupt a turn with session_stop and close one with session_close when you are done with it. A session's questions come to you first: answer it with session_answer, or hand it to the person with session_escalate when it is theirs to decide. You are woken with a turn when a session you started ends a turn, asks a question, spends its envelope or closes. What each spends, and its envelope while it is open, comes out of your own envelope; you cannot raise yours or theirs. schedule_propose proposes a schedule that wakes you on a cadence; the person enables it.`
 
-const agentToolHintNoAllowance = ` The person has not yet allowed you to start sessions: session_start is refused until they turn that on from your card, so say what you would start and why, and wait.`
+const agentToolHintNoAllowance = ` The person has not yet allowed you to start sessions: session_start is refused until they turn that on from your session, so say what you would start and why, and wait.`
 
 // handleAgentTool serves an agent's tools.
 func (e *Engine) handleAgentTool(s *Conversation, tc *agent.ToolCall) {
-	f := s.Feature
+	f := s.Session
 	if f.IsChild() {
-		e.resolveNow(s, tc.ID, tc.Name+" is a session's tool: this card is a workflow step")
+		e.resolveNow(s, tc.ID, tc.Name+" is a session's tool: this session is a workflow step")
 		return
 	}
 	ctx := WithActor(context.Background(), agentActor(f.ID))
-	if fresh, err := e.cfg.Store.GetFeature(ctx, f.ID); err == nil {
+	if fresh, err := e.cfg.Store.GetSession(ctx, f.ID); err == nil {
 		f = fresh
 	}
 	var out string
@@ -154,11 +154,11 @@ func (e *Engine) handleAgentTool(s *Conversation, tc *agent.ToolCall) {
 
 // agentActor is how the store and a thread name an agent acting on a
 // session it started.
-func agentActor(id domain.FeatureID) string { return "agent:" + string(id) }
+func agentActor(id domain.SessionID) string { return "agent:" + string(id) }
 
 // MayStartSessions reports whether a person allowed the agent id to start
 // sessions.
-func (e *Engine) MayStartSessions(ctx context.Context, id domain.FeatureID) bool {
+func (e *Engine) MayStartSessions(ctx context.Context, id domain.SessionID) bool {
 	if e.cfg.Store == nil {
 		return false
 	}
@@ -169,8 +169,8 @@ func (e *Engine) MayStartSessions(ctx context.Context, id domain.FeatureID) bool
 // SetMayStartSessions is a person giving an agent the standing allowance
 // to start sessions, or taking it back. The agent's next spawn is told;
 // a live one hears it now.
-func (e *Engine) SetMayStartSessions(ctx context.Context, id domain.FeatureID, allow bool) error {
-	f, err := e.cfg.Store.GetFeature(ctx, id)
+func (e *Engine) SetMayStartSessions(ctx context.Context, id domain.SessionID, allow bool) error {
+	f, err := e.cfg.Store.GetSession(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (e *Engine) SetMayStartSessions(ctx context.Context, id domain.FeatureID, a
 }
 
 // agentNote puts one line about an agent's sessions in its thread.
-func (e *Engine) agentNote(id domain.FeatureID, line string) {
+func (e *Engine) agentNote(id domain.SessionID, line string) {
 	ff := e.Freeform(id)
 	if ff == nil {
 		return
@@ -197,13 +197,13 @@ func (e *Engine) agentNote(id domain.FeatureID, line string) {
 	if sess := ff.Conversation(); sess != nil {
 		sess.appendActivity(DispatchNotePrefix + line)
 		e.persist(sess)
-		e.send(Event{Feature: id, Stage: domain.StageOpen, Kind: EventUpdated})
+		e.send(Event{Session: id, Stage: domain.StageOpen, Kind: EventUpdated})
 	}
 }
 
 // sessionStartText mints a session for the agent and opens it with the
 // agent's prompt.
-func (e *Engine) sessionStartText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
+func (e *Engine) sessionStartText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
 	var a struct {
 		Prompt   string `json:"prompt"`
 		Title    string `json:"title"`
@@ -216,18 +216,18 @@ func (e *Engine) sessionStartText(ctx context.Context, agentCard domain.Feature,
 	}
 	prompt := strings.TrimSpace(a.Prompt)
 	switch {
-	case agentCard.Stage == domain.StageDone:
+	case agentSession.Stage == domain.StageDone:
 		return "", errors.New("this agent is closed")
-	case !e.MayStartSessions(ctx, agentCard.ID):
-		return "", errors.New("the person has not allowed this agent to start sessions; they turn that on from your card")
+	case !e.MayStartSessions(ctx, agentSession.ID):
+		return "", errors.New("the person has not allowed this agent to start sessions; they turn that on from your session")
 	case prompt == "":
 		return "", errors.New("a session needs a prompt")
 	case a.Envelope <= 0:
 		return "", errors.New("a session needs an envelope above zero, carved from yours")
-	case agentCard.Budget.Envelope <= 0:
+	case agentSession.Budget.Envelope <= 0:
 		return "", errors.New("a session's envelope comes out of yours, and you have none: ask the person to give you one")
 	}
-	if left, _ := e.sessionPoolLeft(ctx, agentCard); float64(a.Envelope) > left {
+	if left, _ := e.sessionPoolLeft(ctx, agentSession); float64(a.Envelope) > left {
 		return "", fmt.Errorf("an envelope of %s is more than the %s your pool has left, with your open sessions' envelopes held",
 			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
 	}
@@ -236,18 +236,18 @@ func (e *Engine) sessionStartText(ctx context.Context, agentCard domain.Feature,
 			return "", err
 		}
 	}
-	child, err := cardmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, cardmint.Input{
+	child, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
 		Description:    prompt,
 		Title:          strings.TrimSpace(a.Title),
 		Envelope:       a.Envelope,
 		SessionBackend: strings.TrimSpace(a.Backend),
 		SessionModel:   strings.TrimSpace(a.Model),
-		Dispatch:       &state.Dispatch{Agent: agentCard.ID, Envelope: a.Envelope, CreatedAt: e.now()},
+		Dispatch:       &state.Dispatch{Agent: agentSession.ID, Envelope: a.Envelope, CreatedAt: e.now()},
 	})
 	if err != nil {
 		return "", err
 	}
-	e.send(Event{Feature: child.ID, Stage: child.Stage, Kind: EventCardCreated})
+	e.send(Event{Session: child.ID, Stage: child.Stage, Kind: EventSessionCreated})
 	ff, err := e.OpenFreeform(ctx, child)
 	if err != nil {
 		return "", fmt.Errorf("started %s but could not open it: %w", child.ID, err)
@@ -255,43 +255,43 @@ func (e *Engine) sessionStartText(ctx context.Context, agentCard domain.Feature,
 	if err := ff.KickoffWith(ctx, prompt); err != nil {
 		return "", fmt.Errorf("started %s but could not send its prompt: %w", child.ID, err)
 	}
-	e.agentNote(agentCard.ID, fmt.Sprintf("started session %s (%s) with an envelope of %s",
+	e.agentNote(agentSession.ID, fmt.Sprintf("started session %s (%s) with an envelope of %s",
 		child.ID, child.Name(), domain.FormatDollars(float64(a.Envelope))))
 	return fmt.Sprintf("started session %s (%s); you are woken when it ends its turn", child.ID, child.Name()), nil
 }
 
-// ownedSession reads the session the card argument names, refusing one
+// ownedSession reads the session the session argument names, refusing one
 // agentCard did not start.
-func (e *Engine) ownedSession(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (state.Dispatch, domain.Feature, error) {
+func (e *Engine) ownedSession(ctx context.Context, agentSession domain.Session, args json.RawMessage) (state.Dispatch, domain.Session, error) {
 	var a struct {
-		Card string `json:"card"`
+		Session string `json:"session"`
 	}
 	_ = json.Unmarshal(args, &a)
-	id := strings.TrimSpace(a.Card)
+	id := strings.TrimSpace(a.Session)
 	if id == "" {
-		return state.Dispatch{}, domain.Feature{}, errors.New("name the session: card")
+		return state.Dispatch{}, domain.Session{}, errors.New("name the session: session")
 	}
-	card, err := e.cfg.Store.ResolveFeature(ctx, id)
+	session, err := e.cfg.Store.ResolveSession(ctx, id)
 	if err != nil {
-		return state.Dispatch{}, domain.Feature{}, fmt.Errorf("%q is not a session you started", id)
+		return state.Dispatch{}, domain.Session{}, fmt.Errorf("%q is not a session you started", id)
 	}
-	d, ok, err := e.cfg.Store.DispatchOf(ctx, card.ID)
+	d, ok, err := e.cfg.Store.DispatchOf(ctx, session.ID)
 	if err != nil {
-		return d, card, err
+		return d, session, err
 	}
-	if !ok || d.Agent != agentCard.ID {
-		return d, card, fmt.Errorf("%s is not a session you started", card.ID)
+	if !ok || d.Agent != agentSession.ID {
+		return d, session, fmt.Errorf("%s is not a session you started", session.ID)
 	}
-	return d, card, nil
+	return d, session, nil
 }
 
 // ChildView is one session an agent started, as every face reads it: the
-// agent's session_list, the board and the agent's card head all derive it
+// agent's session_list, the workspace and the agent's session head all derive it
 // here, so they cannot disagree about the same child.
 type ChildView struct {
-	Card  domain.FeatureID
-	Title string
-	// Closed is a session at its end; Gone one whose card was removed.
+	Session domain.SessionID
+	Title   string
+	// Closed is a session at its end; Gone one whose session was removed.
 	Closed, Gone bool
 	// Working is a turn in flight; Asking a question waiting for an answer.
 	Working, Asking bool
@@ -305,7 +305,7 @@ type ChildView struct {
 // Line is the view as one line of text.
 func (v ChildView) Line() string {
 	if v.Gone {
-		return fmt.Sprintf("%s: gone", v.Card)
+		return fmt.Sprintf("%s: gone", v.Session)
 	}
 	st := "idle"
 	switch {
@@ -318,27 +318,27 @@ func (v ChildView) Line() string {
 	case v.Exhausted:
 		st = "envelope spent"
 	}
-	return fmt.Sprintf("%s %s: %s, spent %s of %s", v.Card, v.Title, st,
+	return fmt.Sprintf("%s %s: %s, spent %s of %s", v.Session, v.Title, st,
 		domain.FormatDollars(v.Spent), domain.FormatDollars(v.Envelope))
 }
 
-func (e *Engine) childView(ctx context.Context, d state.Dispatch, card domain.Feature) ChildView {
+func (e *Engine) childView(ctx context.Context, d state.Dispatch, session domain.Session) ChildView {
 	v := ChildView{
-		Card: card.ID, Title: card.Name(), Closed: card.Stage == domain.StageDone,
-		Spent: e.SessionPoolSpent(ctx, card), Envelope: float64(d.Envelope),
+		Session: session.ID, Title: session.Name(), Closed: session.Stage == domain.StageDone,
+		Spent: e.SessionPoolSpent(ctx, session), Envelope: float64(d.Envelope),
 	}
-	if ff := e.Freeform(card.ID); ff != nil {
+	if ff := e.Freeform(session.ID); ff != nil {
 		v.Working = ff.Busy()
 		v.Asking = ff.Snapshot().PendingAsk != nil
 	}
-	if left, ok := e.sessionPoolLeft(ctx, card); ok && left <= 0 && !v.Closed {
+	if left, ok := e.sessionPoolLeft(ctx, session); ok && left <= 0 && !v.Closed {
 		v.Exhausted = true
 	}
 	return v
 }
 
 // ChildViews lists the sessions agent started, oldest first.
-func (e *Engine) ChildViews(ctx context.Context, agentID domain.FeatureID) []ChildView {
+func (e *Engine) ChildViews(ctx context.Context, agentID domain.SessionID) []ChildView {
 	if e.cfg.Store == nil {
 		return nil
 	}
@@ -348,31 +348,31 @@ func (e *Engine) ChildViews(ctx context.Context, agentID domain.FeatureID) []Chi
 	}
 	out := make([]ChildView, 0, len(ds))
 	for _, d := range ds {
-		card, err := e.cfg.Store.GetFeature(ctx, d.Card)
+		session, err := e.cfg.Store.GetSession(ctx, d.Session)
 		if err != nil {
-			out = append(out, ChildView{Card: d.Card, Gone: true, Envelope: float64(d.Envelope)})
+			out = append(out, ChildView{Session: d.Session, Gone: true, Envelope: float64(d.Envelope)})
 			continue
 		}
-		out = append(out, e.childView(ctx, d, card))
+		out = append(out, e.childView(ctx, d, session))
 	}
 	return out
 }
 
-// StartedBy names the agent that started card; ok is false for a card no
+// StartedBy names the agent that started session; ok is false for a session no
 // agent started.
-func (e *Engine) StartedBy(ctx context.Context, card domain.FeatureID) (domain.FeatureID, bool) {
+func (e *Engine) StartedBy(ctx context.Context, session domain.SessionID) (domain.SessionID, bool) {
 	if e.cfg.Store == nil {
 		return "", false
 	}
-	d, ok, err := e.cfg.Store.DispatchOf(ctx, card)
+	d, ok, err := e.cfg.Store.DispatchOf(ctx, session)
 	if err != nil || !ok {
 		return "", false
 	}
 	return d.Agent, true
 }
 
-func (e *Engine) sessionListText(ctx context.Context, agentCard domain.Feature) string {
-	views := e.ChildViews(ctx, agentCard.ID)
+func (e *Engine) sessionListText(ctx context.Context, agentSession domain.Session) string {
+	views := e.ChildViews(ctx, agentSession.ID)
 	if len(views) == 0 {
 		return "you have started no sessions"
 	}
@@ -383,8 +383,8 @@ func (e *Engine) sessionListText(ctx context.Context, agentCard domain.Feature) 
 	return strings.Join(lines, "\n")
 }
 
-func (e *Engine) sessionStatusText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
-	d, card, err := e.ownedSession(ctx, agentCard, args)
+func (e *Engine) sessionStatusText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
+	d, session, err := e.ownedSession(ctx, agentSession, args)
 	if err != nil {
 		return "", err
 	}
@@ -396,9 +396,9 @@ func (e *Engine) sessionStatusText(ctx context.Context, agentCard domain.Feature
 		a.Turns = 6
 	}
 	var b strings.Builder
-	b.WriteString(e.childView(ctx, d, card).Line())
+	b.WriteString(e.childView(ctx, d, session).Line())
 	var tr []Message
-	if ff := e.Freeform(card.ID); ff != nil {
+	if ff := e.Freeform(session.ID); ff != nil {
 		snap := ff.Snapshot()
 		tr = snap.Transcript
 		if ask := snap.PendingAsk; ask != nil {
@@ -410,7 +410,7 @@ func (e *Engine) sessionStatusText(ctx context.Context, agentCard domain.Feature
 				}
 			}
 		}
-	} else if snap, ok := e.FreeformHistory(card.ID); ok {
+	} else if snap, ok := e.FreeformHistory(session.ID); ok {
 		tr = snap.Transcript
 	}
 	var said []Message
@@ -435,12 +435,12 @@ func (e *Engine) sessionStatusText(ctx context.Context, agentCard domain.Feature
 	return b.String(), nil
 }
 
-func (e *Engine) sessionSendText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
+func (e *Engine) sessionSendText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
 	var a struct {
 		Text string `json:"text"`
 	}
 	_ = json.Unmarshal(args, &a)
-	_, card, err := e.ownedSession(ctx, agentCard, args)
+	_, session, err := e.ownedSession(ctx, agentSession, args)
 	if err != nil {
 		return "", err
 	}
@@ -448,25 +448,25 @@ func (e *Engine) sessionSendText(ctx context.Context, agentCard domain.Feature, 
 	switch {
 	case text == "":
 		return "", errors.New("an empty message")
-	case card.Stage == domain.StageDone:
-		return "", fmt.Errorf("%s is closed", card.ID)
+	case session.Stage == domain.StageDone:
+		return "", fmt.Errorf("%s is closed", session.ID)
 	}
-	if left, bounded := e.sessionPoolLeft(ctx, card); bounded && left <= 0 {
-		return "", fmt.Errorf("%s has spent its envelope of %s", card.ID, domain.FormatDollars(float64(card.Budget.Envelope)))
+	if left, bounded := e.sessionPoolLeft(ctx, session); bounded && left <= 0 {
+		return "", fmt.Errorf("%s has spent its envelope of %s", session.ID, domain.FormatDollars(float64(session.Budget.Envelope)))
 	}
-	if left, bounded := e.sessionPoolLeft(ctx, agentCard); bounded && left < 0 {
-		return "", fmt.Errorf("your own envelope of %s is spent: ask the person to top it up", domain.FormatDollars(float64(agentCard.Budget.Envelope)))
+	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left < 0 {
+		return "", fmt.Errorf("your own envelope of %s is spent: ask the person to top it up", domain.FormatDollars(float64(agentSession.Budget.Envelope)))
 	}
-	if err := e.sendSessionTurn(ctx, card.ID, text); err != nil {
+	if err := e.sendSessionTurn(ctx, session.ID, text); err != nil {
 		return "", err
 	}
-	return "sent to " + string(card.ID), nil
+	return "sent to " + string(session.ID), nil
 }
 
 // sendSessionTurn sends msg as the next turn of an open session, opening
 // its backend if none is up.
-func (e *Engine) sendSessionTurn(ctx context.Context, session domain.FeatureID, msg string) error {
-	sess, err := e.cfg.Store.GetFeature(ctx, session)
+func (e *Engine) sendSessionTurn(ctx context.Context, session domain.SessionID, msg string) error {
+	sess, err := e.cfg.Store.GetSession(ctx, session)
 	if err != nil || sess.Stage == domain.StageDone {
 		return err
 	}
@@ -477,41 +477,41 @@ func (e *Engine) sendSessionTurn(ctx context.Context, session domain.FeatureID, 
 	return ff.SendTurn(ctx, msg, nil)
 }
 
-func (e *Engine) sessionStopText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
-	_, card, err := e.ownedSession(ctx, agentCard, args)
+func (e *Engine) sessionStopText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
+	_, session, err := e.ownedSession(ctx, agentSession, args)
 	if err != nil {
 		return "", err
 	}
-	if ff := e.Freeform(card.ID); ff == nil || !ff.Busy() {
-		return fmt.Sprintf("%s is not mid-turn", card.ID), nil
+	if ff := e.Freeform(session.ID); ff == nil || !ff.Busy() {
+		return fmt.Sprintf("%s is not mid-turn", session.ID), nil
 	}
-	if err := e.InterruptFreeform(ctx, card.ID); err != nil {
+	if err := e.InterruptFreeform(ctx, session.ID); err != nil {
 		return "", err
 	}
-	e.noteChild(card.ID, "its turn was stopped by "+agentCard.Name())
-	return "stopped the turn of " + string(card.ID), nil
+	e.noteChild(session.ID, "its turn was stopped by "+agentSession.Name())
+	return "stopped the turn of " + string(session.ID), nil
 }
 
-func (e *Engine) sessionCloseText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
-	_, card, err := e.ownedSession(ctx, agentCard, args)
+func (e *Engine) sessionCloseText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
+	_, session, err := e.ownedSession(ctx, agentSession, args)
 	if err != nil {
 		return "", err
 	}
-	if card.Stage == domain.StageDone {
-		return fmt.Sprintf("%s is already closed", card.ID), nil
+	if session.Stage == domain.StageDone {
+		return fmt.Sprintf("%s is already closed", session.ID), nil
 	}
-	if _, err := e.CloseSession(ctx, card.ID, agentActor(agentCard.ID)); err != nil {
+	if _, err := e.CloseSession(ctx, session.ID, agentActor(agentSession.ID)); err != nil {
 		return "", err
 	}
-	return "closed " + string(card.ID), nil
+	return "closed " + string(session.ID), nil
 }
 
-func (e *Engine) sessionAnswerText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
+func (e *Engine) sessionAnswerText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
 	var a struct {
 		Answer string `json:"answer"`
 	}
 	_ = json.Unmarshal(args, &a)
-	_, card, err := e.ownedSession(ctx, agentCard, args)
+	_, session, err := e.ownedSession(ctx, agentSession, args)
 	if err != nil {
 		return "", err
 	}
@@ -519,42 +519,42 @@ func (e *Engine) sessionAnswerText(ctx context.Context, agentCard domain.Feature
 	if answer == "" {
 		return "", errors.New("an empty answer")
 	}
-	ff := e.Freeform(card.ID)
+	ff := e.Freeform(session.ID)
 	if ff == nil || ff.Snapshot().PendingAsk == nil {
-		return fmt.Sprintf("%s has no question open (it may have been answered already)", card.ID), nil
+		return fmt.Sprintf("%s has no question open (it may have been answered already)", session.ID), nil
 	}
-	if err := e.AnswerAs(ctx, card.ID, answer, agentActor(agentCard.ID)); err != nil {
+	if err := e.AnswerAs(ctx, session.ID, answer, agentActor(agentSession.ID)); err != nil {
 		return "", err
 	}
-	return "answered " + string(card.ID), nil
+	return "answered " + string(session.ID), nil
 }
 
-func (e *Engine) sessionEscalateText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
+func (e *Engine) sessionEscalateText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
 	var a struct {
 		Why string `json:"why"`
 	}
 	_ = json.Unmarshal(args, &a)
-	_, card, err := e.ownedSession(ctx, agentCard, args)
+	_, session, err := e.ownedSession(ctx, agentSession, args)
 	if err != nil {
 		return "", err
 	}
-	ff := e.Freeform(card.ID)
+	ff := e.Freeform(session.ID)
 	if ff == nil || ff.Snapshot().PendingAsk == nil {
-		return fmt.Sprintf("%s has no question open (it may have been answered already)", card.ID), nil
+		return fmt.Sprintf("%s has no question open (it may have been answered already)", session.ID), nil
 	}
-	line := agentCard.Name() + " handed this question to you"
+	line := agentSession.Name() + " handed this question to you"
 	if why := strings.TrimSpace(a.Why); why != "" {
 		line += ": " + why
 	}
-	e.noteChild(card.ID, EscalatedNotePrefix+line)
+	e.noteChild(session.ID, EscalatedNotePrefix+line)
 	// the question is the person's now: the faces' attention hook hears it
-	e.send(Event{Feature: card.ID, Stage: card.Stage, Kind: EventQuestion})
-	e.agentNote(agentCard.ID, fmt.Sprintf("handed the question of %s (%s) to the person", card.ID, card.Name()))
-	return "handed the question of " + string(card.ID) + " to the person; the session keeps waiting for their answer", nil
+	e.send(Event{Session: session.ID, Stage: session.Stage, Kind: EventQuestion})
+	e.agentNote(agentSession.ID, fmt.Sprintf("handed the question of %s (%s) to the person", session.ID, session.Name()))
+	return "handed the question of " + string(session.ID) + " to the person; the session keeps waiting for their answer", nil
 }
 
 // noteChild puts one line in a session's own thread.
-func (e *Engine) noteChild(id domain.FeatureID, line string) {
+func (e *Engine) noteChild(id domain.SessionID, line string) {
 	ff := e.Freeform(id)
 	if ff == nil {
 		return
@@ -562,13 +562,13 @@ func (e *Engine) noteChild(id domain.FeatureID, line string) {
 	if sess := ff.Conversation(); sess != nil {
 		sess.appendActivity(line)
 		e.persist(sess)
-		e.send(Event{Feature: id, Stage: domain.StageOpen, Kind: EventUpdated})
+		e.send(Event{Session: id, Stage: domain.StageOpen, Kind: EventUpdated})
 	}
 }
 
 // scheduleProposeText stores the agent's proposal as a heartbeat into the
 // agent itself, off.
-func (e *Engine) scheduleProposeText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
+func (e *Engine) scheduleProposeText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
 	var a struct {
 		Name     string `json:"name"`
 		Prompt   string `json:"prompt"`
@@ -577,8 +577,8 @@ func (e *Engine) scheduleProposeText(ctx context.Context, agentCard domain.Featu
 		Timezone string `json:"timezone"`
 	}
 	_ = json.Unmarshal(args, &a)
-	if agentCard.Stage == domain.StageDone {
-		return "", fmt.Errorf("%s is closed", agentCard.ID)
+	if agentSession.Stage == domain.StageDone {
+		return "", fmt.Errorf("%s is closed", agentSession.ID)
 	}
 	id, err := domain.NewScheduleID(a.Name)
 	if err != nil {
@@ -589,7 +589,7 @@ func (e *Engine) scheduleProposeText(ctx context.Context, agentCard domain.Featu
 		return "", pv.Err
 	}
 	sc := &domain.Schedule{
-		ID: id, Name: strings.TrimSpace(a.Name), Kind: domain.ScheduleHeartbeat, Target: agentCard.ID,
+		ID: id, Name: strings.TrimSpace(a.Name), Kind: domain.ScheduleHeartbeat, Target: agentSession.ID,
 		Cron: pv.Cron, Timezone: strings.TrimSpace(a.Timezone), Prompt: strings.TrimSpace(a.Prompt),
 		// off, whatever the caller asked: only a person enables a schedule
 		Enabled: false, CreatedAt: e.now(),
@@ -597,17 +597,17 @@ func (e *Engine) scheduleProposeText(ctx context.Context, agentCard domain.Featu
 	if err := e.cfg.Store.CreateSchedule(ctx, sc); err != nil {
 		return "", err
 	}
-	e.agentNote(agentCard.ID, fmt.Sprintf("proposed the schedule %q (%s); it is off until the person enables it", sc.Name, pv.Cron))
+	e.agentNote(agentSession.ID, fmt.Sprintf("proposed the schedule %q (%s); it is off until the person enables it", sc.Name, pv.Cron))
 	return fmt.Sprintf("proposed schedule %q (%s), off: the person enables it from the schedules view", sc.Name, pv.Cron), nil
 }
 
-// CloseSession ends a session: its backend stops and the card moves to
+// CloseSession ends a session: its backend stops and the session moves to
 // done. Whatever it left in the workspace stays. The session that started
 // it hears of it.
-func (e *Engine) CloseSession(ctx context.Context, id domain.FeatureID, actor string) (domain.Feature, error) {
-	f, err := e.cfg.Store.GetFeature(ctx, id)
+func (e *Engine) CloseSession(ctx context.Context, id domain.SessionID, actor string) (domain.Session, error) {
+	f, err := e.cfg.Store.GetSession(ctx, id)
 	if err != nil {
-		return domain.Feature{}, err
+		return domain.Session{}, err
 	}
 	if f.Stage == domain.StageDone {
 		return f, nil
@@ -615,25 +615,25 @@ func (e *Engine) CloseSession(ctx context.Context, id domain.FeatureID, actor st
 	if ff := e.Freeform(id); ff != nil {
 		_ = ff.Close()
 	}
-	closed, err := e.cfg.Store.CloseCard(ctx, id, actor)
+	closed, err := e.cfg.Store.CloseSession(ctx, id, actor)
 	if err != nil {
-		return domain.Feature{}, err
+		return domain.Session{}, err
 	}
 	e.NoteParentClosed(ctx, id)
-	e.send(Event{Feature: id, Stage: domain.StageDone, Kind: EventStopped})
+	e.send(Event{Session: id, Stage: domain.StageDone, Kind: EventStopped})
 	return closed, nil
 }
 
 // SessionPoolSpent is what a session's envelope has paid: its own spend,
 // and for an agent what its sessions hold — each open one's envelope (or
 // its spend, past it), each closed one's spend.
-func (e *Engine) SessionPoolSpent(ctx context.Context, f domain.Feature) float64 {
+func (e *Engine) SessionPoolSpent(ctx context.Context, f domain.Session) float64 {
 	return f.Spend.CreditEquivalent() + e.childrenHeld(ctx, f.ID)
 }
 
 // sessionPoolLeft is what a session's envelope has left; bounded is false
 // for an uncapped one.
-func (e *Engine) sessionPoolLeft(ctx context.Context, f domain.Feature) (left float64, bounded bool) {
+func (e *Engine) sessionPoolLeft(ctx context.Context, f domain.Session) (left float64, bounded bool) {
 	if f.Budget.Envelope <= 0 {
 		return 0, false
 	}
@@ -641,7 +641,7 @@ func (e *Engine) sessionPoolLeft(ctx context.Context, f domain.Feature) (left fl
 }
 
 // childrenHeld is what an agent's sessions hold of its pool.
-func (e *Engine) childrenHeld(ctx context.Context, agentID domain.FeatureID) float64 {
+func (e *Engine) childrenHeld(ctx context.Context, agentID domain.SessionID) float64 {
 	if e.cfg.Store == nil {
 		return 0
 	}
@@ -651,9 +651,9 @@ func (e *Engine) childrenHeld(ctx context.Context, agentID domain.FeatureID) flo
 	}
 	t := 0.0
 	for _, d := range ds {
-		f, err := e.cfg.Store.GetFeature(ctx, d.Card)
+		f, err := e.cfg.Store.GetSession(ctx, d.Session)
 		if err != nil {
-			// a removed card's envelope is what it may have spent
+			// a removed session's envelope is what it may have spent
 			t += float64(d.Envelope)
 			continue
 		}
@@ -665,7 +665,7 @@ func (e *Engine) childrenHeld(ctx context.Context, agentID domain.FeatureID) flo
 // heldFor is what one session holds of its agent's pool: its spend once
 // closed, and while open the most of its envelope then, its envelope now
 // and what it spent.
-func heldFor(d state.Dispatch, f domain.Feature) float64 {
+func heldFor(d state.Dispatch, f domain.Session) float64 {
 	spent := f.Spend.CreditEquivalent()
 	if f.Stage == domain.StageDone {
 		return spent
@@ -675,7 +675,7 @@ func heldFor(d state.Dispatch, f domain.Feature) float64 {
 
 // checkDispatchedRaise refuses raising a session an agent started past
 // what its agent's pool has left: a person tops the agent up first.
-func (e *Engine) checkDispatchedRaise(ctx context.Context, f domain.Feature, to int) error {
+func (e *Engine) checkDispatchedRaise(ctx context.Context, f domain.Session, to int) error {
 	if e.cfg.Store == nil || f.Stage == domain.StageDone {
 		return nil
 	}
@@ -683,15 +683,15 @@ func (e *Engine) checkDispatchedRaise(ctx context.Context, f domain.Feature, to 
 	if err != nil || !ok {
 		return nil
 	}
-	agentCard, err := e.cfg.Store.GetFeature(ctx, d.Agent)
+	agentSession, err := e.cfg.Store.GetSession(ctx, d.Agent)
 	if err != nil {
 		return nil
 	}
-	if to == 0 && agentCard.Budget.Envelope <= 0 {
+	if to == 0 && agentSession.Budget.Envelope <= 0 {
 		return nil
 	}
 	if to == 0 {
-		return fmt.Errorf("%s was started by %s, which holds its envelope: it cannot be left uncapped", f.Name(), agentCard.Name())
+		return fmt.Errorf("%s was started by %s, which holds its envelope: it cannot be left uncapped", f.Name(), agentSession.Name())
 	}
 	next := f
 	next.Budget.Envelope = to
@@ -699,39 +699,39 @@ func (e *Engine) checkDispatchedRaise(ctx context.Context, f domain.Feature, to 
 	if inc <= 0 {
 		return nil
 	}
-	left, bounded := e.sessionPoolLeft(ctx, agentCard)
+	left, bounded := e.sessionPoolLeft(ctx, agentSession)
 	if !bounded || inc <= left {
 		return nil
 	}
 	return fmt.Errorf("%s started %s, and its pool has %s left, not the %s more this needs: top %s up first",
-		agentCard.Name(), f.Name(), domain.FormatDollars(max(0, left)), domain.FormatDollars(inc), agentCard.Name())
+		agentSession.Name(), f.Name(), domain.FormatDollars(max(0, left)), domain.FormatDollars(inc), agentSession.Name())
 }
 
-// wakeParent sends the agent that started card a turn saying what happened
-// to it. It does nothing for a card no agent started, for a closed agent
+// wakeParent sends the agent that started session a turn saying what happened
+// to it. It does nothing for a session no agent started, for a closed agent
 // and for one whose own envelope is spent.
-func (e *Engine) wakeParent(ctx context.Context, card domain.FeatureID, what string) {
+func (e *Engine) wakeParent(ctx context.Context, session domain.SessionID, what string) {
 	if e.cfg.Store == nil {
 		return
 	}
-	rec, ok, err := e.cfg.Store.DispatchOf(ctx, card)
+	rec, ok, err := e.cfg.Store.DispatchOf(ctx, session)
 	if err != nil || !ok {
 		return
 	}
-	agentCard, err := e.cfg.Store.GetFeature(ctx, rec.Agent)
-	if err != nil || agentCard.Stage == domain.StageDone {
+	agentSession, err := e.cfg.Store.GetSession(ctx, rec.Agent)
+	if err != nil || agentSession.Stage == domain.StageDone {
 		return
 	}
-	title := string(card)
-	if f, err := e.cfg.Store.GetFeature(ctx, card); err == nil {
+	title := string(session)
+	if f, err := e.cfg.Store.GetSession(ctx, session); err == nil {
 		title = f.Name()
 	}
-	e.agentNote(rec.Agent, fmt.Sprintf("session %s (%s): %s", card, title, headOf(what, 200)))
-	if left, bounded := e.sessionPoolLeft(ctx, agentCard); bounded && left < 0 {
+	e.agentNote(rec.Agent, fmt.Sprintf("session %s (%s): %s", session, title, headOf(what, 200)))
+	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left < 0 {
 		return
 	}
-	msg := fmt.Sprintf("Session %s (%s) %s", card, title, what)
-	_ = e.sendSessionTurn(WithActor(ctx, "session:"+string(card)), rec.Agent, msg)
+	msg := fmt.Sprintf("Session %s (%s) %s", session, title, what)
+	_ = e.sendSessionTurn(WithActor(ctx, "session:"+string(session)), rec.Agent, msg)
 }
 
 // childTurnEnded wakes a session's agent when the session ends a turn with
@@ -745,7 +745,7 @@ func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Conversation) {
 		return
 	}
 	what := "ended its turn and is waiting for input"
-	if f, err := e.cfg.Store.GetFeature(ctx, ff.id); err == nil {
+	if f, err := e.cfg.Store.GetSession(ctx, ff.id); err == nil {
 		if left, bounded := e.sessionPoolLeft(ctx, f); bounded && left <= 0 {
 			what = "has spent its envelope and cannot take more work until the person tops it up"
 		}
@@ -757,7 +757,7 @@ func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Conversation) {
 }
 
 // wakeParentOnAsk puts a session's question to the agent that started it.
-func (e *Engine) wakeParentOnAsk(f domain.Feature, ask *Ask) {
+func (e *Engine) wakeParentOnAsk(f domain.Session, ask *Ask) {
 	if e.cfg.Store == nil || ask == nil {
 		return
 	}
@@ -777,25 +777,25 @@ func (e *Engine) wakeParentOnAsk(f domain.Feature, ask *Ask) {
 	go e.wakeParent(ctx, f.ID, b.String())
 }
 
-// NoteParentClosed tells the agent that started card that it closed, and
-// what it spent. Every path that closes a card calls it after the close.
-func (e *Engine) NoteParentClosed(ctx context.Context, card domain.FeatureID) {
+// NoteParentClosed tells the agent that started session that it closed, and
+// what it spent. Every path that closes a session calls it after the close.
+func (e *Engine) NoteParentClosed(ctx context.Context, session domain.SessionID) {
 	what := "closed"
 	if e.cfg.Store != nil {
-		if f, err := e.cfg.Store.GetFeature(ctx, card); err == nil {
+		if f, err := e.cfg.Store.GetSession(ctx, session); err == nil {
 			what = fmt.Sprintf("closed, spent %s", domain.FormatDollars(e.SessionPoolSpent(ctx, f)))
 		}
 	}
-	e.wakeParent(ctx, card, what)
+	e.wakeParent(ctx, session, what)
 }
 
 // LastReply is the last thing the session said, open or ended: what a face
 // shows of a started session beside its state.
-func (e *Engine) LastReply(card domain.FeatureID) string {
+func (e *Engine) LastReply(session domain.SessionID) string {
 	var tr []Message
-	if ff := e.Freeform(card); ff != nil {
+	if ff := e.Freeform(session); ff != nil {
 		tr = ff.Snapshot().Transcript
-	} else if snap, ok := e.FreeformHistory(card); ok {
+	} else if snap, ok := e.FreeformHistory(session); ok {
 		tr = snap.Transcript
 	}
 	for i := len(tr) - 1; i >= 0; i-- {

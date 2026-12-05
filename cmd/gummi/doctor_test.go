@@ -228,13 +228,13 @@ func TestDoctorEnvelopeWarnDoesNotBlock(t *testing.T) {
 }
 
 // TestDoctorWorkspaceInAnyDirectory: the workspace is whatever directory
-// gummi starts in, a git checkout or not. Before a board has opened there
+// gummi starts in, a git checkout or not. Before a workspace has opened there
 // it is a warning, never a failure; afterwards doctor names it.
 func TestDoctorWorkspaceInAnyDirectory(t *testing.T) {
 	clearDoctorEnv(t)
 	dir := t.TempDir()
 	if c := checkByName(buildDoctorReport(dir, doctorOpts{}), "workspace"); c.Status != statusWarn {
-		t.Errorf("workspace before the first board = %+v, want warn", c)
+		t.Errorf("workspace before the first workspace = %+v, want warn", c)
 	}
 	if _, err := ensureWorkspace(dir); err != nil {
 		t.Fatal(err)
@@ -388,7 +388,7 @@ func TestLockCheckSecondTUI(t *testing.T) {
 	}
 
 	c := lockCheck(ws)
-	if c.Status != statusWarn || !strings.Contains(c.Detail, "another gummi board holds it") {
+	if c.Status != statusWarn || !strings.Contains(c.Detail, "another gummi workspace holds it") {
 		t.Fatalf("lockCheck = %+v, want the busy warning", c)
 	}
 
@@ -409,7 +409,7 @@ func TestLockCheckSecondTUI(t *testing.T) {
 }
 
 // `gummi web` holds the same lock as the TUI. doctor must say that it is
-// the web host that has the board, and where, rather than send the reader
+// the web host that has the workspace, and where, rather than send the reader
 // looking for a TUI that is not running.
 func TestLockCheckNamesTheWebHost(t *testing.T) {
 	t.Setenv("GUMMI_MCP_SOCK", "")
@@ -421,19 +421,19 @@ func TestLockCheckNamesTheWebHost(t *testing.T) {
 	defer release()
 
 	c := lockCheck(ws)
-	if c.Status != statusWarn || !strings.Contains(c.Detail, "gummi web serves this board at http://127.0.0.1:4711/ (pid 99 on box)") {
+	if c.Status != statusWarn || !strings.Contains(c.Detail, "gummi web serves this workspace at http://127.0.0.1:4711/ (pid 99 on box)") {
 		t.Fatalf("lockCheck = %+v, want the web host named with its URL and pid", c)
 	}
 	if strings.Contains(c.Detail+c.Remediation, "TUI holds") || !strings.Contains(c.Remediation, "http://127.0.0.1:4711/") {
-		t.Fatalf("lockCheck = %+v, want a remediation that points at the web board", c)
+		t.Fatalf("lockCheck = %+v, want a remediation that points at the web workspace", c)
 	}
 }
 
 // gummi web's own Doctor view runs doctor inside the process that holds
 // the lock. It used to warn the reader to "stop gummi web before opening
-// the TUI" — about the page they were reading. The board's own lock is
+// the TUI" — about the page they were reading. The workspace's own lock is
 // expected, and says so.
-func TestLockCheckHeldByThisBoardIsOK(t *testing.T) {
+func TestLockCheckHeldByThisWorkspaceIsOK(t *testing.T) {
 	t.Setenv("GUMMI_MCP_SOCK", "")
 	ws := state.Workspace{Root: t.TempDir()}
 	release, err := state.AcquireInstance(ws, state.InstanceHolder{Host: state.HostWeb, URL: "http://127.0.0.1:4711/"})
@@ -443,11 +443,11 @@ func TestLockCheckHeldByThisBoardIsOK(t *testing.T) {
 	defer release()
 
 	c := lockCheck(ws)
-	if c.Status != statusOK || !strings.Contains(c.Detail, "held by this board") || !strings.Contains(c.Detail, "http://127.0.0.1:4711/") {
-		t.Fatalf("lockCheck = %+v, want ok, held by this board, naming where it serves", c)
+	if c.Status != statusOK || !strings.Contains(c.Detail, "held by this workspace") || !strings.Contains(c.Detail, "http://127.0.0.1:4711/") {
+		t.Fatalf("lockCheck = %+v, want ok, held by this workspace, naming where it serves", c)
 	}
 	if strings.Contains(c.Remediation, "stop gummi web") {
-		t.Fatalf("lockCheck still tells the web board to stop itself: %+v", c)
+		t.Fatalf("lockCheck still tells the web workspace to stop itself: %+v", c)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 )
 
 // TestAskArmsWithEmptyLine: bare `ask` arms the composer against the
-// card's consult session without delivering anything — no consult
+// session's consult session without delivering anything — no consult
 // session opens on the strength of arming alone.
 func TestAskArmsWithEmptyLine(t *testing.T) {
 	m, eng := sessionWorkspace(t, agent.NewFake("hi"))
@@ -63,7 +63,7 @@ func TestAskWithRemainderArmsAndDelivers(t *testing.T) {
 
 // TestAskFollowUpReachesConsultNotLiveStage: while armed, a plain
 // follow-up line reaches the consult session even though a live,
-// attached stage session exists for the same card — arming overrides
+// attached stage session exists for the same session — arming overrides
 // steering, which is the whole point of the channel.
 func TestAskFollowUpReachesConsultNotLiveStage(t *testing.T) {
 	m, eng := sessionWorkspace(t, liveFake("architect reply"))
@@ -133,28 +133,28 @@ func TestAskEscDisarmsAndRestoresSteering(t *testing.T) {
 	}
 }
 
-// TestDrivenAbroadComposerAsksNotSteers: a card another gummi process
+// TestDrivenAbroadComposerAsksNotSteers: a session another gummi process
 // drives accepts a question and answers it, and a verb-shaped line
 // (e.g. "approve") is sent to consult verbatim rather than firing any
-// local action against the card the other process holds.
+// local action against the session the other process holds.
 func TestDrivenAbroadComposerAsksNotSteers(t *testing.T) {
 	m, eng := agentWorkspace(t, agent.NewFake("consult reply"))
 	m.rows[0].DrivenAbroad = true
 	stageBefore := m.rows[0].F.Stage
 
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the card page
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the session page
 	if !m.threadInput.Focused() {
-		t.Fatal("the composer withheld focus on a driven-abroad card")
+		t.Fatal("the composer withheld focus on a driven-abroad session")
 	}
 
 	m = typeString(t, m, "approve")
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 
 	if got := eng.Freeform("FD-001"); got != nil {
-		t.Fatalf("a verb line on a driven-abroad card reached the local engine: %+v", got.Snapshot())
+		t.Fatalf("a verb line on a driven-abroad session reached the local engine: %+v", got.Snapshot())
 	}
 	if m.rows[0].F.Stage != stageBefore {
-		t.Fatalf("a driven-abroad card's stage changed to %s", m.rows[0].F.Stage)
+		t.Fatalf("a driven-abroad session's stage changed to %s", m.rows[0].F.Stage)
 	}
 	c := eng.Consult("FD-001")
 	if c == nil {
@@ -171,9 +171,9 @@ func TestDrivenAbroadComposerAsksNotSteers(t *testing.T) {
 	}
 }
 
-// TestThreadConsultBlockGolden: a retired card's consult exchange renders
+// TestThreadConsultBlockGolden: a retired session's consult exchange renders
 // as its own visually distinguishable segment — a captioned, dash-dot
-// bordered block appended after the card's history, never interleaved
+// bordered block appended after the session's history, never interleaved
 // with it.
 func TestThreadConsultBlockGolden(t *testing.T) {
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
@@ -203,7 +203,7 @@ func TestThreadConsultBlockGolden(t *testing.T) {
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 50})
 	m = model.(*Shell)
 	m = pump(t, m, m.loadRows)
-	m = openCardPage(t, m)
+	m = openSessionPage(t, m)
 
 	m = typeString(t, m, "/ask is the envelope close to the cap?")
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -228,7 +228,7 @@ func TestThreadConsultBlockSaysWhenUnconfined(t *testing.T) {
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 50})
 	m = model.(*Shell)
 	m = pump(t, m, m.loadRows)
-	m = openCardPage(t, m)
+	m = openSessionPage(t, m)
 
 	m = typeString(t, m, "/ask is the envelope close to the cap?")
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})

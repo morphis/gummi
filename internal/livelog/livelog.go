@@ -1,15 +1,15 @@
-// Package livelog mirrors one card's live agent stream to an append-only
+// Package livelog mirrors one session's live agent stream to an append-only
 // NDJSON file so a *second* gummi process can watch it.
 //
 // The engine's own event stream (engine.Events) is in-process only: the
 // backend CLI is a child of whichever gummi spawned it, and the transcript
-// lives in that process's memory. A watcher — a second board, `gummi
+// lives in that process's memory. A watcher — a second workspace, `gummi
 // watch`, an orchestrating agent — has no handle on any of it. The state
 // store is no substitute: it takes a whole-transcript snapshot once per
 // turn, so it can say what happened but never what is happening.
 //
 // This package is the missing publish side. A Writer appends one JSON
-// object per transcript event to the card's live file; Follow tails that
+// object per transcript event to the session's live file; Follow tails that
 // file from another process. The file is a *view*, not a log of record:
 // each new session truncates it, the store stays authoritative, and a
 // write that fails is dropped rather than allowed to disturb the run.
@@ -23,7 +23,7 @@ import "time"
 type Kind string
 
 const (
-	// KindSession heads a file: a new session took the card over. It
+	// KindSession heads a file: a new session took the session over. It
 	// carries the stage/role/backend identity the header line renders.
 	KindSession Kind = "session"
 	// KindUser is a message the user sent the agent.
@@ -51,7 +51,7 @@ const (
 	// KindState reports the session's state (queued/running/paused/…).
 	KindState Kind = "state"
 	// KindBusy reports whether the agent is mid-turn, so a follower can
-	// show the same thinking marker the owning board does.
+	// show the same thinking marker the owning workspace does.
 	KindBusy Kind = "busy"
 	// KindSpend reports the session's running spend total.
 	KindSpend Kind = "spend"
@@ -67,7 +67,7 @@ const (
 	// letting a follower read a truncated view as complete.
 	KindDropped Kind = "dropped"
 	// KindReset is synthesized by Follow (never written to disk) when the
-	// file it tails is truncated under it: a new session took the card,
+	// file it tails is truncated under it: a new session took the session,
 	// and everything the follower accumulated belongs to the old one.
 	KindReset Kind = "reset"
 )
@@ -82,7 +82,7 @@ type Record struct {
 	// Feature/Stage/Role/Agent/Model identify the session. They are
 	// stamped on KindSession and left off subsequent records, which
 	// inherit the header's identity.
-	Feature string `json:"id,omitempty"`
+	Session string `json:"id,omitempty"`
 	Stage   string `json:"stage,omitempty"`
 	Role    string `json:"role,omitempty"`
 	Agent   string `json:"agent,omitempty"`

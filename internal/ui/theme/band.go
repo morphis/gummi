@@ -20,7 +20,7 @@ import (
 //
 // focused picks the accent-tinted band — the pane that owns the arrow
 // keys — over the quiet grey one worn by a pane whose selection is only
-// remembered. The board's two focus regions are told apart by exactly
+// remembered. The workspace's two focus regions are told apart by exactly
 // this: both keep a selected row, only one of them wears the bright band.
 //
 // w <= 0 pads nothing, highlighting the row's own text and no further:

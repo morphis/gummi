@@ -35,7 +35,7 @@ const (
 // wantsTriage reports whether msg, about to go to the session as a turn,
 // is read by triage first: the engine has it on, a person sent it, it is
 // the conversation's first turn, it is a request of some length and not
-// a command, and the card is a session that may run workflows or still carries its
+// a command, and the session is a session that may run workflows or still carries its
 // minted title (which triage may name). Asked
 // before the turn is appended to the transcript.
 func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Conversation, cmds []ProjectCommand, msg string) bool {
@@ -59,7 +59,7 @@ func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Conversation, 
 			return false
 		}
 	}
-	f, err := ff.engine.feature(ctx, ff.id)
+	f, err := ff.engine.session(ctx, ff.id)
 	if err != nil || f.IsChild() {
 		return false
 	}
@@ -72,10 +72,10 @@ func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Conversation, 
 // triage reads msg for the session's name and renames the session to
 // it, with a line in the thread saying so; a triage that cannot answer
 // leaves the name standing. It runs on the session's own agent and model,
-// and its cost goes on the card.
+// and its cost goes on the session.
 func (ff *FreeformSession) triage(ctx context.Context, sess *Conversation, msg string) {
 	e := ff.engine
-	f, err := e.feature(ctx, ff.id)
+	f, err := e.session(ctx, ff.id)
 	if err != nil {
 		return
 	}
@@ -89,13 +89,13 @@ func (ff *FreeformSession) triage(ctx context.Context, sess *Conversation, msg s
 	ctx, cancel := context.WithTimeout(ctx, triageTimeout)
 	defer cancel()
 	ts, err := ag.NewSession(ctx, agent.SessionOpts{
-		WorkDir:     workDir,
-		Role:        agent.RoleTriage,
-		Model:       rc.Model,
-		Permission:  e.cfg.Permission,
-		ReadOnly:    ConsultConfined(ag.Capabilities()),
-		SystemHints: []string{triageSystemHint},
-		FeatureID:   string(ff.id),
+		WorkDir:        workDir,
+		Role:           agent.RoleTriage,
+		Model:          rc.Model,
+		Permission:     e.cfg.Permission,
+		ReadOnly:       ConsultConfined(ag.Capabilities()),
+		SystemHints:    []string{triageSystemHint},
+		GummiSessionID: string(ff.id),
 		// No Tools and no MCP endpoint: its product is the one line.
 	})
 	if err != nil {
@@ -115,7 +115,7 @@ func (ff *FreeformSession) triage(ctx context.Context, sess *Conversation, msg s
 // nameFromTriage renames the session after the NAME line triage gave,
 // when its title is still the one its mint took from this request — a
 // title anyone chose since is kept.
-func (ff *FreeformSession) nameFromTriage(ctx context.Context, sess *Conversation, f domain.Feature, msg, reply string) {
+func (ff *FreeformSession) nameFromTriage(ctx context.Context, sess *Conversation, f domain.Session, msg, reply string) {
 	title := parseTriageName(reply)
 	if title == "" {
 		return
@@ -129,7 +129,7 @@ func (ff *FreeformSession) nameFromTriage(ctx context.Context, sess *Conversatio
 	}
 	sess.appendToolDone("gummi named this session", true, nameReport(n))
 	ff.engine.persist(sess)
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
 func triagePrompt(msg string) string {

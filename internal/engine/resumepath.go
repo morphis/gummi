@@ -12,12 +12,12 @@ import (
 // resumeSessionPath returns the durable transcript path for one (feature,
 // role, flavor) triple, under the workspace's state dir. The flavor suffix
 // is emitted only for the borrowed passes (critique, rebase) — a stage's
-// own transcript keeps a bare, stable name across the life of the card, so
+// own transcript keeps a bare, stable name across the life of the session, so
 // a rebase or critique pass borrowing that stage's role never collides
 // with the stage's own conversation. Empty return means the workspace
 // can't host a resume path (never in production; retained for future
 // non-file workspaces).
-func resumeSessionPath(w state.Workspace, id domain.FeatureID, role agent.Role, flavor runFlavor) string {
+func resumeSessionPath(w state.Workspace, id domain.SessionID, role agent.Role, flavor runFlavor) string {
 	dir := w.StateDir()
 	if dir == "" {
 		return ""

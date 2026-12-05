@@ -16,9 +16,9 @@ import (
 // TestResumeSessionPathKeysOnFeatureRoleFlavor is the collision check the
 // design exists to avoid: a rebase or critique pass borrowing a stage's
 // role must not land on that stage's own transcript path.
-func TestResumeSessionPathKeysOnFeatureRoleFlavor(t *testing.T) {
+func TestResumeSessionPathKeysOnSessionRoleFlavor(t *testing.T) {
 	ws := state.Workspace{Root: t.TempDir()}
-	id := domain.FeatureID("FD-104")
+	id := domain.SessionID("FD-104")
 
 	stage := resumeSessionPath(ws, id, agent.RoleImplementer, flavorStage)
 	rebase := resumeSessionPath(ws, id, agent.RoleImplementer, flavorRebase)
@@ -51,7 +51,7 @@ func TestRestoreDoesNotClearTranscript(t *testing.T) {
 	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
-	f := freeformCard(1, "impl")
+	f := freeformSession(1, "impl")
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -122,8 +122,8 @@ func TestInteractiveReattachAfterRestartContinuesTranscript(t *testing.T) {
 	ws, store := newRepo(t)
 	ctx := context.Background()
 
-	f := freeformCard(1, "Dark mode")
-	createFeature(t, store, f)
+	f := freeformSession(1, "Dark mode")
+	createSession(t, store, f)
 
 	ag1 := &resumeStubAgent{Fake: agent.NewFake("Two approaches, per-device vs synced.")}
 	e1 := persistEngine(t, ag1, ws, store)

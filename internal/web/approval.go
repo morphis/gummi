@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Approval: a new device is let in by a device already at the board.
+// Approval: a new device is let in by a device already at the workspace.
 //
 // A pairing code proves only that whoever typed it could read it. The
 // code printed when `gummi web` starts crosses nothing but the terminal
@@ -17,14 +17,14 @@ import (
 // it, or read the admin token it uses. A code a browser asks for is
 // printed in that same terminal, which an agent that can read a tmux pane
 // or started the server itself can read too. Such a pairing would give an
-// agent the board's landing and gate-crossing, which the board-level tools
+// agent the workspace's landing and gate-crossing, which the workspace-level tools
 // deliberately withhold (§16).
 //
-// So once any device has the board, a device paired with either of those
+// So once any device has the workspace, a device paired with either of those
 // codes is only waiting (StatusPending): it may load the page and learn
 // where it stands, and nothing else, until a person on a device already
-// at the board lets it in or turns it away. The first device — none has
-// the board, so nobody could be asked — and one paired with the code
+// at the workspace lets it in or turns it away. The first device — none has
+// the workspace, so nobody could be asked — and one paired with the code
 // printed at start are let in at once.
 //
 // Letting a device in is done only from a paired page. A command for it
@@ -32,7 +32,7 @@ import (
 // hole this closes; `gummi web unpair` withdraws a request, which opens
 // nothing.
 const (
-	// StatusApproved is a device with the board (the empty status every
+	// StatusApproved is a device with the workspace (the empty status every
 	// device paired before approval existed has).
 	StatusApproved = ""
 	// StatusPending is a device waiting to be let in.
@@ -121,7 +121,7 @@ func (d *Devices) statusLocked(dev Device, now time.Time) string {
 	return st
 }
 
-// approvedLocked counts the devices with the board.
+// approvedLocked counts the devices with the workspace.
 func (d *Devices) approvedLocked(now time.Time) int {
 	n := 0
 	for _, dev := range d.devices {
@@ -180,8 +180,8 @@ func (d *Devices) Pin(onForged func(Device)) {
 }
 
 // Request stores a device that just redeemed a code, and decides whether
-// it has the board at once: when it used the code printed at start, or
-// when no device has the board yet. Otherwise it waits (StatusPending) —
+// it has the workspace at once: when it used the code printed at start, or
+// when no device has the workspace yet. Otherwise it waits (StatusPending) —
 // unless too many already wait, or too many asked lately
 // (ErrTooManyPending), in which case nothing is stored.
 func (d *Devices) Request(person, name string, in Arrival) (token string, dev Device, err error) {

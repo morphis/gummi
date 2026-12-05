@@ -4,7 +4,7 @@
 //
 // A push carries {title, body, url, tag} (internal/web/push.Message): it
 // becomes a notification, and tapping it opens url ("/#FD-012") — in the
-// board's own window when one is open (focused, and told where to go),
+// workspace's own window when one is open (focused, and told where to go),
 // else in a new one. Nothing is answered from a notification: an answer
 // is read before it is given.
 
@@ -33,13 +33,13 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close()
   let target = new URL(e.notification.data?.url || '/', self.location.origin)
   if (target.origin !== self.location.origin) target = new URL('/', self.location.origin)
-  e.waitUntil(openBoard(target))
+  e.waitUntil(openWorkspace(target))
 })
 
-// openBoard focuses a window already on the board and sends it to the
-// card, or opens one. Only a same-origin window counts: the push came from
-// this board, and its link must not land on another.
-async function openBoard (target) {
+// openWorkspace focuses a window already in the workspace and sends it to the
+// session, or opens one. Only a same-origin window counts: the push came from
+// this workspace, and its link must not land on another.
+async function openWorkspace (target) {
   const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
   const win = wins.find(c => new URL(c.url).origin === target.origin)
   if (win) {

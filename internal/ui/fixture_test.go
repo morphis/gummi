@@ -8,21 +8,21 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// Test fixtures for draining the engine into the board.
+// Test fixtures for draining the engine into the workspace.
 
 // drainEngineLoop pumps engine events AND the review-loop commands they
 // produce until the loop settles (no active session, no pending events).
 //
 // A quiet stretch alone does not mean settled: on a loaded machine a turn
 // can run longer than the idle window between two events, and returning
-// then leaves the card a stage short of where the test asserts it. So a
+// then leaves the session a stage short of where the test asserts it. So a
 // quiet stretch ends the drain only while no session is mid-turn.
 func drainEngineLoop(t *testing.T, m *Shell) *Shell {
 	t.Helper()
 	return drain(t, m, func(*Shell) bool { return false }, true)
 }
 
-// engineBusy reports whether any card's session is mid-turn.
+// engineBusy reports whether any session's conversation is mid-turn.
 func engineBusy(m *Shell) bool {
 	for _, r := range m.rows {
 		if ff := m.engine.Freeform(r.F.ID); ff != nil && ff.Busy() {
@@ -69,22 +69,22 @@ func hasAttn(m *Shell, kind attnKind) bool {
 	return false
 }
 
-// openCardPage opens the selected card's page from the backlog with the
+// openCardPage opens the selected session's page from the backlog with the
 // key that does it, so the composer is focused.
-func openCardPage(t *testing.T, m *Shell) *Shell {
+func openSessionPage(t *testing.T, m *Shell) *Shell {
 	t.Helper()
-	if m.cardOpen {
+	if m.sessionOpen {
 		return m
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !m.cardOpen {
-		t.Fatal("enter on the backlog did not open the card page")
+	if !m.sessionOpen {
+		t.Fatal("enter on the backlog did not open the session page")
 	}
 	return m
 }
 
-// selectRow points the board selection at a feature by ID.
-func selectRow(t *testing.T, m *Shell, id domain.FeatureID) {
+// selectRow points the workspace selection at a feature by ID.
+func selectRow(t *testing.T, m *Shell, id domain.SessionID) {
 	t.Helper()
 	for i, r := range m.rows {
 		if r.F.ID == id {

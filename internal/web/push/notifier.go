@@ -17,7 +17,7 @@ type Message struct {
 	Body  string `json:"body,omitempty"`
 	// URL is what tapping the notification opens, e.g. "/#FD-012".
 	URL string `json:"url,omitempty"`
-	// Tag groups notifications about one thing (a card): the browser
+	// Tag groups notifications about one thing (a session): the browser
 	// replaces an older one with the same tag, the push service replaces
 	// an undelivered one (see TopicFor), and the Notifier debounces it.
 	Tag string `json:"tag,omitempty"`
@@ -37,7 +37,7 @@ func TopicFor(tag string) string {
 const DefaultDebounce = 5 * time.Second
 
 // DefaultOptions are what a Notifier sends with: kept half a day, so a
-// phone that was off overnight still hears that a card is waiting.
+// phone that was off overnight still hears that a session is waiting.
 var DefaultOptions = Options{TTL: 12 * time.Hour, Urgency: UrgencyNormal}
 
 // Notifier fans a Message out to every stored subscription.
@@ -48,7 +48,7 @@ type Notifier struct {
 	// Options are the delivery headers; Topic is derived from the tag.
 	Options Options
 	// Debounce suppresses a second message with the same tag inside this
-	// window, so one card stopping is one notification even when two
+	// window, so one session stopping is one notification even when two
 	// paths report it. Zero means DefaultDebounce; negative disables it.
 	Debounce time.Duration
 	// OnError, when set, hears each failed delivery other than a gone
@@ -145,7 +145,7 @@ func (n *Notifier) Notify(ctx context.Context, msg Message) Result {
 	return res
 }
 
-// Post is Notify in the background, for a caller (the board's attention
+// Post is Notify in the background, for a caller (the workspace's attention
 // hook) that must not wait on the network.
 func (n *Notifier) Post(msg Message) {
 	go n.Notify(context.Background(), msg)

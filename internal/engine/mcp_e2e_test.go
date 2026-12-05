@@ -58,9 +58,9 @@ func startChild(t *testing.T, socket string) *mcpChild {
 	return startChildFor(t, socket, "FF-001")
 }
 
-func startChildFor(t *testing.T, socket, featureID string) *mcpChild {
+func startChildFor(t *testing.T, socket, sessionID string) *mcpChild {
 	t.Helper()
-	cmd := exec.CommandContext(context.Background(), gummiBin, "__mcp", "--feature", featureID)
+	cmd := exec.CommandContext(context.Background(), gummiBin, "__mcp", "--session", sessionID)
 	cmd.Env = append(os.Environ(), "GUMMI_MCP_SOCK="+socket)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -150,8 +150,8 @@ func mcpE2ESetup(t *testing.T) (*Engine, string, *Conversation) {
 	ag := agent.NewFake("ack")
 	ag.Caps.MCPTools = true
 	e := newEngine(t, ag)
-	f := freeformCard(1, "Dark mode")
-	seedCard(t, e, f)
+	f := freeformSession(1, "Dark mode")
+	seedSession(t, e, f)
 	s := attach(t, e, f)
 	// the kickoff turn ending after a test's ask is open would release the
 	// ask as outliving its call

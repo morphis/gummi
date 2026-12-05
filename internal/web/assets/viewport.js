@@ -4,7 +4,7 @@
 // viewport meta), Safari only shrinks the visual viewport and scrolls it.
 // So the app is sized from the visual viewport (--app-h, moved by --app-top),
 // and while a field has the keyboard up the page is in its typing layout
-// (html.kb): the nav and the top bar step aside, the card head and the pinned
+// (html.kb): the nav and the top bar step aside, the session head and the pinned
 // decision shrink, and the thread and the composer keep the room.
 
 const KEYBOARD_MIN = 120 // a toolbar sliding away is tens of px; a keyboard a third of the screen

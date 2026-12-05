@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-const testCard = "ENVIRONMENT CARD: this repo is built inside a container; the real hardware is a remote ARM dev VM at 10.0.0.7."
+const testSession = "ENVIRONMENT SESSION: this repo is built inside a container; the real hardware is a remote ARM dev VM at 10.0.0.7."
 
-func writeEnvironmentCard(t *testing.T, wsRoot, content string) {
+func writeEnvironmentNote(t *testing.T, wsRoot, content string) {
 	t.Helper()
 	p := filepath.Join(wsRoot, ".gummi", "environment.md")
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
@@ -21,43 +21,43 @@ func writeEnvironmentCard(t *testing.T, wsRoot, content string) {
 	}
 }
 
-func TestEnvironmentCardAbsent(t *testing.T) {
+func TestEnvironmentNoteAbsent(t *testing.T) {
 	rec := recordingAgent()
 	e := newEngine(t, rec)
 
-	attach(t, e, freeformCard(1, "x"))
+	attach(t, e, freeformSession(1, "x"))
 	waitTurn(t, e)
 
 	for _, h := range rec.opts().SystemHints {
-		if h == testCard {
-			t.Errorf("absent environment.md still injected the card as a hint")
+		if h == testSession {
+			t.Errorf("absent environment.md still injected the session as a hint")
 		}
 	}
 }
 
-func TestEnvironmentCardIsFirstHint(t *testing.T) {
+func TestEnvironmentNoteIsFirstHint(t *testing.T) {
 	ws, store := newRepo(t)
-	writeEnvironmentCard(t, ws.Root, testCard)
+	writeEnvironmentNote(t, ws.Root, testSession)
 	rec := recordingAgent()
 	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
-	attach(t, e, freeformCard(1, "x"))
+	attach(t, e, freeformSession(1, "x"))
 	waitTurn(t, e)
 
 	hints := rec.opts().SystemHints
 	if len(hints) == 0 {
 		t.Fatal("no SystemHints captured")
 	}
-	if hints[0] != testCard {
-		t.Errorf("SystemHints[0] = %q, want %q", hints[0], testCard)
+	if hints[0] != testSession {
+		t.Errorf("SystemHints[0] = %q, want %q", hints[0], testSession)
 	}
 }
 
-func TestEnvironmentCardOversizeTruncates(t *testing.T) {
+func TestEnvironmentNoteOversizeTruncates(t *testing.T) {
 	ws, store := newRepo(t)
-	oversize := strings.Repeat("x", maxEnvironmentCard+100)
-	writeEnvironmentCard(t, ws.Root, oversize)
+	oversize := strings.Repeat("x", maxEnvironmentNote+100)
+	writeEnvironmentNote(t, ws.Root, oversize)
 
 	rec := recordingAgent()
 	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
@@ -74,12 +74,12 @@ func TestEnvironmentCardOversizeTruncates(t *testing.T) {
 	// Repeated calls must still only warn once because the read sits under
 	// envOnce.
 	for i := 0; i < 3; i++ {
-		card := e.environmentCard()
-		if len(card) != maxEnvironmentCard {
-			t.Errorf("call %d: len(card) = %d, want %d", i, len(card), maxEnvironmentCard)
+		session := e.environmentNote()
+		if len(session) != maxEnvironmentNote {
+			t.Errorf("call %d: len(session) = %d, want %d", i, len(session), maxEnvironmentNote)
 		}
-		if card != strings.Repeat("x", maxEnvironmentCard) {
-			t.Errorf("call %d: card is not the expected prefix", i)
+		if session != strings.Repeat("x", maxEnvironmentNote) {
+			t.Errorf("call %d: session is not the expected prefix", i)
 		}
 	}
 	if atomic.LoadInt32(&warnings) != 1 {
@@ -87,26 +87,26 @@ func TestEnvironmentCardOversizeTruncates(t *testing.T) {
 	}
 }
 
-func TestEnvironmentCardOversizeSurfacesOnNextSession(t *testing.T) {
+func TestEnvironmentNoteOversizeSurfacesOnNextSession(t *testing.T) {
 	ws, store := newRepo(t)
-	oversize := strings.Repeat("x", maxEnvironmentCard+100)
-	writeEnvironmentCard(t, ws.Root, oversize)
+	oversize := strings.Repeat("x", maxEnvironmentNote+100)
+	writeEnvironmentNote(t, ws.Root, oversize)
 
 	rec := recordingAgent()
 	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	// Trigger the lazy read (and warning) without a session that flushes.
-	_ = e.environmentCard()
+	_ = e.environmentNote()
 
-	f := freeformCard(1, "x")
+	f := freeformSession(1, "x")
 	s := attach(t, e, f)
 	waitTurn(t, e)
 
 	acts := s.Snapshot().Activity
 	found := false
 	for _, a := range acts {
-		if strings.Contains(a, "environment card") && strings.Contains(a, "exceeds") {
+		if strings.Contains(a, "environment session") && strings.Contains(a, "exceeds") {
 			found = true
 			break
 		}
@@ -116,9 +116,9 @@ func TestEnvironmentCardOversizeSurfacesOnNextSession(t *testing.T) {
 	}
 }
 
-func TestEnvironmentCardAppendsInstructions(t *testing.T) {
+func TestEnvironmentNoteAppendsInstructions(t *testing.T) {
 	ws, store := newRepo(t)
-	writeEnvironmentCard(t, ws.Root, testCard)
+	writeEnvironmentNote(t, ws.Root, testSession)
 
 	inst := filepath.Join(t.TempDir(), "extra.md")
 	if err := os.WriteFile(inst, []byte("EXTRA: use the staging DB."), 0o600); err != nil {
@@ -129,23 +129,23 @@ func TestEnvironmentCardAppendsInstructions(t *testing.T) {
 	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m", Instructions: []string{inst}})
 	t.Cleanup(func() { e.Close() })
 
-	attach(t, e, freeformCard(1, "x"))
+	attach(t, e, freeformSession(1, "x"))
 	waitTurn(t, e)
 
 	hints := rec.opts().SystemHints
 	if len(hints) == 0 {
 		t.Fatal("no SystemHints captured")
 	}
-	want := testCard + "\n\nEXTRA: use the staging DB."
+	want := testSession + "\n\nEXTRA: use the staging DB."
 	if hints[0] != want {
 		t.Errorf("SystemHints[0] = %q, want %q", hints[0], want)
 	}
 }
 
-func TestEnvironmentCardCapWithInstructions(t *testing.T) {
+func TestEnvironmentNoteCapWithInstructions(t *testing.T) {
 	ws, store := newRepo(t)
-	prefix := strings.Repeat("a", maxEnvironmentCard-50)
-	writeEnvironmentCard(t, ws.Root, prefix)
+	prefix := strings.Repeat("a", maxEnvironmentNote-50)
+	writeEnvironmentNote(t, ws.Root, prefix)
 
 	inst := filepath.Join(t.TempDir(), "extra.md")
 	if err := os.WriteFile(inst, []byte(strings.Repeat("b", 200)), 0o600); err != nil {
@@ -161,18 +161,18 @@ func TestEnvironmentCardCapWithInstructions(t *testing.T) {
 		atomic.AddInt32(&warnings, 1)
 	}
 
-	card := e.environmentCard()
-	if len(card) != maxEnvironmentCard {
-		t.Errorf("len(card) = %d, want %d", len(card), maxEnvironmentCard)
+	session := e.environmentNote()
+	if len(session) != maxEnvironmentNote {
+		t.Errorf("len(session) = %d, want %d", len(session), maxEnvironmentNote)
 	}
 	if atomic.LoadInt32(&warnings) != 1 {
 		t.Errorf("warnings = %d, want 1", atomic.LoadInt32(&warnings))
 	}
 }
 
-func TestEnvironmentCardMissingInstructionWarns(t *testing.T) {
+func TestEnvironmentNoteMissingInstructionWarns(t *testing.T) {
 	ws, store := newRepo(t)
-	writeEnvironmentCard(t, ws.Root, testCard)
+	writeEnvironmentNote(t, ws.Root, testSession)
 
 	rec := recordingAgent()
 	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m", Instructions: []string{"/no/such/file.md"}})
@@ -183,9 +183,9 @@ func TestEnvironmentCardMissingInstructionWarns(t *testing.T) {
 		atomic.AddInt32(&warnings, 1)
 	}
 
-	card := e.environmentCard()
-	if card != testCard {
-		t.Errorf("card = %q, want %q", card, testCard)
+	session := e.environmentNote()
+	if session != testSession {
+		t.Errorf("session = %q, want %q", session, testSession)
 	}
 	if atomic.LoadInt32(&warnings) != 1 {
 		t.Errorf("warnings = %d, want 1", atomic.LoadInt32(&warnings))

@@ -13,22 +13,22 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// A card's documents — its thread and live block, memory and stats — and
+// A session's documents — its thread and live block, memory and stats — and
 // the fleet's run. The model hands over what the
 // reads need (ui.WebDocs, captured through the bridge) and the reads run
 // here, on the request's goroutine, since they touch the disk
-// and the board's loop must not wait on any of those.
+// and the workspace's loop must not wait on any of those.
 
 func (s *Server) docsRoutes() {
-	s.api("GET /api/cards/{id}/thread", s.handleThread)
-	s.api("GET /api/cards/{id}/live", s.handleLive)
-	s.api("GET /api/cards/{id}/live/earlier", s.handleLiveEarlier)
-	s.api("GET /api/cards/{id}/memory", s.handleMemory)
-	s.api("GET /api/cards/{id}/stats", s.handleStats)
+	s.api("GET /api/sessions/{id}/thread", s.handleThread)
+	s.api("GET /api/sessions/{id}/live", s.handleLive)
+	s.api("GET /api/sessions/{id}/live/earlier", s.handleLiveEarlier)
+	s.api("GET /api/sessions/{id}/memory", s.handleMemory)
+	s.api("GET /api/sessions/{id}/stats", s.handleStats)
 	s.api("GET /api/fleet", s.handleFleet)
 }
 
-// docs captures the card's documents from the model, answering the
+// docs captures the session's documents from the model, answering the
 // request itself when it cannot.
 func (s *Server) docs(w http.ResponseWriter, r *http.Request) (*ui.WebDocs, bool) {
 	return s.capture(w, r, (*ui.Shell).WebDocs)
@@ -54,7 +54,7 @@ func (s *Server) capture(w http.ResponseWriter, r *http.Request, from func(*ui.S
 func writeDocsError(w http.ResponseWriter, err error, id string) {
 	var inv *ui.InvalidError
 	switch {
-	case errors.Is(err, ui.ErrNoCard):
+	case errors.Is(err, ui.ErrNoSession):
 		writeError(w, http.StatusNotFound, "not found on "+id)
 	case errors.Is(err, ui.ErrMoved):
 		writeError(w, http.StatusConflict, "moved")
@@ -69,7 +69,7 @@ func writeDocsError(w http.ResponseWriter, err error, id string) {
 	}
 }
 
-// handleThread is GET /api/cards/{id}/thread?after=<seq>.
+// handleThread is GET /api/sessions/{id}/thread?after=<seq>.
 func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	var after int64
 	if v := r.URL.Query().Get("after"); v != "" {
@@ -92,9 +92,9 @@ func (s *Server) handleThread(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, t)
 }
 
-// handleLive is GET /api/cards/{id}/live: a projection, and the one read
+// handleLive is GET /api/sessions/{id}/live: a projection, and the one read
 // a session's runs need to stand among its turns where each was proposed
-// (WebDocs.PlaceLiveRuns), made off the board's update loop.
+// (WebDocs.PlaceLiveRuns), made off the workspace's update loop.
 func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	live, ok, err := s.readLive(r.Context(), id)
@@ -103,24 +103,24 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		writeError(w, http.StatusNotFound, "no card "+id+" on this board")
+		writeError(w, http.StatusNotFound, "no session "+id+" on this workspace")
 		return
 	}
 	writeJSON(w, http.StatusOK, live)
 }
 
-// readLive is card id's live block: what handleLive answers, and what a
-// live change carries to a stream focused on the card (hub.fill). ok is
-// false for a card not on the board.
+// readLive is session id's live block: what handleLive answers, and what a
+// live change carries to a stream focused on the session (hub.fill). ok is
+// false for a session not on the workspace.
 func (s *Server) readLive(ctx context.Context, id string) (live webapi.Live, ok bool, err error) {
-	err = s.opt.Board.Do(ctx, func(m *ui.Shell) tea.Cmd {
+	err = s.opt.Workspace.Do(ctx, func(m *ui.Shell) tea.Cmd {
 		live, ok = m.WebLive(id)
 		return nil
 	})
 	return live, ok, err
 }
 
-// handleLiveEarlier is GET /api/cards/{id}/live/earlier?conv=&before=:
+// handleLiveEarlier is GET /api/sessions/{id}/live/earlier?conv=&before=:
 // the turns a live conversation's block left out, a projection like
 // handleLive.
 func (s *Server) handleLiveEarlier(w http.ResponseWriter, r *http.Request) {
@@ -144,9 +144,9 @@ func (s *Server) handleLiveEarlier(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, earlier)
 }
 
-// handleMemory is GET /api/cards/{id}/memory: a freeform card's project
-// memory — the workspace's global memory and the card's own session
-// memory — read the way the spec tab reads a workflow card's document.
+// handleMemory is GET /api/sessions/{id}/memory: a freeform session's project
+// memory — the workspace's global memory and the session's own session
+// memory — read the way the spec tab reads a workflow session's document.
 func (s *Server) handleMemory(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.docs(w, r)
 	if !ok {
@@ -210,12 +210,12 @@ func (s *Server) handleFleet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeDocsError(w, err, "the board")
+		writeDocsError(w, err, "the workspace")
 		return
 	}
 	rep, err := fl.Report(r.Context(), from, to)
 	if err != nil {
-		writeDocsError(w, err, "the board")
+		writeDocsError(w, err, "the workspace")
 		return
 	}
 	writeJSON(w, http.StatusOK, rep)

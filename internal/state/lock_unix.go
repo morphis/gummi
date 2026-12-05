@@ -12,9 +12,9 @@ import (
 
 // AcquireLock takes an exclusive, non-blocking flock on path so at most
 // one gummi process holds the given lock at a time. It backs both the
-// TUI's whole-workspace lock and the per-card locks that headless
-// run/resume/verify/merge/clean take for a drive, so disjoint cards lock
-// concurrently while two headless drives of the same card are mutually
+// TUI's whole-workspace lock and the per-session locks that headless
+// run/resume/verify/merge/clean take for a drive, so disjoint sessions lock
+// concurrently while two headless drives of the same session are mutually
 // excluded. It returns ErrLocked when the lock is already held, and a
 // release func
 // that unlocks and closes the file.

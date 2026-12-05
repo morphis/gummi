@@ -21,8 +21,8 @@ func marshal(t *testing.T, v any) []byte {
 
 // The page reads these field names; a rename is a broken page, so it has
 // to show up here as a golden diff first.
-func TestBoardShape(t *testing.T) {
-	golden.RequireEqual(t, marshal(t, Board{
+func TestWorkspaceShape(t *testing.T) {
+	golden.RequireEqual(t, marshal(t, Workspace{
 		Repo:    "gummi",
 		Name:    "east",
 		Today:   Today{Spent: 41.5},
@@ -35,8 +35,8 @@ func TestBoardShape(t *testing.T) {
 				Spend: 12.3, Envelope: 2000,
 			},
 			{
-				ID: "BG-003", Kind: "bug", Type: "Bug", Title: "Crash on empty board", Stage: "implement", Status: StatusRunning,
-				Running: &RowRunning{Verb: "editing board.go"},
+				ID: "BG-003", Kind: "bug", Type: "Bug", Title: "Crash on empty workspace", Stage: "implement", Status: StatusRunning,
+				Running: &RowRunning{Verb: "editing workspace.go"},
 				Spend:   3, Envelope: 500, Severity: "high",
 				Waits: []string{"FD-010"},
 			},
@@ -47,8 +47,8 @@ func TestBoardShape(t *testing.T) {
 	}))
 }
 
-func TestCardShape(t *testing.T) {
-	golden.RequireEqual(t, marshal(t, Card{
+func TestSessionShape(t *testing.T) {
+	golden.RequireEqual(t, marshal(t, Session{
 		Row: Row{ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "plan", Status: StatusNeeds, Spend: 12.3, Envelope: 2000},
 		Decision: &Decision{
 			Ref: "d-41", Kind: DecisionGate, Question: "Approve the design?", Anchor: AnchorThread,
@@ -62,7 +62,7 @@ func TestCardShape(t *testing.T) {
 		Actions: []Action{
 			{ID: "pause", Label: "Pause", Key: "p"},
 			{ID: "topup", Label: "Raise the envelope", Needs: ActionNeedsNumber, Default: "2000"},
-			{ID: "delete", Label: "Delete the card", Danger: true, Needs: ActionNeedsConfirm},
+			{ID: "delete", Label: "Delete the session", Danger: true, Needs: ActionNeedsConfirm},
 		},
 		Composer: Composer{Says: "asks the architect, without interrupting", Route: RouteConsult},
 		Files:    &Files{Dir: "/repo/.gummi/worktrees/FD-012", URL: "/files/FD-012/k3y/"},
@@ -73,7 +73,7 @@ func TestThreadShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Thread{
 		Items: []Item{
 			{Key: "stage-1", Seq: 1, T: ItemStage, Time: at, Stage: "plan", Role: "architect", Model: "gpt-5", Flavor: "work"},
-			{Key: "tools-3", Seq: 4, T: ItemTools, Time: at, Tools: []ToolCall{{Tool: "read", Label: "read board.go", Status: "ok", Ms: 12}}},
+			{Key: "tools-3", Seq: 4, T: ItemTools, Time: at, Tools: []ToolCall{{Tool: "read", Label: "read workspace.go", Status: "ok", Ms: 12}}},
 			{Key: "msg-5", Seq: 5, T: ItemMessage, Time: at, Text: "The plan is **ready**."},
 			{Key: "rcpt-6", Seq: 6, T: ItemReceipt, Time: at, Receipt: &Receipt{Kind: "gate", OK: true, Text: "design approved", By: "Simon"}, Supersedes: []string{"ev:5"}},
 			{Key: "rcpt-7", Seq: 7, T: ItemReceipt, Time: at, Receipt: &Receipt{Kind: "park", Text: "Simon parked it", By: "Simon"}},
@@ -89,15 +89,15 @@ func TestThreadShape(t *testing.T) {
 // other request/response that carries one.
 func TestAttachmentShapes(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, struct {
-		Ref        AttachmentRef
-		Send       SendRequest
-		CreateCard CreateCardRequest
-		Composer   Composer
-		ThreadItem Item
+		Ref           AttachmentRef
+		Send          SendRequest
+		CreateSession CreateSessionRequest
+		Composer      Composer
+		ThreadItem    Item
 	}{
 		Ref:  AttachmentRef{ID: "ab12ef34", Name: "shot.png", MediaType: "image/png", Size: 4096},
 		Send: SendRequest{Text: "look at this", Attachments: []string{"ab12ef34"}},
-		CreateCard: CreateCardRequest{
+		CreateSession: CreateSessionRequest{
 			Kind: "freeform", Title: "Dark mode", Attachments: []string{"ab12ef34"},
 		},
 		Composer: Composer{Says: "steers the implementer mid-turn", Route: RouteSteer, Images: true},
@@ -110,7 +110,7 @@ func TestAttachmentShapes(t *testing.T) {
 
 func TestComposerCompletionShapes(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Composer{
-		Says: "opens the card's menu — or finish a project command: /review /release", Route: RouteMenu,
+		Says: "opens the session's menu — or finish a project command: /review /release", Route: RouteMenu,
 		Completions: []Completion{
 			{Text: "/review ", Detail: "review the diff"},
 			{Text: "/release "},
@@ -120,9 +120,9 @@ func TestComposerCompletionShapes(t *testing.T) {
 
 func TestChangeShapes(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, []Change{
-		{Kind: ChangeBoard},
-		{Kind: ChangeCard, ID: "FD-012"},
-		{Kind: ChangeCard, ID: "FD-013", Gone: true},
+		{Kind: ChangeWorkspace},
+		{Kind: ChangeSession, ID: "FD-012"},
+		{Kind: ChangeSession, ID: "FD-013", Gone: true},
 		{Kind: ChangeLive, ID: "FD-012"},
 		{Kind: ChangeLive, ID: "FD-012", Live: &Live{Busy: true, Verb: "writing"}},
 		{Kind: ChangeToast, ID: "FD-012", Text: "FD-012: paused", Err: false},
@@ -134,17 +134,17 @@ func TestChangeShapes(t *testing.T) {
 func TestStreamFocusShapes(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, map[string]any{
 		"hello": StreamHello{Stream: "9f2c41d0a7b3e815"},
-		"focus": FocusRequest{Stream: "9f2c41d0a7b3e815", Card: "FD-012"},
+		"focus": FocusRequest{Stream: "9f2c41d0a7b3e815", Session: "FD-012"},
 		"none":  FocusRequest{Stream: "9f2c41d0a7b3e815"},
 	}))
 }
 
 // Pairing and letting a device in: what a waiting browser is told about
-// itself, and what a page at the board is shown to decide on.
+// itself, and what a page at the workspace is shown to decide on.
 func TestPairingShapes(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, map[string]any{
-		"sessionAtTheBoard": Session{Authed: true, Person: "Simon", Device: "Mac · Firefox", DeviceID: "a1b2c3d4", Version: "v1", Repo: "gummi", Host: "box"},
-		"sessionWaiting":    Session{Approval: ApprovalPending, ExpiresInSecs: 598, Person: "Ana", Device: "iPhone · Safari", DeviceID: "e5f6a7b8"},
+		"sessionAtTheBoard": Identity{Authed: true, Person: "Simon", Device: "Mac · Firefox", DeviceID: "a1b2c3d4", Version: "v1", Repo: "gummi", Host: "box"},
+		"sessionWaiting":    Identity{Approval: ApprovalPending, ExpiresInSecs: 598, Person: "Ana", Device: "iPhone · Safari", DeviceID: "e5f6a7b8"},
 		"pairWaiting":       PairResponse{Person: "Ana", Device: "iPhone · Safari", DeviceID: "e5f6a7b8", Pending: true, ExpiresInSecs: 600},
 		"pending": PendingDevices{Devices: []PendingDevice{{
 			ID: "e5f6a7b8", Person: "Ana", Device: "iPhone · Safari",
@@ -162,8 +162,8 @@ func TestChangeKey(t *testing.T) {
 		c    Change
 		want string
 	}{
-		{Change{Kind: ChangeBoard}, "board"},
-		{Change{Kind: ChangeCard, ID: "FD-1"}, "card:FD-1"},
+		{Change{Kind: ChangeWorkspace}, "workspace"},
+		{Change{Kind: ChangeSession, ID: "FD-1"}, "session:FD-1"},
 		{Change{Kind: ChangeLive, ID: "FD-1"}, "live:FD-1"},
 		{Change{Kind: ChangeViewers}, "viewers"},
 		{Change{Kind: ChangeToast, Text: "x"}, ""},
@@ -175,9 +175,9 @@ func TestChangeKey(t *testing.T) {
 	}
 }
 
-// TestMemoryShape pins the fields the page reads for a freeform card's
+// TestMemoryShape pins the fields the page reads for a freeform session's
 // project memory: the three documents, each a path and its content, and
-// the none-answer a workflow card gets.
+// the none-answer a workflow session gets.
 func TestMemoryShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, struct {
 		Populated Memory
@@ -191,17 +191,17 @@ func TestMemoryShape(t *testing.T) {
 		},
 		None: Memory{
 			None: true,
-			Why:  "memory is a freeform session's; this card's documents are its stages'",
+			Why:  "memory is a freeform session's; this session's documents are its stages'",
 		},
 	}))
 }
 
-// TestFormShape: the new-card form's choices.
+// TestFormShape: the new-session form's choices.
 func TestFormShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Form{
 		Kinds:    []Choice{{Value: "freeform", Label: "Session"}},
 		Envelope: 2000,
-		Sessions: SessionModels{Default: SessionModel{Backend: "copilot", Model: "gpt-5"}, Agents: []SessionAgent{}, Recent: []SessionModel{}},
+		Models:   SessionModels{Default: SessionModel{Backend: "copilot", Model: "gpt-5"}, Agents: []SessionAgent{}, Recent: []SessionModel{}},
 	}))
 }
 

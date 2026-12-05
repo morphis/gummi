@@ -48,7 +48,7 @@ func kinds(recs []Record) []Kind {
 // session record, and every record carries a timestamp.
 func TestWriterRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "live", "FD-001.jsonl")
-	w, err := Create(path, Record{Feature: "FD-001", Stage: "implement", Role: "implementer"})
+	w, err := Create(path, Record{Session: "FD-001", Stage: "implement", Role: "implementer"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestWriterRoundTrip(t *testing.T) {
 			}
 		}
 	}
-	if recs[0].Feature != "FD-001" || recs[0].Stage != "implement" {
+	if recs[0].Session != "FD-001" || recs[0].Stage != "implement" {
 		t.Errorf("header = %+v, want the session's identity", recs[0])
 	}
 	if recs[0].PID != os.Getpid() {
@@ -86,7 +86,7 @@ func TestWriterRoundTrip(t *testing.T) {
 // write per token.
 func TestWriterCoalescesDeltas(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-002.jsonl")
-	w, err := Create(path, Record{Feature: "FD-002"})
+	w, err := Create(path, Record{Session: "FD-002"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestWriterCoalescesDeltas(t *testing.T) {
 // follower for nothing.
 func TestWriterIgnoresEmptyDelta(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-003.jsonl")
-	w, err := Create(path, Record{Feature: "FD-003"})
+	w, err := Create(path, Record{Session: "FD-003"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestWriterIgnoresEmptyDelta(t *testing.T) {
 // closed channel would take the whole run down with it.
 func TestEmitAfterCloseIsSafe(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-004.jsonl")
-	w, err := Create(path, Record{Feature: "FD-004"})
+	w, err := Create(path, Record{Session: "FD-004"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -164,7 +164,7 @@ func TestNilWriterIsNoOp(t *testing.T) {
 // after the follower attached.
 func TestFollowStreamsAppends(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-005.jsonl")
-	w, err := Create(path, Record{Feature: "FD-005", Stage: "verify"})
+	w, err := Create(path, Record{Session: "FD-005", Stage: "verify"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -192,12 +192,12 @@ func TestFollowWaitsForFile(t *testing.T) {
 	defer cancel()
 	ch := Follow(ctx, path, 10*time.Millisecond)
 
-	w, err := Create(path, Record{Feature: "FD-006"})
+	w, err := Create(path, Record{Session: "FD-006"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	defer w.Close()
-	if got := next(t, ch); got.Feature != "FD-006" {
+	if got := next(t, ch); got.Session != "FD-006" {
 		t.Fatalf("record = %+v, want the header of the file that appeared", got)
 	}
 }
@@ -206,7 +206,7 @@ func TestFollowWaitsForFile(t *testing.T) {
 // rather than splicing the new session onto the old one's transcript.
 func TestFollowReportsTruncation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-007.jsonl")
-	first, err := Create(path, Record{Feature: "FD-007", Stage: "plan"})
+	first, err := Create(path, Record{Session: "FD-007", Stage: "plan"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -219,7 +219,7 @@ func TestFollowReportsTruncation(t *testing.T) {
 	for r := next(t, ch); r.Kind != KindMessage; r = next(t, ch) {
 	}
 
-	second, err := Create(path, Record{Feature: "FD-007", Stage: "implement"})
+	second, err := Create(path, Record{Session: "FD-007", Stage: "implement"})
 	if err != nil {
 		t.Fatalf("re-create: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestFollowReportsTruncation(t *testing.T) {
 // Follow stops when its context is canceled, closing the channel.
 func TestFollowStopsOnCancel(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-008.jsonl")
-	w, err := Create(path, Record{Feature: "FD-008"})
+	w, err := Create(path, Record{Session: "FD-008"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -281,7 +281,7 @@ func TestStat(t *testing.T) {
 		t.Fatalf("Stat of a missing file = %v, want ErrNoLiveFile", err)
 	}
 
-	w, err := Create(path, Record{Feature: "FD-009", Stage: "review", Role: "reviewer", Agent: "copilot", Model: "gpt-5"})
+	w, err := Create(path, Record{Session: "FD-009", Stage: "review", Role: "reviewer", Agent: "copilot", Model: "gpt-5"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestStat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stat: %v", err)
 	}
-	if st.Feature != "FD-009" || st.Stage != "review" || st.Role != "reviewer" {
+	if st.Session != "FD-009" || st.Stage != "review" || st.Role != "reviewer" {
 		t.Errorf("Stat identity = %+v, want the header's", st)
 	}
 	if st.Agent != "copilot" || st.Model != "gpt-5" {
@@ -305,7 +305,7 @@ func TestStat(t *testing.T) {
 		t.Error("Stopped is true for a session that never wrote its terminal record")
 	}
 
-	w2, err := Create(path, Record{Feature: "FD-009", Stage: "verify"})
+	w2, err := Create(path, Record{Session: "FD-009", Stage: "verify"})
 	if err != nil {
 		t.Fatalf("re-create: %v", err)
 	}
@@ -324,7 +324,7 @@ func TestStat(t *testing.T) {
 // record — the tail is a read budget, not a limit on what it can see.
 func TestStatLongFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-010.jsonl")
-	w, err := Create(path, Record{Feature: "FD-010", Stage: "implement"})
+	w, err := Create(path, Record{Session: "FD-010", Stage: "implement"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -338,8 +338,8 @@ func TestStatLongFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Stat: %v", err)
 	}
-	if st.Feature != "FD-010" {
-		t.Errorf("Feature = %q, want the header's even past the tail window", st.Feature)
+	if st.Session != "FD-010" {
+		t.Errorf("Feature = %q, want the header's even past the tail window", st.Session)
 	}
 	if !st.Stopped {
 		t.Error("Stopped is false for a long file whose last record is the terminal one")
@@ -389,7 +389,7 @@ func TestStatBusy(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "FD-031.jsonl")
-			w, err := Create(path, Record{Feature: "FD-031", Stage: "implement"})
+			w, err := Create(path, Record{Session: "FD-031", Stage: "implement"})
 			if err != nil {
 				t.Fatalf("create: %v", err)
 			}

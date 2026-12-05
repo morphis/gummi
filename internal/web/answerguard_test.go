@@ -8,20 +8,20 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// A write sent with no revision at all, while the card pins a decision,
+// A write sent with no revision at all, while the session pins a decision,
 // is refused as "moved" — the page has not shown that decision, and a
 // line meant for some other state is not run at this one — except for the
 // menu entries that do not answer it (webapi.DecisionIndependentActions),
 // which run as they are.
 func TestAWriteWithNoRevisionIsRefusedWhileADecisionIsPinned(t *testing.T) {
-	h := newCardBoard(t, askingAgent())
+	h := newSessionWorkspace(t, askingAgent())
 	c := h.askSession("Dark mode")
 	var raw json.RawMessage
-	st := h.call(http.MethodPost, "/api/cards/"+c.ID+"/send", webapi.SendRequest{Text: "per-device"}, &raw)
+	st := h.call(http.MethodPost, "/api/sessions/"+c.ID+"/send", webapi.SendRequest{Text: "per-device"}, &raw)
 	if st != http.StatusConflict || errorOf(t, raw).Error != webapi.ConflictMoved {
 		t.Errorf("a line with no against = %d %.200s, want 409 moved", st, raw)
 	}
-	if d := h.card(c.ID).Decision; d == nil || d.Kind != webapi.DecisionAsk {
+	if d := h.session(c.ID).Decision; d == nil || d.Kind != webapi.DecisionAsk {
 		t.Fatalf("a write with no revision answered the question: %+v", d)
 	}
 	// the budget answers nothing the decision asks
@@ -35,7 +35,7 @@ func TestAWriteWithNoRevisionIsRefusedWhileADecisionIsPinned(t *testing.T) {
 // ref or an option the decision does not have, or with words an answer
 // does not take — and the question stays open.
 func TestAnAnswerNeedsItsTokenRefAndOption(t *testing.T) {
-	h := newCardBoard(t, askingAgent())
+	h := newSessionWorkspace(t, askingAgent())
 	c := h.askSession("Dark mode")
 	d := c.Decision
 	for _, tc := range []struct {
@@ -52,7 +52,7 @@ func TestAnAnswerNeedsItsTokenRefAndOption(t *testing.T) {
 			t.Errorf("%s went through: %s", tc.name, raw)
 		}
 	}
-	if d := h.card(c.ID).Decision; d == nil || d.Kind != webapi.DecisionAsk {
+	if d := h.session(c.ID).Decision; d == nil || d.Kind != webapi.DecisionAsk {
 		t.Errorf("a refused answer closed the question: %+v", d)
 	}
 }

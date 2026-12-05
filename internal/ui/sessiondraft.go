@@ -14,14 +14,14 @@ import (
 )
 
 // A new session starts the way a coding agent does: in its conversation,
-// not in a dialog. `n` turns the board's pane into an empty session — a
+// not in a dialog. `n` turns the workspace's pane into an empty session — a
 // composer with the keyboard, and one strip of settings above it that
 // already holds the defaults — and the first message sent is what creates
-// the card and its first turn. The web face's draft (session.js) is the
+// the session and its first turn. The web face's draft (session.js) is the
 // same idea; this is the terminal's.
 //
-// The draft holds no rules of its own. Its model is the new-card form
-// (cardform.go) run without its view, the way the web's POST /api/cards
+// The draft holds no rules of its own. Its model is the new-session form
+// (cardform.go) run without its view, the way the web's POST /api/sessions
 // runs it (webcreate.go): the budget and the agent are that form's rows,
 // its submit is the one
 // validation, and createCard/cardCreated are what follow. What the draft
@@ -35,7 +35,7 @@ import (
 // sessionDraft is the open draft: the form it drives, and whether the
 // keyboard is in the settings strip rather than the composer.
 type sessionDraft struct {
-	form *cardForm
+	form *sessionForm
 	// chips is the strip holding the keyboard; chip is the setting it is
 	// on. In the composer, chip still remembers where shift+tab returns.
 	chips bool
@@ -57,9 +57,9 @@ const (
 const draftPlaceholder = "What should this session do?"
 
 // openSessionDraft opens the draft, or brings back the one left with
-// words in it, and applies preset (the T gesture's card below) to it.
-func (m *Shell) openSessionDraft(preset func(*cardForm)) tea.Cmd {
-	m.setTab(TabBoard)
+// words in it, and applies preset (the T gesture's session below) to it.
+func (m *Shell) openSessionDraft(preset func(*sessionForm)) tea.Cmd {
+	m.setTab(TabWorkspace)
 	d := m.draft
 	if d == nil {
 		d = m.draftKept
@@ -80,27 +80,27 @@ func (m *Shell) openSessionDraft(preset func(*cardForm)) tea.Cmd {
 // thread's own (newThreadInput), so the draft looks like the session it
 // becomes, with the form's limit on how much a first message may hold.
 func (m *Shell) newSessionDraft() *sessionDraft {
-	f := m.openCardForm()
+	f := m.openSessionForm()
 	in := newThreadInput(m.styles)
 	in.CharLimit = f.text.CharLimit
 	in.Placeholder = draftPlaceholder
 	f.text = in
 	d := &sessionDraft{form: f, models: m.engine != nil}
 	f.onSubmit = func(res formResult) tea.Cmd {
-		create := m.createCard(res)
+		create := m.createSession(res)
 		return func() tea.Msg {
 			msg := create()
-			if _, ok := msg.(cardCreatedMsg); ok {
+			if _, ok := msg.(sessionCreatedMsg); ok {
 				return msg
 			}
-			// no card: the draft comes back with what was typed in it
+			// no session: the draft comes back with what was typed in it
 			return draftFailedMsg{draft: d, msg: msg}
 		}
 	}
 	return d
 }
 
-// draftFailedMsg is a draft's create that made no card: the draft and
+// draftFailedMsg is a draft's create that made no session: the draft and
 // the message createCard answered with (a notice saying why).
 type draftFailedMsg struct {
 	draft *sessionDraft
@@ -115,7 +115,7 @@ func (m *Shell) draftFailed(msg draftFailedMsg) tea.Cmd {
 	}
 	if m.draft == nil {
 		m.draft = msg.draft
-		m.setTab(TabBoard)
+		m.setTab(TabWorkspace)
 		msg.draft.focusComposer()
 	}
 	_, cmd := m.update(msg.msg)
@@ -133,7 +133,7 @@ func (m *Shell) leaveDraft() {
 
 func (d *sessionDraft) focusComposer() {
 	d.chips = false
-	d.form.focus = cardStopText
+	d.form.focus = sessionStopText
 	d.form.env.Blur()
 	d.form.text.Focus()
 }
@@ -143,7 +143,7 @@ func (d *sessionDraft) focusChip(c draftChip) {
 	d.chip = c
 	d.form.text.Blur()
 	if c == chipBudget {
-		d.form.focus = cardStopEnvelope
+		d.form.focus = sessionStopEnvelope
 		d.form.env.Focus()
 		d.form.env.CursorEnd()
 	} else {
@@ -155,7 +155,7 @@ func (d *sessionDraft) focusChip(c draftChip) {
 // it refused over, which is a chip here.
 func (d *sessionDraft) syncFocus() {
 	switch d.form.focus {
-	case cardStopEnvelope:
+	case sessionStopEnvelope:
 		d.focusChip(chipBudget)
 	default:
 		d.focusComposer()
@@ -343,7 +343,7 @@ func (m *Shell) runDraftCommand(c draftCommand, arg string) (tea.Cmd, string) {
 	switch c.name {
 	case "model":
 		if !d.models {
-			return nil, "no agent is set up on this board to pick a model from"
+			return nil, "no agent is set up on this workspace to pick a model from"
 		}
 		return m.openDraftModelPicker(), ""
 	case "budget":
@@ -361,9 +361,9 @@ func (m *Shell) runDraftCommand(c draftCommand, arg string) (tea.Cmd, string) {
 
 // --- the model -----------------------------------------------------------------
 
-// openDraftModelPicker is the card page's model picker (sessionmodel.go)
+// openDraftModelPicker is the session page's model picker (sessionmodel.go)
 // for a session that does not exist yet: the agent tier, then that
-// agent's models, and the pick lands on the draft instead of a card.
+// agent's models, and the pick lands on the draft instead of a session.
 func (m *Shell) openDraftModelPicker() tea.Cmd {
 	if m.engine == nil || m.draft == nil {
 		return nil

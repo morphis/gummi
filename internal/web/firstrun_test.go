@@ -18,7 +18,7 @@ import (
 // setup did not offer is refused with the seed untouched, and the answer
 // it did offer writes the default agent the terminal would.
 func TestWebFirstRunWizard(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 	path := b.root + "/.gummi/config.yaml"
 	seed := config.Template
 	if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {

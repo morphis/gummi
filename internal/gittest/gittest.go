@@ -31,7 +31,7 @@ var quiet = [][2]string{
 
 func init() {
 	// The entries go after whatever GIT_CONFIG_COUNT already names: a test
-	// run from inside a card has gummi's own signing entries there.
+	// run from inside a session has gummi's own signing entries there.
 	n := 0
 	if raw, had := os.LookupEnv("GIT_CONFIG_COUNT"); had && strings.TrimSpace(raw) != "" {
 		c, err := strconv.Atoi(strings.TrimSpace(raw))

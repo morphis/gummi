@@ -17,7 +17,7 @@ import (
 )
 
 // Scope values. A scope that is neither names one of the workspace's
-// named repositories; ScopeDefault names the one a card with no
+// named repositories; ScopeDefault names the one a session with no
 // repository works in.
 const (
 	ScopeGeneral  = "general"
@@ -141,7 +141,7 @@ func (l Lint) String() string {
 
 // incidentRE matches prose that tells what happened rather than what to
 // do: a body that reads as a session's log, not a rule.
-var incidentRE = regexp.MustCompile(`(?i)\b(yesterday|today|this session|in this card|I tried|we tried|it turned out|earlier I|last time)\b|\b(FF|FD|BG|RS|GL)-\d+\b`)
+var incidentRE = regexp.MustCompile(`(?i)\b(yesterday|today|this session|in this session|I tried|we tried|it turned out|earlier I|last time)\b|\b(FF|FD|BG|RS|GL)-\d+\b`)
 
 // whenRE matches a description that says when to use the skill: the
 // words themselves, not "because" or "user" that only contain them.

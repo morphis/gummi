@@ -33,13 +33,13 @@ import (
 // asked, so the page can ask the person and try again.
 
 // Waits bound how long a request follows its intent. A flow that is still
-// going when the wait ends keeps going; the request answers with the card
+// going when the wait ends keeps going; the request answers with the session
 // as it stands, and what happens next reaches the page as events.
 const (
 	webWait = 30 * time.Second
 )
 
-// refuse is a board refusal (websurfaces.go's WebError) whose sentence is
+// refuse is a workspace refusal (websurfaces.go's WebError) whose sentence is
 // given whole rather than formatted.
 func refuse(code WebErrorCode, text string) error {
 	return &WebError{Code: code, Text: text}
@@ -51,10 +51,10 @@ type webInput struct {
 	// actor is who is acting, as the store records it
 	// (state.PersonActor).
 	actor string
-	// card is the card the request is about (empty for a board-level
-	// one). A dialog about another card — a stack replay or a goal tick the
+	// session is the session the request is about (empty for a workspace-level
+	// one). A dialog about another session — a stack replay or a goal tick the
 	// flow reached downstream — is never this request's to answer.
-	card    domain.FeatureID
+	session domain.SessionID
 	message string
 	number  *int
 	// confirm is the confirmation tokens the request carries
@@ -77,14 +77,14 @@ type webOutcome struct {
 	option string
 	// draft is the landing message a landing stopped to have read.
 	draft *string
-	// restore is a composer line the board handed back unsent (the agent
+	// restore is a composer line the workspace handed back unsent (the agent
 	// was mid-turn).
 	restore string
-	// newCard is a line the flow wanted to start a new card with (the
-	// re-entry's "not this card's work").
-	newCard string
-	// created is a card the intent minted.
-	created domain.FeatureID
+	// newCard is a line the flow wanted to start a new session with (the
+	// re-entry's "not this session's work").
+	newSession string
+	// created is a session the intent minted.
+	created domain.SessionID
 	// notices are what the status bar said along the way, in order.
 	notices []string
 	settled bool
@@ -101,8 +101,8 @@ func (o webOutcome) err() error {
 		return &WebError{Code: WebConflict, Reason: string(webapi.ActionNeedsConfirm), Needs: string(o.needs), Text: o.question, Confirm: o.confirm, Option: o.option}
 	case o.needs != "":
 		return &WebError{Code: WebConflict, Reason: webapi.ConflictNeeds, Needs: string(o.needs), Text: o.question, Draft: o.draft}
-	case o.newCard != "":
-		return &WebError{Code: WebConflict, Reason: webapi.ConflictNewCard, Text: o.newCard}
+	case o.newSession != "":
+		return &WebError{Code: WebConflict, Reason: webapi.ConflictNewSession, Text: o.newSession}
 	case o.refused != "":
 		return refuse(WebConflict, o.refused)
 	}
@@ -111,8 +111,8 @@ func (o webOutcome) err() error {
 
 // webIntent is one intent in flight.
 type webIntent struct {
-	card domain.FeatureID
-	in   webInput
+	session domain.SessionID
+	in      webInput
 
 	// Everything below but pending/done is touched on the Update
 	// goroutine only.
@@ -121,13 +121,13 @@ type webIntent struct {
 	// waiting are dialogs the intent opened and is still answering (a
 	// commit message waiting on its draft).
 	waiting []overlay.Dialog
-	// resetComposer: the intent put a line in the card composer (the TUI
+	// resetComposer: the intent put a line in the session composer (the TUI
 	// routes a line from there); it is cleared once the intent is done,
-	// so a headless board's composer never holds a page's leftovers.
+	// so a headless workspace's composer never holds a page's leftovers.
 	resetComposer bool
-	// images are the attachments a POST /api/cards/{id}/send request
+	// images are the attachments a POST /api/sessions/{id}/send request
 	// resolved, for the turn its route ends up delivering (steer, consult
-	// or a freeform card's turn) to pick up via intentImages — nil for
+	// or a freeform session's turn) to pick up via intentImages — nil for
 	// every TUI-driven intent, which never carries any.
 	images []engine.AttachmentRef
 
@@ -136,12 +136,12 @@ type webIntent struct {
 	done    chan struct{}
 }
 
-func newWebIntent(card domain.FeatureID, in webInput) *webIntent {
+func newWebIntent(session domain.SessionID, in webInput) *webIntent {
 	if in.actor == "" {
 		in.actor = state.ActorUser
 	}
-	in.card = card
-	return &webIntent{card: card, in: in, pending: 1, done: make(chan struct{})}
+	in.session = session
+	return &webIntent{session: session, in: in, pending: 1, done: make(chan struct{})}
 }
 
 func (t *webIntent) add(n int) {
@@ -206,8 +206,8 @@ func (t *webIntent) wrap(cmd tea.Cmd) tea.Cmd {
 	}
 }
 
-// updateTracked handles a message on its intent's behalf: as the card
-// page of the intent's card, noting what the status bar says and
+// updateTracked handles a message on its intent's behalf: as the session
+// page of the intent's session, noting what the status bar says and
 // answering what the handler opens.
 func (m *Shell) updateTracked(tm webTrackedMsg) (tea.Model, tea.Cmd) {
 	t := tm.intent
@@ -224,7 +224,7 @@ func (m *Shell) updateTracked(tm webTrackedMsg) (tea.Model, tea.Cmd) {
 	// selected, not opened: what the handlers read about "the open page"
 	// is the TUI's page (a narration pass, a thread reload), and the web
 	// face has its own.
-	leave := m.enterCard(t.card, false)
+	leave := m.enterSession(t.session, false)
 	defer leave()
 	before, notice := m.Overlay.Len(), m.notice
 	model, cmd := m.Update(tm.inner)
@@ -232,11 +232,11 @@ func (m *Shell) updateTracked(tm webTrackedMsg) (tea.Model, tea.Cmd) {
 		// a notice this intent's own work sent is its news even when it
 		// reads the same as the one already up: the same refusal twice
 		// running was not recorded, and the second create that hit it
-		// said only that no card was made
+		// said only that no session was made
 		notice = noticeMsg{}
 	}
 	t.noticed(m, notice)
-	if created, ok := tm.inner.(cardCreatedMsg); ok {
+	if created, ok := tm.inner.(sessionCreatedMsg); ok {
 		t.out.created = created.f.ID
 	}
 	return model, tea.Batch(t.wrap(cmd), t.wrap(t.answerDialogs(m, before)))
@@ -258,11 +258,11 @@ func (t *webIntent) noticed(m *Shell, before noticeMsg) {
 	}
 }
 
-// enterCard makes id the selected card — and, with open, the open card
+// enterCard makes id the selected session — and, with open, the open session
 // page — for the length of a web intent or projection: the page the TUI's
 // own handlers assume they were reached from. It returns what puts the
-// board back.
-func (m *Shell) enterCard(id domain.FeatureID, open bool) func() {
+// workspace back.
+func (m *Shell) enterSession(id domain.SessionID, open bool) func() {
 	if id == "" {
 		return func() {}
 	}
@@ -270,10 +270,10 @@ func (m *Shell) enterCard(id domain.FeatureID, open bool) func() {
 	if i < 0 {
 		return func() {}
 	}
-	was, wasOpen := m.selectedID(), m.cardOpen
-	m.sel, m.cardOpen = i, open
+	was, wasOpen := m.selectedID(), m.sessionOpen
+	m.sel, m.sessionOpen = i, open
 	return func() {
-		m.cardOpen = wasOpen
+		m.sessionOpen = wasOpen
 		m.restoreSel(was)
 	}
 }
@@ -308,7 +308,7 @@ func (t *webIntent) answerDialogs(m *Shell, before int) tea.Cmd {
 		switch {
 		case res.dismiss:
 			// not this request's to answer: closed unanswered, and the
-			// card stays where the flow left it for a person to decide
+			// session stays where the flow left it for a person to decide
 			m.Overlay.RemoveAt(i)
 			t.out.notices = append(t.out.notices, d.ID()+" left for a person")
 			continue
@@ -317,8 +317,8 @@ func (t *webIntent) answerDialogs(m *Shell, before int) tea.Cmd {
 			continue
 		case res.needs != "":
 			t.out.needs, t.out.question, t.out.draft, t.out.confirm, t.out.option = res.needs, res.question, res.draft, res.token, res.option
-		case res.newCard != "":
-			t.out.newCard = res.newCard
+		case res.newSession != "":
+			t.out.newSession = res.newSession
 		case res.refused != "":
 			t.out.refused = res.refused
 		default:
@@ -351,7 +351,7 @@ func (m *Shell) overlayIndex(d overlay.Dialog) int {
 	return -1
 }
 
-// sweepOrphanDialogs closes, on a headless board, every dialog no intent
+// sweepOrphanDialogs closes, on a headless workspace, every dialog no intent
 // is answering. Nobody can see one, and one left open would sit on the
 // stack answering nothing — or worse, be answered later by an intent it
 // was never opened for.
@@ -379,22 +379,22 @@ func (m *Shell) webOwned(d overlay.Dialog) bool {
 	return false
 }
 
-// intent runs fn as a web intent on card id (empty for a board-level one)
+// intent runs fn as a web intent on session id (empty for a workspace-level one)
 // and follows it until it settles or webWait passes. fn runs inside Update,
-// with the card open; it returns the commands it started, or a refusal
+// with the session open; it returns the commands it started, or a refusal
 // that stops the intent before anything ran.
-func (b *Bridge) intent(ctx context.Context, id domain.FeatureID, in webInput,
-	fn func(m *Shell, r featureRow) (tea.Cmd, error),
+func (b *Bridge) intent(ctx context.Context, id domain.SessionID, in webInput,
+	fn func(m *Shell, r sessionRow) (tea.Cmd, error),
 ) (webOutcome, error) {
 	t := newWebIntent(id, in)
 	var refusal error
 	err := b.Do(ctx, func(m *Shell) tea.Cmd {
 		defer t.add(-1)
-		var r featureRow
+		var r sessionRow
 		if id != "" {
 			row, ok := m.rowByID(id)
 			if !ok {
-				refusal = refuse(WebNotFound, "no card "+m.cardName(id)+" on this board")
+				refusal = refuse(WebNotFound, "no session "+m.sessionName(id)+" on this workspace")
 				return nil
 			}
 			r = row
@@ -403,7 +403,7 @@ func (b *Bridge) intent(ctx context.Context, id domain.FeatureID, in webInput,
 		prev := m.intent
 		m.intent = t
 		defer func() { m.intent = prev }()
-		leave := m.enterCard(id, true)
+		leave := m.enterSession(id, true)
 		defer leave()
 		before, notice := m.Overlay.Len(), m.notice
 		cmd, werr := fn(m, r)
@@ -479,7 +479,7 @@ func (m *Shell) finishIntent(t *webIntent) webOutcome {
 
 // intentImages returns and clears the current web intent's pending
 // attachments (set by Bridge.Send before routing the line), so the turn
-// its route ends up delivering — steer, consult or a freeform card's
+// its route ends up delivering — steer, consult or a freeform session's
 // turn — picks them up exactly once. nil outside a web request, which is
 // what every TUI-driven send sees.
 func (m *Shell) intentImages() []engine.AttachmentRef {

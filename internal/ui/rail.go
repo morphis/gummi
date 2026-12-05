@@ -7,11 +7,11 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The session rail: the board's rows in a narrow column left of an open
-// card page (or a draft), the way the web page keeps its rail beside the
-// card it shows. It is the board list drawn small — the same order and
+// The session rail: the workspace's rows in a narrow column left of an open
+// session page (or a draft), the way the web page keeps its rail beside the
+// session it shows. It is the workspace list drawn small — the same order and
 // groups (backlogEntries), the same marks — and the selection is the
-// board's own: J/K (alt+j/k from the composer) walks it, and the rail
+// workspace's own: J/K (alt+j/k from the composer) walks it, and the rail
 // follows.
 const (
 	// railWidth is the rail's column, its right rule included.
@@ -21,18 +21,18 @@ const (
 	railMinMain = 80
 )
 
-// railWanted reports whether the frame should carve a rail: the board
-// tab, something on it, and a card page or a draft open over it. The
+// railWanted reports whether the frame should carve a rail: the workspace
+// tab, something on it, and a session page or a draft open over it. The
 // list itself, full width, has no use for a second copy of itself.
 func (m *Shell) railWanted() bool {
-	if m.tab != TabBoard || len(m.rows) == 0 {
+	if m.tab != TabWorkspace || len(m.rows) == 0 {
 		return false
 	}
-	return m.cardOpen || m.draft != nil
+	return m.sessionOpen || m.draft != nil
 }
 
 // railView draws the rail w wide and h tall: a head naming the list,
-// then one row per card under its group's heading, scrolled to keep the
+// then one row per session under its group's heading, scrolled to keep the
 // selection in sight, each line closed by the rule that parts it from
 // the page.
 func (m *Shell) railView(w, h int) string {
@@ -58,14 +58,14 @@ func (m *Shell) railView(w, h int) string {
 	sel := 0
 	for _, e := range entries {
 		switch {
-		case e.card:
+		case e.session:
 			selected := e.row == m.sel && m.draft == nil
 			if selected {
 				sel = len(rows)
 			}
 			rows = append(rows, m.railLines(e.row, selected, inner)...)
 		case e.note != "":
-			// the board's waiting sentence does not fit a rail: the row's
+			// the workspace's waiting sentence does not fit a rail: the row's
 			// mark already says it waits, and the page says why
 		case e.header == "":
 			rows = append(rows, "")
@@ -84,7 +84,7 @@ func (m *Shell) railView(w, h int) string {
 	return strings.Join(lines[:h], "\n")
 }
 
-// railLines is one card on the rail in two lines, the web rail's shape:
+// railLines is one session on the rail in two lines, the web rail's shape:
 // its mark (needs you, busy, or its stage) and as much of its title as
 // the column allows, then what it is doing and what it has spent.
 func (m *Shell) railLines(idx int, selected bool, w int) []string {
@@ -98,8 +98,8 @@ func (m *Shell) railLines(idx int, selected bool, w int) []string {
 	word := ""
 	if icon, ok := m.needsAttention(r); ok {
 		mark, word = icon, "needs you"
-	} else if m.cardBusy(r) {
-		mark, word = s.Info.Render(m.spinnerGlyph(selected)), m.cardBusyWord(r)
+	} else if m.sessionBusy(r) {
+		mark, word = s.Info.Render(m.spinnerGlyph(selected)), m.sessionBusyWord(r)
 	} else if m.freeformWatching(r) {
 		word = "watching"
 	}
@@ -111,10 +111,10 @@ func (m *Shell) railLines(idx int, selected bool, w int) []string {
 		meta = append(meta, spendTick(sp, live))
 	}
 	lead := " " + mark + " "
-	one := lead + s.CardTitle.Render(ansi.Truncate(sanitize(r.F.Title), max(w-ansi.StringWidth(lead), 4), "…"))
+	one := lead + s.SessionTitle.Render(ansi.Truncate(sanitize(r.F.Title), max(w-ansi.StringWidth(lead), 4), "…"))
 	out := []string{one}
 	if len(meta) > 0 {
-		// a card with nothing doing and nothing spent has no second
+		// a session with nothing doing and nothing spent has no second
 		// line rather than an empty one
 		out = append(out, "   "+faint.Render(strings.Join(meta, " · ")))
 	}

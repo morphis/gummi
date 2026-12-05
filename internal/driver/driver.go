@@ -1,15 +1,15 @@
 // Package driver is gummi's unattended session loop, behind `gummi run`:
-// one session (a freeform card) minted from a prompt and kept moving until
+// one session (a freeform session) minted from a prompt and kept moving until
 // it is done, with no person at the keyboard — for evals and CI.
 //
 // A question that would wait on a person is answered on their behalf, and
 // the answer is put on the stream: the session's ask_user takes its
-// recommended option (the one RecommendedOption picks, the board's own
+// recommended option (the one RecommendedOption picks, the workspace's own
 // rule), or is told to decide for itself when it offered none.
 //
 // Money is the one thing never decided here: the envelope running dry
-// stops the drive as exhausted and leaves the card for a person to top up
-// on the board. The drive is done when the session is idle with nothing
+// stops the drive as exhausted and leaves the session for a person to top up
+// on the workspace. The drive is done when the session is idle with nothing
 // queued and no watch open.
 package driver
 
@@ -21,9 +21,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morphis/gummi/internal/cardmint"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
+	"github.com/morphis/gummi/internal/sessionmint"
 	"github.com/morphis/gummi/internal/state"
 )
 
@@ -41,7 +41,7 @@ type Options struct {
 	// empty is the workspace default.
 	Backend string
 	Model   string
-	// Ref is an external correlation id, persisted on the card and echoed
+	// Ref is an external correlation id, persisted on the session and echoed
 	// on the created line: an eval's case id, a CI job's.
 	Ref string
 	// Timeout is the inactivity budget: a drive that hears nothing from
@@ -87,7 +87,7 @@ func (s Status) ExitCode() int {
 // Outcome is a drive's end: its status and the session it drove.
 type Outcome struct {
 	Status Status
-	ID     domain.FeatureID
+	ID     domain.SessionID
 }
 
 // unattendedAnswer is the answer to a question that offered no options.
@@ -146,7 +146,7 @@ func (d *Driver) Run(ctx context.Context, prompt string) (Outcome, error) {
 			return d.fail(ctx, "", err)
 		}
 	}
-	f, err := cardmint.Mint(ctx, d.store, d.ws, cardmint.Input{
+	f, err := sessionmint.Mint(ctx, d.store, d.ws, sessionmint.Input{
 		Description: prompt, Envelope: d.opts.Envelope,
 		SessionBackend: d.opts.Backend, SessionModel: d.opts.Model,
 		ExternalRef: d.opts.Ref,
@@ -170,7 +170,7 @@ func (d *Driver) Run(ctx context.Context, prompt string) (Outcome, error) {
 
 // loop drives the session until it stops: it streams what happened,
 // answers what is asked and checks for an end after every event.
-func (d *Driver) loop(ctx context.Context, id domain.FeatureID) (Outcome, error) {
+func (d *Driver) loop(ctx context.Context, id domain.SessionID) (Outcome, error) {
 	var quiet <-chan time.Time
 	var timer *time.Timer
 	if d.opts.Timeout > 0 {
@@ -206,8 +206,8 @@ func (d *Driver) loop(ctx context.Context, id domain.FeatureID) (Outcome, error)
 
 // check streams what is new, answers any open question, and decides
 // whether the drive stops here.
-func (d *Driver) check(ctx context.Context, id domain.FeatureID) (Outcome, bool, error) {
-	f, err := d.store.GetFeature(ctx, id)
+func (d *Driver) check(ctx context.Context, id domain.SessionID) (Outcome, bool, error) {
+	f, err := d.store.GetSession(ctx, id)
 	if err != nil {
 		out, err := d.fail(ctx, id, err)
 		return out, true, err
@@ -240,7 +240,7 @@ func (d *Driver) check(ctx context.Context, id domain.FeatureID) (Outcome, bool,
 
 // answerAsk answers the session's ask_user with its recommended option,
 // or, when it offered none, with the word that no one is there.
-func (d *Driver) answerAsk(ctx context.Context, id domain.FeatureID, ask *engine.Ask) error {
+func (d *Driver) answerAsk(ctx context.Context, id domain.SessionID, ask *engine.Ask) error {
 	key := "ask:" + ask.DecisionID + ":" + ask.CallID
 	if d.answered[key] {
 		return nil
@@ -265,7 +265,7 @@ func (d *Driver) answerAsk(ctx context.Context, id domain.FeatureID, ask *engine
 
 // stream emits the session's finished replies, and under verbose its new
 // activity lines.
-func (d *Driver) stream(id domain.FeatureID, snap engine.Snapshot) {
+func (d *Driver) stream(id domain.SessionID, snap engine.Snapshot) {
 	if d.replies > len(snap.Transcript) {
 		// the conversation was restarted under it (/compact, /handoff)
 		d.replies = len(snap.Transcript)
@@ -293,8 +293,8 @@ func (d *Driver) stream(id domain.FeatureID, snap engine.Snapshot) {
 
 // --- ends ----------------------------------------------------------------
 
-func (d *Driver) done(ctx context.Context, id domain.FeatureID) Outcome {
-	f, _ := d.store.GetFeature(ctx, id)
+func (d *Driver) done(ctx context.Context, id domain.SessionID) Outcome {
+	f, _ := d.store.GetSession(ctx, id)
 	d.out.Emit(doneEvent{
 		Event: "done", ID: string(id), Status: string(StatusDone), Spent: d.eng.SessionPoolSpent(ctx, f),
 	})
@@ -303,13 +303,13 @@ func (d *Driver) done(ctx context.Context, id domain.FeatureID) Outcome {
 
 // exhausted is the envelope spent: the session's turn stopped on it, and
 // no one here may top it up.
-func (d *Driver) exhausted(ctx context.Context, id domain.FeatureID) Outcome {
-	f, _ := d.store.GetFeature(ctx, id)
+func (d *Driver) exhausted(ctx context.Context, id domain.SessionID) Outcome {
+	f, _ := d.store.GetSession(ctx, id)
 	d.out.Emit(exhaustedEvent{Event: "exhausted", ID: string(id), Spent: d.eng.SessionPoolSpent(ctx, f), Envelope: f.Budget.Envelope})
 	return Outcome{Status: StatusExhausted, ID: id}
 }
 
-func (d *Driver) timeout(ctx context.Context, id domain.FeatureID) Outcome {
+func (d *Driver) timeout(ctx context.Context, id domain.SessionID) Outcome {
 	d.out.Emit(timeoutEvent{
 		Event: "timeout", ID: string(id), After: d.opts.Timeout.String(), Spent: d.spent(ctx, id),
 		Hint: "nothing happened on the session for the whole --timeout window: " +
@@ -320,7 +320,7 @@ func (d *Driver) timeout(ctx context.Context, id domain.FeatureID) Outcome {
 
 // fail emits the error line and returns the StatusError outcome beside the
 // error.
-func (d *Driver) fail(ctx context.Context, id domain.FeatureID, err error) (Outcome, error) {
+func (d *Driver) fail(ctx context.Context, id domain.SessionID, err error) (Outcome, error) {
 	ev := errorEvent{Event: "error", ID: string(id), Error: err.Error()}
 	if id != "" {
 		ev.Spent = d.spent(ctx, id)
@@ -331,8 +331,8 @@ func (d *Driver) fail(ctx context.Context, id domain.FeatureID, err error) (Outc
 
 // spent is the session's spend so far, for an end line: an eval charges a run that timed out or failed for what it
 // spent as surely as one that finished.
-func (d *Driver) spent(ctx context.Context, id domain.FeatureID) float64 {
-	f, err := d.store.GetFeature(context.WithoutCancel(ctx), id)
+func (d *Driver) spent(ctx context.Context, id domain.SessionID) float64 {
+	f, err := d.store.GetSession(context.WithoutCancel(ctx), id)
 	if err != nil {
 		return 0
 	}

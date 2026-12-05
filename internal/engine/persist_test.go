@@ -56,8 +56,8 @@ func (s *delayedIDSession) SessionID() string {
 // from there, so a restart can resume that conversation.
 func TestSessionIDLearnedFromEventsIsPersisted(t *testing.T) {
 	ws, store := newRepo(t)
-	f := freeformCard(1, "dynamic-id")
-	createFeature(t, store, f)
+	f := freeformSession(1, "dynamic-id")
+	createSession(t, store, f)
 	ag := delayedIDAgent{Agent: &agent.Fake{Responder: func(agent.SessionOpts, string) []agent.Event {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "done"}, {Kind: agent.EventIdle}}
 	}}}
@@ -70,9 +70,9 @@ func TestSessionIDLearnedFromEventsIsPersisted(t *testing.T) {
 }
 
 // createFeature persists a feature so session FKs resolve.
-func createFeature(t *testing.T, store *state.Store, f domain.Feature) {
+func createSession(t *testing.T, store *state.Store, f domain.Session) {
 	t.Helper()
-	if err := store.CreateFeature(context.Background(), &f); err != nil {
+	if err := store.CreateSession(context.Background(), &f); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,8 +82,8 @@ func TestSessionPersistAndRestore(t *testing.T) {
 	ctx := context.Background()
 
 	// an interactive feature with a persisted conversation
-	f := freeformCard(1, "Dark mode")
-	createFeature(t, store, f)
+	f := freeformSession(1, "Dark mode")
+	createSession(t, store, f)
 
 	e1 := persistEngine(t, agent.NewFake("Two approaches, per-device vs synced."), ws, store)
 	attach(t, e1, f)
@@ -155,8 +155,8 @@ func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
 	ws, store := newRepo(t)
 	ctx := context.Background()
 
-	f := freeformCard(1, "impl")
-	createFeature(t, store, f)
+	f := freeformSession(1, "impl")
+	createSession(t, store, f)
 
 	ag := idAgent{id: "cli-session-42", Agent: &agent.Fake{
 		Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
@@ -211,8 +211,8 @@ func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
 func TestDropDeletesPersistedSession(t *testing.T) {
 	ws, store := newRepo(t)
 	ctx := context.Background()
-	f := freeformCard(1, "x")
-	createFeature(t, store, f)
+	f := freeformSession(1, "x")
+	createSession(t, store, f)
 
 	e := persistEngine(t, agent.NewFake("hi"), ws, store)
 	attach(t, e, f)

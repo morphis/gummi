@@ -13,7 +13,7 @@ import (
 
 // helpDialog is the ? overlay: the active surface's full key table,
 // built by helpOverlay (keymap.go) from the same bindings the status
-// bar hints render from. It scrolls: the board's table outgrew a single
+// bar hints render from. It scrolls: the workspace's table outgrew a single
 // screen, and the overflow used to be silent — the last rows fell off
 // the bottom of the frame, which is a poor failure for the one surface
 // whose job is to say what the keys are.
@@ -51,10 +51,10 @@ func (d *helpDialog) View(s *theme.Styles, w, h int) string {
 	// a help line may use.
 	//
 	// w used to be ignored entirely: rows were written at their natural
-	// width and the frame grew past the pane, so the `keys · card` table
+	// width and the frame grew past the pane, so the `keys · session` table
 	// rendered on a 120-column terminal with no right border at all and
-	// its first row cut mid-word (round 3 §2.4). The board's table fits by
-	// luck; the card's longest row is around 150 columns and does not. A
+	// its first row cut mid-word (round 3 §2.4). The workspace's table fits by
+	// luck; the session's longest row is around 150 columns and does not. A
 	// help line that does not fit now wraps under the text column, which
 	// is where a reader looks for its continuation.
 	//
@@ -114,10 +114,10 @@ func padRight(str string, n int) string {
 // default to "Confirm"/"Cancel" when left unset.
 type confirmDialog struct {
 	id string
-	// card is the card the question is about, when it is about one: a web
-	// intent answers only a confirm about its own card (webdialogs.go), so
-	// a yes sent for one card is never taken as another card's yes.
-	card      domain.FeatureID
+	// session is the session the question is about, when it is about one: a web
+	// intent answers only a confirm about its own session (webdialogs.go), so
+	// a yes sent for one session is never taken as another session's yes.
+	session   domain.SessionID
 	question  string
 	detail    string
 	onConfirm func() tea.Cmd

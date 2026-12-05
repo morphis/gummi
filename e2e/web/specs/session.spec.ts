@@ -12,9 +12,9 @@ test('a session starts from its first message, on the model picked beside Send',
   await page.getByTestId('rail-new-session').click();
 
   await expect(page.getByTestId('draft-hero')).toBeVisible();
-  await expect(page.getByTestId('card-title')).toHaveText('New session');
+  await expect(page.getByTestId('session-title')).toHaveText('New session');
   // nothing is minted until the first message is sent
-  expect((await api('GET', '/api/board')).json.rows).toHaveLength(0);
+  expect((await api('GET', '/api/workspace')).json.rows).toHaveLength(0);
   // the default is the workspace's default agent and model
   await expect(page.getByTestId('model-picker-btn')).toContainText('e2e-implementer');
 
@@ -37,18 +37,18 @@ test('a session starts from its first message, on the model picked beside Send',
   await shot(page, info, 'session-draft');
   await input.press('Enter');
 
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', /^FF-/, { timeout: 20_000 });
-  const id = (await page.getByTestId('card-id').getAttribute('data-id'))!;
-  await expect(page.getByTestId('card-title')).toHaveText('Tidy the readme.');
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', /^FF-/, { timeout: 20_000 });
+  const id = (await page.getByTestId('session-id').getAttribute('data-id'))!;
+  await expect(page.getByTestId('session-title')).toHaveText('Tidy the readme.');
   // an open session has no stages at all, so it shows no badge for them
-  await expect(page.getByTestId('card-stages')).toHaveCount(0);
-  const card = (await api('GET', `/api/cards/${id}`)).json;
-  expect(card.session).toEqual({ backend: 'headless', model: 'e2e-alt-implementer' });
-  expect(card.envelope).toBe(500);
+  await expect(page.getByTestId('session-stages')).toHaveCount(0);
+  const session = (await api('GET', `/api/sessions/${id}`)).json;
+  expect(session.model).toEqual({ backend: 'headless', model: 'e2e-alt-implementer' });
+  expect(session.envelope).toBe(500);
   // the whole first message is the first turn, not the title it was cut to
   await expect(page.getByTestId('thread')).toContainText('Keep it to one paragraph.', { timeout: 30_000 });
 
-  // a second draft shows nothing of the card it was opened from, before
+  // a second draft shows nothing of the session it was opened from, before
   // its first message is sent
   if (phone) return;
   // a session's panel holds its memory and its cost
@@ -58,7 +58,7 @@ test('a session starts from its first message, on the model picked beside Send',
   await expect(page.locator('#pane')).not.toBeEmpty();
   await page.getByTestId('rail-new-session').click();
   await expect(page.getByTestId('draft-hero')).toBeVisible();
-  // a draft has no documents: the surface that was open closes with the card
+  // a draft has no documents: the surface that was open closes with the session
   await expect(page.getByTestId('surface')).toBeHidden();
   await expect(page.getByTestId('stats')).toHaveCount(0);
 });
@@ -86,14 +86,14 @@ test('the model picker survives the keyboard it raises, on a phone', async ({ pa
 });
 
 // A session's model is switched from the same picker mid-conversation: the
-// switch is the card's model action, the thread says so, and the next turn
-// runs on the new model. A card in the workflow has no picker at all.
-test('a session switches its model mid-conversation, and a stage card has no picker', async ({ pairedPage: page, server, api }) => {
+// switch is the session's model action, the thread says so, and the next turn
+// runs on the new model. A session in the workflow has no picker at all.
+test('a session switches its model mid-conversation, and a retired workflow session has no picker', async ({ pairedPage: page, server, api }) => {
   test.setTimeout(90_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   // the opening turn runs and ends before the model can change under it
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
   await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /Message headless/);
@@ -102,7 +102,7 @@ test('a session switches its model mid-conversation, and a stage card has no pic
   await page.getByTestId('model-search').fill('e2e-alt-implementer');
   await page.getByTestId('model-typed-headless').click();
   await expect(page.getByTestId('model-picker-btn')).toContainText('e2e-alt-implementer');
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.session?.model).toBe('e2e-alt-implementer');
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.model?.model).toBe('e2e-alt-implementer');
 
   const input = page.getByTestId('composer-input');
   await input.fill('now sum before rounding');
@@ -110,7 +110,7 @@ test('a session switches its model mid-conversation, and a stage card has no pic
   await expect(page.getByTestId('thread')).toContainText('Done: noted it in NOTES.md.', { timeout: 30_000 });
 
   // the workflow kinds are retired: the API makes sessions only
-  expect((await api('POST', '/api/cards', { kind: 'feature', title: 'Configurable retries' })).status).toBe(400);
+  expect((await api('POST', '/api/sessions', { kind: 'feature', title: 'Configurable retries' })).status).toBe(400);
 });
 
 // The session's Stats tab answers what a session has: its spend against
@@ -119,9 +119,9 @@ test('a session switches its model mid-conversation, and a stage card has no pic
 // the clock and a pass table never render there.
 test('the session stats tab draws its spend, bars and envelope', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
   const id = String(made.json?.id);
-  await page.route(`**/api/cards/${id}/stats`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sessionStats) }));
+  await page.route(`**/api/sessions/${id}/stats`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sessionStats) }));
   await page.goto(`${server.url}/#${id}/stats`);
   await showTab(page, 'stats');
   await expect(page.getByTestId('stats-spent')).toContainText('$0.03');
@@ -138,7 +138,7 @@ test('the session stats tab draws its spend, bars and envelope', async ({ paired
   await shot(page, info, 'session-stats');
 });
 
-// A draft's budget is never quietly uncapped: one sent before the board's
+// A draft's budget is never quietly uncapped: one sent before the workspace's
 // form arrived waits for its default, and a budget typed wrong is refused
 // in words rather than read as 0. Popovers opened and closed in a hurry
 // leave nothing behind that would swallow the next one's choice, and a
@@ -149,13 +149,13 @@ test('a draft keeps its budget honest, and its popovers keep working', async ({ 
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   await page.route('**/api/form*', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
   await page.getByTestId('rail-new-session').click();
-  await expect(page.getByTestId('draft-budget')).toContainText('the board default');
+  await expect(page.getByTestId('draft-budget')).toContainText('the workspace default');
   const input = page.getByTestId('composer-input');
   await input.fill('Count the helpers.');
   await input.press('Enter');
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', /^FF-/, { timeout: 20_000 });
-  const id = (await page.getByTestId('card-id').getAttribute('data-id'))!;
-  expect((await api('GET', `/api/cards/${id}`)).json.envelope).toBe(2000);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', /^FF-/, { timeout: 20_000 });
+  const id = (await page.getByTestId('session-id').getAttribute('data-id'))!;
+  expect((await api('GET', `/api/sessions/${id}`)).json.envelope).toBe(2000);
   await page.unroute('**/api/form*');
 
   await page.getByTestId('rail-new-session').click();

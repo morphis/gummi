@@ -1,9 +1,9 @@
 package engine
 
 // skillstage.go is the session half of the pack's staging (DESIGN §23.5):
-// the two tools every card session on a backend the pack reaches is
+// the two tools every session on a backend the pack reaches is
 // given, skill_read and skill_manage, and the curator's half — reviewing
-// what cards staged, and reading the repositories a staged claim is about.
+// what sessions staged, and reading the repositories a staged claim is about.
 // The files are skillpack/stage.go's.
 
 import (
@@ -34,13 +34,13 @@ const (
 	repoGrepMaxLines = 200
 )
 
-// cardSkillTools are a card session's skill tools.
-func cardSkillTools() []agent.ToolDef {
+// cardSkillTools are a session's skill tools.
+func sessionSkillTools() []agent.ToolDef {
 	return []agent.ToolDef{
 		{
 			Name: skillReadTool,
 			Description: "Read one skill of the workspace skill pack: its SKILL.md, or one of its files. " +
-				"A skill this card staged is read as staged. Use the bare name: gummi-skills:make-test " +
+				"A skill this session staged is read as staged. Use the bare name: gummi-skills:make-test " +
 				"and gummi-make-test are both make-test.",
 			Parameters: obj(map[string]any{
 				"name": str("The skill's name, without the gummi-skills: or gummi- prefix."),
@@ -49,11 +49,11 @@ func cardSkillTools() []agent.ToolDef {
 		},
 		{
 			Name: skillManageTool,
-			Description: "Improve the workspace skill pack, for this card first. A write (a new skill, or " +
-				"the whole new text of an existing one) or an archive is staged: only this card's own " +
+			Description: "Improve the workspace skill pack, for this session first. A write (a new skill, or " +
+				"the whole new text of an existing one) or an archive is staged: only this session's own " +
 				"sessions see it until gummi's curator reviews it and takes it into the pack for every " +
 				"session, or rejects it with a reason. Actions: write, archive, withdraw (drop a staged " +
-				"change), list (this card's staged changes and the curator's verdicts). A person's or " +
+				"change), list (this session's staged changes and the curator's verdicts). A person's or " +
 				"pinned skill cannot be changed.",
 			Parameters: obj(map[string]any{
 				"action":      str("One of \"write\", \"archive\", \"withdraw\", \"list\"."),
@@ -70,11 +70,11 @@ func cardSkillTools() []agent.ToolDef {
 
 // cardSkillToolsFor is cardSkillTools for a session on ag, or none where
 // the pack does not reach ag or there is no workspace to stage in.
-func (e *Engine) cardSkillToolsFor(ag agent.Agent) []agent.ToolDef {
+func (e *Engine) sessionSkillToolsFor(ag agent.Agent) []agent.ToolDef {
 	if ag == nil || !ag.Capabilities().SkillDirs || e.cfg.Workspace.Root == "" {
 		return nil
 	}
-	return cardSkillTools()
+	return sessionSkillTools()
 }
 
 // skillStageHint tells a session it may improve the pack, and how.
@@ -84,51 +84,51 @@ const skillStageHintFmt = `The workspace skill pack is the skills named gummi-sk
 gummi-<name> in your session%s. You may improve the pack with skill_manage: write
 a new skill, rewrite one that is wrong or stale, or archive one that
 misleads. Read a skill whole with skill_read before you rewrite it.
-What you change is staged for this card: its next session sees it, and
-skill_read sees it at once, while no other card does until gummi's
+What you change is staged for this session: its next session sees it, and
+skill_read sees it at once, while no other session does until gummi's
 curator reviews it. If a pack skill you followed turned out wrong — a
 command that fails, a path or name that moved, a step it misses — fix it
 with skill_manage before you finish what you were asked: every later
 session would follow it into the same failure. Stage a new lesson only
 when a later session in this workspace would pay for it again — a
 command that must be run a certain way, a trap in this codebase or
-environment — and write the rule, not the story: no card ids, no dates,
+environment — and write the rule, not the story: no session ids, no dates,
 no "I tried". A new skill is never required.`
 
-// noteSkillAskLocked records that card's session used the pack skill
+// noteSkillAskLocked records that session's conversation used the pack skill
 // name, for its next turn to ask about once. Called under usageMu.
-func (e *Engine) noteSkillAskLocked(card, name string) {
-	if card == "" || name == "" {
+func (e *Engine) noteSkillAskLocked(session, name string) {
+	if session == "" || name == "" {
 		return
 	}
 	if e.skillAsks == nil {
 		e.skillAsks = map[string]map[string]bool{}
 	}
-	if e.skillAsks[card] == nil {
-		e.skillAsks[card] = map[string]bool{}
+	if e.skillAsks[session] == nil {
+		e.skillAsks[session] = map[string]bool{}
 	}
-	if _, seen := e.skillAsks[card][name]; !seen {
-		e.skillAsks[card][name] = false
+	if _, seen := e.skillAsks[session][name]; !seen {
+		e.skillAsks[session][name] = false
 	}
 }
 
-// takeSkillAsk is the note a card's next turn carries about the pack
+// takeSkillAsk is the note a session's next turn carries about the pack
 // skills its sessions used since it was last asked, or "" when there are
 // none or the backend agentName has no skill_manage to act on it. Each
-// skill is asked about once per card: a session is not nagged every turn
+// skill is asked about once per session: a session is not nagged every turn
 // about a skill it keeps using. The names it asked about are returned for
 // requeueSkillAsk, should the turn not land.
-func (e *Engine) takeSkillAsk(card domain.FeatureID, agentName string) (string, []string) {
+func (e *Engine) takeSkillAsk(session domain.SessionID, agentName string) (string, []string) {
 	if caps, ok := agent.CapabilitiesFor(agentName); !ok || !caps.SkillDirs || e.cfg.Workspace.Root == "" {
 		return "", nil
 	}
 	e.usageMu.Lock()
 	defer e.usageMu.Unlock()
 	var names []string
-	for name, asked := range e.skillAsks[string(card)] {
+	for name, asked := range e.skillAsks[string(session)] {
 		if !asked {
 			names = append(names, name)
-			e.skillAsks[string(card)][name] = true
+			e.skillAsks[string(session)][name] = true
 		}
 	}
 	if len(names) == 0 {
@@ -139,12 +139,12 @@ func (e *Engine) takeSkillAsk(card domain.FeatureID, agentName string) (string, 
 }
 
 // requeueSkillAsk puts back the names a turn that did not land asked about.
-func (e *Engine) requeueSkillAsk(card domain.FeatureID, names []string) {
+func (e *Engine) requeueSkillAsk(session domain.SessionID, names []string) {
 	e.usageMu.Lock()
 	defer e.usageMu.Unlock()
 	for _, n := range names {
-		if e.skillAsks[string(card)] != nil {
-			e.skillAsks[string(card)][n] = false
+		if e.skillAsks[string(session)] != nil {
+			e.skillAsks[string(session)][n] = false
 		}
 	}
 }
@@ -155,7 +155,7 @@ func skillAskNote(names []string) string {
 	for i, n := range names {
 		shown[i] = packNamespace + ":" + n
 	}
-	return "(gummi: earlier in this card you used the pack skill " + strings.Join(shown, ", ") +
+	return "(gummi: earlier in this session you used the pack skill " + strings.Join(shown, ", ") +
 		". If what you did next showed one of them wrong, stale or missing a step, fix it with " +
 		"skill_manage — read it whole with skill_read first — as part of this turn. If it held up, " +
 		"carry on and do not mention this note.)"
@@ -169,19 +169,19 @@ func withSkillAsk(msg, note string) string {
 	return msg + "\n\n" + note
 }
 
-// handleSkillTool answers skill_read and skill_manage for a card session.
+// handleSkillTool answers skill_read and skill_manage for a session.
 func (e *Engine) handleSkillTool(s *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}
-	out, err := e.cardSkillCall(context.Background(), string(s.Feature.ID), tc.Name, tc.Args)
+	out, err := e.sessionSkillCall(context.Background(), string(s.Session.ID), tc.Name, tc.Args)
 	if err != nil {
 		out = err.Error()
 	}
 	e.resolveNow(s, tc.ID, out)
 }
 
-func (e *Engine) cardSkillCall(ctx context.Context, card, name string, raw json.RawMessage) (string, error) {
+func (e *Engine) sessionSkillCall(ctx context.Context, session, name string, raw json.RawMessage) (string, error) {
 	if e.cfg.Workspace.Root == "" {
 		return "", fmt.Errorf("no workspace: this session's engine has no .gummi")
 	}
@@ -196,11 +196,11 @@ func (e *Engine) cardSkillCall(ctx context.Context, card, name string, raw json.
 	a.Name = bareSkillName(a.Name)
 	switch name {
 	case skillReadTool:
-		return e.readCardSkill(ctx, card, a.Name, a.File)
+		return e.readSessionSkill(ctx, session, a.Name, a.File)
 	case skillManageTool:
 		switch a.Action {
 		case "write":
-			l, err := pack.StageWrite(ctx, card, skillpack.Draft{
+			l, err := pack.StageWrite(ctx, session, skillpack.Draft{
 				Name: a.Name, Description: a.Description, Scope: a.Scope, Body: a.Body, Files: a.Files,
 			}, e.PackRepos())
 			if err != nil {
@@ -209,20 +209,20 @@ func (e *Engine) cardSkillCall(ctx context.Context, card, name string, raw json.
 			if !l.OK() {
 				return "not staged\n" + l.String(), nil
 			}
-			return strings.TrimSpace("staged " + a.Name + " for this card: skill_read sees it now, this card's " +
+			return strings.TrimSpace("staged " + a.Name + " for this session: skill_read sees it now, this session's " +
 				"next session loads it, and the curator reviews it for every session\n" + l.String()), nil
 		case "archive":
-			if err := pack.StageArchive(ctx, card, a.Name, a.Why); err != nil {
+			if err := pack.StageArchive(ctx, session, a.Name, a.Why); err != nil {
 				return "", err
 			}
-			return "staged archiving " + a.Name + ": this card's next session runs without it, and the curator reviews it", nil
+			return "staged archiving " + a.Name + ": this session's next session runs without it, and the curator reviews it", nil
 		case "withdraw":
-			if err := pack.Unstage(card, a.Name); err != nil {
+			if err := pack.Unstage(session, a.Name); err != nil {
 				return "", err
 			}
-			return "withdrew this card's change to " + a.Name, nil
+			return "withdrew this session's change to " + a.Name, nil
 		case "list":
-			return stagedList(pack.StagedFor(card)), nil
+			return stagedList(pack.StagedFor(session)), nil
 		}
 		return "", fmt.Errorf("action is one of \"write\", \"archive\", \"withdraw\", \"list\" — %q is none of them", a.Action)
 	}
@@ -241,27 +241,27 @@ func bareSkillName(name string) string {
 	return name
 }
 
-// readCardSkill reads a skill as card's sessions see it: staged over
+// readCardSkill reads a skill as sessions see it: staged over
 // published. It counts as a use of the skill.
-func (e *Engine) readCardSkill(ctx context.Context, card, name, file string) (string, error) {
+func (e *Engine) readSessionSkill(ctx context.Context, session, name, file string) (string, error) {
 	pack := e.SkillPack()
-	for _, st := range pack.StagedFor(card) {
+	for _, st := range pack.StagedFor(session) {
 		if st.Name != name || !st.Pending() {
 			continue
 		}
 		if st.Op == skillpack.OpArchive {
-			return "", fmt.Errorf("this card staged archiving %q (%s); withdraw that to read it", name, st.Why)
+			return "", fmt.Errorf("this session staged archiving %q (%s); withdraw that to read it", name, st.Why)
 		}
 		path := "SKILL.md"
 		if file != "" {
 			path = file
 		}
-		out, ok := pack.StagedFile(card, name, path)
+		out, ok := pack.StagedFile(session, name, path)
 		if !ok {
-			return "", fmt.Errorf("this card's staged %q has no %s", name, path)
+			return "", fmt.Errorf("this session's staged %q has no %s", name, path)
 		}
-		e.countSkillUse(card, name, false)
-		return "(staged by this card, not yet reviewed)\n\n" + out, nil
+		e.countSkillUse(session, name, false)
+		return "(staged by this session, not yet reviewed)\n\n" + out, nil
 	}
 	rev := pack.Published(ctx)
 	if rev == "" {
@@ -277,14 +277,14 @@ func (e *Engine) readCardSkill(ctx context.Context, card, name, file string) (st
 	if err != nil {
 		return "", fmt.Errorf("no skill %q in the pack", name)
 	}
-	e.countSkillUse(card, name, false)
+	e.countSkillUse(session, name, false)
 	return out, nil
 }
 
-// stagedList says a card's staged changes and their verdicts.
+// stagedList says a session's staged changes and their verdicts.
 func stagedList(list []skillpack.Staged) string {
 	if len(list) == 0 {
-		return "this card has staged nothing"
+		return "this session has staged nothing"
 	}
 	var b strings.Builder
 	for _, s := range list {
@@ -306,26 +306,26 @@ func curatorReviewTools() []agent.ToolDef {
 	return []agent.ToolDef{
 		{
 			Name: stagedReadTool,
-			Description: "Read one change a card staged: the staged SKILL.md and files (for a write) or the " +
+			Description: "Read one change a session staged: the staged SKILL.md and files (for a write) or the " +
 				"reason (for an archive), the published skill it changes, and whether the published skill " +
 				"moved since it was staged.",
 			Parameters: obj(map[string]any{
-				"card": str("The card id curator_inputs lists the change under."),
-				"name": str("The skill's name."),
-			}, "card", "name"),
+				"session": str("The session id curator_inputs lists the change under."),
+				"name":    str("The skill's name."),
+			}, "session", "name"),
 		},
 		{
 			Name: stagedDecideTool,
 			Description: "Decide one staged change. accept: gummi lints it and commits it to the pack for " +
 				"every session (a refused accept changes nothing and says why). merged: you have already " +
 				"written what it taught into another skill with skill_write; the change is cleared. " +
-				"reject: the change stays with the card, with your reason, and reaches no session.",
+				"reject: the change stays with the session, with your reason, and reaches no session.",
 			Parameters: obj(map[string]any{
-				"card":     str("The card id."),
+				"session":  str("The session id."),
 				"name":     str("The skill's name."),
 				"decision": str("One of \"accept\", \"merged\", \"reject\"."),
-				"reason":   str("One line: why. The card reads it on a rejection; it is the commit message on an accept."),
-			}, "card", "name", "decision", "reason"),
+				"reason":   str("One line: why. The session reads it on a rejection; it is the commit message on an accept."),
+			}, "session", "name", "decision", "reason"),
 		},
 		{
 			Name: repoReadTool,
@@ -347,7 +347,7 @@ func curatorReviewTools() []agent.ToolDef {
 
 // reviewDispatch answers the review tools; ok is false for any other.
 func (ct *curatorTurn) reviewDispatch(ctx context.Context, name string, raw json.RawMessage) (out string, ok bool, err error) {
-	var a struct{ Card, Name, Decision, Reason, Repo, Path, Pattern string }
+	var a struct{ Session, Name, Decision, Reason, Repo, Path, Pattern string }
 	switch name {
 	case stagedReadTool, stagedDecideTool, repoReadTool, repoGrepTool:
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -358,9 +358,9 @@ func (ct *curatorTurn) reviewDispatch(ctx context.Context, name string, raw json
 	}
 	switch name {
 	case stagedReadTool:
-		out, err = ct.readStaged(ctx, a.Card, a.Name)
+		out, err = ct.readStaged(ctx, a.Session, a.Name)
 	case stagedDecideTool:
-		out, err = ct.decideStaged(ctx, a.Card, a.Name, a.Decision, a.Reason)
+		out, err = ct.decideStaged(ctx, a.Session, a.Name, a.Decision, a.Reason)
 	case repoReadTool:
 		out, err = ct.e.workspaceRead(a.Path)
 	case repoGrepTool:
@@ -369,32 +369,32 @@ func (ct *curatorTurn) reviewDispatch(ctx context.Context, name string, raw json
 	return out, true, err
 }
 
-func stagedEntry(pack *skillpack.Pack, card, name string) (skillpack.Staged, error) {
-	for _, s := range pack.StagedFor(card) {
+func stagedEntry(pack *skillpack.Pack, session, name string) (skillpack.Staged, error) {
+	for _, s := range pack.StagedFor(session) {
 		if s.Name == name && s.Pending() {
 			return s, nil
 		}
 	}
-	return skillpack.Staged{}, fmt.Errorf("card %s has no change to %q waiting for review", card, name)
+	return skillpack.Staged{}, fmt.Errorf("session %s has no change to %q waiting for review", session, name)
 }
 
-func (ct *curatorTurn) readStaged(ctx context.Context, card, name string) (string, error) {
+func (ct *curatorTurn) readStaged(ctx context.Context, session, name string) (string, error) {
 	pack := ct.e.SkillPack()
-	st, err := stagedEntry(pack, card, name)
+	st, err := stagedEntry(pack, session, name)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	rev := pack.Published(ctx)
 	if st.Op == skillpack.OpArchive {
-		fmt.Fprintf(&b, "Card %s asks to archive %s, because: %s\n", card, name, st.Why)
+		fmt.Fprintf(&b, "Session %s asks to archive %s, because: %s\n", session, name, st.Why)
 	} else {
-		d, err := pack.StagedDraft(card, name)
+		d, err := pack.StagedDraft(session, name)
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "Card %s staged this %s:\n\n", card, name)
-		md, _ := pack.StagedFile(card, name, "SKILL.md")
+		fmt.Fprintf(&b, "Session %s staged this %s:\n\n", session, name)
+		md, _ := pack.StagedFile(session, name, "SKILL.md")
 		b.WriteString(md)
 		files := make([]string, 0, len(d.Files))
 		for rel := range d.Files {
@@ -415,17 +415,17 @@ func (ct *curatorTurn) readStaged(ctx context.Context, card, name string) (strin
 		fmt.Fprintf(&b, "\nThe published %s:\n\n%s\n", name, published)
 		if st.Base != "" && st.Base != rev {
 			if then, _ := pack.Show(ctx, st.Base, name); then != published {
-				b.WriteString("\nThe published skill has changed since the card staged this: weigh both.\n")
+				b.WriteString("\nThe published skill has changed since the session staged this: weigh both.\n")
 			}
 		}
 	}
 	return clip(b.String(), curatorMaxInputLen), nil
 }
 
-func (ct *curatorTurn) decideStaged(ctx context.Context, card, name, decision, reason string) (string, error) {
+func (ct *curatorTurn) decideStaged(ctx context.Context, session, name, decision, reason string) (string, error) {
 	e := ct.e
 	pack := e.SkillPack()
-	st, err := stagedEntry(pack, card, name)
+	st, err := stagedEntry(pack, session, name)
 	if err != nil {
 		return "", err
 	}
@@ -435,13 +435,13 @@ func (ct *curatorTurn) decideStaged(ctx context.Context, card, name, decision, r
 	}
 	switch decision {
 	case "accept":
-		msg := curatorCommitPrefix(ct.run.ID) + "accept " + st.Op + " " + name + " staged by " + card + ": " + reason
+		msg := curatorCommitPrefix(ct.run.ID) + "accept " + st.Op + " " + name + " staged by " + session + ": " + reason
 		if st.Op == skillpack.OpArchive {
 			if err := pack.Archive(ctx, []string{name}, msg); err != nil {
 				return "", err
 			}
 		} else {
-			d, err := pack.StagedDraft(card, name)
+			d, err := pack.StagedDraft(session, name)
 			if err != nil {
 				return "", err
 			}
@@ -453,7 +453,7 @@ func (ct *curatorTurn) decideStaged(ctx context.Context, card, name, decision, r
 				return "not accepted\n" + l.String(), nil
 			}
 		}
-		if err := pack.Unstage(card, name); err != nil {
+		if err := pack.Unstage(session, name); err != nil {
 			return "", err
 		}
 		ct.mu.Lock()
@@ -462,50 +462,50 @@ func (ct *curatorTurn) decideStaged(ctx context.Context, card, name, decision, r
 		} else {
 			ct.run.Written = append(ct.run.Written, name)
 		}
-		ct.run.Accepted = append(ct.run.Accepted, card+"/"+name)
+		ct.run.Accepted = append(ct.run.Accepted, session+"/"+name)
 		ct.mu.Unlock()
 		ct.checkpoint(ctx)
 		return "accepted and published", nil
 	case "merged":
-		if err := pack.Unstage(card, name); err != nil {
+		if err := pack.Unstage(session, name); err != nil {
 			return "", err
 		}
 		ct.mu.Lock()
-		ct.run.Accepted = append(ct.run.Accepted, card+"/"+name)
+		ct.run.Accepted = append(ct.run.Accepted, session+"/"+name)
 		ct.mu.Unlock()
 		ct.checkpoint(ctx)
 		return "cleared as merged", nil
 	case "reject":
-		if err := pack.Reject(card, name, reason); err != nil {
+		if err := pack.Reject(session, name, reason); err != nil {
 			return "", err
 		}
 		ct.mu.Lock()
-		ct.run.Rejected = append(ct.run.Rejected, card+"/"+name)
+		ct.run.Rejected = append(ct.run.Rejected, session+"/"+name)
 		ct.mu.Unlock()
 		ct.checkpoint(ctx)
-		return "rejected; the card can read why", nil
+		return "rejected; the session can read why", nil
 	}
 	return "", fmt.Errorf("decision is one of \"accept\", \"merged\", \"reject\" — %q is none of them", decision)
 }
 
 // writeStagedCards is curator_inputs' list of staged changes.
-func (ct *curatorTurn) writeStagedCards(ctx context.Context, b *strings.Builder) {
+func (ct *curatorTurn) writeStagedSessions(ctx context.Context, b *strings.Builder) {
 	all := ct.e.SkillPack().AllStaged()
-	cards := make([]string, 0, len(all))
+	sessions := make([]string, 0, len(all))
 	n := 0
 	for c, list := range all {
-		cards = append(cards, c)
+		sessions = append(sessions, c)
 		n += len(list)
 	}
-	slices.Sort(cards)
-	fmt.Fprintf(b, "Changes card sessions staged, waiting for your review (%d; read each with staged_read, decide with staged_decide):\n", n)
+	slices.Sort(sessions)
+	fmt.Fprintf(b, "Changes session sessions staged, waiting for your review (%d; read each with staged_read, decide with staged_decide):\n", n)
 	if n == 0 {
 		b.WriteString("(none)\n")
 	}
-	for _, c := range cards {
+	for _, c := range sessions {
 		title := ""
 		if ct.e.cfg.Store != nil {
-			if f, err := ct.e.cfg.Store.GetFeature(ctx, domain.FeatureID(c)); err == nil {
+			if f, err := ct.e.cfg.Store.GetSession(ctx, domain.SessionID(c)); err == nil {
 				title = " " + f.Name()
 			}
 		}

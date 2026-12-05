@@ -6,8 +6,8 @@ import { shot } from '../fixtures/shots';
 // against a session, see it listed off, enable it through the confirm,
 // fire it now, and delete it — with a mint schedule seeded beforehand
 // so both kinds are on screen. A definition that cannot fire (a heartbeat
-// on a session that is not on the board) is refused with the sentence the
-// board gave.
+// on a session that is not in the workspace) is refused with the sentence the
+// workspace gave.
 
 test.use({
   seed: {
@@ -35,11 +35,11 @@ test('a schedule is defined, enabled through its confirm, fired and deleted', as
   await expect(seeded.getByTestId('schedule-nightly-triage-state')).toHaveText('off');
   await expect(page.getByTestId('schedules-count')).toHaveText('1 schedule');
 
-  // the session a heartbeat will target: minted through the board like
-  // any freeform card
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Tidy the README' });
+  // the session a heartbeat will target: minted through the workspace like
+  // any freeform session
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Tidy the README' });
   expect(made.ok, made.text).toBe(true);
-  const ff = (made.json?.id ?? made.json?.card?.id) as string;
+  const ff = (made.json?.id ?? made.json?.session?.id) as string;
   expect(ff).toMatch(/^FF-/);
 
   // the add form: a heartbeat against that session
@@ -79,7 +79,7 @@ test('a schedule is defined, enabled through its confirm, fired and deleted', as
   // the status reads in words, never the server's slug
   await expect(page.getByTestId('schedule-keep-tidy-status')).toHaveText('fired');
 
-  // delete removes the row; the session it heartbeat stays on the board
+  // delete removes the row; the session it heartbeat stays in the workspace
   await row.getByTestId('schedule-keep-tidy-rm').click();
   await expect(page.getByTestId('schedule-keep-tidy-confirm')).toBeVisible();
   await page.getByTestId('schedule-keep-tidy-confirm-yes').click();
@@ -87,7 +87,7 @@ test('a schedule is defined, enabled through its confirm, fired and deleted', as
   await expect(seeded).toBeVisible();
 
   await page.getByTestId('schedules-new').click();
-  // a heartbeat on a session that is not on the board is refused at the
+  // a heartbeat on a session that is not in the workspace is refused at the
   // form, not turned off by its first fire
   await page.getByTestId('schedule-form-name').fill('ghost');
   await page.getByTestId('schedule-form-kind-heartbeat').click();
@@ -95,14 +95,14 @@ test('a schedule is defined, enabled through its confirm, fired and deleted', as
   await page.getByTestId('schedule-form-prompt').fill('keep tidy');
   await page.getByTestId('schedule-form-when').fill('15m');
   await page.getByTestId('schedule-form-submit').click();
-  await expect(page.getByTestId('schedule-form-error')).toContainText('FF-999 is not a card on this board');
+  await expect(page.getByTestId('schedule-form-error')).toContainText('FF-999 is not a session on this workspace');
   await expect(page.getByTestId('schedule-ghost')).toHaveCount(0);
 
   await shot(page, info, 'schedules');
 });
 
 // The form answers while it is filled: the cadence is previewed against
-// the board (the page parses no cron of its own), the agent and model
+// the workspace (the page parses no cron of its own), the agent and model
 // are picked from the session picker's catalog rather than typed blind,
 // the timezone is a shortlist plus free text, and the same form edits an
 // existing row — which stays off across the save.
@@ -170,21 +170,21 @@ test('the schedule form previews its cadence, picks a pair from the catalog, and
 });
 
 // A session's own menu carries the heartbeat: it opens the Schedules view
-// with the form already aimed at that card, and saving it switches it on
+// with the form already aimed at that session, and saving it switches it on
 // (the Schedules view's own add leaves a definition off).
 test('a session\'s menu opens a heartbeat aimed at it, and saving turns it on', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(120_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
-  await page.getByTestId('card-actions').click();
+  await page.getByTestId('session-actions').click();
   await page.getByTestId('action-heartbeat').click();
   await expect(page.getByTestId('view-schedules')).toBeVisible();
 
-  // the form is open, a heartbeat, aimed at this card, named after it
+  // the form is open, a heartbeat, aimed at this session, named after it
   await expect(page.getByTestId('schedule-form')).toBeVisible();
   await expect(page.getByTestId('schedule-form-target')).toHaveValue(id);
   await expect(page.getByTestId('schedule-form-name')).toHaveValue(`${id.toLowerCase()} heartbeat`);
@@ -196,5 +196,5 @@ test('a session\'s menu opens a heartbeat aimed at it, and saving turns it on', 
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('data-enabled', 'true');
   await expect(page.getByTestId(`schedule-${id.toLowerCase()}-heartbeat-state`)).toHaveText('on');
-  await shot(page, info, 'schedules-card-heartbeat');
+  await shot(page, info, 'schedules-session-heartbeat');
 });

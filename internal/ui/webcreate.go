@@ -13,26 +13,26 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// New cards from the web face. Both halves are the TUI's own card form
+// New sessions from the web face. Both halves are the TUI's own session form
 // (cardform.go): GET /api/form reads the choices off a form opened the
-// way `n` opens it, and POST /api/cards fills one in and submits it — so
+// way `n` opens it, and POST /api/sessions fills one in and submits it — so
 // the form's validation, its result and the shell's follow-up (createCard,
 // cardCreated: the session starting at once) are the
 // ones the terminal runs, not a second copy.
 
-// webKindValue is a card type as the form's kind choice names it.
-func webKindValue(ct domain.CardType) string { return string(ct.Kind) }
+// webKindValue is a session type as the form's kind choice names it.
+func webKindValue(ct domain.SessionType) string { return string(ct.Kind) }
 
-// WebForm is GET /api/form: the new-card form's choices.
+// WebForm is GET /api/form: the new-session form's choices.
 func (m *Shell) WebForm() webapi.Form {
 	f := webapi.Form{
 		Kinds:    make([]webapi.Choice, 0, 1),
 		Envelope: m.envelopePrefill(),
-		Sessions: m.webSessionModels(),
+		Models:   m.webSessionModels(),
 	}
 	// The form makes a session, the one kind there is to make.
-	ct := domain.CardType{Kind: domain.KindFreeform}
-	f.Kinds = append(f.Kinds, webapi.Choice{Value: webKindValue(ct), Label: ct.Name(), Detail: firstLineOf(cardPlaceholder)})
+	ct := domain.SessionType{Kind: domain.KindFreeform}
+	f.Kinds = append(f.Kinds, webapi.Choice{Value: webKindValue(ct), Label: ct.Name(), Detail: firstLineOf(sessionPlaceholder)})
 	return f
 }
 
@@ -54,13 +54,13 @@ func (b *Bridge) Form(ctx context.Context) (webapi.Form, error) {
 	}); err != nil {
 		return webapi.Form{}, err
 	}
-	mergeSessionCatalog(ctx, b.shell.engine, &f.Sessions)
+	mergeSessionCatalog(ctx, b.shell.engine, &f.Models)
 	return f, nil
 }
 
 // webFill sets the form's rows from a request, refusing a value no row
 // offers — the same set the form's own cycling can reach.
-func (m *Shell) webFill(d *cardForm, req webapi.CreateCardRequest) string {
+func (m *Shell) webFill(d *sessionForm, req webapi.CreateSessionRequest) string {
 	if req.Backend != "" || strings.TrimSpace(req.Model) != "" {
 		if problem := m.checkSessionPick(req.Backend, req.Model); problem != "" {
 			return problem
@@ -87,7 +87,7 @@ func (m *Shell) webFill(d *cardForm, req webapi.CreateCardRequest) string {
 	if len(body) > 0 {
 		text += "\n\n" + strings.Join(body, "\n\n")
 	}
-	if why := tooLong(d.text.CharLimit, "the card's text", text); why != "" {
+	if why := tooLong(d.text.CharLimit, "the session's text", text); why != "" {
 		return why
 	}
 	d.text.SetValue(text)
@@ -106,22 +106,22 @@ func (m *Shell) webFill(d *cardForm, req webapi.CreateCardRequest) string {
 	return ""
 }
 
-// CreateCard is POST /api/cards: the new-card form, filled in and
-// submitted as its Create button submits it. It answers the new card.
-func (b *Bridge) CreateCard(ctx context.Context, req webapi.CreateCardRequest, person string) (webapi.Card, error) {
+// CreateCard is POST /api/sessions: the new-session form, filled in and
+// submitted as its Create button submits it. It answers the new session.
+func (b *Bridge) CreateSession(ctx context.Context, req webapi.CreateSessionRequest, person string) (webapi.Session, error) {
 	if req.Kind != "" && req.Kind != string(domain.KindFreeform) {
-		// the workflow kinds are retired: a session is the card there is
-		return webapi.Card{}, refuse(WebBadRequest, "no card kind "+strconv.Quote(req.Kind)+" — only sessions are made now")
+		// the workflow kinds are retired: a session is the session there is
+		return webapi.Session{}, refuse(WebBadRequest, "no session kind "+strconv.Quote(req.Kind)+" — only sessions are made now")
 	}
 	// A session is started from its first message, the way a person
 	// starts a conversation, and takes its title from that message's first
 	// line (domain.SplitFreeform) — the draft has no title field to fill.
 	if strings.TrimSpace(req.Title) == "" && strings.TrimSpace(req.Description) == "" {
-		return webapi.Card{}, refuse(WebBadRequest, "a card needs a title")
+		return webapi.Session{}, refuse(WebBadRequest, "a session needs a title")
 	}
 	in := webInput{actor: state.PersonActor(person)}
-	out, werr := b.intent(ctx, "", in, func(m *Shell, _ featureRow) (tea.Cmd, error) {
-		d := m.openCardForm()
+	out, werr := b.intent(ctx, "", in, func(m *Shell, _ sessionRow) (tea.Cmd, error) {
+		d := m.openSessionForm()
 		if problem := m.webFill(d, req); problem != "" {
 			return nil, refuse(WebBadRequest, problem)
 		}
@@ -132,13 +132,13 @@ func (b *Bridge) CreateCard(ctx context.Context, req webapi.CreateCardRequest, p
 		return cmd, nil
 	})
 	if werr != nil {
-		return webapi.Card{}, werr
+		return webapi.Session{}, werr
 	}
 	if out.created == "" {
 		if e := out.err(); e != nil {
-			return webapi.Card{}, e
+			return webapi.Session{}, e
 		}
-		return webapi.Card{}, refuse(WebConflict, "the card was not created")
+		return webapi.Session{}, refuse(WebConflict, "the session was not created")
 	}
-	return b.Card(ctx, string(out.created))
+	return b.Session(ctx, string(out.created))
 }

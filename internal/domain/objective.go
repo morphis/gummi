@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// Objective is what a person has asked a freeform card's session to keep
+// Objective is what a person has asked a session's conversation to keep
 // working toward (DESIGN §19.11): after each turn an auditor judges the
 // work against it, and gummi sends the next turn itself until it is met,
-// stuck or out of money. A card has at most one, and none by default.
+// stuck or out of money. A session has at most one, and none by default.
 //
 // The rules live here as pure functions — Next is the whole loop's
 // decision — so they are tested without a session; the engine runs the
@@ -45,7 +45,7 @@ const (
 	ObjectiveMet ObjectiveState = "met"
 	// ObjectiveStuck: ObjectiveStuckLimit STUCK verdicts in a row.
 	ObjectiveStuck ObjectiveState = "stuck"
-	// ObjectiveExhausted: the card's envelope ran out.
+	// ObjectiveExhausted: the session's envelope ran out.
 	ObjectiveExhausted ObjectiveState = "exhausted"
 	// ObjectiveCapped: it reached ObjectiveTurnCap continuations.
 	ObjectiveCapped ObjectiveState = "capped"

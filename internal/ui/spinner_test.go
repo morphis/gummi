@@ -11,12 +11,12 @@ import (
 // TestSpinnerActiveForeignRow: a foreign-driven, busy row is the one
 // source of activity spinnerActive can only read from m.rows — no local
 // engine session covers another process's session — so without its own
-// OR arm a board whose only busy thing is a foreign card would never
+// OR arm a workspace whose only busy thing is a foreign session would never
 // start the frame-advance loop at all.
 func TestSpinnerActiveForeignRow(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	r := featureRow{F: domain.Feature{ID: "FD-001"}, DrivenAbroad: true, Foreign: state.ForeignDrive{Busy: true}}
-	m.rows = []featureRow{r}
+	r := sessionRow{F: domain.Session{ID: "FD-001"}, DrivenAbroad: true, Foreign: state.ForeignDrive{Busy: true}}
+	m.rows = []sessionRow{r}
 
 	if !m.spinnerActive() {
 		t.Error("spinnerActive false with a driven-abroad, busy row and no other activity")
@@ -64,7 +64,7 @@ func TestSpinnerLifecycle(t *testing.T) {
 
 	// activity appears (a line on its way to a consult): the next update
 	// starts exactly one tick loop
-	m.consultSending = map[domain.FeatureID]string{"FF-001": "hi"}
+	m.consultSending = map[domain.SessionID]string{"FF-001": "hi"}
 	_, cmd = m.Update(noticeMsg{text: "merging"})
 	if !m.spinning || cmd == nil {
 		t.Fatal("spinner did not start when activity appeared")
@@ -96,7 +96,7 @@ func TestSpinnerLifecycle(t *testing.T) {
 	}
 
 	// activity returns: the clock restarts
-	m.consultSending = map[domain.FeatureID]string{"FF-001": "hi"}
+	m.consultSending = map[domain.SessionID]string{"FF-001": "hi"}
 	_, cmd = m.Update(noticeMsg{text: "back"})
 	if !m.spinning || cmd == nil {
 		t.Fatal("spinner did not restart on new activity")
@@ -104,12 +104,12 @@ func TestSpinnerLifecycle(t *testing.T) {
 }
 
 // TestSpinnerMotionOff proves the global motion switch stops the clock
-// even while a real busy source is present: an otherwise-idle board must
+// even while a real busy source is present: an otherwise-idle workspace must
 // schedule no repeating wake-up when motion is disabled.
 func TestSpinnerMotionOff(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.SetMotion(false)
-	m.consultSending = map[domain.FeatureID]string{"FF-001": "hi"}
+	m.consultSending = map[domain.SessionID]string{"FF-001": "hi"}
 
 	_, cmd := m.Update(noticeMsg{text: "merging"})
 	if m.spinning || cmd != nil {

@@ -10,18 +10,18 @@ import (
 )
 
 // answer posts an answer and returns the status and the raw body.
-func (h *cardBoard) answer(id string, req webapi.AnswerRequest) (int, json.RawMessage) {
+func (h *sessionWorkspace) answer(id string, req webapi.AnswerRequest) (int, json.RawMessage) {
 	h.t.Helper()
 	var raw json.RawMessage
-	st := h.call(http.MethodPost, "/api/cards/"+id+"/answer", req, &raw)
+	st := h.call(http.MethodPost, "/api/sessions/"+id+"/answer", req, &raw)
 	return st, raw
 }
 
-// An answer given against a revision the card has left is refused as
+// An answer given against a revision the session has left is refused as
 // moved, and nothing happens; the page refetches and answers what is
 // there now.
-func TestAnswerAgainstAMovedCardIsRefused(t *testing.T) {
-	h := newCardBoard(t, askingAgent())
+func TestAnswerAgainstAMovedSessionIsRefused(t *testing.T) {
+	h := newSessionWorkspace(t, askingAgent())
 	c := h.askSession("Dark mode")
 	now := c.Decision
 	stale := "c" + strings.Repeat("0", len(now.Against.Token)-1)
@@ -29,7 +29,7 @@ func TestAnswerAgainstAMovedCardIsRefused(t *testing.T) {
 	if e := errorOf(t, raw); st != http.StatusConflict || e.Error != webapi.ConflictMoved {
 		t.Fatalf("stale answer: %d %s, want 409 moved", st, raw)
 	}
-	if d := h.card(c.ID).Decision; d == nil || d.Kind != webapi.DecisionAsk {
+	if d := h.session(c.ID).Decision; d == nil || d.Kind != webapi.DecisionAsk {
 		t.Fatalf("a refused answer closed the question: %+v", d)
 	}
 	st, raw = h.answer(c.ID, webapi.AnswerRequest{Ref: now.Ref, Option: "0", Against: now.Against.Token})
@@ -40,10 +40,10 @@ func TestAnswerAgainstAMovedCardIsRefused(t *testing.T) {
 
 // Two people answering the same decision at once: one answer goes
 // through, and the other is told the decision was answered, and by whom —
-// never that the card "moved" because it read the first answer halfway.
+// never that the session "moved" because it read the first answer halfway.
 func TestTwoPeopleAnswerAtOnce(t *testing.T) {
 	for range 5 {
-		h := newCardBoard(t, askingAgent())
+		h := newSessionWorkspace(t, askingAgent())
 		c := h.askSession("Dark mode")
 		yuki := h.client()
 		h.pair(yuki, "Yuki")
@@ -57,7 +57,7 @@ func TestTwoPeopleAnswerAtOnce(t *testing.T) {
 		for who, cl := range map[string]*http.Client{"Simon": h.c, "Yuki": yuki} {
 			go func() {
 				var raw json.RawMessage
-				st := h.callAs(cl, http.MethodPost, "/api/cards/"+c.ID+"/answer", req, &raw)
+				st := h.callAs(cl, http.MethodPost, "/api/sessions/"+c.ID+"/answer", req, &raw)
 				out <- result{who, st, raw}
 			}()
 		}

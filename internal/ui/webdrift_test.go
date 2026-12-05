@@ -20,22 +20,22 @@ import (
 // same position, under the same question — the whole row, not a prefix of
 // a longer one ("approve" is not "approve anyway") — and that the picker
 // has no row the web leaves out.
-func requirePickerRows(t *testing.T, card, rendered string, d webapi.Decision) {
+func requirePickerRows(t *testing.T, session, rendered string, d webapi.Decision) {
 	t.Helper()
 	if d.Kind != webapi.DecisionConfirm && !strings.Contains(strings.Join(strings.Fields(rendered), " "), strings.Join(strings.Fields(d.Question), " ")) {
-		t.Errorf("%s: the picker does not ask %q:\n%s", card, d.Question, rendered)
+		t.Errorf("%s: the picker does not ask %q:\n%s", session, d.Question, rendered)
 	}
 	for i, o := range d.Options {
 		row := regexp.MustCompile(fmt.Sprintf(`(?m)^\s*(?:▸\s*)?(?:[○●]\s*)?%d\. %s(?: — |\s*$)`, i+1, regexp.QuoteMeta(o.Label)))
 		if !row.MatchString(rendered) {
-			t.Errorf("%s: option %d %q is not the picker's row %d:\n%s", card, i, o.Label, i+1, rendered)
+			t.Errorf("%s: option %d %q is not the picker's row %d:\n%s", session, i, o.Label, i+1, rendered)
 		}
 	}
 	if extra := regexp.MustCompile(fmt.Sprintf(`(?m)^\s*(?:▸\s*)?(?:[○●]\s*)?%d\. \S`, len(d.Options)+1)); extra.MatchString(pickerRegion(rendered, d.Question)) {
-		t.Errorf("%s: the picker draws a row %d the web does not serve:\n%s", card, len(d.Options)+1, rendered)
+		t.Errorf("%s: the picker draws a row %d the web does not serve:\n%s", session, len(d.Options)+1, rendered)
 	}
 	if n := wordRows(d); n > 1 {
-		t.Errorf("%s: %d answers take words; the composer's words go to one", card, n)
+		t.Errorf("%s: %d answers take words; the composer's words go to one", session, n)
 	}
 }
 
@@ -82,14 +82,14 @@ func TestWebEdgeDecisionsMatchTheTUI(t *testing.T) {
 
 // TestWebDecisionsMatchThePicker is the drift test DESIGN §20.1 asks for:
 // for a spread of stops — a session at rest, a budget stop, a failure,
-// retired workflow cards, a closed card, a live question —
+// retired workflow sessions, a closed session, a live question —
 // the answers the web face serves are the answers the TUI's pinned picker
-// draws for the same card, in the same order, under the same question.
+// draws for the same session, in the same order, under the same question.
 // The golden is the served set, so a change to what a stop offers is
 // reviewed as the page will show it.
 func TestWebDecisionsMatchThePicker(t *testing.T) {
 	m := populatedShell(160, 50)
-	// sessions beside the populated board's retired cards, and the stops
+	// sessions beside the populated workspace's retired sessions, and the stops
 	// the inbox raises on them
 	m.rows = append(m.rows,
 		freeformRow(12, "drop the leaked pty fd", true),
@@ -101,7 +101,7 @@ func TestWebDecisionsMatchThePicker(t *testing.T) {
 	m.inbox.add("FF-014", attnFailure, "the session stopped: backend exited")
 
 	type served struct {
-		Card     string          `json:"card"`
+		Session  string          `json:"session"`
 		Kind     string          `json:"kind"`
 		Question string          `json:"question"`
 		Anchor   string          `json:"anchor"`
@@ -110,11 +110,11 @@ func TestWebDecisionsMatchThePicker(t *testing.T) {
 	var all []served
 	for i := range m.rows {
 		r := m.rows[i]
-		m.sel, m.cardOpen = i, true
+		m.sel, m.sessionOpen = i, true
 		tui := ansi.Strip(m.threadView(157, 46))
 		var od *webOpenDecision
 		func() {
-			leave := m.enterCard(r.F.ID, true)
+			leave := m.enterSession(r.F.ID, true)
 			defer leave()
 			od = m.webOpenDecision(r)
 		}()

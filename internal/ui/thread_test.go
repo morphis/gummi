@@ -30,7 +30,7 @@ var upScrollMarker = regexp.MustCompile(`↑ \d+ more`)
 
 // TestStageSequence checks that the thread's stage strip is derived from
 // the workflow package rather than a hardcoded string. One graph serves
-// every kind now, so the sequence is one spine and takes no card at all —
+// every kind now, so the sequence is one spine and takes no session at all —
 // the kinds differ in what each stage does, not in which stages exist.
 func TestStageSequence(t *testing.T) {
 	want := []domain.Stage{
@@ -51,12 +51,12 @@ func TestStageSequence(t *testing.T) {
 // TestStageStripKeepsCurrentStageVisible is BG-048: a plain left-to-right
 // join of stageSequence, cut from the right by threadRender's clip
 // (thread.go:142-148), drops the stages closest to done first — exactly
-// the stages a card spends the second half of its life in. stageStrip must
+// the stages a session spends the second half of its life in. stageStrip must
 // window itself around the current stage instead, so the lit stage
 // survives clipping at every width, not just wide ones.
 func TestStageStripKeepsCurrentStageVisible(t *testing.T) {
 	s := m0Styles()
-	f := domain.Feature{Kind: domain.KindFeature, Stage: domain.StageVerify}
+	f := domain.Session{Kind: domain.KindFeature, Stage: domain.StageVerify}
 
 	// 140 and 62/50/40 land on the full sequence and the windowed-neighbour
 	// tiers respectively; 24 reaches the lit-stage-alone tier and 10 the
@@ -78,7 +78,7 @@ func TestStageStripKeepsCurrentStageVisible(t *testing.T) {
 // thread's folded receipts and live-stage fallback need.
 func TestStageSegmentsReconstructsHistory(t *testing.T) {
 	t0 := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
-	events := []state.CardEvent{
+	events := []state.SessionEvent{
 		{
 			Kind: state.EventStageEnter, Stage: domain.StagePlan, At: t0,
 			Payload: `{"role":"architect","model":"fake-model"}`,
@@ -130,7 +130,7 @@ func TestFoldedReceiptLineIsOneLine(t *testing.T) {
 	seg := threadfold.Segment{
 		Stage: domain.StagePlan, Role: "architect", Exited: true,
 		Credits: 6, ExitAt: time.Date(2026, 8, 1, 12, 4, 0, 0, time.UTC),
-		Events: []state.CardEvent{
+		Events: []state.SessionEvent{
 			{Kind: state.EventMessage}, {Kind: state.EventMessage}, {Kind: state.EventTool},
 		},
 	}
@@ -154,7 +154,7 @@ func TestFoldedReceiptFallsBackToEnterTime(t *testing.T) {
 	seg := threadfold.Segment{
 		Stage: domain.StagePlan, Role: "architect", Exited: false,
 		EnterAt: time.Date(2026, 8, 1, 20, 35, 0, 0, time.UTC),
-		Events: []state.CardEvent{
+		Events: []state.SessionEvent{
 			{Kind: state.EventMessage}, {Kind: state.EventMessage},
 		},
 	}
@@ -180,14 +180,14 @@ func TestAutopilotLabel(t *testing.T) {
 	}
 }
 
-// TestInputBlockAskOnlyForForeignCard: FD-024 — a card another gummi
+// TestInputBlockAskOnlyForForeignCard: FD-024 — a session another gummi
 // process drives gets its composer back, ask-only: the box itself
 // renders (never withheld), but its placeholder says the line goes to
-// consult, not the live-message placeholder a locally-driven card gets.
-func TestInputBlockAskOnlyForForeignCard(t *testing.T) {
+// consult, not the live-message placeholder a locally-driven session gets.
+func TestInputBlockAskOnlyForForeignSession(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	r := featureRow{
-		F:            domain.Feature{ID: "FD-001"},
+	r := sessionRow{
+		F:            domain.Session{ID: "FD-001"},
 		DrivenAbroad: true,
 		Foreign:      state.ForeignDrive{PID: 4242},
 	}
@@ -200,7 +200,7 @@ func TestInputBlockAskOnlyForForeignCard(t *testing.T) {
 	}
 }
 
-// TestThreadViewDegradesWithoutEvents: a card page opened with nothing
+// TestThreadViewDegradesWithoutEvents: a session page opened with nothing
 // loaded into the event cache yet must still render the header, the
 // pinned spec line and composer, simply omitting the folded
 // receipts — and never panic.
@@ -208,7 +208,7 @@ func TestThreadViewDegradesWithoutEvents(t *testing.T) {
 	m := populatedShell(120, 34)
 	view := ansi.Strip(m.threadView(116, 30))
 	if !strings.Contains(view, "dark mode") {
-		t.Errorf("thread view missing the card identity:\n%s", view)
+		t.Errorf("thread view missing the session identity:\n%s", view)
 	}
 	if strings.Contains(view, "plan ·") {
 		t.Errorf("thread view rendered a folded receipt with no events loaded:\n%s", view)
@@ -216,12 +216,12 @@ func TestThreadViewDegradesWithoutEvents(t *testing.T) {
 }
 
 // TestOpenCardLoadsEventsIntoTheThread is the end-to-end wiring check:
-// opening the card page fires loadCardEvents (shell.go), and once it
+// opening the session page fires loadCardEvents (shell.go), and once it
 // lands the thread's folded receipts show a finished stage's history —
 // all through the real key-handling path (backlog.go's backlogKey). It
 // needs a feature actually persisted in the store (not just an
 // in-memory row) — card_events foreign-keys onto it.
-func TestOpenCardLoadsEventsIntoTheThread(t *testing.T) {
+func TestOpenSessionLoadsEventsIntoTheThread(t *testing.T) {
 	ws, store := uiRepo(t)
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
 	m.Attach(store, ws)
@@ -229,30 +229,30 @@ func TestOpenCardLoadsEventsIntoTheThread(t *testing.T) {
 	m = model.(*Shell)
 
 	ctx := context.Background()
-	id, err := domain.NewFeatureID(1)
+	id, err := domain.NewSessionID(1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := domain.Feature{
+	f := domain.Session{
 		ID: id, Num: 1, Title: "dark mode", Slug: "dark-mode", Stage: domain.StagePlan,
 		CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
-	if err := store.CreateFeature(ctx, &f); err != nil {
+	if err := store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 
 	t0 := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
-	seed := []state.CardEvent{
+	seed := []state.SessionEvent{
 		{
-			Feature: id, Kind: state.EventStageEnter, Stage: domain.StagePlan, At: t0,
+			Session: id, Kind: state.EventStageEnter, Stage: domain.StagePlan, At: t0,
 			Payload: `{"role":"architect","model":"fake-model"}`,
 		},
 		{
-			Feature: id, Kind: state.EventStageExit, Stage: domain.StagePlan, At: t0.Add(3 * time.Minute),
+			Session: id, Kind: state.EventStageExit, Stage: domain.StagePlan, At: t0.Add(3 * time.Minute),
 			Payload: `{"verdict":"","credits":4}`,
 		},
 		{
-			Feature: id, Kind: state.EventStageEnter, Stage: domain.StagePlan, At: t0.Add(4 * time.Minute),
+			Session: id, Kind: state.EventStageEnter, Stage: domain.StagePlan, At: t0.Add(4 * time.Minute),
 			Payload: `{"role":"architect","model":"fake-model"}`,
 		},
 	}
@@ -268,11 +268,11 @@ func TestOpenCardLoadsEventsIntoTheThread(t *testing.T) {
 	}
 
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !m.cardOpen {
-		t.Fatal("enter should open the card page")
+	if !m.sessionOpen {
+		t.Fatal("enter should open the session page")
 	}
-	if _, ok := m.cardEvents[id]; !ok {
-		t.Fatalf("opening the card page did not load its event log into the cache")
+	if _, ok := m.sessionEvents[id]; !ok {
+		t.Fatalf("opening the session page did not load its event log into the cache")
 	}
 
 	view := ansi.Strip(m.View().Content)
@@ -291,7 +291,7 @@ func m0Styles() *theme.Styles { return NewShell(theme.GummiDark(), "test").style
 // role), so it can only answer "what did this stage cost across every
 // session", never "what did this one session cost". The rollup is used
 // only as a fallback, and only when the stage ran exactly once, for a
-// card whose payload predates the credits field.
+// session whose payload predates the credits field.
 func TestFoldedReceiptPrefersPerSegmentSpend(t *testing.T) {
 	seg := threadfold.Segment{Stage: domain.StageImplement, Role: "implementer", Exited: true, Credits: 6}
 	metered := map[domain.Stage]float64{domain.StageImplement: 41}
@@ -323,9 +323,9 @@ func TestFoldedReceiptPrefersPerSegmentSpend(t *testing.T) {
 }
 
 // TestFoldedReceiptPerSessionSpendDiffers is the bug this fixes, made
-// concrete: a card that bounced through review→fix four times has four
+// concrete: a session that bounced through review→fix four times has four
 // fix segments, and the stage_spend rollup is one number shared by all
-// of them. Printing that rollup on every receipt made a ~172-credit card
+// of them. Printing that rollup on every receipt made a ~172-credit session
 // read as 53.5 (whatever the rollup happened to be) four times over.
 // Each segment must show its own payload instead.
 func TestFoldedReceiptPerSessionSpendDiffers(t *testing.T) {
@@ -402,7 +402,7 @@ func TestFoldedReceiptVerdictMarker(t *testing.T) {
 	}
 }
 
-// The composer owns the keyboard the moment a card opens, the way a
+// The composer owns the keyboard the moment a session opens, the way a
 // coding agent's does: you type your reply, you do not unlock a field
 // first — and it keeps the keyboard for as long as the page is open. The
 // accelerators are reached by word, by the ↑ inventory or by the / menu,
@@ -410,10 +410,10 @@ func TestFoldedReceiptVerdictMarker(t *testing.T) {
 // line, the arrows, the page keys, alt+j/k) work without leaving the line.
 // esc is the way off the page, in one press, with the draft kept.
 func TestThreadInputOwnsTheKeyboardOnOpen(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the card page
-	if !m.cardOpen {
-		t.Fatal("enter did not open the card page")
+	m := attachedWorkspace(t, 120, 34)
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // open the session page
+	if !m.sessionOpen {
+		t.Fatal("enter did not open the session page")
 	}
 	if !m.threadInput.Focused() {
 		t.Fatal("the composer is not focused on arrival — it has to be ready to type into")
@@ -425,18 +425,18 @@ func TestThreadInputOwnsTheKeyboardOnOpen(t *testing.T) {
 		t.Fatalf("composer = %q, want the typed text verbatim", got)
 	}
 
-	// alt+j/alt+k step cards without leaving the line: J and K are text
+	// alt+j/alt+k step sessions without leaving the line: J and K are text
 	// here, so the pair the blurred layer used to own moved to alt
 	before := m.sel
 	m = press(t, m, tea.KeyPressMsg{Code: 'j', Mod: tea.ModAlt})
 	if m.sel == before {
-		t.Fatal("alt+j did not step to the next card")
+		t.Fatal("alt+j did not step to the next session")
 	}
-	// the draft is scoped to the card it was typed on (F5): stepping to a
-	// different card must not carry it along, or the letters typed here
-	// meant for one card's own line
+	// the draft is scoped to the session it was typed on (F5): stepping to a
+	// different session must not carry it along, or the letters typed here
+	// meant for one session's own line
 	if got := m.threadInput.Value(); got != "" {
-		t.Fatalf("the previous card's draft bled onto this one: %q", got)
+		t.Fatalf("the previous session's draft bled onto this one: %q", got)
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModAlt})
 	if m.sel != before {
@@ -449,31 +449,31 @@ func TestThreadInputOwnsTheKeyboardOnOpen(t *testing.T) {
 	// esc leaves the page in one press, without eating the draft — the
 	// page hides, it is never discarded
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.cardOpen {
-		t.Fatal("esc did not leave the card page")
+	if m.sessionOpen {
+		t.Fatal("esc did not leave the session page")
 	}
 	if got := m.threadInput.Value(); got != "g and v are just letters here" {
 		t.Fatalf("esc discarded the draft: %q", got)
 	}
-	// BACKLOG was renamed to BOARD: the tab that opens this screen says
-	// "board" and its own help overlay reads "keys · board" already, so
+	// BACKLOG was renamed to WORKSPACE: the tab that opens this screen says
+	// "workspace" and its own help overlay reads "keys · workspace" already, so
 	// the header used to be the odd one out (round 2 UX drive, §6).
-	if !strings.Contains(ansi.Strip(m.View().Content), "BOARD") {
-		t.Error("esc did not land back on the board list")
+	if !strings.Contains(ansi.Strip(m.View().Content), "WORKSPACE") {
+		t.Error("esc did not land back on the workspace list")
 	}
 }
 
 // TestThreadInputUpOpensCardActions: with no decision open, ↑ on an empty
-// composer raises the action inventory. The card used here is done — a
+// composer raises the action inventory. The session used here is done — a
 // stage with nothing to decide — because while a decision IS open the
 // arrows belong to it (TestThreadDecisionOwnsThePickerKeys).
-func TestThreadInputUpOpensCardActions(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+func TestThreadInputUpOpensSessionActions(t *testing.T) {
+	m := attachedWorkspace(t, 120, 34)
 	m.sel = 5 // FD-039, done — no open decision, so ↑ is the inventory's door
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
 
-	top, ok := m.Overlay.Top().(*cardActionsDialog)
+	top, ok := m.Overlay.Top().(*sessionActionsDialog)
 	if !ok {
 		t.Fatalf("up on the empty composer opened %T, want cardActionsDialog", m.Overlay.Top())
 	}
@@ -498,14 +498,14 @@ func TestThreadInputUpOpensCardActions(t *testing.T) {
 }
 
 // TestThreadInputSurvivesTabSwitch: the unsent buffer has to survive
-// leaving and returning to the board tab. It always did — the draft is a
+// leaving and returning to the workspace tab. It always did — the draft is a
 // Shell field, not a child of the page — but it used to survive into a
 // page that had been closed behind it, so coming back meant finding the
-// card again to reach your own half-written line. The page is a board
+// session again to reach your own half-written line. The page is a workspace
 // surface now like every other, hidden on the way out and restored on
 // the way in (DESIGN §6), so the draft comes back where it was left.
 func TestThreadInputSurvivesTabSwitch(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+	m := attachedWorkspace(t, 120, 34)
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = typeString(t, m, "not sent yet")
 
@@ -513,12 +513,12 @@ func TestThreadInputSurvivesTabSwitch(t *testing.T) {
 	if m.tab != TabInbox {
 		t.Fatalf("tab = %v, want inbox", m.tab)
 	}
-	m = press(t, m, tea.KeyPressMsg{Code: '1', Mod: tea.ModAlt}) // -> board tab
-	if m.tab != TabBoard {
-		t.Fatalf("tab = %v, want board", m.tab)
+	m = press(t, m, tea.KeyPressMsg{Code: '1', Mod: tea.ModAlt}) // -> workspace tab
+	if m.tab != TabWorkspace {
+		t.Fatalf("tab = %v, want workspace", m.tab)
 	}
-	if !m.cardOpen {
-		t.Fatal("the card page did not come back with the board tab")
+	if !m.sessionOpen {
+		t.Fatal("the session page did not come back with the workspace tab")
 	}
 	if m.threadInput.Value() != "not sent yet" {
 		t.Fatalf("draft lost across a tab switch: %q", m.threadInput.Value())
@@ -530,18 +530,18 @@ func TestThreadInputSurvivesTabSwitch(t *testing.T) {
 	}
 }
 
-// TestFocusThreadInputGrantedForDrivenAbroad: FD-024 — a card another
+// TestFocusThreadInputGrantedForDrivenAbroad: FD-024 — a session another
 // gummi process drives gets the composer's keyboard focus too now, since
-// every line it accepts goes straight to that card's consult session
+// every line it accepts goes straight to that session's consult session
 // rather than through anything that would touch the other process's
 // lock.
 func TestFocusThreadInputGrantedForDrivenAbroad(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+	m := attachedWorkspace(t, 120, 34)
 	m.rows[m.sel].DrivenAbroad = true
 	m.rows[m.sel].Foreign = state.ForeignDrive{PID: 99}
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if !m.threadInput.Focused() {
-		t.Fatal("enter did not focus the input on a card driven by another process")
+		t.Fatal("enter did not focus the input on a session driven by another process")
 	}
 }
 
@@ -583,7 +583,7 @@ func TestVerbMenuOpensCommandMenuPreFiltered(t *testing.T) {
 // so there is only one way to reach one.
 //
 // What "/" + a verb DOES is the on-screen rule (threadinput.go's
-// verbDegrades): it fires when the card is offering that answer, and
+// verbDegrades): it fires when the session is offering that answer, and
 // otherwise opens the "/" menu pre-filtered to it, one enter from
 // firing. Both are the verb landing somewhere. What must never happen is
 // the third thing — the word doing nothing at all — and what must never
@@ -594,15 +594,15 @@ func TestSlashVerbFiresAndBareWordIsProse(t *testing.T) {
 			// attachedBoard, not the bare detached populatedShell: "spec"
 			// fires immediately and openSpec touches the real worktree
 			// pool unconditionally, which panics on a detached shell.
-			slash := attachedBoard(t, 120, 34)
+			slash := attachedWorkspace(t, 120, 34)
 			// Research: exercises the worktree-gated verbs' (diff, rebase,
 			// land, squash, clean) own "no X" notice uniformly — those are
-			// not valid on such a card at all, so they must route to that
+			// not valid on such a session at all, so they must route to that
 			// refusal rather than degrading into an empty menu.
 			slash.rows[slash.sel].F.Kind = domain.KindResearch
-			// the composer only exists on a card page, and the "/" menu
-			// only carries the card's inventory there (globalCommands)
-			slash.cardOpen = true
+			// the composer only exists on a session page, and the "/" menu
+			// only carries the session's inventory there (globalCommands)
+			slash.sessionOpen = true
 			slash.threadInput.SetValue("/" + verb)
 			pump(t, slash, slash.submitThreadInput(slash.rows[slash.sel]))
 
@@ -619,9 +619,9 @@ func TestSlashVerbFiresAndBareWordIsProse(t *testing.T) {
 					verb, slash.threadInput.Value())
 			}
 
-			bare := attachedBoard(t, 120, 34)
+			bare := attachedWorkspace(t, 120, 34)
 			bare.rows[bare.sel].F.Kind = domain.KindResearch
-			bare.cardOpen = true
+			bare.sessionOpen = true
 			bare.threadInput.SetValue(verb)
 			pump(t, bare, bare.submitThreadInput(bare.rows[bare.sel]))
 
@@ -641,15 +641,15 @@ func TestSlashVerbFiresAndBareWordIsProse(t *testing.T) {
 
 // TestSlashMenuIncludesCardActionsOnCardPage covers the other half of the
 // fix: words outside the closed verb vocabulary — envelope, duplicate —
-// are only ever reachable through the card's own action inventory
+// are only ever reachable through the session's own action inventory
 // (cardactions.go, opened by ↑), which the command menu never carried on
-// the card's thread page. "/envelope" now finds it there, merged in by
+// the session's thread page. "/envelope" now finds it there, merged in by
 // globalCommands, the same way "/park" now finds its answer in the verb
 // route above instead of in this menu.
-func TestSlashMenuIncludesCardActionsOnCardPage(t *testing.T) {
+func TestSlashMenuIncludesSessionActionsOnSessionPage(t *testing.T) {
 	m := populatedShell(120, 34)
 	m.rows[m.sel] = freeformRow(42, "dark mode", true)
-	m.cardOpen = true
+	m.sessionOpen = true
 
 	m.threadInput.SetValue("/envelope")
 	m.submitThreadInput(m.rows[m.sel])
@@ -669,16 +669,16 @@ func TestSlashMenuIncludesCardActionsOnCardPage(t *testing.T) {
 		}
 	}
 	if found == nil {
-		t.Fatal("command menu has no budget entry on a card page — cardactions.go's inventory did not merge in")
+		t.Fatal("command menu has no budget entry on a session page — cardactions.go's inventory did not merge in")
 	}
 	if !found.available {
 		t.Fatalf("budget entry = %+v, want available", *found)
 	}
 	if found.key != "u" {
-		t.Fatalf("envelope entry key = %q, want the card action's own key %q", found.key, "u")
+		t.Fatalf("envelope entry key = %q, want the session action's own key %q", found.key, "u")
 	}
 
-	// "i" (the inbox) is both a global command and, worded as a card
+	// "i" (the inbox) is both a global command and, worded as a session
 	// action, the identical action — it must appear once, not twice.
 	inboxCount := 0
 	for _, c := range cm.cmds {
@@ -687,21 +687,21 @@ func TestSlashMenuIncludesCardActionsOnCardPage(t *testing.T) {
 		}
 	}
 	if inboxCount != 1 {
-		t.Fatalf("inbox entries with key \"i\" = %d, want exactly 1 (global and card-action versions must not duplicate)", inboxCount)
+		t.Fatalf("inbox entries with key \"i\" = %d, want exactly 1 (global and session-action versions must not duplicate)", inboxCount)
 	}
 }
 
 // TestSlashMenuOmitsCardActionsOffTheCardPage keeps globalCommands' old
-// behaviour on the plain board dashboard, where the card's actions are
+// behaviour on the plain workspace dashboard, where the session's actions are
 // already on screen inline (globalCommands' own doc comment) — merging
 // them into the menu there would only lengthen it for nothing newly
 // reachable.
-func TestSlashMenuOmitsCardActionsOffTheCardPage(t *testing.T) {
+func TestSlashMenuOmitsSessionActionsOffTheSessionPage(t *testing.T) {
 	m := populatedShell(120, 34)
-	m.cardOpen = false
+	m.sessionOpen = false
 	for _, c := range m.globalCommands() {
 		if c.label == "envelope" {
-			t.Fatalf("envelope leaked into the board-level menu with no card page open: %+v", c)
+			t.Fatalf("envelope leaked into the workspace-level menu with no session page open: %+v", c)
 		}
 	}
 }
@@ -709,7 +709,7 @@ func TestSlashMenuOmitsCardActionsOffTheCardPage(t *testing.T) {
 // TestPlainMessageRoutesToConsultWithNoLiveSession: prose with no
 // matching verb (verbNone) routes to sendThreadMessage exactly like a
 // chat send — with nothing live to send to (a detached shell in this
-// test), FD-024 routes it to the card's consult channel instead of
+// test), FD-024 routes it to the session's consult channel instead of
 // refusing outright; with no engine wired in this test harness, that
 // channel has nowhere to go either, so the notice names that instead,
 // and — F8's reasoning, carried over — the line the user typed is still
@@ -728,17 +728,17 @@ func TestPlainMessageRoutesToConsultWithNoLiveSession(t *testing.T) {
 
 // TestThreadInputSendsToLiveSession is the end-to-end wiring check: a
 // message typed into the thread input, through the real key-handling
-// path, reaches the card's live engine session exactly like the chat
+// path, reaches the session's live engine session exactly like the chat
 // pane's own send did — against a fake agent, never the network.
 func TestThreadInputSendsToLiveSession(t *testing.T) {
 	m, eng := sessionWorkspace(t, agent.NewFake("sure, got it"))
 	waitForTurns(t, eng, 2)
-	m = toKeys(t, m) // the accelerator layer; the session and the card page stay
+	m = toKeys(t, m) // the accelerator layer; the session and the session page stay
 	if m.threadInput.Focused() {
 		t.Fatal("toKeys did not blur the thread input")
 	}
-	if !m.cardOpen {
-		t.Fatal("blurring the composer should not close the card page")
+	if !m.sessionOpen {
+		t.Fatal("blurring the composer should not close the session page")
 	}
 	// '/' refocuses the composer, which is where a message is typed —
 	// the layer's only way back into the line (backlog.go keeps it for
@@ -767,7 +767,7 @@ func TestThreadInputSendsToLiveSession(t *testing.T) {
 	}
 }
 
-// threadWithHistory is a card carrying enough conversation that the
+// threadWithHistory is a session carrying enough conversation that the
 // thread cannot fit a small window — the case the layout exists for.
 func threadWithHistory(t *testing.T) *Shell {
 	t.Helper()
@@ -777,7 +777,7 @@ func threadWithHistory(t *testing.T) *Shell {
 	enter, _ := json.Marshal(map[string]string{"role": "architect", "model": "m"})
 	exit, _ := json.Marshal(map[string]any{"verdict": "pass"})
 
-	// a card that ran the whole road and bounced back out of verify, so
+	// a session that ran the whole road and bounced back out of verify, so
 	// the folded history holds three receipts with three different roles
 	// — the oldest ("plan · architect") is nameable on its own, which is
 	// what the scroll tests below assert against.
@@ -789,25 +789,25 @@ func threadWithHistory(t *testing.T) *Shell {
 		{domain.StageImplement, "implementer"},
 		{domain.StageVerify, "reviewer"},
 	}
-	var evs []state.CardEvent
+	var evs []state.SessionEvent
 	for _, r := range roles {
 		payload, _ := json.Marshal(map[string]string{"role": r.role, "model": "m"})
 		evs = append(evs,
-			state.CardEvent{Stage: r.stage, Kind: state.EventStageEnter, At: at, Payload: string(payload)},
-			state.CardEvent{Stage: r.stage, Kind: state.EventStageExit, At: at, Payload: string(exit)},
+			state.SessionEvent{Stage: r.stage, Kind: state.EventStageEnter, At: at, Payload: string(payload)},
+			state.SessionEvent{Stage: r.stage, Kind: state.EventStageExit, At: at, Payload: string(exit)},
 		)
 	}
 	// the bounce back into implement is the open (live) stage
-	evs = append(evs, state.CardEvent{
+	evs = append(evs, state.SessionEvent{
 		Stage: domain.StageImplement, Kind: state.EventStageEnter, At: at, Payload: string(enter),
 	})
 	for range 20 {
-		evs = append(evs, state.CardEvent{
+		evs = append(evs, state.SessionEvent{
 			Stage: domain.StageImplement, Kind: state.EventTool, Status: state.StatusOK, At: at,
 			Payload: `{"label":"edit internal/theme/palette.go"}`,
 		})
 	}
-	m.cardEvents[id] = evs
+	m.sessionEvents[id] = evs
 	return m
 }
 
@@ -828,7 +828,7 @@ func TestThreadPinsTheInputToTheBottom(t *testing.T) {
 	}
 }
 
-// A card opens on its newest event, the way a chat does — the oldest
+// A session opens on its newest event, the way a chat does — the oldest
 // stage scrolls off the top, not the live one off the bottom.
 // The height matters: with the pinned next block retired the foot is a
 // bare composer, and now the pinned decision costs the body window two
@@ -925,7 +925,7 @@ func TestThreadHoldsPositionWhileOutputArrivesScrolledBack(t *testing.T) {
 
 	const arriving = 4
 	for range arriving { // simulate output arriving; no key pressed
-		m.cardEvents[id] = append(m.cardEvents[id], state.CardEvent{
+		m.sessionEvents[id] = append(m.sessionEvents[id], state.SessionEvent{
 			Stage: domain.StageImplement, Kind: state.EventTool, Status: state.StatusOK,
 			At:      time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC),
 			Payload: `{"label":"edit internal/theme/palette.go"}`,
@@ -949,18 +949,18 @@ func TestThreadHoldsPositionWhileOutputArrivesScrolledBack(t *testing.T) {
 	}
 }
 
-// Stepping to another card is a different conversation: it opens at its
+// Stepping to another session is a different conversation: it opens at its
 // own end rather than inheriting how far back the last one was scrolled.
-func TestSteppingCardsResetsTheScroll(t *testing.T) {
+func TestSteppingSessionsResetsTheScroll(t *testing.T) {
 	m := threadWithHistory(t)
 	m.width, m.height = 80, 19
 	m.scrollThread(true)
 	if m.threadScroll == 0 {
 		t.Fatal("precondition: the thread did not scroll")
 	}
-	m.stepCard(1)
+	m.stepSession(1)
 	if m.threadScroll != 0 {
-		t.Errorf("threadScroll = %d after stepping cards, want 0", m.threadScroll)
+		t.Errorf("threadScroll = %d after stepping sessions, want 0", m.threadScroll)
 	}
 }
 
@@ -969,7 +969,7 @@ func TestSteppingCardsResetsTheScroll(t *testing.T) {
 // boardVerb case whose action matches the word. ---
 
 // TestParkVerbStopsTheTurn: "park" on a session mid-turn stops the turn;
-// on a card with nothing running it says so.
+// on a session with nothing running it says so.
 func TestParkVerbStopsTheTurn(t *testing.T) {
 	t.Run("a turn in flight is stopped", func(t *testing.T) {
 		ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
@@ -1006,9 +1006,9 @@ func TestParkVerbStopsTheTurn(t *testing.T) {
 // stageEventLine's default branch — the fallback for a kind it does not
 // recognize — caught both park and decision_open, because neither had a
 // case of its own, and printed the literal words "park" and
-// "decision_open" as lines in a card's conversation. Store.Events
+// "decision_open" as lines in a session's conversation. Store.Events
 // returns every kind ever recorded (its own doc comment,
-// state/cardevents.go), so any card whose log held either row rendered
+// state/cardevents.go), so any session whose log held either row rendered
 // its bare kind word to a person reading the thread.
 //
 // This guards the fix and the vocabulary both: every kind
@@ -1034,7 +1034,7 @@ func TestStageEventLineClosedVocabulary(t *testing.T) {
 		// EventAutopilot with Event == "" is appendAutopilotEvent's shape
 		// (state/cardevents.go): every SetGateApproval mode change writes
 		// one of these, from both the TUI and the headless driver, so
-		// real card logs already carry rows exactly this shape — this is
+		// real session logs already carry rows exactly this shape — this is
 		// a third instance of the bug this test guards, not a
 		// hypothetical one.
 		{state.EventAutopilot, `{"mode":"full"}`},
@@ -1043,7 +1043,7 @@ func TestStageEventLineClosedVocabulary(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.kind, func(t *testing.T) {
-			ev := state.CardEvent{Kind: c.kind, Payload: c.payload}
+			ev := state.SessionEvent{Kind: c.kind, Payload: c.payload}
 			got := ansi.Strip(stageEventLine(s, ev, 80, "", answered))
 			if got == c.kind {
 				t.Errorf("stageEventLine(%s) rendered its own bare kind word %q; give it a case", c.kind, got)
@@ -1064,7 +1064,7 @@ func TestStageEventLineClosedVocabulary(t *testing.T) {
 // fields (boundaryRule, foldedReceiptLine), not by a line stageEventLine
 // produces.
 func TestStageSegmentsConsumesEnterExit(t *testing.T) {
-	events := []state.CardEvent{
+	events := []state.SessionEvent{
 		{Kind: state.EventStageEnter, Stage: domain.StagePlan, Payload: `{"role":"architect"}`},
 		{Kind: state.EventMessage, Stage: domain.StagePlan, Payload: `{"author":"user","content":"hi"}`},
 		{Kind: state.EventStageExit, Stage: domain.StagePlan, Payload: `{"verdict":"ok"}`},
@@ -1104,7 +1104,7 @@ func TestParkEventLine(t *testing.T) {
 		{
 			"quit, no detail",
 			`{"reason":"quit"}`,
-			"parked — the board quit",
+			"parked — the workspace quit",
 		},
 		{
 			"gave up, no detail",
@@ -1124,7 +1124,7 @@ func TestParkEventLine(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			ev := state.CardEvent{Kind: state.EventPark, Payload: c.payload}
+			ev := state.SessionEvent{Kind: state.EventPark, Payload: c.payload}
 			got := ansi.Strip(stageEventLine(s, ev, 80, "", answered))
 			if !strings.Contains(got, c.want) {
 				t.Errorf("park line = %q, want to contain %q", got, c.want)
@@ -1137,7 +1137,7 @@ func TestParkEventLine(t *testing.T) {
 // SetGateApproval (internal/state/store.go) writes one of these, with
 // AutopilotPayload.Event left "", on every gate-approval mode change
 // from either the TUI or the headless driver (appendAutopilotEvent,
-// state/cardevents.go), so real card logs already carry this row —
+// state/cardevents.go), so real session logs already carry this row —
 // before this fix, stageEventLine's default branch rendered it as the
 // bare word "autopilot", the same bug this whole task is about, just a
 // third instance of it. A row with Event set to a took-over/handed-back
@@ -1148,7 +1148,7 @@ func TestAutopilotEventLine(t *testing.T) {
 	s := m0Styles()
 	answered := map[string]bool{}
 	t.Run("plain mode change", func(t *testing.T) {
-		ev := state.CardEvent{Kind: state.EventAutopilot, Payload: `{"mode":"autopilot"}`}
+		ev := state.SessionEvent{Kind: state.EventAutopilot, Payload: `{"mode":"autopilot"}`}
 		got := ansi.Strip(stageEventLine(s, ev, 80, "", answered))
 		if !strings.Contains(got, "autopilot set to on") {
 			t.Errorf("autopilot line = %q, want to contain %q", got, "autopilot set to on")
@@ -1163,7 +1163,7 @@ func TestAutopilotEventLine(t *testing.T) {
 			`{"mode":"gates"}`:  "autopilot set to off",
 			`{"mode":"caller"}`: "autopilot set to off",
 		} {
-			ev := state.CardEvent{Kind: state.EventAutopilot, Payload: payload}
+			ev := state.SessionEvent{Kind: state.EventAutopilot, Payload: payload}
 			got := ansi.Strip(stageEventLine(s, ev, 80, "", answered))
 			if !strings.Contains(got, want) {
 				t.Errorf("%s rendered %q, want %q", payload, got, want)
@@ -1171,7 +1171,7 @@ func TestAutopilotEventLine(t *testing.T) {
 		}
 	})
 	t.Run("took-over boundary is drawn as a rule, not a line", func(t *testing.T) {
-		ev := state.CardEvent{
+		ev := state.SessionEvent{
 			Kind:    state.EventAutopilot,
 			Payload: `{"event":"took-over","reason":"idle","mode":"full"}`,
 		}
@@ -1180,7 +1180,7 @@ func TestAutopilotEventLine(t *testing.T) {
 		}
 	})
 	t.Run("handed-back boundary is drawn as a rule, not a line", func(t *testing.T) {
-		ev := state.CardEvent{
+		ev := state.SessionEvent{
 			Kind:    state.EventAutopilot,
 			Payload: `{"event":"handed-back","mode":"full"}`,
 		}
@@ -1195,15 +1195,15 @@ func TestAutopilotEventLine(t *testing.T) {
 // decision is answered it collapses into that answer — the gate or ask
 // row already rendered beside it — so the decision_open row that opened
 // it renders nothing, or the same stop would say itself twice. §10.18:
-// nothing may block a card without leaving a row, so a decision that was
+// nothing may block a session without leaving a row, so a decision that was
 // opened and then superseded WITHOUT ever being answered (a later run
 // raised a different decision before a human reached this one) must
 // still leave a visible trace, because the pinned open-decision control
 // only ever shows the current decision — an unanswered, superseded one
-// has nowhere else in the card's history to appear.
+// has nowhere else in the session's history to appear.
 func TestDecisionOpenEventLine(t *testing.T) {
 	s := m0Styles()
-	open := state.CardEvent{
+	open := state.SessionEvent{
 		Kind:    state.EventDecisionOpen,
 		Payload: `{"id":"d1","kind":"gate","question":"advance to plan?"}`,
 	}
@@ -1226,12 +1226,12 @@ func TestDecisionOpenEventLine(t *testing.T) {
 
 // TestAnsweredDecisions checks the id set threadRender builds once per
 // render and hands down to stageEventLine's decision_open case: every
-// GatePayload.ID and AskPayload.ID appearing anywhere in a card's event
+// GatePayload.ID and AskPayload.ID appearing anywhere in a session's event
 // log, per the correlation EventDecisionOpen's own doc comment describes
 // (state/cardevents.go) — and nothing else, so a decision that opened
 // but whose id never shows up on a later gate/ask stays unanswered.
 func TestAnsweredDecisions(t *testing.T) {
-	events := []state.CardEvent{
+	events := []state.SessionEvent{
 		{Kind: state.EventDecisionOpen, Payload: `{"id":"d1","kind":"gate"}`},
 		{Kind: state.EventGate, Payload: `{"from":"spec","to":"plan","actor":"user","id":"d1"}`},
 		{Kind: state.EventDecisionOpen, Payload: `{"id":"d2","kind":"ask"}`},
@@ -1250,7 +1250,7 @@ func TestAnsweredDecisions(t *testing.T) {
 // TestReceiptClaimsTheStagesUnaccountedSpend: a session that ended
 // without a credits figure in its stage_exit payload printed a receipt
 // line with no cost at all, while the masthead counted the money. On the
-// lxd autopilot drive's case B that was the card's first plan session —
+// lxd autopilot drive's case B that was the session's first plan session —
 // 35.1 of the stage's 60.1 credits — and the page's rows summed to 208.6
 // against a masthead of 339.4.
 func TestReceiptClaimsTheStagesUnaccountedSpend(t *testing.T) {
@@ -1285,9 +1285,9 @@ func TestReceiptClaimsTheStagesUnaccountedSpend(t *testing.T) {
 
 // TestSessionlessSpendGetsItsOwnLine: check discovery and its baseline
 // hold a feature rather than a Session, so they fold to no receipt and
-// used to appear nowhere on the card page — while being the single
-// largest thing most cards buy (95 to 148 credits on the lxd autopilot
-// drive, 14–25% of each card's total).
+// used to appear nowhere on the session page — while being the single
+// largest thing most sessions buy (95 to 148 credits on the lxd autopilot
+// drive, 14–25% of each session's total).
 func TestSessionlessSpendGetsItsOwnLine(t *testing.T) {
 	rows := []state.StageSpend{
 		{Stage: domain.StageImplement, Role: "scribe", Credits: 94.9},

@@ -54,7 +54,7 @@ func curatorEngine(t *testing.T, ag agent.Agent, c *config.Curator) *Engine {
 func TestCuratorRunWritesThePackAndEverySessionGetsIt(t *testing.T) {
 	ctx := context.Background()
 	cf := newCuratorFake([]agent.Event{
-		toolCall("1", curatorReadTool, map[string]any{"card": "FF-7"}),
+		toolCall("1", curatorReadTool, map[string]any{"session": "FF-7"}),
 		toolCall("2", skillWriteTool, map[string]any{
 			"name": "make-test", "description": "Use when running this repository's tests.",
 			"body": "Run `make test`; a bare `go test` misses the pin build tag.",
@@ -81,7 +81,7 @@ func TestCuratorRunWritesThePackAndEverySessionGetsIt(t *testing.T) {
 		t.Errorf("run credits = %v, want the session's 0.5", run.Credits)
 	}
 	if !strings.Contains(cf.prompts[0], "FF-7") {
-		t.Errorf("the kickoff does not name the card whose memory changed:\n%s", cf.prompts[0])
+		t.Errorf("the kickoff does not name the session whose memory changed:\n%s", cf.prompts[0])
 	}
 	if o := cf.opts[0]; o.MaxCredits <= 0 || o.MaxCredits > 100 || o.WorkDir != filepath.Join(e.cfg.Workspace.GummiDir(), "curator") {
 		t.Errorf("curator session opts: budget %v, workdir %s", o.MaxCredits, o.WorkDir)
@@ -94,18 +94,18 @@ func TestCuratorRunWritesThePackAndEverySessionGetsIt(t *testing.T) {
 	// Every later session on a backend that takes skill directories gets
 	// the published skill: as gummi-make-test where the backend names
 	// skills bare, so it never shadows a person's make-test.
-	dirs := e.skillDirsFor(ctx, cf, &domain.Feature{ID: "FD-1"}, "FD-1", false)
+	dirs := e.skillDirsFor(ctx, cf, &domain.Session{ID: "FD-1"}, "FD-1", false)
 	if len(dirs) != 1 || filepath.Base(dirs[0]) != "gummi-make-test" {
 		t.Fatalf("a session gets %v", dirs)
 	}
 	namespaced := agent.NewFake("")
 	namespaced.Caps = agent.Capabilities{SkillDirs: true, SkillNamespace: true}
-	if got := e.skillDirsFor(ctx, namespaced, &domain.Feature{ID: "FD-1"}, "FD-1", false); len(got) != 1 || filepath.Base(got[0]) != "make-test" {
+	if got := e.skillDirsFor(ctx, namespaced, &domain.Session{ID: "FD-1"}, "FD-1", false); len(got) != 1 || filepath.Base(got[0]) != "make-test" {
 		t.Errorf("a backend that namespaces the pack itself gets %v", got)
 	}
 	noSkills := agent.NewFake("")
 	noSkills.Caps = agent.Capabilities{}
-	if got := e.skillDirsFor(ctx, noSkills, &domain.Feature{ID: "FD-1"}, "FD-1", false); got != nil {
+	if got := e.skillDirsFor(ctx, noSkills, &domain.Session{ID: "FD-1"}, "FD-1", false); got != nil {
 		t.Errorf("a backend without SkillDirs got %v", got)
 	}
 
@@ -113,14 +113,14 @@ func TestCuratorRunWritesThePackAndEverySessionGetsIt(t *testing.T) {
 	if err := e.SkillPack().Revert(ctx, run.Before, run.After, "revert"); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.skillDirsFor(ctx, cf, &domain.Feature{ID: "FD-1"}, "FD-1", false); len(got) != 0 {
+	if got := e.skillDirsFor(ctx, cf, &domain.Session{ID: "FD-1"}, "FD-1", false); len(got) != 0 {
 		t.Errorf("after the revert a session still gets %v", got)
 	}
 
 	// The run read FF-7: the next is not offered it until it changes.
 	ct := &curatorTurn{e: e, run: &CuratorRun{}, seen: curatorSeenIn(runs)}
-	if cards := ct.memoryCards(); len(cards) != 0 {
-		t.Errorf("a card read and unchanged since is offered again: %v", cards)
+	if sessions := ct.memorySessions(); len(sessions) != 0 {
+		t.Errorf("a session read and unchanged since is offered again: %v", sessions)
 	}
 }
 
@@ -166,7 +166,7 @@ func TestCuratorRunIsPinnedAndRevertedByItsID(t *testing.T) {
 	if _, err := e.RevertCuratorRun(ctx, run.ID); err == nil || !strings.Contains(err.Error(), "already reverted") {
 		t.Errorf("a second revert of the run = %v", err)
 	}
-	if got := e.skillDirsFor(ctx, cf, &domain.Feature{ID: "FD-1"}, "FD-1", false); len(got) != 0 {
+	if got := e.skillDirsFor(ctx, cf, &domain.Session{ID: "FD-1"}, "FD-1", false); len(got) != 0 {
 		t.Errorf("after the revert a session still gets %v", got)
 	}
 
@@ -201,7 +201,7 @@ func TestCuratorTickRunsWhenAsked(t *testing.T) {
 	e := curatorEngine(t, cf, &config.Curator{Budget: 100, Schedule: "@weekly"})
 	now := time.Now()
 	if started, err := e.CuratorTick(context.Background(), now); err != nil || started {
-		t.Fatalf("a fresh board ran the curator at once: %v %v", started, err)
+		t.Fatalf("a fresh workspace ran the curator at once: %v %v", started, err)
 	}
 	if err := CuratorRunNow(e.cfg.Workspace); err != nil {
 		t.Fatal(err)
@@ -223,8 +223,8 @@ func TestCuratorTickRunsWhenAsked(t *testing.T) {
 	}
 }
 
-// A skill call counts as it happens, from any session: a freeform card's
-// calls never reach the card-event log, and a stage's are pruned there.
+// A skill call counts as it happens, from any session: a freeform session's
+// calls never reach the session-event log, and a stage's are pruned there.
 func TestSkillUsageCountsAFreeformSessionsCalls(t *testing.T) {
 	ag := &agent.Fake{Responder: func(agent.SessionOpts, string) []agent.Event {
 		return []agent.Event{
@@ -237,8 +237,8 @@ func TestSkillUsageCountsAFreeformSessionsCalls(t *testing.T) {
 	}}
 	e := curatorEngine(t, ag, nil)
 	ctx := context.Background()
-	f := freeformCard(1, "uses skills")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(1, "uses skills")
+	createSession(t, e.cfg.Store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +296,7 @@ func TestCuratorStopsAtItsBudget(t *testing.T) {
 	}
 }
 
-// A run the board stopped mid-way leaves its row: its spend counts toward
+// A run the workspace stopped mid-way leaves its row: its spend counts toward
 // the month and what it wrote can be reverted as a run.
 func TestARunCutShortKeepsItsRow(t *testing.T) {
 	e := curatorEngine(t, newCuratorFake(nil), &config.Curator{Budget: 100})
@@ -360,7 +360,7 @@ func TestRevertingARunLeavesWhatElseLandedMeanwhile(t *testing.T) {
 }
 
 // A run that failed after reading still read: the next is not offered
-// the same cards again.
+// the same sessions again.
 func TestAFailedRunsReadsCount(t *testing.T) {
 	read := time.Now()
 	seen := curatorSeenIn([]CuratorRun{{Outcome: CuratorFailed, ReadMemory: map[string]time.Time{"FF-1": read}}})
@@ -369,8 +369,8 @@ func TestAFailedRunsReadsCount(t *testing.T) {
 	}
 }
 
-// A fire missed while no board ran is caught up by the next board, as a
-// schedule's is: the curator's clock does not restart with each board.
+// A fire missed while no workspace ran is caught up by the next workspace, as a
+// schedule's is: the curator's clock does not restart with each workspace.
 func TestAMissedCuratorFireIsCaughtUp(t *testing.T) {
 	cf := newCuratorFake(nil)
 	e := curatorEngine(t, cf, &config.Curator{Budget: 100, Schedule: "@daily"})
@@ -383,7 +383,7 @@ func TestAMissedCuratorFireIsCaughtUp(t *testing.T) {
 	}
 	started, err := e.CuratorTick(context.Background(), time.Now())
 	if err != nil || !started {
-		t.Fatalf("a fire missed while no board ran was not caught up: %v %v", started, err)
+		t.Fatalf("a fire missed while no workspace ran was not caught up: %v %v", started, err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for e.CuratorRunning() && time.Now().Before(deadline) {
@@ -391,30 +391,30 @@ func TestAMissedCuratorFireIsCaughtUp(t *testing.T) {
 	}
 }
 
-// A workflow card keeps no memory; the curator reads what it teaches off
+// A workflow session keeps no memory; the curator reads what it teaches off
 // its events: the verdicts that asked for changes or failed, failed
 // checks, stages sent back and answered questions, since the last run.
-func TestCuratorReadsCardEvents(t *testing.T) {
+func TestCuratorReadsSessionEvents(t *testing.T) {
 	cf := newCuratorFake(nil)
 	e := curatorEngine(t, cf, &config.Curator{Budget: 100})
 	ctx := context.Background()
-	f := feature(4, "teach the curator", domain.StageImplement)
-	quiet := feature(5, "nothing to learn", domain.StageImplement)
-	for _, c := range []*domain.Feature{&f, &quiet} {
-		if err := e.cfg.Store.CreateFeature(ctx, c); err != nil {
+	f := session(4, "teach the curator", domain.StageImplement)
+	quiet := session(5, "nothing to learn", domain.StageImplement)
+	for _, c := range []*domain.Session{&f, &quiet} {
+		if err := e.cfg.Store.CreateSession(ctx, c); err != nil {
 			t.Fatal(err)
 		}
 	}
 	since := time.Now().Add(-time.Hour)
 	at := since.Add(time.Minute)
-	ev := func(id domain.FeatureID, stage domain.Stage, kind, status string, payload any) state.CardEvent {
+	ev := func(id domain.SessionID, stage domain.Stage, kind, status string, payload any) state.SessionEvent {
 		at = at.Add(time.Second)
 		raw, _ := json.Marshal(payload)
-		return state.CardEvent{Feature: id, Stage: stage, Kind: kind, Status: status, At: at, Payload: string(raw)}
+		return state.SessionEvent{Session: id, Stage: stage, Kind: kind, Status: status, At: at, Payload: string(raw)}
 	}
 	old := ev(f.ID, domain.StagePlan, state.EventAsk, "", state.AskPayload{Question: "an old question", Answer: "an old answer", By: "user"})
 	old.At = since.Add(-time.Hour)
-	evs := []state.CardEvent{
+	evs := []state.SessionEvent{
 		old,
 		ev(f.ID, domain.StageImplement, state.EventStageEnter, "", map[string]string{"role": "reviewer", "flavor": "critique"}),
 		ev(f.ID, domain.StageImplement, state.EventMessage, "", map[string]string{"author": "assistant", "content": "The diff never runs the goldens.\nVERDICT: changes"}),
@@ -443,13 +443,13 @@ func TestCuratorReadsCardEvents(t *testing.T) {
 	want := "- " + string(f.ID) + " " + f.Name() + ": 1 critique or review asked for changes, 1 failed verify, " +
 		"1 failing check, sent back once, 1 answered question"
 	if !strings.Contains(in, want) {
-		t.Errorf("curator_inputs does not list the card's events as\n%s\ngot:\n%s", want, in)
+		t.Errorf("curator_inputs does not list the session's events as\n%s\ngot:\n%s", want, in)
 	}
 	if strings.Contains(in, string(quiet.ID)) {
-		t.Errorf("a card with a passing critique and a forward gate is listed:\n%s", in)
+		t.Errorf("a session with a passing critique and a forward gate is listed:\n%s", in)
 	}
 
-	out, err := ct.dispatch(ctx, curatorEventsTool, json.RawMessage(`{"card":"`+string(f.ID)+`"}`))
+	out, err := ct.dispatch(ctx, curatorEventsTool, json.RawMessage(`{"session":"`+string(f.ID)+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestCuratorReadsCardEvents(t *testing.T) {
 		"check test failed 1 of 2 runs",
 		"sent back verify → implement by auto",
 		`asked "Which port?"; user answered "8080, always"`,
-		`asked "an old question"`, // the card's whole history, marked new or not
+		`asked "an old question"`, // the session's whole history, marked new or not
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("curator_events is missing %q:\n%s", s, out)
@@ -477,33 +477,33 @@ func TestCuratorReadsCardEvents(t *testing.T) {
 	if !strings.Contains(curatorHint, curatorEventsTool) {
 		t.Error("the hint does not name curator_events")
 	}
-	if _, err := ct.dispatch(ctx, curatorEventsTool, json.RawMessage(`{"card":"no-such"}`)); err == nil {
-		t.Error("curator_events read a card that does not exist")
+	if _, err := ct.dispatch(ctx, curatorEventsTool, json.RawMessage(`{"session":"no-such"}`)); err == nil {
+		t.Error("curator_events read a session that does not exist")
 	}
 
-	// Reading the card's events is recorded; a run that finished on it
-	// is not offered the card again until it has new events.
+	// Reading the session's events is recorded; a run that finished on it
+	// is not offered the session again until it has new events.
 	if _, ok := ct.run.ReadEvents[string(f.ID)]; !ok {
 		t.Fatalf("the read was not recorded: %v", ct.run.ReadEvents)
 	}
 	ct.run.Outcome = CuratorDone
 	next := &curatorTurn{e: e, run: &CuratorRun{}, seen: curatorSeenIn([]CuratorRun{*ct.run})}
-	if cards, err := next.eventCards(ctx); err != nil || len(cards) != 0 {
-		t.Errorf("a card whose events were read is offered again: %v, %v", cards, err)
+	if sessions, err := next.eventSessions(ctx); err != nil || len(sessions) != 0 {
+		t.Errorf("a session whose events were read is offered again: %v, %v", sessions, err)
 	}
 }
 
-// The cutoff is each card's last read, not the last run's start: a run
-// that read three cards of fifty leaves the rest new to the next, a run
-// that read nothing moves nothing, and a card written after its read is
+// The cutoff is each session's last read, not the last run's start: a run
+// that read three sessions of fifty leaves the rest new to the next, a run
+// that read nothing moves nothing, and a session written after its read is
 // offered again.
-func TestCuratorOffersEveryCardItHasNotRead(t *testing.T) {
+func TestCuratorOffersEverySessionItHasNotRead(t *testing.T) {
 	ctx := context.Background()
-	cf := newCuratorFake([]agent.Event{toolCall("1", curatorReadTool, map[string]any{"card": "FF-2"})})
+	cf := newCuratorFake([]agent.Event{toolCall("1", curatorReadTool, map[string]any{"session": "FF-2"})})
 	e := curatorEngine(t, cf, &config.Curator{Budget: 100})
 	write := func(id, body string) {
 		t.Helper()
-		mem := e.cfg.Workspace.SessionMemoryFile(domain.FeatureID(id))
+		mem := e.cfg.Workspace.SessionMemoryFile(domain.SessionID(id))
 		if err := os.MkdirAll(filepath.Dir(mem), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -521,14 +521,14 @@ func TestCuratorOffersEveryCardItHasNotRead(t *testing.T) {
 		}
 		ct := &curatorTurn{e: e, run: &CuratorRun{}, seen: curatorSeenIn(runs)}
 		var ids []string
-		for _, c := range ct.memoryCards() {
+		for _, c := range ct.memorySessions() {
 			ids = append(ids, c.id)
 		}
 		slices.Sort(ids)
 		return ids
 	}
 
-	// A finished run that read nothing moves no card; a failed one that
+	// A finished run that read nothing moves no session; a failed one that
 	// read FF-1 still read it.
 	for _, r := range []CuratorRun{
 		{ID: "cr-a", Outcome: CuratorDone, Start: time.Now()},
@@ -550,19 +550,19 @@ func TestCuratorOffersEveryCardItHasNotRead(t *testing.T) {
 		t.Fatalf("the run recorded reads %v, want FF-2", run.ReadMemory)
 	}
 	if !strings.Contains(cf.prompts[0], "FF-2 : 3 KB of memory") {
-		t.Errorf("the kickoff does not size a card's memory:\n%s", cf.prompts[0])
+		t.Errorf("the kickoff does not size a session's memory:\n%s", cf.prompts[0])
 	}
 	if got := offered(); !slices.Equal(got, []string{"FF-3"}) {
 		t.Fatalf("after reading FF-2 the curator is offered %v", got)
 	}
 
-	// The card's session writes again after the read: it is new again.
+	// The session's conversation writes again after the read: it is new again.
 	later := time.Now().Add(time.Minute)
 	if err := os.Chtimes(e.cfg.Workspace.SessionMemoryFile("FF-2"), later, later); err != nil {
 		t.Fatal(err)
 	}
 	if got := offered(); !slices.Equal(got, []string{"FF-2", "FF-3"}) {
-		t.Fatalf("a card written after its read is not offered again: %v", got)
+		t.Fatalf("a session written after its read is not offered again: %v", got)
 	}
 }
 

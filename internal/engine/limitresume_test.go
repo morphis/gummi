@@ -31,8 +31,8 @@ func TestAUsageLimitResumesTheSessionAfterItsReset(t *testing.T) {
 	e.now = func() time.Time { return time.Date(2026, 10, 27, 3, 19, 58, 0, time.UTC) }
 	ctx := context.Background()
 
-	f := freeformCard(12, "limited")
-	createFeature(t, store, f)
+	f := freeformSession(12, "limited")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)

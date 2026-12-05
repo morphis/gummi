@@ -42,11 +42,11 @@ func newRepo(t *testing.T) (state.Workspace, *state.Store) {
 	return ws, store
 }
 
-func feature(num int, title string, stage domain.Stage) domain.Feature {
-	id, _ := domain.NewFeatureID(num)
+func session(num int, title string, stage domain.Stage) domain.Session {
+	id, _ := domain.NewSessionID(num)
 	slug, _ := domain.Slugify(title)
 	now := time.Now()
-	return domain.Feature{
+	return domain.Session{
 		ID: id, Num: num, Title: title, Slug: slug, Stage: stage,
 		CreatedAt: now, UpdatedAt: now,
 	}
@@ -67,8 +67,8 @@ func waitFor(t *testing.T, e *Engine, kind EventKind) Event {
 	}
 }
 
-// waitIdle waits for a card's session to finish the turn it is on.
-func waitIdle(t *testing.T, e *Engine, id domain.FeatureID) {
+// waitIdle waits for a session's conversation to finish the turn it is on.
+func waitIdle(t *testing.T, e *Engine, id domain.SessionID) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
 	for {
@@ -114,8 +114,8 @@ func waitTurn(t *testing.T, e *Engine) {
 	}
 }
 
-// waitErr waits until a card's session records an error.
-func waitErr(t *testing.T, e *Engine, id domain.FeatureID) {
+// waitErr waits until a session's conversation records an error.
+func waitErr(t *testing.T, e *Engine, id domain.SessionID) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
 	for {
@@ -130,9 +130,9 @@ func waitErr(t *testing.T, e *Engine, id domain.FeatureID) {
 	}
 }
 
-// liveSession is the session a card's conversation runs on, nil before
+// liveSession is the session a session's conversation runs on, nil before
 // its first turn starts one.
-func liveConversation(e *Engine, id domain.FeatureID) *Conversation {
+func liveConversation(e *Engine, id domain.SessionID) *Conversation {
 	if ff := e.Freeform(id); ff != nil {
 		return ff.Conversation()
 	}
@@ -142,11 +142,11 @@ func liveConversation(e *Engine, id domain.FeatureID) *Conversation {
 // attach mints f in the engine's store when it is not there yet, opens
 // its session and sends its opening turn, and returns the session that
 // turn runs on.
-func attach(t *testing.T, e *Engine, f domain.Feature) *Conversation {
+func attach(t *testing.T, e *Engine, f domain.Session) *Conversation {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := e.cfg.Store.GetFeature(ctx, f.ID); err != nil {
-		createFeature(t, e.cfg.Store, f)
+	if _, err := e.cfg.Store.GetSession(ctx, f.ID); err != nil {
+		createSession(t, e.cfg.Store, f)
 	}
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
@@ -177,14 +177,14 @@ func newEngine(t *testing.T, ag agent.Agent) *Engine {
 }
 
 // TestSessionWorksInTheWorkspace: a session's agent runs in the workspace
-// root, the one directory every card shares.
+// root, the one directory every session shares.
 func TestSessionWorksInTheWorkspace(t *testing.T) {
 	ws, store := newRepo(t)
 	rec := recordingAgent()
 	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
-	f := freeformCard(1, "impl me")
+	f := freeformSession(1, "impl me")
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -249,7 +249,7 @@ func (r *recorder) count() int {
 // (opencode-style) backend. The MCPTools backend must also still receive
 // the session's client tools and tool hint, since it consumes the tools
 // over MCP rather than through opts.Tools.
-func TestNewAgentSessionAlwaysBindsMCPAndFeatureID(t *testing.T) {
+func TestNewAgentSessionAlwaysBindsMCPAndSessionID(t *testing.T) {
 	for name, caps := range map[string]agent.Capabilities{
 		"clientTools": {ClientTools: true},
 		"mcpTools":    {MCPTools: true},
@@ -267,7 +267,7 @@ func TestNewAgentSessionAlwaysBindsMCPAndFeatureID(t *testing.T) {
 			e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 			t.Cleanup(func() { e.Close() })
 
-			f := freeformCard(1, "x")
+			f := freeformSession(1, "x")
 			attach(t, e, f)
 			waitTurn(t, e)
 			mu.Lock()
@@ -275,8 +275,8 @@ func TestNewAgentSessionAlwaysBindsMCPAndFeatureID(t *testing.T) {
 			if got.MCPSockPath == "" {
 				t.Errorf("%s: MCPSockPath empty", name)
 			}
-			if got.FeatureID != string(f.ID) {
-				t.Errorf("%s: FeatureID = %q, want %q", name, got.FeatureID, string(f.ID))
+			if got.GummiSessionID != string(f.ID) {
+				t.Errorf("%s: FeatureID = %q, want %q", name, got.GummiSessionID, string(f.ID))
 			}
 			if len(got.Tools) == 0 {
 				t.Errorf("%s: Tools empty", name)
@@ -289,33 +289,33 @@ func TestNewAgentSessionAlwaysBindsMCPAndFeatureID(t *testing.T) {
 }
 
 // TestConsultAndFreeformSessionsCarryTheCardScratchDir: every long-lived
-// session kind stamps the card's scratch-files dir on SessionOpts — the
-// anchor a backend that derives a per-card config home needs — matching
+// session kind stamps the session's scratch-files dir on SessionOpts — the
+// anchor a backend that derives a per-session config home needs — matching
 // what the stage sessions have always stamped. The one-shot kinds
 // deliberately carry none (they never resume; their fallback is a temp
 // home).
-func TestConsultAndFreeformSessionsCarryTheCardScratchDir(t *testing.T) {
+func TestConsultAndFreeformSessionsCarryTheSessionScratchDir(t *testing.T) {
 	ctx := context.Background()
 
 	r := recordingAgent()
 	e := newEngine(t, r)
-	f := freeformCard(3, "scratch anchor")
-	createFeature(t, e.cfg.Store, f)
+	f := freeformSession(3, "scratch anchor")
+	createSession(t, e.cfg.Store, f)
 	if _, err := e.OpenConsult(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if want := e.cfg.Workspace.ScratchFilesDir(f.ID); r.opts().ScratchDir != want {
-		t.Fatalf("consult ScratchDir = %q, want the card's scratch dir %q", r.opts().ScratchDir, want)
+		t.Fatalf("consult ScratchDir = %q, want the session's scratch dir %q", r.opts().ScratchDir, want)
 	}
 
 	r2 := recordingAgent()
 	e2 := newEngine(t, r2)
-	f2 := freeformCard(4, "freeform scratch anchor")
-	createFeature(t, e2.cfg.Store, f2)
+	f2 := freeformSession(4, "freeform scratch anchor")
+	createSession(t, e2.cfg.Store, f2)
 	if _, err := e2.OpenFreeform(ctx, f2); err != nil {
 		t.Fatal(err)
 	}
 	if want := e2.cfg.Workspace.ScratchFilesDir(f2.ID); r2.opts().ScratchDir != want {
-		t.Fatalf("freeform ScratchDir = %q, want the card's scratch dir %q", r2.opts().ScratchDir, want)
+		t.Fatalf("freeform ScratchDir = %q, want the session's scratch dir %q", r2.opts().ScratchDir, want)
 	}
 }

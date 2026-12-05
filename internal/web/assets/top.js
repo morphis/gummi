@@ -1,5 +1,5 @@
-// top.js — the header bar: the workspace, the board's two counts (each
-// jumps to the next such card) and today's spend, the connection state
+// top.js — the header bar: the workspace, the workspace's two counts (each
+// jumps to the next such session) and today's spend, the connection state
 // while it is anything but live, and who else is looking.
 
 import { $, h, icon, cr, initials, clear } from './dom.js?v=__ASSET_V__'
@@ -12,20 +12,20 @@ export function initTop ({ nextNeeding, nextRunning, palette, keysHelp, toggleRa
   $('#rail-toggle').addEventListener('click', toggleRail)
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || '')
   $('#btn-palette').append(icon('search'), h('kbd', null, mac ? '⌘K' : 'Ctrl K'))
-  if (!mac) $('#btn-palette').title = 'Jump to a card, or open a view (Ctrl K)'
+  if (!mac) $('#btn-palette').title = 'Jump to a session, or open a view (Ctrl K)'
   $('#btn-palette').addEventListener('click', palette)
   $('#btn-keys').addEventListener('click', keysHelp)
   $('#p-next').addEventListener('click', nextNeeding)
   $('#p-running').addEventListener('click', nextRunning)
-  on(['board', 'session'], renderCounts)
+  on(['workspace', 'identity'], renderCounts)
   on(['conn'], renderConn)
-  on(['viewers', 'session'], renderPresence)
+  on(['viewers', 'identity'], renderPresence)
   renderConn()
 }
 
 function renderCounts () {
-  const b = state.board
-  $('#ws-repo').textContent = b?.repo || state.session?.repo || ''
+  const b = state.workspace
+  $('#ws-repo').textContent = b?.repo || state.identity?.repo || ''
   const name = b?.name || ''
   $('#ws-name').textContent = name
   $('#ws-name').hidden = !name
@@ -34,7 +34,7 @@ function renderCounts () {
   $('#p-running').classList.toggle('quiet', !b?.counts?.running)
   $('#p-today').textContent = cr(b?.today?.spent)
   // a named instance leads the tab title, ahead of "gummi": a tab strip
-  // truncates long titles, and several boards open side by side are told
+  // truncates long titles, and several workspaces open side by side are told
   // apart by the name only if it survives that truncation
   const title = [b?.name, 'gummi', b?.repo].filter(Boolean).join(' · ')
   document.title = b?.counts?.needs ? `(${b.counts.needs}) ${title}` : title
@@ -58,7 +58,7 @@ function renderPresence () {
   const box = $('#presence')
   clear(box)
   const vs = state.viewers || []
-  const me = state.session?.deviceId
+  const me = state.identity?.deviceId
   const names = vs.map(v => `${v.deviceId === me ? 'you' : v.person} (${v.device})`)
   box.title = vs.length ? `Viewing now: ${names.join(', ')}` : ''
   box.setAttribute('aria-label', box.title || 'Nobody else is viewing')

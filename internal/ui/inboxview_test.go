@@ -53,31 +53,31 @@ func TestInboxTabMoveSelection(t *testing.T) {
 	}
 }
 
-func TestInboxTabEnterJumpsToCard(t *testing.T) {
+func TestInboxTabEnterJumpsToSession(t *testing.T) {
 	m := populatedShell(100, 30)
 	m.inbox.add("FD-044", attnGate, "review ready")
 	m.setTab(TabInbox)
 	m.inboxSel = 0
 	m.inboxKey("enter")
-	if m.tab != TabBoard {
-		t.Fatalf("enter should switch back to the board tab, got %v", m.tab)
+	if m.tab != TabWorkspace {
+		t.Fatalf("enter should switch back to the workspace tab, got %v", m.tab)
 	}
 	if m.rows[m.sel].F.ID != "FD-044" {
-		t.Fatalf("enter should select the jumped-to card, got %s", m.rows[m.sel].F.ID)
+		t.Fatalf("enter should select the jumped-to session, got %s", m.rows[m.sel].F.ID)
 	}
-	if !m.cardOpen {
-		t.Fatal("enter should open the card page — the decision is pinned there, not on the backlog row")
+	if !m.sessionOpen {
+		t.Fatal("enter should open the session page — the decision is pinned there, not on the backlog row")
 	}
 	// The item SURVIVES the jump. It used to be cleared here, on the
-	// grounds that the card page pins the decision and so the queue row is
+	// grounds that the session page pins the decision and so the queue row is
 	// redundant — true while the reader is on that page, false the moment
 	// they press esc. Round 3 §1.2 did exactly that with an unanswered
-	// question open and found the board row unmarked, the status bar saying
+	// question open and found the workspace row unmarked, the status bar saying
 	// "running" and the inbox saying "nothing needs you" while the agent
 	// sat blocked on a human. Reading is not answering; every kind has a
 	// real clearing path on the act itself, and x is still "not now".
 	if m.inbox.len() != 1 {
-		t.Fatal("enter should leave the item queued — jumping to a card is not answering it")
+		t.Fatal("enter should leave the item queued — jumping to a session is not answering it")
 	}
 }
 
@@ -89,8 +89,8 @@ func TestInboxViewOldestFirst(t *testing.T) {
 	older := time.Date(2026, 8, 30, 8, 0, 0, 0, time.UTC)
 	// added newer-first, so a naive insertion-order render would get this
 	// backwards
-	m.inbox.seed(attnItem{Feature: "FD-042", Kind: attnGate, Text: "implement finished", At: newer})
-	m.inbox.seed(attnItem{Feature: "FD-049", Kind: attnFailure, Text: "provider rate-limited", At: older})
+	m.inbox.seed(attnItem{Session: "FD-042", Kind: attnGate, Text: "implement finished", At: newer})
+	m.inbox.seed(attnItem{Session: "FD-049", Kind: attnFailure, Text: "provider rate-limited", At: older})
 	m.setTab(TabInbox)
 	view := ansi.Strip(m.inboxView(120, 34))
 	iOlder := strings.Index(view, "auth fix")
@@ -113,7 +113,7 @@ func TestInboxTabDismiss(t *testing.T) {
 	if m.tab != TabInbox {
 		t.Fatal("dismissing should not leave the inbox tab")
 	}
-	if got := m.inbox.list()[0].Feature; got != "FD-047" {
+	if got := m.inbox.list()[0].Session; got != "FD-047" {
 		t.Fatalf("wrong item survived dismissal: %s", got)
 	}
 }
@@ -152,7 +152,7 @@ func TestInboxTabTopUpOnlyBudgetItems(t *testing.T) {
 	if m.inbox.len() != 1 {
 		t.Fatalf("u on the budget item did not clear it: len = %d", m.inbox.len())
 	}
-	if got := m.inbox.list()[0].Feature; got != "FD-047" {
+	if got := m.inbox.list()[0].Session; got != "FD-047" {
 		t.Fatalf("wrong item survived top-up: %s", got)
 	}
 }

@@ -1,0 +1,76 @@
+{
+  "repo": "gummi",
+  "name": "east",
+  "today": {
+    "spent": 41.5
+  },
+  "counts": {
+    "needs": 1,
+    "running": 1
+  },
+  "viewers": [
+    {
+      "person": "Simon",
+      "device": "iPhone · Safari",
+      "deviceId": "a1b2c3d4",
+      "since": "2026-09-27T09:12:00Z"
+    }
+  ],
+  "rows": [
+    {
+      "id": "FD-012",
+      "kind": "feature",
+      "type": "Feature",
+      "title": "Dark mode",
+      "stage": "plan",
+      "status": "needs",
+      "needs": {
+        "kind": "gate",
+        "color": "warn",
+        "question": "Approve the design?"
+      },
+      "spend": 12.3,
+      "envelope": 2000
+    },
+    {
+      "id": "BG-003",
+      "kind": "bug",
+      "type": "Bug",
+      "title": "Crash on empty workspace",
+      "stage": "implement",
+      "status": "running",
+      "running": {
+        "verb": "editing workspace.go"
+      },
+      "spend": 3,
+      "envelope": 500,
+      "severity": "high",
+      "waits": [
+        "FD-010"
+      ]
+    },
+    {
+      "id": "FD-001",
+      "kind": "feature",
+      "type": "Feature",
+      "title": "Landed thing",
+      "stage": "done",
+      "status": "done",
+      "spend": 0,
+      "envelope": 0
+    },
+    {
+      "id": "FF-020",
+      "kind": "freeform",
+      "type": "Agent",
+      "title": "Watch the nightly CI",
+      "stage": "open",
+      "status": "idle",
+      "spend": 0,
+      "envelope": 0,
+      "dispatched": 2,
+      "mayStartSessions": true
+    }
+  ],
+  "eventId": "1760000000000042"
+}

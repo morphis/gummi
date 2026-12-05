@@ -17,12 +17,12 @@ import { agentScript, gummiBin } from './paths';
  *   logs/    agent.log (every protocol frame), server logs
  *   config/  XDG_CONFIG_HOME, so the user's own gummi config never leaks in
  *
- * Seeding helpers drive a board of their own through the web API, as the
- * page does (POST /api/cards, an answer, the close action), so a seeded
- * card is in exactly the state the product puts it in; a commit is made
- * in the workspace, as a card's agent would make it. That board is
+ * Seeding helpers drive a workspace of their own through the web API, as the
+ * page does (POST /api/sessions, an answer, the close action), so a seeded
+ * session is in exactly the state the product puts it in; a commit is made
+ * in the workspace, as a session's agent would make it. That workspace is
  * started on the first seed and stopped by closeSeeder(), which the
- * fixtures call before the test's own server starts: the board's instance
+ * fixtures call before the test's own server starts: the workspace's instance
  * lock admits one, so a helper is never called while that server runs.
  */
 export class Workspace {
@@ -55,7 +55,7 @@ export class Workspace {
       GUMMI_WEB_ADDR: '',
       // test-only: let `gummi web` accept and dial push endpoints on
       // loopback/private addresses, for a stand-in push service (a real
-      // board refuses them: a paired device could otherwise aim the host's
+      // workspace refuses them: a paired device could otherwise aim the host's
       // POSTs at anything on its network)
       GUMMI_WEB_PUSH_ALLOW_PRIVATE: '1',
       ...extraEnv,
@@ -102,7 +102,7 @@ export class Workspace {
     await this.git('add', '-A');
     await this.git('commit', '-q', '-m', 'init: a tiny module');
 
-    // the board writes the rest of .gummi the first time it opens
+    // the workspace writes the rest of .gummi the first time it opens
     await fs.promises.mkdir(path.join(this.repo, '.gummi'), { recursive: true });
     await this.writeGummiFile(
       'config.yaml',
@@ -162,13 +162,13 @@ export class Workspace {
     return r.stdout;
   }
 
-  /** The card as the web API has it (GET /api/cards/{id}), on the seeding board. */
-  async card(id: string): Promise<SeedCard> {
-    return (await this.call('GET', `/api/cards/${id}`)) as SeedCard;
+  /** The session as the web API has it (GET /api/sessions/{id}), on the seeding workspace. */
+  async session(id: string): Promise<SeedSession> {
+    return (await this.call('GET', `/api/sessions/${id}`)) as SeedSession;
   }
 
-  /** The directory card id works in: the one workspace every card shares. */
-  cardDir(_id: string): string {
+  /** The directory session id works in: the one workspace every session shares. */
+  sessionDir(_id: string): string {
     return this.repo;
   }
 
@@ -178,7 +178,7 @@ export class Workspace {
   }
 
   // ------------------------------------------------------------------
-  // seeding — each returns the card id and leaves the card parked
+  // seeding — each returns the session id and leaves the session parked
   // ------------------------------------------------------------------
 
   /**
@@ -187,7 +187,7 @@ export class Workspace {
    * empty. Returns the session's id.
    */
   async seedSession(title: string, opts: RunOpts = {}): Promise<string> {
-    const [id] = await this.mint([{ title, ...cardFields(opts) }]);
+    const [id] = await this.mint([{ title, ...sessionFields(opts) }]);
     return id;
   }
 
@@ -197,7 +197,7 @@ export class Workspace {
    */
   async seedReady(title: string, opts: RunOpts = {}): Promise<string> {
     const id = await this.seedSession(title, opts);
-    const wt = this.cardDir(id);
+    const wt = this.sessionDir(id);
     await this.exec('git', ['-C', wt, 'add', '-A']);
     const r = await this.exec('git', ['-C', wt, 'commit', '-q', '--allow-empty', '-m', commitSubject(title)]);
     if (r.code !== 0) throw new Error(`committing on ${id}: ${r.stderr}`);
@@ -207,13 +207,13 @@ export class Workspace {
   /**
    * A session whose agent is waiting on an ask_user question with two
    * options ("Left", "Right"). The [ask] keyword rides a line of its own
-   * under the title, so the card keeps the title it was given.
+   * under the title, so the session keeps the title it was given.
    */
   async seedAsk(title: string, opts: RunOpts = {}): Promise<{ id: string; question: string; options: string[]; decision: string }> {
-    const [id] = await this.mint([{ title, ...(title.includes('[ask]') ? {} : { description: '[ask]' }), ...cardFields(opts) }]);
+    const [id] = await this.mint([{ title, ...(title.includes('[ask]') ? {} : { description: '[ask]' }), ...sessionFields(opts) }]);
     const deadline = Date.now() + 30_000;
     for (;;) {
-      const d = (await this.card(id)).decision;
+      const d = (await this.session(id)).decision;
       if (d?.kind === 'ask') {
         return { id, question: d.question, options: d.options.filter((o) => /^\d+$/.test(o.id)).map((o) => o.label), decision: d.ref };
       }
@@ -231,20 +231,20 @@ export class Workspace {
   }
 
   /**
-   * Sessions (freeform cards), one per title, each with its title as its
-   * opening turn and that turn answered. `extra` is sent with each card
+   * Sessions (freeform sessions), one per title, each with its title as its
+   * opening turn and that turn answered. `extra` is sent with each session
    * (e.g. `{ repo: 'lxd' }`).
    */
   async seedSessions(titles: string[], extra: Record<string, unknown> = {}): Promise<string[]> {
     return this.mint(titles.map((title) => ({ title, ...extra })));
   }
 
-  /** Answer the card's open ask with the option labelled `label`. */
+  /** Answer the session's open ask with the option labelled `label`. */
   async answer(id: string, label: string): Promise<void> {
-    const d = (await this.card(id)).decision;
+    const d = (await this.session(id)).decision;
     const o = d?.options.find((x) => x.label === label);
     if (!d || !o) throw new Error(`${id} has no option "${label}" to answer: ${JSON.stringify(d)}`);
-    await this.call('POST', `/api/cards/${id}/answer`, { ref: d.ref, option: o.id, against: d.against.token });
+    await this.call('POST', `/api/sessions/${id}/answer`, { ref: d.ref, option: o.id, against: d.against.token });
     await this.until(id, (c) => c.status !== 'running' && c.decision?.ref !== d.ref, 'settled after its answer');
   }
 
@@ -253,27 +253,27 @@ export class Workspace {
     await this.call('POST', '/api/schedules', def);
   }
 
-  /** Stop the seeding board, if one is up. */
+  /** Stop the seeding workspace, if one is up. */
   async closeSeeder(): Promise<void> {
     const s = this.seeder;
     this.seeder = undefined;
     if (s) await (await s).server.stop();
   }
 
-  /** Call the web API on the seeding board; throws on an error status. */
+  /** Call the web API on the seeding workspace; throws on an error status. */
   async call(method: string, pathname: string, body?: unknown): Promise<any> {
-    const r = await (await this.board()).call(method, pathname, body);
+    const r = await (await this.seedingServer()).call(method, pathname, body);
     if (r.status >= 300) throw new Error(`${method} ${pathname} → ${r.status}: ${r.text}`);
     return r.json;
   }
 
   /**
-   * The seeding board: one started for it on a free port with no
+   * The seeding workspace: one started for it on a free port with no
    * pairing, kept until closeSeeder().
    */
-  private async board(): Promise<{ server: import('./server').GummiServer; call: Call }> {
-    // a board reads config.yaml when it opens: a seed that changed it
-    // (a repos: table) gets a board that has read the change
+  private async seedingServer(): Promise<{ server: import('./server').GummiServer; call: Call }> {
+    // a workspace reads config.yaml when it opens: a seed that changed it
+    // (a repos: table) gets a workspace that has read the change
     const config = configStamp(this.repo);
     if (this.seeder && config !== this.seederConfig) await this.closeSeeder();
     this.seederConfig = config;
@@ -301,14 +301,14 @@ export class Workspace {
   }
 
   /**
-   * Run a card action, saying yes to every confirmation it stops on, as a
+   * Run a session action, saying yes to every confirmation it stops on, as a
    * person pressing through the page's dialogs would.
    */
   async act(id: string, action: string, body: Record<string, unknown> = {}): Promise<void> {
-    const { call } = await this.board();
+    const { call } = await this.seedingServer();
     const confirms: string[] = [];
     for (let i = 0; i < 5; i++) {
-      const r = await call('POST', `/api/cards/${id}/actions/${action}`, { ...body, ...(confirms.length ? { confirm: confirms.join(',') } : {}) });
+      const r = await call('POST', `/api/sessions/${id}/actions/${action}`, { ...body, ...(confirms.length ? { confirm: confirms.join(',') } : {}) });
       if (r.status === 202 && r.json?.error === 'confirm' && r.json.confirm) {
         confirms.push(r.json.confirm);
         continue;
@@ -319,22 +319,22 @@ export class Workspace {
     throw new Error(`${action} on ${id} kept asking to confirm`);
   }
 
-  /** Mint cards through POST /api/cards and wait for every opening turn to settle. */
-  private async mint(cards: Array<Record<string, unknown>>): Promise<string[]> {
+  /** Mint sessions through POST /api/sessions and wait for every opening turn to settle. */
+  private async mint(sessions: Array<Record<string, unknown>>): Promise<string[]> {
     const ids: string[] = [];
-    for (const card of cards) {
-      const c = await this.call('POST', '/api/cards', { kind: 'freeform', ...card });
-      ids.push(String(c?.id ?? c?.card?.id));
+    for (const session of sessions) {
+      const c = await this.call('POST', '/api/sessions', { kind: 'freeform', ...session });
+      ids.push(String(c?.id ?? c?.session?.id));
     }
     for (const id of ids) await this.until(id, (c) => c.status !== 'running', 'done with its opening turn', 60_000);
     return ids;
   }
 
-  /** Wait until the card reads as ok says. */
-  private async until(id: string, ok: (c: SeedCard) => boolean, what: string, ms = 30_000): Promise<SeedCard> {
+  /** Wait until the session reads as ok says. */
+  private async until(id: string, ok: (c: SeedSession) => boolean, what: string, ms = 30_000): Promise<SeedSession> {
     const deadline = Date.now() + ms;
     for (;;) {
-      const c = await this.card(id);
+      const c = await this.session(id);
       if (ok(c)) return c;
       if (Date.now() > deadline) throw new Error(`${id} never ${what}: ${JSON.stringify({ stage: c.stage, status: c.status, decision: c.decision })}`);
       await sleep(100);
@@ -356,15 +356,15 @@ export interface Exec {
 
 type Call = (method: string, pathname: string, body?: unknown) => Promise<{ status: number; json: any; text: string }>;
 
-/** What a seeding helper forwards with the card it mints. */
+/** What a seeding helper forwards with the session it mints. */
 export interface RunOpts {
   envelope?: number;
   repo?: string;
   base?: string;
 }
 
-/** The fields of GET /api/cards/{id} the helpers and the harness read (it carries more). */
-export interface SeedCard {
+/** The fields of GET /api/sessions/{id} the helpers and the harness read (it carries more). */
+export interface SeedSession {
   id: string;
   kind: string;
   title: string;
@@ -374,7 +374,7 @@ export interface SeedCard {
   [k: string]: unknown;
 }
 
-function cardFields(o: RunOpts): Record<string, unknown> {
+function sessionFields(o: RunOpts): Record<string, unknown> {
   const f: Record<string, unknown> = {};
   if (o.envelope !== undefined) f.envelope = o.envelope;
   if (o.base) f.base = o.base;

@@ -7,10 +7,10 @@ import { expect, test } from '../fixtures/test';
 // /clear starts it afresh.
 test('a session takes /help, /cost, /compact and /clear on any agent', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(120_000);
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Session commands' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Session commands' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   const says = page.getByTestId('composer-says');
   await expect(says).not.toContainText('stop this turn', { timeout: 30_000 });
@@ -36,12 +36,12 @@ test('a session takes /help, /cost, /compact and /clear on any agent', async ({ 
   await page.screenshot({ path: `screens/session-commands-menu-${info.project.name}.png` });
 
   // instant commands answer on the thread and cost no turn
-  const turnsBefore = (await api('GET', `/api/cards/${id}/live`)).json.freeform?.turns?.filter((t: { author: string }) => t.author === 'you').length ?? 0;
+  const turnsBefore = (await api('GET', `/api/sessions/${id}/live`)).json.freeform?.turns?.filter((t: { author: string }) => t.author === 'you').length ?? 0;
   await send('/cost');
   await expect(page.getByTestId('thread')).toContainText('This backend has spent');
   await send('/help');
   await expect(page.getByTestId('thread')).toContainText('Commands this session takes');
-  const live = (await api('GET', `/api/cards/${id}/live`)).json;
+  const live = (await api('GET', `/api/sessions/${id}/live`)).json;
   expect(live.freeform?.turns?.filter((t: { author: string }) => t.author === 'you').length ?? 0).toBe(turnsBefore);
 
   // /compact: the agent writes a summary and the conversation becomes it

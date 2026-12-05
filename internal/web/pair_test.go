@@ -143,7 +143,7 @@ func TestPairAndVerify(t *testing.T) {
 }
 
 // The file must never carry the token itself: a devices.json that leaks
-// should cost you a re-pair, not the board.
+// should cost you a re-pair, not the workspace.
 func TestDevicesFileStoresOnlyAHash(t *testing.T) {
 	c := newClock()
 	path := devicesPath(t)

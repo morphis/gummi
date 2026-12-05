@@ -47,8 +47,8 @@ func fRead(path string) (string, error) {
 }
 
 // writeMemoryFile seeds one session-memory file directly, the way a
-// previous run of the card would have left it.
-func writeMemoryFile(t *testing.T, ws state.Workspace, id domain.FeatureID, name, content string) error {
+// previous run of the session would have left it.
+func writeMemoryFile(t *testing.T, ws state.Workspace, id domain.SessionID, name, content string) error {
 	t.Helper()
 	dir := ws.SessionMemoryDir(id)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -90,8 +90,8 @@ func TestAFreeformSessionIsOfferedMemoryTools(t *testing.T) {
 			ws, store := newRepo(t)
 			e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 			t.Cleanup(func() { e.Close() })
-			f := freeformCard(1, "remember it")
-			createFeature(t, store, f)
+			f := freeformSession(1, "remember it")
+			createSession(t, store, f)
 			ff, err := e.OpenFreeform(context.Background(), f)
 			if err != nil {
 				t.Fatal(err)
@@ -129,7 +129,7 @@ func TestAFreeformSessionIsOfferedMemoryTools(t *testing.T) {
 // reads it from (memoryCard). Global is refused outright: not a
 // session's to write — the person fills it by hand and a later
 // distillation pass owns what goes into it — and the refusal names the
-// card's own files under their current names.
+// session's own files under their current names.
 func TestMemoryToolsRoundTrip(t *testing.T) {
 	ag := agent.NewFake("")
 	ag.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
@@ -138,8 +138,8 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
-	f := freeformCard(2, "carry the plan")
-	createFeature(t, store, f)
+	f := freeformSession(2, "carry the plan")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 	}
 
 	// global is not a session's to write — no replace, no append, and
-	// the refusal points at the card's own files under their current names
+	// the refusal points at the session's own files under their current names
 	for _, args := range []string{
 		`{"which":"global","content":"overwrite the world"}`,
 		`{"which":"global","content":"sneak in with append","append":true}`,
@@ -197,7 +197,7 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 		}
 	}
 	if got := driveMemoryTool(t, e, sess, memoryWriteToolName, `{"which":"global","content":"x"}`); !strings.Contains(got, `"memory"`) {
-		t.Errorf("global refusal does not name the card's own memory: %q", got)
+		t.Errorf("global refusal does not name the session's own memory: %q", got)
 	}
 	if _, err := fRead(ws.GlobalMemoryFile()); err == nil {
 		t.Error("a refused global write created global.md anyway")
@@ -227,26 +227,26 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 	}
 
 	// and the next spawn's hint carries what was written
-	card := e.memoryCard(f.ID)
-	for _, want := range []string{"Global memory", "Session memory, this card's own (" + string(f.ID) + ")", "# Plan, second try", "attempt 2 failed"} {
-		if !strings.Contains(card, want) {
-			t.Errorf("memory card lacks %q:\n%s", want, card)
+	session := e.memorySession(f.ID)
+	for _, want := range []string{"Global memory", "Session memory, this session's own (" + string(f.ID) + ")", "# Plan, second try", "attempt 2 failed"} {
+		if !strings.Contains(session, want) {
+			t.Errorf("memory session lacks %q:\n%s", want, session)
 		}
 	}
 }
 
 // TestMemoryCardInlineIsCapped: what rides the system prompt is bounded,
 // and a file too big for its budget says so and points at memory_read.
-func TestMemoryCardInlineIsCapped(t *testing.T) {
+func TestMemorySessionInlineIsCapped(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(3, "bounded")
+	f := freeformSession(3, "bounded")
 
-	// nothing written yet: the card says so in a line, so the session
+	// nothing written yet: the session says so in a line, so the session
 	// does not spend a read finding out
-	if got := e.memoryCard(f.ID); got != memoryCardEmpty {
-		t.Errorf("memory card with nothing written = %q, want the empty line", got)
+	if got := e.memorySession(f.ID); got != memorySessionEmpty {
+		t.Errorf("memory session with nothing written = %q, want the empty line", got)
 	}
 
 	// a memory far past its inline budget is cut, with the tail gone
@@ -254,16 +254,16 @@ func TestMemoryCardInlineIsCapped(t *testing.T) {
 	if err := writeMemoryFile(t, ws, f.ID, "memory.md", mem); err != nil {
 		t.Fatal(err)
 	}
-	card := e.memoryCard(f.ID)
-	if strings.Contains(card, "TAIL-MARKER") {
-		t.Error("the inline card carried a memory past its budget")
+	session := e.memorySession(f.ID)
+	if strings.Contains(session, "TAIL-MARKER") {
+		t.Error("the inline session carried a memory past its budget")
 	}
-	if !strings.Contains(card, "(truncated — read the rest with memory_read)") {
-		t.Errorf("the truncation is silent:\n%s", card)
+	if !strings.Contains(session, "(truncated — read the rest with memory_read)") {
+		t.Errorf("the truncation is silent:\n%s", session)
 	}
-	// dead-ends is still unwritten, and the card says what that means
-	if !strings.Contains(card, "a file not shown is empty") {
-		t.Errorf("the card leaves an unshown file ambiguous:\n%s", card)
+	// dead-ends is still unwritten, and the session says what that means
+	if !strings.Contains(session, "a file not shown is empty") {
+		t.Errorf("the session leaves an unshown file ambiguous:\n%s", session)
 	}
 
 	// a memory inside the budget rides whole
@@ -271,8 +271,8 @@ func TestMemoryCardInlineIsCapped(t *testing.T) {
 	if err := writeMemoryFile(t, ws, f.ID, "dead-ends.md", small); err != nil {
 		t.Fatal(err)
 	}
-	if card := e.memoryCard(f.ID); !strings.Contains(card, small) {
-		t.Errorf("memory card lacks the dead-ends line:\n%s", card)
+	if session := e.memorySession(f.ID); !strings.Contains(session, small) {
+		t.Errorf("memory session lacks the dead-ends line:\n%s", session)
 	}
 }
 
@@ -284,8 +284,8 @@ func TestMemoryReadsAreCappedAndRuneSafe(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(5, "rune safe")
-	createFeature(t, store, f)
+	f := freeformSession(5, "rune safe")
+	createSession(t, store, f)
 
 	// a direct read needs the session's id and the engine's workspace,
 	// not a spawned backend
@@ -317,8 +317,8 @@ func TestMemoryRefusesAnOversizeWrite(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(4, "too big")
-	createFeature(t, store, f)
+	f := freeformSession(4, "too big")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -353,12 +353,12 @@ func TestMemoryRefusesAnOversizeWrite(t *testing.T) {
 	}
 }
 
-// TestMemoryMigratesTheFormerPlanName: a card whose session memory still
+// TestMemoryMigratesTheFormerPlanName: a session whose session memory still
 // sits in plan.md keeps it — the first tool read, the first write and
 // the spawn hint all move the file to memory.md before touching it, and
 // the content survives byte for byte. The rename never replaces: an
 // existing memory.md is authoritative and a stray plan.md beside it is
-// ignored, left on disk, read by nothing. A card with no memory yet
+// ignored, left on disk, read by nothing. A session with no memory yet
 // reads "nothing written" and gains no file.
 func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
 	ws, store := newRepo(t)
@@ -366,8 +366,8 @@ func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
 	t.Cleanup(func() { e.Close() })
 
 	// content preserved byte for byte, plan.md gone, before the read
-	f := freeformCard(6, "carry the notes over")
-	createFeature(t, store, f)
+	f := freeformSession(6, "carry the notes over")
+	createSession(t, store, f)
 	notes := "# Working notes\n- the parser split three ways\n"
 	if err := writeMemoryFile(t, ws, f.ID, "plan.md", notes); err != nil {
 		t.Fatal(err)
@@ -389,14 +389,14 @@ func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
 
 	// and what the spawn hint inlines is the migrated content, under
 	// the renamed name — the next backend starts from it
-	if card := e.memoryCard(f.ID); !strings.Contains(card, "the parser split three ways") || !strings.Contains(card, "\nMemory:\n") {
-		t.Errorf("spawn hint lacks the migrated memory:\n%s", card)
+	if session := e.memorySession(f.ID); !strings.Contains(session, "the parser split three ways") || !strings.Contains(session, "\nMemory:\n") {
+		t.Errorf("spawn hint lacks the migrated memory:\n%s", session)
 	}
 
 	// an existing memory.md is never clobbered: the fresh write wins,
 	// the stray plan.md is ignored and left on disk
-	f2 := freeformCard(7, "fresh wins")
-	createFeature(t, store, f2)
+	f2 := freeformSession(7, "fresh wins")
+	createSession(t, store, f2)
 	if err := writeMemoryFile(t, ws, f2.ID, "plan.md", "stale notes"); err != nil {
 		t.Fatal(err)
 	}
@@ -419,8 +419,8 @@ func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
 	}
 
 	// absent stays absent: no rename fabricates an empty memory.md
-	f3 := freeformCard(8, "nothing yet")
-	createFeature(t, store, f3)
+	f3 := freeformSession(8, "nothing yet")
+	createSession(t, store, f3)
 	fff = &FreeformSession{engine: e, id: f3.ID}
 	if got, err := fff.readMemory(memoryMemory); err != nil || !strings.Contains(got, "nothing written yet") {
 		t.Errorf("read of absent memory = %q, %v", got, err)
@@ -428,8 +428,8 @@ func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
 	if _, err := os.Stat(ws.SessionMemoryFile(f3.ID)); !os.IsNotExist(err) {
 		t.Errorf("an absent memory.md was fabricated (stat err %v)", err)
 	}
-	if card := e.memoryCard(f3.ID); card != memoryCardEmpty {
-		t.Errorf("spawn hint with nothing written = %q, want the empty line", card)
+	if session := e.memorySession(f3.ID); session != memorySessionEmpty {
+		t.Errorf("spawn hint with nothing written = %q, want the empty line", session)
 	}
 }
 
@@ -438,7 +438,7 @@ func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
 // beside the stage pair, exactly as the watch pair does.
 func TestAFreeformMCPEndpointAdvertisesMemory(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
-	f := domain.Feature{ID: "FF-001", Stage: domain.StageOpen}
+	f := domain.Session{ID: "FF-001", Stage: domain.StageOpen}
 	path, teardown, err := e.startMCPEndpoint(context.Background(), f, memoryReadTool(), memoryWriteTool())
 	if err != nil {
 		t.Fatal(err)

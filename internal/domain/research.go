@@ -2,7 +2,7 @@ package domain
 
 import "strings"
 
-// Research cards are the third kind of work item (KindResearch). They
+// Research sessions are the third kind of work item (KindResearch). They
 // run the one shared workflow — the design stage shapes the research
 // question and direction, the build stage surveys and writes the
 // findings up — and deliver an approved research document instead of a
@@ -21,7 +21,7 @@ type ResearchSeed struct {
 	Questions []string // → one bullet + %% thread per item under ## Questions
 }
 
-// ResearchMode selects which contract a research card runs under. It is a
+// ResearchMode selects which contract a research session runs under. It is a
 // mode rather than a fifth Kind because everything structural about the
 // two is identical — no branch, no worktree, the scratch tree, the
 // read-only build stage, the agent-free document verify, the decompose
@@ -30,7 +30,7 @@ type ResearchSeed struct {
 // the contract: which sections the document carries, which of them the
 // gates demand, what the stages are told to do, and what the slices mint.
 //
-// The empty mode is the survey — the original research card — so every
+// The empty mode is the survey — the original research session — so every
 // row written before diagnosis existed reads correctly with no backfill.
 type ResearchMode string
 
@@ -40,7 +40,7 @@ const (
 	ModeSurvey ResearchMode = ""
 	// ModeDiagnosis is symptom-driven: something already behaves wrong,
 	// and the work is to explain WHY before anything is fixed. It differs
-	// from a bug card in the two ways that matter — it never writes a
+	// from a bug session in the two ways that matter — it never writes a
 	// fix, and it may find more than one cause — and from a survey in
 	// that its evidence is a reproduction rather than a reading, and its
 	// slices mint bugs rather than features.
@@ -67,7 +67,7 @@ func (m ResearchMode) String() string {
 // between those views — every surface that asks "what are you making?"
 // asks it in these terms, and everything past the mint speaks Kind and
 // ResearchMode.
-type CardType struct {
+type SessionType struct {
 	Kind Kind
 	Mode ResearchMode
 }
@@ -78,7 +78,7 @@ type CardType struct {
 // it is the one type that buys no workflow at all (§19), so it reads as
 // the exception it is rather than as one option among the kinds of work
 // gummi conducts.
-var CardTypes = []CardType{
+var SessionTypes = []SessionType{
 	{Kind: KindFeature},
 	{Kind: KindBug},
 	{Kind: KindResearch},
@@ -89,7 +89,7 @@ var CardTypes = []CardType{
 
 // Name is the one word a surface shows for this type, and the one word
 // every input spelling resolves to.
-func (c CardType) Name() string {
+func (c SessionType) Name() string {
 	if c.Kind == KindResearch {
 		return c.Mode.String()
 	}
@@ -101,8 +101,8 @@ func (c CardType) Name() string {
 // kind that has none is invalid even though both halves are, and that is
 // exactly the combination a surface that presets a kind row and then
 // moves it can produce.
-func (c CardType) Valid() bool {
-	for _, t := range CardTypes {
+func (c SessionType) Valid() bool {
+	for _, t := range SessionTypes {
 		if t == c {
 			return true
 		}
@@ -110,28 +110,28 @@ func (c CardType) Valid() bool {
 	return false
 }
 
-// Prefix is the ID prefix cards of this type are minted with. Diagnosis
+// Prefix is the ID prefix sessions of this type are minted with. Diagnosis
 // shares research's RS: it is the same kind, and a second prefix would
 // have to be parsed, migrated and routed everywhere RS already is.
-func (c CardType) Prefix() string { return c.Kind.prefix() }
+func (c SessionType) Prefix() string { return c.Kind.prefix() }
 
-// ParseCardType resolves a card type as a caller spells it — a CLI flag,
-// an MCP tool argument, a goal's `gummi-cards` row. "diagnosis" is the
+// ParseCardType resolves a session type as a caller spells it — a CLI flag,
+// an MCP tool argument, a goal's `gummi-sessions` row. "diagnosis" is the
 // one name that is not a Kind; everything else is the kind's own word.
-func ParseCardType(s string) (CardType, bool) {
+func ParseSessionType(s string) (SessionType, bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
-	for _, c := range CardTypes {
+	for _, c := range SessionTypes {
 		if c.Name() == s {
 			return c, true
 		}
 	}
-	return CardType{}, false
+	return SessionType{}, false
 }
 
-// IsDiagnosis reports whether f is a research card running the diagnosis
+// IsDiagnosis reports whether f is a research session running the diagnosis
 // contract. Every caller that only cares "is this read-only, branchless
 // research?" keeps asking about the Kind; this is for the ones that
 // choose a contract.
-func (f *Feature) IsDiagnosis() bool {
+func (f *Session) IsDiagnosis() bool {
 	return f.kind() == KindResearch && f.Mode == ModeDiagnosis
 }

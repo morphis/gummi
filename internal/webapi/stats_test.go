@@ -13,7 +13,7 @@ func TestLiveShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Live{
 		Busy: true, Verb: "implementing", Since: at, Streaming: "Running the te",
 		Tool:  &ToolCall{Tool: "Bash", Label: "Bash  go test ./...", Detail: "go test ./...", Status: "running"},
-		Spent: 1.25, State: "running", Stage: "implement", Role: "implementer", Model: "gpt-5", Session: at,
+		Spent: 1.25, State: "running", Stage: "implement", Role: "implementer", Model: "gpt-5", StartedAt: at,
 		Turns: []Turn{
 			{Author: "gummi", Text: "Implement the plan."},
 			{Author: "tool", Tool: &ToolCall{Tool: "Read", Label: "Read  main.go", Detail: "main.go", Status: "ok"}},
@@ -39,10 +39,10 @@ func TestLiveEarlierShape(t *testing.T) {
 	}))
 }
 
-func TestCardStatsShape(t *testing.T) {
-	golden.RequireEqual(t, marshal(t, CardStats{
+func TestSessionStatsShape(t *testing.T) {
+	golden.RequireEqual(t, marshal(t, SessionStats{
 		ID: "FD-012", Title: "Dark mode", Kind: "feature", Stage: "verify",
-		Sessions: []StatSession{
+		Passes: []StatPass{
 			{
 				Stage: "plan", Role: "architect", Flavor: "stage", Model: "gpt-5",
 				Started: at, Ended: at, Turns: 4, Tools: 9, Credits: 3.5, Verdict: "approve",
@@ -79,9 +79,9 @@ func TestCardStatsShape(t *testing.T) {
 // nil Tools marshals absent — the backend records no tool calls — and an
 // empty one marshals []. omitempty would collapse the two, so the field
 // is omitzero and this is the test that holds it to that.
-func TestCardStatsToolsNilVsEmpty(t *testing.T) {
+func TestSessionStatsToolsNilVsEmpty(t *testing.T) {
 	var hands map[string]json.RawMessage
-	if err := json.Unmarshal(marshal(t, CardStats{ID: "FD-012", Hands: StatHands{Turns: 2}}), &hands); err != nil {
+	if err := json.Unmarshal(marshal(t, SessionStats{ID: "FD-012", Hands: StatHands{Turns: 2}}), &hands); err != nil {
 		t.Fatal(err)
 	}
 	var h map[string]json.RawMessage
@@ -91,7 +91,7 @@ func TestCardStatsToolsNilVsEmpty(t *testing.T) {
 	if _, ok := h["tools"]; ok {
 		t.Errorf("a nil Tools must marshal absent, got %s", hands["hands"])
 	}
-	empty := marshal(t, CardStats{ID: "FD-012", Hands: StatHands{Tools: []StatToolUse{}}})
+	empty := marshal(t, SessionStats{ID: "FD-012", Hands: StatHands{Tools: []StatToolUse{}}})
 	if !strings.Contains(string(empty), `"tools": []`) {
 		t.Errorf("an empty non-nil Tools must marshal as [], got %s", empty)
 	}
@@ -109,7 +109,7 @@ func TestFleetShape(t *testing.T) {
 			Tokens: Tokens{Input: 1200, Cached: 800, Output: 300}, Note: "sent back once after a verdict",
 			Blocks: []Span{{From: at, Stage: "implement"}}, Waits: []Span{{From: at, To: at}}, Gates: []time.Time{at},
 		}},
-		AllTimeCredits: 40, AllTimeCards: 5,
+		AllTimeCredits: 40, AllTimeSessions: 5,
 		Curator: &FleetCurator{
 			Credits: 3, Runs: 1, Running: true, AllTimeCredits: 9, AllTimeRuns: 4,
 			Blocks: []Span{{From: at, To: at}, {From: at}},

@@ -25,14 +25,14 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// boardHarness is a server over a whole board: a git repository, a
+// boardHarness is a server over a whole workspace: a git repository, a
 // workspace, a store, a worktree pool and an engine whose agent is the
 // in-process fake — everything `gummi web` builds, with no network and no
 // real agent anywhere.
 // restarts counts the restarts the harness's server was asked for.
 var restarts atomic.Int32
 
-type boardHarness struct {
+type workspaceHarness struct {
 	*harness
 	root  string
 	store *state.Store
@@ -48,7 +48,7 @@ const proposalJSON = `{"features":[` +
 	`{"title":"Row cache","one_liner":"cache the rows","source_refs":["§2"],"depends_on":["Row loader"],"problem":"repeat loads"}],` +
 	`"coverage":[{"requirement":"load","feature":"Row loader","status":"mapped"},{"requirement":"offline","status":"unmapped","note":"not covered"}]}`
 
-func newBoardHarness(t *testing.T) *boardHarness {
+func newWorkspaceHarness(t *testing.T) *workspaceHarness {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -86,7 +86,7 @@ func newBoardHarness(t *testing.T) *boardHarness {
 
 	shell := ui.NewShell(theme.GummiDark(), "v0-test")
 	shell.Attach(store, ws)
-	shell.AttachCardLocks(state.NewCardLocks(ws))
+	shell.AttachSessionLocks(state.NewSessionLocks(ws))
 	shell.AttachEngine(eng)
 	shell.SetEnvelope(500)
 	shell.SetCopilotHint(false)
@@ -107,7 +107,7 @@ func newBoardHarness(t *testing.T) *boardHarness {
 	}
 	h := &harness{t: t, bridge: bridge, pairing: NewPairing(nil), devices: devices}
 	srv, err := New(Options{
-		Board: bridge, Devices: devices, Pairing: h.pairing, Repo: "demo", Host: "box", Version: "v0-test",
+		Workspace: bridge, Devices: devices, Pairing: h.pairing, Repo: "demo", Host: "box", Version: "v0-test",
 		Coalesce: 5 * time.Millisecond, Log: func(string, ...any) {},
 		Restart: func() { restarts.Add(1) },
 		Doctor: func(r *http.Request) webapi.Doctor {
@@ -121,14 +121,14 @@ func newBoardHarness(t *testing.T) *boardHarness {
 	publish.Store(&pub)
 	h.srv = srv
 	h.http = httptestServer(t, srv)
-	b := &boardHarness{harness: h, root: root, store: store, eng: eng, ag: ag}
+	b := &workspaceHarness{harness: h, root: root, store: store, eng: eng, ag: ag}
 	b.c = h.client()
 	h.pair(b.c, "Simon")
 	return b
 }
 
 // call is h.do with a JSON body built from v, decoding the answer into out.
-func (b *boardHarness) call(method, path string, v, out any) int {
+func (b *workspaceHarness) call(method, path string, v, out any) int {
 	b.t.Helper()
 	body := ""
 	if v != nil {
@@ -161,7 +161,7 @@ func (b *boardHarness) call(method, path string, v, out any) int {
 }
 
 // must is call, failing the test on any status but want.
-func (b *boardHarness) must(want int, method, path string, v, out any) {
+func (b *workspaceHarness) must(want int, method, path string, v, out any) {
 	b.t.Helper()
 	var raw json.RawMessage
 	got := b.call(method, path, v, &raw)
@@ -175,42 +175,42 @@ func (b *boardHarness) must(want int, method, path string, v, out any) {
 	}
 }
 
-// card mints a card straight into the store and has the board read it.
-func (b *boardHarness) card(num int, title string, stage domain.Stage) domain.Feature {
+// session mints a session straight into the store and has the workspace read it.
+func (b *workspaceHarness) session(num int, title string, stage domain.Stage) domain.Session {
 	b.t.Helper()
 	slug, err := domain.Slugify(title)
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	f := domain.Feature{
-		ID: domain.FeatureID(fmt.Sprintf("FD-%03d", num)), Num: num, Title: title, Slug: slug,
+	f := domain.Session{
+		ID: domain.SessionID(fmt.Sprintf("FD-%03d", num)), Num: num, Title: title, Slug: slug,
 		Kind: domain.KindFeature, Stage: stage,
 	}
-	if err := b.store.CreateFeature(context.Background(), &f); err != nil {
+	if err := b.store.CreateSession(context.Background(), &f); err != nil {
 		b.t.Fatal(err)
 	}
 	b.reload()
 	return f
 }
 
-func (b *boardHarness) reload() {
+func (b *workspaceHarness) reload() {
 	b.t.Helper()
 	if err := b.bridge.Reload(context.Background()); err != nil {
 		b.t.Fatal(err)
 	}
 }
 
-func TestSettingsNameThroughTheBoard(t *testing.T) {
-	b := newBoardHarness(t)
+func TestSettingsNameThroughTheWorkspace(t *testing.T) {
+	b := newWorkspaceHarness(t)
 	var got webapi.Settings
 	b.must(http.StatusOK, http.MethodPut, "/api/settings", webapi.SettingsRequest{Name: " east "}, &got)
 	if got.Name != "east" || got.MaxName == 0 {
 		t.Fatalf("settings = %+v", got)
 	}
-	var board webapi.Board
-	b.must(http.StatusOK, http.MethodGet, "/api/board", nil, &board)
-	if board.Name != "east" {
-		t.Fatalf("board name = %q", board.Name)
+	var workspace webapi.Workspace
+	b.must(http.StatusOK, http.MethodGet, "/api/workspace", nil, &workspace)
+	if workspace.Name != "east" {
+		t.Fatalf("workspace name = %q", workspace.Name)
 	}
 	if code := b.call(http.MethodPut, "/api/settings", webapi.SettingsRequest{Name: strings.Repeat("x", 99)}, nil); code != http.StatusBadRequest {
 		t.Fatalf("a too long name = %d, want 400", code)
@@ -219,8 +219,8 @@ func TestSettingsNameThroughTheBoard(t *testing.T) {
 
 // The co-authors set from the page are the workspace's config, and what
 // this process's commits name from then on.
-func TestCoAuthorsThroughTheBoard(t *testing.T) {
-	b := newBoardHarness(t)
+func TestCoAuthorsThroughTheWorkspace(t *testing.T) {
+	b := newWorkspaceHarness(t)
 	t.Cleanup(func() { coauthor.UseCoAuthors(nil) })
 	var got webapi.Settings
 	b.must(http.StatusOK, http.MethodGet, "/api/settings", nil, &got)
@@ -246,8 +246,8 @@ func TestCoAuthorsThroughTheBoard(t *testing.T) {
 	}
 }
 
-func TestDoctorThroughTheBoard(t *testing.T) {
-	b := newBoardHarness(t)
+func TestDoctorThroughTheWorkspace(t *testing.T) {
+	b := newWorkspaceHarness(t)
 	var d webapi.Doctor
 	b.must(http.StatusOK, http.MethodGet, "/api/doctor", nil, &d)
 	if !d.Ready || len(d.Checks) != 1 || d.Checks[0].Name != "repo" || d.Checks[0].Status != "ok" {
@@ -267,8 +267,8 @@ func TestDoctorThroughTheBoard(t *testing.T) {
 	}
 }
 
-func TestRestartThroughTheBoard(t *testing.T) {
-	b := newBoardHarness(t)
+func TestRestartThroughTheWorkspace(t *testing.T) {
+	b := newWorkspaceHarness(t)
 	before := restarts.Load()
 	// a write from another origin must not restart the server
 	if res, _ := b.do(b.c, http.MethodPost, "/api/restart", "{}", "Origin", "http://evil.example"); res.StatusCode != http.StatusForbidden {

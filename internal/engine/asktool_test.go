@@ -50,7 +50,7 @@ func TestAskUserSurfacesAndResolves(t *testing.T) {
 	e := newEngine(t, ag)
 	ctx := context.Background()
 
-	s := attach(t, e, freeformCard(1, "Dark mode"))
+	s := attach(t, e, freeformSession(1, "Dark mode"))
 	// the kickoff turn triggers the ask
 	waitFor(t, e, EventQuestion)
 
@@ -118,7 +118,7 @@ func TestParallelAsksBounceExtras(t *testing.T) {
 	e := newEngine(t, ag)
 	ctx := context.Background()
 
-	s := attach(t, e, freeformCard(1, "Dark mode"))
+	s := attach(t, e, freeformSession(1, "Dark mode"))
 	waitFor(t, e, EventQuestion)
 
 	// the first ask is the open question; the second was not allowed to
@@ -173,7 +173,7 @@ func TestConventionAskPath(t *testing.T) {
 	e := newEngine(t, ag)
 	ctx := context.Background()
 
-	s := attach(t, e, freeformCard(1, "Dark mode"))
+	s := attach(t, e, freeformSession(1, "Dark mode"))
 	waitFor(t, e, EventQuestion)
 
 	snap := s.Snapshot()
@@ -220,7 +220,7 @@ func TestUnknownClientToolAutoResolves(t *testing.T) {
 		}
 	}
 	e := newEngine(t, ag)
-	s := attach(t, e, freeformCard(1, "x"))
+	s := attach(t, e, freeformSession(1, "x"))
 	waitTurn(t, e)
 	// an unknown tool never becomes a pending question
 	if s.Snapshot().PendingAsk != nil {
@@ -251,7 +251,7 @@ type toolResolver interface {
 // uses, plus the defensive buffer-full arm.
 func TestAnswerAbandonedResolverMustNotReturnNilSilently(t *testing.T) {
 	ctx := context.Background()
-	f := freeformCard(1, "Dark mode")
+	f := freeformSession(1, "Dark mode")
 
 	run := func(t *testing.T, abandon func(s *Conversation)) {
 		e := newEngine(t, agent.NewFake("ack"))
@@ -304,7 +304,7 @@ func TestAnswerAbandonedResolverMustNotReturnNilSilently(t *testing.T) {
 // TestParseAskRejectsUnlabelledOption is 0b's root fix. The option label
 // is the answer text the picker delivers, so an unlabelled option is an
 // answer that cannot be given: it rendered as a blank row, enter resolved
-// it to "", and the card parked forever on an unanswerable question. The
+// it to "", and the session parked forever on an unanswerable question. The
 // call is refused at the boundary instead, where the agent still gets an
 // error it can correct.
 func TestParseAskRejectsUnlabelledOption(t *testing.T) {
@@ -390,8 +390,8 @@ func TestGateAskOptionsAreGummisNotTheModels(t *testing.T) {
 // and DispatchClientTool's ask_user blocks until Answer delivers.
 func TestDispatchClientToolAskUserAndPrecedence(t *testing.T) {
 	e := newEngine(t, toolCallFake("", nil))
-	f := freeformCard(1, "Dark mode")
-	seedCard(t, e, f)
+	f := freeformSession(1, "Dark mode")
+	seedSession(t, e, f)
 	s := attach(t, e, f)
 	_, isResolver := s.agent().(toolResolver)
 	if !isResolver {
@@ -435,8 +435,8 @@ func TestDispatchClientToolAskUserAndPrecedence(t *testing.T) {
 // late answer after the caller gave up is a no-op, not an orphaned waiter.
 func TestDispatchClientToolContextCancel(t *testing.T) {
 	e := newEngine(t, agent.NewFake("ack"))
-	f := freeformCard(1, "Dark mode")
-	seedCard(t, e, f)
+	f := freeformSession(1, "Dark mode")
+	seedSession(t, e, f)
 	s := attach(t, e, f)
 	// the kickoff turn ends first: an ask raised while it is still running
 	// would be one its idle leaves open, and the outlived path releases
@@ -472,9 +472,9 @@ func TestDispatchClientToolContextCancel(t *testing.T) {
 }
 
 // seedCard stores f, once, for a test whose engine has not seen it yet.
-func seedCard(t *testing.T, e *Engine, f domain.Feature) {
+func seedSession(t *testing.T, e *Engine, f domain.Session) {
 	t.Helper()
-	if _, err := e.cfg.Store.GetFeature(context.Background(), f.ID); err != nil {
-		createFeature(t, e.cfg.Store, f)
+	if _, err := e.cfg.Store.GetSession(context.Background(), f.ID); err != nil {
+		createSession(t, e.cfg.Store, f)
 	}
 }

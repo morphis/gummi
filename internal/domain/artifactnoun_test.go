@@ -27,7 +27,7 @@ func TestArtifactNounNamesEveryKind(t *testing.T) {
 	}
 
 	// the empty default is a feature, matching prefix()'s own default —
-	// a card scanned before kinds existed reads as one
+	// a session scanned before kinds existed reads as one
 	if got := Kind("").ArtifactNoun(); got != "spec" {
 		t.Errorf("the empty kind names its artifact %q, want %q", got, "spec")
 	}
@@ -44,7 +44,7 @@ func TestArtifactNounNamesEveryKind(t *testing.T) {
 	}
 
 	// KindFreeform is the one exception, and it is pinned here rather than
-	// left to be discovered: a freeform card has no design artifact at all
+	// left to be discovered: a freeform session has no design artifact at all
 	// (DESIGN §19) — its record is its thread — so the honest answer is
 	// the empty string, and a surface that would name a document must ask
 	// IsFreeform first instead of printing "spec" at a reader who has no

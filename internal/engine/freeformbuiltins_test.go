@@ -27,8 +27,8 @@ func recordingSession(t *testing.T) (ff *FreeformSession, sent func() []string, 
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, "tidy the parser")
-	createFeature(t, store, f)
+	f := freeformSession(1, "tidy the parser")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)

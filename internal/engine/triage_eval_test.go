@@ -114,7 +114,7 @@ func TestTriageEval(t *testing.T) {
 }
 
 // triageOnce runs the triage one-shot as FreeformSession.triage does,
-// outside any card: a read-only session, the system hint, one prompt.
+// outside any session: a read-only session, the system hint, one prompt.
 func triageOnce(ag agent.Agent, model, dir, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), triageTimeout)
 	defer cancel()

@@ -20,9 +20,9 @@ those instructions tell you to, say so rather than silently complying or
 silently ignoring them.`
 
 // freeformContractHint is what a session is told about where it is and
-// how it will be steered. Every sentence of it is a fact about this card
+// how it will be steered. Every sentence of it is a fact about this session
 // that the agent has no other way to learn.
-func freeformContractHint(f domain.Feature, workDir string) string {
+func freeformContractHint(f domain.Session, workDir string) string {
 	brief := f.Title
 	if f.OneLiner != "" {
 		brief += "\n\n" + f.OneLiner
@@ -31,7 +31,7 @@ func freeformContractHint(f domain.Feature, workDir string) string {
 conversation you are in is the whole of its record, so say what you did
 and what you did not in it.
 
-What this card was opened for, in the words it was asked in. The
+What this session was opened for, in the words it was asked in. The
 conversation may well have moved on from it; this is what it started as,
 and it is here so you still have it after a restart:
 
@@ -64,7 +64,7 @@ a path outside the workspace is shown as a plain link.`,
 		f.ID, indentBlock(brief, "  "), workDir)
 }
 
-// indentBlock prefixes every line of text with pad. It exists so a card's
+// indentBlock prefixes every line of text with pad. It exists so a session's
 // own words can be quoted into a hint as a block rather than run together
 // with the instructions around them — a brief that reads as prose in the
 // middle of a system prompt is a brief the model can mistake for one.

@@ -10,7 +10,7 @@ export { GummiServer, Workspace };
 export { api, pair, seedFreeform, freePort } from './server';
 
 /**
- * What to put on the board before the server starts. An object rather than
+ * What to put in the workspace before the server starts. An object rather than
  * a bare function because Playwright reads a function passed to test.use()
  * as a fixture implementation, not as the option's value.
  */
@@ -30,7 +30,7 @@ interface Fixtures {
   _coverage: void;
   /**
    * Option: runs against the fresh workspace BEFORE the server starts, so a
-   * test's cards exist when the board first loads:
+   * test's sessions exist when the workspace first loads:
    *
    *   test.use({ seed: { run: async (ws) => { await ws.seedReady('Add a wave helper'); } } });
    */
@@ -46,7 +46,7 @@ interface Fixtures {
   workspace: Workspace;
   /** `gummi web` on a free loopback port for that workspace; stopped after. */
   server: GummiServer;
-  /** A page whose context is paired (cookie set) and has the board open. */
+  /** A page whose context is paired (cookie set) and has the workspace open. */
   pairedPage: Page;
   /** JSON API calls as the paired page's device, same-origin by default. */
   api: BoundApi;
@@ -115,7 +115,7 @@ export const test = base.extend<Fixtures>({
   workspace: async ({ seed, workspaceEnv }, use, testInfo) => {
     const ws = await Workspace.create({ env: workspaceEnv, name: testInfo.project.name });
     if (seed) await seed.run(ws);
-    // the seeding board holds the board's instance lock: the test's server
+    // the seeding workspace holds the workspace's instance lock: the test's server
     // takes it next
     await ws.closeSeeder();
     await use(ws);
@@ -153,29 +153,29 @@ export const test = base.extend<Fixtures>({
   },
 });
 
-// ref is a card as the page names it: its number alone ("#178"). The page
-// keeps the card's id on the head's card-id element, as data-id.
+// ref is a session as the page names it: its number alone ("#178"). The page
+// keeps the session's id on the head's session-id element, as data-id.
 export function ref(id: string): string {
   const m = /^(?:FD|BG|RS|GL|FF)-0*(\d+)$/.exec(id);
   return m ? `#${m[1]}` : id;
 }
 
 /**
- * Open card `id` the way a person would on a phone: a phone's board opens
- * on its cards list (and comes back to it on reload), so the card is
- * tapped there. Anywhere wider the board already shows the card it
+ * Open session `id` the way a person would on a phone: a phone's workspace opens
+ * on its sessions list (and comes back to it on reload), so the session is
+ * tapped there. Anywhere wider the workspace already shows the session it
  * picked, and this does nothing.
  */
-export async function showCard(page: Page, id: string): Promise<void> {
+export async function showSession(page: Page, id: string): Promise<void> {
   if ((page.viewportSize()?.width ?? 1440) > 760) return;
-  // the board is up once it is live; a deep link has already opened the
-  // card by then, and the cards list is only showing when it has not
+  // the workspace is up once it is live; a deep link has already opened the
+  // session by then, and the sessions list is only showing when it has not
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
-  if ((await page.getByTestId('app').getAttribute('data-view')) === 'cards') await page.getByTestId(`rail-row-${id}`).click();
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  if ((await page.getByTestId('app').getAttribute('data-view')) === 'sessions') await page.getByTestId(`rail-row-${id}`).click();
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
 }
 
-// showTab brings one of a card's documents on screen, whatever shows now.
+// showTab brings one of a session's documents on screen, whatever shows now.
 // Memory, Cost and Terminal each have an icon (a tab, on a phone). An icon
 // pressed while its surface is open closes it, so this presses only what is
 // not already showing.

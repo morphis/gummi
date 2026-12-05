@@ -11,7 +11,7 @@ import (
 	"github.com/morphis/gummi/internal/gummidir"
 )
 
-// Workspace locates gummi's on-disk layout: the one directory every card
+// Workspace locates gummi's on-disk layout: the one directory every session
 // works in (DESIGN §30), with gummi's own .gummi beside the work.
 type Workspace struct {
 	// Root is the workspace: the directory gummi was started in, where
@@ -31,7 +31,7 @@ func (w Workspace) StateDir() string { return filepath.Join(w.GummiDir(), "state
 // running server's address file. It sits under StateDir rather than beside
 // the specs because everything in it is a secret or a per-machine
 // artifact — a repository that commits its .gummi must not carry the keys
-// to somebody's board.
+// to somebody's workspace.
 func (w Workspace) WebDir() string { return filepath.Join(w.StateDir(), "web") }
 
 // HooksDir holds the git hooks gummi names to git in its own environment
@@ -47,24 +47,24 @@ func (w Workspace) AttachmentsDir() string { return filepath.Join(w.GummiDir(), 
 // SeqFile is the FD-NNN monotonic counter.
 func (w Workspace) SeqFile() string { return filepath.Join(w.GummiDir(), "seq") }
 
-// ScratchFilesDir is where a card's sessions put throwaway files — the
+// ScratchFilesDir is where a session's conversations put throwaway files — the
 // prototype program a plan session writes to check an assumption, the
 // probe a critique compiles to confirm a value.
 //
 // It exists because the instruction alone did not hold. The boundary hint
 // has always said to keep scratch out of the work and to use "a temporary
 // directory of your own (mktemp -d)" — and sessions wrote /tmp/t.go
-// instead, which is fine until two cards on one machine pick the same
-// name and read each other's program. Naming a real per-card directory in
+// instead, which is fine until two sessions on one machine pick the same
+// name and read each other's program. Naming a real per-session directory in
 // the hint replaces advice with an address. Under .gummi/state, never
 // committed.
-func (w Workspace) ScratchFilesDir(id domain.FeatureID) string {
+func (w Workspace) ScratchFilesDir(id domain.SessionID) string {
 	return filepath.Join(w.StateDir(), "scratch", string(id))
 }
 
-// MemoryDir holds freeform cards' project memory: the global memory file
-// every freeform session here reads, and one subdirectory per card
-// holding that card's own session memory. Workspace content, never
+// MemoryDir holds freeform sessions' project memory: the global memory file
+// every freeform session here reads, and one subdirectory per session
+// holding that session's own session memory. Workspace content, never
 // committed.
 func (w Workspace) MemoryDir() string { return filepath.Join(w.GummiDir(), "memory") }
 
@@ -74,25 +74,25 @@ func (w Workspace) GlobalMemoryFile() string {
 	return filepath.Join(w.MemoryDir(), "global.md")
 }
 
-// SessionMemoryDir is one freeform card's own memory directory (its
-// memory and dead-ends). Keyed by card, so a session's memory is its own
-// and no card ever has another's.
-func (w Workspace) SessionMemoryDir(id domain.FeatureID) string {
+// SessionMemoryDir is one freeform session's own memory directory (its
+// memory and dead-ends). Keyed by session, so a session's memory is its own
+// and no session ever has another's.
+func (w Workspace) SessionMemoryDir(id domain.SessionID) string {
 	return filepath.Join(w.MemoryDir(), string(id))
 }
 
-// SessionMemoryFile is the card's own working-notes file inside its
+// SessionMemoryFile is the session's own working-notes file inside its
 // session memory directory. It was named plan.md until the memory tier
 // carried one name end to end; LegacyPlanRename moves an old file aside
 // on first touch.
-func (w Workspace) SessionMemoryFile(id domain.FeatureID) string {
+func (w Workspace) SessionMemoryFile(id domain.SessionID) string {
 	return filepath.Join(w.SessionMemoryDir(id), "memory.md")
 }
 
-// LegacyPlanRename migrates a card's session memory from its former file
+// LegacyPlanRename migrates a session's memory from its former file
 // name, plan.md, to the current one: it is what a reader or writer that
 // finds memory.md absent and plan.md present calls before touching the
-// file, so existing cards keep their working notes under the renamed
+// file, so existing sessions keep their working notes under the renamed
 // name without a migration pass.
 //
 // The rename is no-replace by construction, not by check: os.Link lands
@@ -107,7 +107,7 @@ func (w Workspace) SessionMemoryFile(id domain.FeatureID) string {
 // benign — not renamed, nil error. A crash between link and remove
 // leaves both files; the next touch reads EEXIST as already-migrated and
 // the stray plan.md is ignored.
-func (w Workspace) LegacyPlanRename(id domain.FeatureID) (bool, error) {
+func (w Workspace) LegacyPlanRename(id domain.SessionID) (bool, error) {
 	old := filepath.Join(w.SessionMemoryDir(id), "plan.md")
 	next := w.SessionMemoryFile(id)
 	err := os.Link(old, next)
@@ -130,14 +130,14 @@ func (w Workspace) ConfigFile() string { return filepath.Join(w.GummiDir(), "con
 // DBFile is the SQLite state store.
 func (w Workspace) DBFile() string { return filepath.Join(w.StateDir(), "gummi.db") }
 
-// LiveFile is where the process driving card id mirrors its live agent
+// LiveFile is where the process driving session id mirrors its live agent
 // stream — the transcript deltas, tool calls, and state changes that
 // otherwise never leave that process's memory — one JSON object per line
-// (internal/livelog). A second gummi (a watching board, `gummi watch`)
+// (internal/livelog). A second gummi (a watching workspace, `gummi watch`)
 // tails it to render the run it does not own. Unlike EventsFile it is
-// per-card and truncated by each new session: it is the current view,
+// per-session and truncated by each new session: it is the current view,
 // not the history, which stays in the store.
-func (w Workspace) LiveFile(id domain.FeatureID) string {
+func (w Workspace) LiveFile(id domain.SessionID) string {
 	return filepath.Join(w.StateDir(), "live", fmt.Sprintf("%s.jsonl", id))
 }
 
@@ -150,7 +150,7 @@ func (w Workspace) EventsFile() string { return filepath.Join(w.StateDir(), "eve
 // is itself a git checkout, nothing of gummi's is ever committed in it.
 const gummiIgnore = "# written by gummi — machinery, never commit\n*\n"
 
-// Open returns the Workspace rooted at root, requiring that a board has
+// Open returns the Workspace rooted at root, requiring that a workspace has
 // already created it there.
 func Open(ws string) (Workspace, error) {
 	w := Workspace{Root: ws}

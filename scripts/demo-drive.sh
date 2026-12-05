@@ -133,15 +133,15 @@ press_when() {
 }
 
 # to_board <narration> -- esc until the backlog is actually on screen.
-# One esc is not enough when a modal is stacked over the card page, and
-# esc-ing one time too many from the board is harmless.
+# One esc is not enough when a modal is stacked over the session page, and
+# esc-ing one time too many from the workspace is harmless.
 to_board() {
     local i
     tm set -g @note "$1"
     tm set -g @key "esc"
     t 1.4
     for ((i = 0; i < 4; i++)); do
-        tm capture-pane -p 2>/dev/null | grep -q "BOARD " && break
+        tm capture-pane -p 2>/dev/null | grep -q "WORKSPACE " && break
         tm send-keys Escape
         t 0.7
     done
@@ -172,9 +172,9 @@ cues() {
     t 1.5
 
     # -- 1 ------------------------------------------------------------------
-    chapter "1 · One board, not five terminals" "canonical/lxd"
+    chapter "1 · One workspace, not five terminals" "canonical/lxd"
     say "Every unit of work is a session: a coding agent on a worktree and a branch of its own." 3.6
-    repeat Down "j" "j and k walk the board. There is only ever one list on screen." 3 0.7
+    repeat Down "j" "j and k walk the workspace. There is only ever one list on screen." 3 0.7
     say "Two sessions finished their work; one is waiting on its person's answer." 3.0
 
     # -- 2 ------------------------------------------------------------------
@@ -229,8 +229,8 @@ cues() {
 
     # -- 7 ------------------------------------------------------------------
     chapter "7 · Landing is yours" "a person's read of the diff"
-    to_board "Back to the board."
-    press_when "BOARD " m "m" "m squash-merges the session into main." 10 3.4
+    to_board "Back to the workspace."
+    press_when "WORKSPACE " m "m" "m squash-merges the session into main." 10 3.4
     await "DISK USAGE% column under -c U" 30
     say "gummi drafts the landing message from the branch's own commits…" 3.4
     say "…and then stops. You read it, edit it, land it. Nothing lands unread." 3.8

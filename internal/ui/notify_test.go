@@ -8,7 +8,7 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-func TestAttentionRingsOncePerFeature(t *testing.T) {
+func TestAttentionRingsOncePerSession(t *testing.T) {
 	var buf bytes.Buffer
 	m := NewShell(theme.GummiDark(), "test")
 	m.SetNotifier(notify.New(notify.Bell, &buf))

@@ -7,27 +7,27 @@ import (
 )
 
 // Every pre-existing row reads as "not handed off", which is what lets
-// the column land with no backfill: a card with no ending stamp ended by
+// the column land with no backfill: a session with no ending stamp ended by
 // landing, through its PR, or not at all.
 func TestHandedOffDefaultsZero(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
-	f := feat(1, "Export the board as JSON")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	f := feat(1, "Export the workspace as JSON")
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetFeature(ctx, f.ID)
+	got, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.HandedOff() {
-		t.Fatalf("a fresh card reads as handed off: %v", got.HandedOffAt)
+		t.Fatalf("a fresh session reads as handed off: %v", got.HandedOffAt)
 	}
 }
 
-// The stamp survives a re-open (it is the card's durable record of how it
+// The stamp survives a re-open (it is the session's durable record of how it
 // ended, read long after the process that wrote it is gone), and clearing
-// it — landing a handed-off card after all — takes it back off.
+// it — landing a handed-off session after all — takes it back off.
 func TestHandedOffRoundtrip(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := dir + "/state.db"
@@ -37,8 +37,8 @@ func TestHandedOffRoundtrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	f := feat(1, "Export the board as JSON")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	f := feat(1, "Export the workspace as JSON")
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -56,7 +56,7 @@ func TestHandedOffRoundtrip(t *testing.T) {
 	}
 	defer s2.Close()
 
-	got, err := s2.GetFeature(ctx, f.ID)
+	got, err := s2.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,32 +67,32 @@ func TestHandedOffRoundtrip(t *testing.T) {
 	if err := s2.ClearHandedOffAt(ctx, f.ID); err != nil {
 		t.Fatalf("ClearHandedOffAt: %v", err)
 	}
-	if got, err := s2.GetFeature(ctx, f.ID); err != nil {
+	if got, err := s2.GetSession(ctx, f.ID); err != nil {
 		t.Fatal(err)
 	} else if got.HandedOff() {
 		t.Fatalf("cleared stamp still reads as handed off: %v", got.HandedOffAt)
 	}
 }
 
-// The stamp is a side channel like verified_at: it records how the card
-// ended without moving the card, because the caller crosses the gate
+// The stamp is a side channel like verified_at: it records how the session
+// ended without moving the session, because the caller crosses the gate
 // through Advance immediately afterwards and the stamp is what permits
 // the crossing.
 func TestHandedOffDoesNotMoveTheStage(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
-	f := feat(1, "Export the board as JSON")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	f := feat(1, "Export the workspace as JSON")
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.GetFeature(ctx, f.ID)
+	before, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetHandedOffAt(ctx, f.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	after, err := s.GetFeature(ctx, f.ID)
+	after, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

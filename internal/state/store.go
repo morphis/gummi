@@ -35,7 +35,7 @@ type Store struct {
 }
 
 const schema = `
-CREATE TABLE IF NOT EXISTS features (
+CREATE TABLE IF NOT EXISTS sessions (
 	id              TEXT PRIMARY KEY,
 	num             INTEGER NOT NULL UNIQUE,
 	title           TEXT NOT NULL,
@@ -102,14 +102,14 @@ CREATE TABLE IF NOT EXISTS features (
 	crew_seq        INTEGER NOT NULL DEFAULT 0,
 	crew_node       TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS features_external_ref ON features(external_ref);
+CREATE INDEX IF NOT EXISTS sessions_external_ref ON sessions(external_ref);
 -- A crew (DESIGN §24) and its nodes, retired by workflows (§25.2): kept so
 -- an old database opens, and read only by the upgrade that stops an open
--- one. The crew's own card is a hidden
--- freeform child of its session (features.crew_of); the plan, the
+-- one. The crew's own session is a hidden
+-- freeform child of its session (sessions.crew_of); the plan, the
 -- approved plan and the open decision are JSON, read back whole.
 CREATE TABLE IF NOT EXISTS crews (
-	id             TEXT PRIMARY KEY REFERENCES features(id) ON DELETE CASCADE,
+	id             TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
 	session_id     TEXT NOT NULL,
 	seq            INTEGER NOT NULL,
 	state          TEXT NOT NULL,
@@ -146,42 +146,42 @@ CREATE TABLE IF NOT EXISTS crew_nodes (
 	PRIMARY KEY (crew_id, node)
 );
 CREATE TABLE IF NOT EXISTS crew_preauth (
-	feature_id TEXT PRIMARY KEY REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
 	credits    INTEGER NOT NULL DEFAULT 0
 );
 -- A session's specs (DESIGN §25.3), one per piece of work: n counts from
 -- 1 per session, and path is the spec's file relative to the workspace
 -- root. A session's spec from before is spec 1, at its old path.
 CREATE TABLE IF NOT EXISTS session_specs (
-	feature_id TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	n          INTEGER NOT NULL,
 	title      TEXT NOT NULL DEFAULT '',
 	path       TEXT NOT NULL,
 	created_at TEXT NOT NULL,
-	PRIMARY KEY (feature_id, n)
+	PRIMARY KEY (session_id, n)
 );
 -- Every saved state of a session's spec, numbered per spec (spec_n): a
 -- run freezes one, and the Specs tab lists them. A database from before
 -- many specs is rebuilt into this shape with every row on spec 1
 -- (rebuildSpecRevisions).
 CREATE TABLE IF NOT EXISTS spec_revisions (
-	feature_id TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	spec_n     INTEGER NOT NULL DEFAULT 1,
 	rev        INTEGER NOT NULL,
 	content    TEXT NOT NULL,
 	by         TEXT NOT NULL DEFAULT '',
 	at         TEXT NOT NULL,
-	PRIMARY KEY (feature_id, spec_n, rev)
+	PRIMARY KEY (session_id, spec_n, rev)
 );
 -- A session's workflow runs (DESIGN §25) and their step instances. The
 -- recipe is the copy the person allowed, kept both as its text and as the
 -- parsed recipe (JSON) a planner's revision splices into; the inputs,
 -- results, steers, the open decision, the judged untils, the onMax
 -- answers and the commits made while it ran are JSON, read back whole. A
--- step's card is a hidden child of the session (features.crew_of, with
+-- step's session is a hidden child of the session (sessions.crew_of, with
 -- crew_seq the run and crew_node the step's path).
 CREATE TABLE IF NOT EXISTS workflow_runs (
-	session_id     TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id     TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	n              INTEGER NOT NULL,
 	recipe_name    TEXT NOT NULL DEFAULT '',
 	recipe_yaml    TEXT NOT NULL DEFAULT '',
@@ -244,16 +244,16 @@ CREATE TABLE IF NOT EXISTS workflow_steps (
 	FOREIGN KEY (session_id, run_n) REFERENCES workflow_runs(session_id, n) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS workflow_steps_card ON workflow_steps(card_id);
--- features_stack is created by the column migrations, not here: this
+-- sessions_stack is created by the column migrations, not here: this
 -- block runs against pre-existing databases too, where stack_id does
--- not exist until the ALTER TABLE below has run. features_goal is
+-- not exist until the ALTER TABLE below has run. sessions_goal is
 -- placed there for exactly the same reason.
 
--- A stack is an ordered chain of cards in one repo whose branches fork
+-- A stack is an ordered chain of sessions in one repo whose branches fork
 -- from one another (see internal/domain/stack.go). Only the identity
--- lives here: membership and order are features.stack_id / stack_pos,
+-- lives here: membership and order are sessions.stack_id / stack_pos,
 -- because a member list stored in two places is one that can disagree
--- with itself, and the card needs its stack anyway to resolve its base.
+-- with itself, and the session needs its stack anyway to resolve its base.
 CREATE TABLE IF NOT EXISTS stacks (
 	id         TEXT PRIMARY KEY,
 	name       TEXT NOT NULL,
@@ -261,16 +261,16 @@ CREATE TABLE IF NOT EXISTS stacks (
 	created_at TEXT NOT NULL
 );
 
--- One row per timed trigger for freeform sessions (DESIGN §19.9): a
--- schedule that mints a new freeform card on a cron cadence, or a
--- heartbeat that sends a recurring turn into one existing card. The
+-- One row per timed trigger for freeform conversations (DESIGN §19.9): a
+-- schedule that mints a new freeform session on a cron cadence, or a
+-- heartbeat that sends a recurring turn into one existing session. The
 -- cadence is the compiled cron string — presets never survive to here —
 -- and enabled starts at 0: a definition is off until it is explicitly
 -- enabled, and any later change to it forces it off again. next_run is
--- the fire the board's poll claims (compare-and-set), '' on a disabled
--- row; last_* is the one outcome of history the row keeps; orphan_card
--- names a card this schedule minted whose kickoff failed, which the next
--- fire retries instead of minting a second card beside it.
+-- the fire the workspace's poll claims (compare-and-set), '' on a disabled
+-- row; last_* is the one outcome of history the row keeps; orphan_session
+-- names a session this schedule minted whose kickoff failed, which the next
+-- fire retries instead of minting a second session beside it.
 CREATE TABLE IF NOT EXISTS schedules (
 	id            TEXT PRIMARY KEY,
 	name          TEXT NOT NULL,
@@ -289,17 +289,17 @@ CREATE TABLE IF NOT EXISTS schedules (
 	next_run      TEXT NOT NULL DEFAULT '',
 	last_status   TEXT NOT NULL DEFAULT '',
 	last_detail   TEXT NOT NULL DEFAULT '',
-	last_card     TEXT NOT NULL DEFAULT '',
-	orphan_card   TEXT NOT NULL DEFAULT '',
+	last_session     TEXT NOT NULL DEFAULT '',
+	orphan_session   TEXT NOT NULL DEFAULT '',
 	created_at    TEXT NOT NULL,
 	spec_n        INTEGER NOT NULL DEFAULT 0
 );
 
--- The sessions an agent dispatched (DESIGN §26.4): which agent minted
+-- The conversations an agent dispatched (DESIGN §26.4): which agent minted
 -- which session, from which run, and the envelope it carved for it. The
--- agent may read and steer only the sessions named here.
+-- agent may read and steer only the conversations named here.
 CREATE TABLE IF NOT EXISTS dispatches (
-	card_id    TEXT PRIMARY KEY,
+	session_id TEXT PRIMARY KEY,
 	agent_id   TEXT NOT NULL,
 	run_n      INTEGER NOT NULL DEFAULT 0,
 	envelope   INTEGER NOT NULL DEFAULT 0,
@@ -310,11 +310,11 @@ CREATE INDEX IF NOT EXISTS dispatches_agent ON dispatches(agent_id);
 CREATE UNIQUE INDEX IF NOT EXISTS dispatches_step ON dispatches(agent_id, run_n, step_path);
 
 -- The repositories a session has attached beside its primary one
--- (DESIGN §27): one row per (card, repo). The branch is the card's own
--- name in that repo; fork_point and landed_sha are what features carries
--- for the primary tree (the worktree manager keys them as "<card>@<repo>").
+-- (DESIGN §27): one row per (session, repo). The branch is the session's own
+-- name in that repo; fork_point and landed_sha are what sessions carries
+-- for the primary tree (the worktree manager keys them as "<session>@<repo>").
 CREATE TABLE IF NOT EXISTS attachments (
-	card       TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	card       TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	repo       TEXT NOT NULL,
 	base       TEXT NOT NULL DEFAULT '',
 	created_at TEXT NOT NULL,
@@ -330,25 +330,25 @@ CREATE TABLE IF NOT EXISTS attachments (
 -- started); IncrementRounds is a single atomic UPDATE, never a
 -- read-modify-write.
 CREATE TABLE IF NOT EXISTS rounds (
-	feature_id TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	round_kind TEXT NOT NULL,
 	count      INTEGER NOT NULL DEFAULT 0,
-	PRIMARY KEY (feature_id, round_kind)
+	PRIMARY KEY (session_id, round_kind)
 );
 CREATE TABLE IF NOT EXISTS transitions (
 	seq        INTEGER PRIMARY KEY AUTOINCREMENT,
-	feature_id TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	from_stage TEXT NOT NULL,
 	to_stage   TEXT NOT NULL,
 	actor      TEXT NOT NULL,
 	at         TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS transitions_feature ON transitions(feature_id);
+CREATE INDEX IF NOT EXISTS transitions_session ON transitions(session_id);
 
 -- One row per feature that has (or had) an agent session; the durable
--- record used to restore the board after a restart.
-CREATE TABLE IF NOT EXISTS sessions (
-	feature_id    TEXT PRIMARY KEY REFERENCES features(id) ON DELETE CASCADE,
+-- record used to restore the workspace after a restart.
+CREATE TABLE IF NOT EXISTS conversations (
+	session_id    TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
 	stage         TEXT NOT NULL,
 	role          TEXT NOT NULL,
 	flavor        TEXT NOT NULL DEFAULT '',
@@ -368,23 +368,23 @@ CREATE TABLE IF NOT EXISTS sessions (
 	updated_at    TEXT NOT NULL,
 	started_at    TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS session_messages (
+CREATE TABLE IF NOT EXISTS conversation_messages (
 	seq         INTEGER PRIMARY KEY AUTOINCREMENT,
-	feature_id  TEXT NOT NULL REFERENCES sessions(feature_id) ON DELETE CASCADE,
+	session_id  TEXT NOT NULL REFERENCES conversations(session_id) ON DELETE CASCADE,
 	ord         INTEGER NOT NULL,
 	author      TEXT NOT NULL,
 	content     TEXT NOT NULL,
 	tool_status TEXT NOT NULL DEFAULT '',
 	tool_output TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS session_messages_feature ON session_messages(feature_id);
+CREATE INDEX IF NOT EXISTS conversation_messages_session ON conversation_messages(session_id);
 
 -- Line comments on a feature's worktree diff (DESIGN §6.1). Anchored by
 -- content hash (not line number) so they survive minor rebases; an
 -- annotation whose anchor no longer matches degrades to a file comment.
 CREATE TABLE IF NOT EXISTS diff_annotations (
 	id         INTEGER PRIMARY KEY AUTOINCREMENT,
-	feature_id TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	file       TEXT NOT NULL,
 	anchor     TEXT NOT NULL,
 	excerpt    TEXT NOT NULL DEFAULT '',
@@ -393,15 +393,15 @@ CREATE TABLE IF NOT EXISTS diff_annotations (
 	created_at TEXT NOT NULL,
 	source_ref TEXT NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS diff_annotations_feature ON diff_annotations(feature_id);
+CREATE INDEX IF NOT EXISTS diff_annotations_session ON diff_annotations(session_id);
 
 -- Realized spend rolled up per (feature, stage, model, role): the
--- breakdown behind features.spend_* (which stays the fast feature-level
+-- breakdown behind sessions.spend_* (which stays the fast feature-level
 -- total). Forward-only — transitions never carried cost, so rows begin at
 -- deploy. credits use the same credit-equivalent as the feature total, so
--- the breakdown sums back to features.spend_credits.
+-- the breakdown sums back to sessions.spend_credits.
 --
--- This is also the durable record of role→model routing: the sessions
+-- This is also the durable record of role→model routing: the conversations
 -- table is cleared as each stage completes, so a finished feature's
 -- routing (which model served which role at which stage) survives only
 -- here. The helper role captures a backend's internal side-model calls
@@ -415,7 +415,7 @@ CREATE INDEX IF NOT EXISTS diff_annotations_feature ON diff_annotations(feature_
 -- and neither can be told from the other. Rows written before it existed
 -- carry '' and still sum correctly, since StageBreakdown groups over it.
 CREATE TABLE IF NOT EXISTS stage_spend (
-	feature_id TEXT    NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	stage      TEXT    NOT NULL,
 	session    TEXT    NOT NULL DEFAULT '',
 	model      TEXT    NOT NULL,
@@ -426,7 +426,7 @@ CREATE TABLE IF NOT EXISTS stage_spend (
 	cached_tok  INTEGER NOT NULL DEFAULT 0,
 	output_tok  INTEGER NOT NULL DEFAULT 0,
 	updated_at  TEXT    NOT NULL,
-	PRIMARY KEY (feature_id, stage, session, model, role)
+	PRIMARY KEY (session_id, stage, session, model, role)
 );
 
 -- Baseline outcome of the artifact's gummi-checks, captured once on
@@ -434,30 +434,30 @@ CREATE TABLE IF NOT EXISTS stage_spend (
 -- diffs live results against it so pre-existing failures read as
 -- FAIL (pre-existing) and only regressions count against the feature.
 CREATE TABLE IF NOT EXISTS check_baseline (
-	feature_id TEXT    NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	name       TEXT    NOT NULL,
 	cmd        TEXT    NOT NULL,
 	ok         INTEGER NOT NULL,
 	exit_code  INTEGER NOT NULL DEFAULT 0,
 	output     TEXT    NOT NULL DEFAULT '',
 	ran_at     TEXT    NOT NULL,
-	PRIMARY KEY (feature_id, name)
+	PRIMARY KEY (session_id, name)
 );
 
--- One directed edge per dependency between two workflow cards, kept only
+-- One directed edge per dependency between two workflow sessions, kept only
 -- so an old database opens: nothing writes an edge any more, and
--- DeleteFeature drops a card's incoming edges before the card itself.
+-- DeleteFeature drops a session's incoming edges before the session itself.
 CREATE TABLE IF NOT EXISTS feature_deps (
-	feature_id    TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
-	depends_on_id TEXT NOT NULL REFERENCES features(id),
-	PRIMARY KEY (feature_id, depends_on_id)
+	session_id    TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+	depends_on_id TEXT NOT NULL REFERENCES sessions(id),
+	PRIMARY KEY (session_id, depends_on_id)
 );
 CREATE INDEX IF NOT EXISTS feature_deps_depends_on ON feature_deps(depends_on_id);
 
--- The event log: one row per notable thing that happened on a card's
+-- The event log: one row per notable thing that happened on a session's
 -- stage session — a message, a tool call, a stage boundary, a gate
--- crossing. It is the durable record a card's whole history is read
--- from, unlike the ephemeral sessions/session_messages rows, which hold
+-- crossing. It is the durable record a session's whole history is read
+-- from, unlike the ephemeral conversations/conversation_messages rows, which hold
 -- only the live stage and are rewritten wholesale on every save.
 -- Append-only; seq is the total order. dedupe
 -- carries a caller-chosen idempotency key so a mirrored write survives a
@@ -466,9 +466,9 @@ CREATE INDEX IF NOT EXISTS feature_deps_depends_on ON feature_deps(depends_on_id
 -- raw tool output and is the one column the retention sweep prunes
 -- (PruneStageOutput) once a stage is no longer live and its tool calls
 -- didn't fail — payload and every other column are kept forever.
-CREATE TABLE IF NOT EXISTS card_events (
+CREATE TABLE IF NOT EXISTS session_events (
 	seq        INTEGER PRIMARY KEY AUTOINCREMENT,
-	feature_id TEXT    NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+	session_id TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 	stage      TEXT    NOT NULL DEFAULT '',
 	kind       TEXT    NOT NULL,
 	status     TEXT    NOT NULL DEFAULT '',
@@ -477,33 +477,33 @@ CREATE TABLE IF NOT EXISTS card_events (
 	output     TEXT    NOT NULL DEFAULT '',
 	dedupe     TEXT    NOT NULL DEFAULT ''
 );
-CREATE INDEX IF NOT EXISTS card_events_feature ON card_events(feature_id, seq);
-CREATE INDEX IF NOT EXISTS card_events_kind ON card_events(kind, feature_id);
-CREATE UNIQUE INDEX IF NOT EXISTS card_events_dedupe
-	ON card_events(feature_id, dedupe) WHERE dedupe <> '';
+CREATE INDEX IF NOT EXISTS session_events_session ON session_events(session_id, seq);
+CREATE INDEX IF NOT EXISTS session_events_kind ON session_events(kind, session_id);
+CREATE UNIQUE INDEX IF NOT EXISTS session_events_dedupe
+	ON session_events(session_id, dedupe) WHERE dedupe <> '';
 
--- The high-water mark of a card's event log that this machine's viewer
--- has already read: the card_events.seq up through which everything has
--- been seen. One row per card that has ever been marked seen; a card
--- with no row (every card, before the first mark) reads as 0, which is
--- also below card_events' lowest real seq (an AUTOINCREMENT PK starts
+-- The high-water mark of a session's event log that this machine's viewer
+-- has already read: the session_events.seq up through which everything has
+-- been seen. One row per session that has ever been marked seen; a session
+-- with no row (every session, before the first mark) reads as 0, which is
+-- also below session_events' lowest real seq (an AUTOINCREMENT PK starts
 -- at 1) — so "no row" and "seen through seq 0" agree on the same
 -- meaning: never seen.
 --
--- This is deliberately per-viewer, not part of a card's shared meaning:
+-- This is deliberately per-viewer, not part of a session's shared meaning:
 -- gummi has no notion of separate users, so "seen" means "seen on this
 -- machine's database," nothing more, and it is stored well away from
--- the features table for that reason.
-CREATE TABLE IF NOT EXISTS card_last_seen (
-	feature_id TEXT    PRIMARY KEY REFERENCES features(id) ON DELETE CASCADE,
+-- the sessions table for that reason.
+CREATE TABLE IF NOT EXISTS session_last_seen (
+	session_id TEXT    PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
 	seq        INTEGER NOT NULL DEFAULT 0
 );
 
--- A freeform card's objective (domain.Objective, DESIGN §19.11): at most
--- one per card, and no row is none. It sits beside the conversation's
--- row rather than on features because only a freeform card has one.
+-- A freeform session's objective (domain.Objective, DESIGN §19.11): at most
+-- one per session, and no row is none. It sits beside the conversation's
+-- row rather than on sessions because only a freeform session has one.
 CREATE TABLE IF NOT EXISTS objectives (
-	feature_id   TEXT    PRIMARY KEY REFERENCES features(id) ON DELETE CASCADE,
+	session_id   TEXT    PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
 	text         TEXT    NOT NULL,
 	check_cmd    TEXT    NOT NULL DEFAULT '',
 	state        TEXT    NOT NULL,
@@ -530,6 +530,12 @@ func OpenStore(dbPath string) (*Store, error) {
 	// modernc/sqlite serializes writes; a single connection avoids
 	// SQLITE_BUSY surprises between pooled connections.
 	db.SetMaxOpenConns(1)
+	// Before the schema: an old database's tables move to today's names
+	// first, so the schema finds them rather than minting empty ones.
+	if err := renameToSessions(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrating state db: %w", err)
+	}
 	if _, err := db.ExecContext(context.Background(), schema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrating state db: %w", err)
@@ -594,7 +600,7 @@ func rebuildRoundsKeyed(db *sql.DB) error {
 	// PRAGMA/transaction calls further down this same function reuse it.
 	var hasColumn bool
 	if err := db.QueryRowContext(ctx,
-		`SELECT COUNT(*) > 0 FROM pragma_table_info('features') WHERE name = 'plan_rounds'`,
+		`SELECT COUNT(*) > 0 FROM pragma_table_info('sessions') WHERE name = 'plan_rounds'`,
 	).Scan(&hasColumn); err != nil {
 		return err
 	}
@@ -621,25 +627,25 @@ func rebuildRoundsKeyed(db *sql.DB) error {
 
 	if _, err := tx.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS rounds (
-			feature_id TEXT NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+			session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 			round_kind TEXT NOT NULL,
 			count      INTEGER NOT NULL DEFAULT 0,
-			PRIMARY KEY (feature_id, round_kind)
+			PRIMARY KEY (session_id, round_kind)
 		)`); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO rounds (feature_id, round_kind, count)
-		SELECT id, 'plan', plan_rounds FROM features WHERE plan_rounds > 0`); err != nil {
+		INSERT INTO rounds (session_id, round_kind, count)
+		SELECT id, 'plan', plan_rounds FROM sessions WHERE plan_rounds > 0`); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO rounds (feature_id, round_kind, count)
-		SELECT id, 'review', review_rounds FROM features WHERE review_rounds > 0`); err != nil {
+		INSERT INTO rounds (session_id, round_kind, count)
+		SELECT id, 'review', review_rounds FROM sessions WHERE review_rounds > 0`); err != nil {
 		return err
 	}
 	for _, stmt := range []string{
-		`CREATE TABLE features_new (
+		`CREATE TABLE sessions_new (
 			id              TEXT PRIMARY KEY,
 			num             INTEGER NOT NULL UNIQUE,
 			title           TEXT NOT NULL,
@@ -678,7 +684,7 @@ func rebuildRoundsKeyed(db *sql.DB) error {
 			pr_url          TEXT NOT NULL DEFAULT '',
 			pr_head_sha     TEXT NOT NULL DEFAULT ''
 		)`,
-		`INSERT INTO features_new
+		`INSERT INTO sessions_new
 			(id, num, title, one_liner, slug, stage,
 			 skip_brainstorm, skip_plan, profile,
 			 budget_envelope, budget_spent, spend_credits, spend_est, spend_in, spend_out,
@@ -693,10 +699,10 @@ func rebuildRoundsKeyed(db *sql.DB) error {
 			 created_at, updated_at,
 			 kind, external_ref, skip_triage, skip_diagnose, quick, verified_at, handed_off_at, gate_approval,
 			 severity, fork_point, landed_sha, commit_draft_fail, repo, pr_repo, pr_number, pr_url, pr_head_sha
-		 FROM features`,
-		`DROP TABLE features`,
-		`ALTER TABLE features_new RENAME TO features`,
-		`CREATE INDEX IF NOT EXISTS features_external_ref ON features(external_ref)`,
+		 FROM sessions`,
+		`DROP TABLE sessions`,
+		`ALTER TABLE sessions_new RENAME TO sessions`,
+		`CREATE INDEX IF NOT EXISTS sessions_external_ref ON sessions(external_ref)`,
 	} {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return err
@@ -745,7 +751,7 @@ func rebuildStageSpendPK(db *sql.DB) error {
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	for _, stmt := range []string{
 		`CREATE TABLE stage_spend_new (
-			feature_id TEXT    NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+			session_id TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 			stage      TEXT    NOT NULL,
 			model      TEXT    NOT NULL,
 			role       TEXT    NOT NULL,
@@ -755,12 +761,12 @@ func rebuildStageSpendPK(db *sql.DB) error {
 			cached_tok  INTEGER NOT NULL DEFAULT 0,
 			output_tok  INTEGER NOT NULL DEFAULT 0,
 			updated_at  TEXT    NOT NULL,
-			PRIMARY KEY (feature_id, stage, model, role)
+			PRIMARY KEY (session_id, stage, model, role)
 		)`,
 		`INSERT INTO stage_spend_new
-			(feature_id, stage, model, role, credits, est_credits,
+			(session_id, stage, model, role, credits, est_credits,
 			 input_tok, cached_tok, output_tok, updated_at)
-		 SELECT feature_id, stage, model, role, credits, est_credits,
+		 SELECT session_id, stage, model, role, credits, est_credits,
 			 input_tok, cached_tok, output_tok, updated_at
 		 FROM stage_spend`,
 		`DROP TABLE stage_spend`,
@@ -776,7 +782,7 @@ func rebuildStageSpendPK(db *sql.DB) error {
 // rebuildStageSpendSession migrates stage_spend rows keyed (feature_id,
 // stage, model, role) to the five-column key that also includes the
 // session that spent the credits. Without session in the key every pass
-// of a stage upserts onto the same row, so a card that bounced through
+// of a stage upserts onto the same row, so a session that bounced through
 // review→fix reports one number for what were several attempts and the
 // redo cannot be told from the first try.
 //
@@ -816,7 +822,7 @@ func rebuildStageSpendSession(db *sql.DB) error {
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	for _, stmt := range []string{
 		`CREATE TABLE stage_spend_new (
-			feature_id TEXT    NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+			session_id TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 			stage      TEXT    NOT NULL,
 			session    TEXT    NOT NULL DEFAULT '',
 			model      TEXT    NOT NULL,
@@ -827,12 +833,12 @@ func rebuildStageSpendSession(db *sql.DB) error {
 			cached_tok  INTEGER NOT NULL DEFAULT 0,
 			output_tok  INTEGER NOT NULL DEFAULT 0,
 			updated_at  TEXT    NOT NULL,
-			PRIMARY KEY (feature_id, stage, session, model, role)
+			PRIMARY KEY (session_id, stage, session, model, role)
 		)`,
 		`INSERT INTO stage_spend_new
-			(feature_id, stage, session, model, role, credits, est_credits,
+			(session_id, stage, session, model, role, credits, est_credits,
 			 input_tok, cached_tok, output_tok, updated_at)
-		 SELECT feature_id, stage, '', model, role, credits, est_credits,
+		 SELECT session_id, stage, '', model, role, credits, est_credits,
 			 input_tok, cached_tok, output_tok, updated_at
 		 FROM stage_spend`,
 		`DROP TABLE stage_spend`,
@@ -859,64 +865,64 @@ func applyColumnMigrations(db *sql.DB) error {
 
 // migrations are idempotent ADD COLUMN statements applied on open.
 var migrations = []string{
-	`ALTER TABLE features ADD COLUMN spend_credits REAL NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN spend_in INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN spend_out INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN kind TEXT NOT NULL DEFAULT 'feature'`,
-	`ALTER TABLE features ADD COLUMN external_ref TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN skip_triage INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN skip_diagnose INTEGER NOT NULL DEFAULT 0`,
-	`CREATE INDEX IF NOT EXISTS features_external_ref ON features(external_ref)`,
-	`ALTER TABLE sessions ADD COLUMN agent_session TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE session_messages ADD COLUMN tool_status TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE session_messages ADD COLUMN tool_output TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN spend_est REAL NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN spend_credits REAL NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN spend_in INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN spend_out INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'feature'`,
+	`ALTER TABLE sessions ADD COLUMN external_ref TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN skip_triage INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN skip_diagnose INTEGER NOT NULL DEFAULT 0`,
+	`CREATE INDEX IF NOT EXISTS sessions_external_ref ON sessions(external_ref)`,
+	`ALTER TABLE conversations ADD COLUMN agent_session TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversation_messages ADD COLUMN tool_status TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversation_messages ADD COLUMN tool_output TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN spend_est REAL NOT NULL DEFAULT 0`,
 	`ALTER TABLE stage_spend ADD COLUMN est_credits REAL NOT NULL DEFAULT 0`,
-	`ALTER TABLE sessions ADD COLUMN error TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN quick INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN verified_at TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN handed_off_at TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN gate_approval TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN severity TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN fork_point TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE sessions ADD COLUMN flavor TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE sessions ADD COLUMN verdict TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN commit_draft_fail TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN commit_draft TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN commit_draft_sha TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN repo TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN spend_decompose_credits REAL NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN spend_decompose_in INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN spend_decompose_out INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN pr_repo TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN pr_number INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN pr_url TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN pr_head_sha TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversations ADD COLUMN error TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN quick INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN verified_at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN handed_off_at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN gate_approval TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN severity TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN fork_point TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversations ADD COLUMN flavor TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversations ADD COLUMN verdict TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN commit_draft_fail TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN commit_draft TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN commit_draft_sha TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN repo TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN spend_decompose_credits REAL NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN spend_decompose_in INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN spend_decompose_out INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN pr_repo TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN pr_number INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN pr_url TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN pr_head_sha TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE diff_annotations ADD COLUMN source_ref TEXT NOT NULL DEFAULT ''`,
-	`CREATE UNIQUE INDEX IF NOT EXISTS diff_annotations_source_ref ON diff_annotations(feature_id, source_ref) WHERE source_ref != ''`,
-	`ALTER TABLE sessions ADD COLUMN started_at TEXT NOT NULL DEFAULT ''`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS diff_annotations_source_ref ON diff_annotations(session_id, source_ref) WHERE source_ref != ''`,
+	`ALTER TABLE conversations ADD COLUMN started_at TEXT NOT NULL DEFAULT ''`,
 	// The ask-answerer stamp on a user-authored transcript echo: who
 	// chose an ask_user answer's text when no person typed it. The
-	// card-event mirror skips that echo (the ask event beside it is the
+	// session-event mirror skips that echo (the ask event beside it is the
 	// durable record and already carries the true answerer), and without
 	// the stamp surviving save/load the first save after a restart would
 	// mirror it again as a plain user message. Empty reads as "not
 	// stamped", so legacy rows mirror as they always did.
-	`ALTER TABLE session_messages ADD COLUMN answered_by TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversation_messages ADD COLUMN answered_by TEXT NOT NULL DEFAULT ''`,
 	// The verdict floor and its reason: gummi's own deterministic judgement
 	// on a stage, which outranks whatever the agent reported. The verdict it
 	// floors was already persisted; the floor was not, so after a restart a
 	// blocked verify could say only THAT it was blocked and never why.
-	`ALTER TABLE sessions ADD COLUMN verdict_floor TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE sessions ADD COLUMN verdict_floor_reason TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversations ADD COLUMN verdict_floor TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversations ADD COLUMN verdict_floor_reason TEXT NOT NULL DEFAULT ''`,
 	// Which floor stamped the verdict floor. The floor and its reason were
 	// already persisted; the kind is what makes a stamped verdict
 	// re-checkable — a promise floor restored with its kind is re-run
 	// against the artifact it cited on read, so correcting the artifact
-	// clears the overrule instead of holding the card for a fresh verify
+	// clears the overrule instead of holding the session for a fresh verify
 	// run. Empty for legacy rows.
-	`ALTER TABLE sessions ADD COLUMN verdict_floor_kind TEXT NOT NULL DEFAULT ''`,
-	// Whether the session stopped because the card's envelope ran out,
+	`ALTER TABLE conversations ADD COLUMN verdict_floor_kind TEXT NOT NULL DEFAULT ''`,
+	// Whether the session stopped because the session's envelope ran out,
 	// rather than because it had finished. The engine has always known the
 	// difference — markExhausted/isExhausted, and the EventIdle path warns
 	// that "the trailing idle must not downgrade that gate to a generic
@@ -926,7 +932,7 @@ var migrations = []string{
 	// reads as "the revised output is on disk: critique it". The one thing
 	// a top-up is for — letting the stage that ran out finish — was the one
 	// thing it could not buy.
-	`ALTER TABLE sessions ADD COLUMN exhausted INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE conversations ADD COLUMN exhausted INTEGER NOT NULL DEFAULT 0`,
 	// gate_approval vocabulary collapse: three modes became two, so every
 	// spelling any older gummi could have stored is rewritten to its new
 	// canonical form. This mirrors domain.NormalizeGateApproval exactly —
@@ -939,96 +945,96 @@ var migrations = []string{
 	// WHERE clause is left untouched, so re-running on an already-migrated
 	// or fresh DB is a no-op) and, unlike the ADD COLUMN statements above,
 	// never errors — it just affects zero rows when there is nothing to do.
-	`UPDATE features SET gate_approval = 'attended'  WHERE gate_approval IN ('auto', 'caller', 'gates', 'off')`,
-	`UPDATE features SET gate_approval = 'autopilot' WHERE gate_approval = 'full'`,
-	`ALTER TABLE features ADD COLUMN landed_sha TEXT NOT NULL DEFAULT ''`,
-	// Goals (KindGoal): the goal a card belongs to, whether it was handed
+	`UPDATE sessions SET gate_approval = 'attended'  WHERE gate_approval IN ('auto', 'caller', 'gates', 'off')`,
+	`UPDATE sessions SET gate_approval = 'autopilot' WHERE gate_approval = 'full'`,
+	`ALTER TABLE sessions ADD COLUMN landed_sha TEXT NOT NULL DEFAULT ''`,
+	// Goals (KindGoal): the goal a session belongs to, whether it was handed
 	// to the goal rather than created by it, when the goal dropped it,
 	// which goal filed it as found along the way, and the goal-only
 	// settings. Every column's empty default reads as "not a goal thing",
 	// so no existing row needs a value.
-	`ALTER TABLE features ADD COLUMN goal_id TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN goal_attached INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN goal_dropped_at TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN found_by TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN goal_lanes INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN goal_reserve INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN goal_wrapup_at TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN goal_partial TEXT NOT NULL DEFAULT ''`,
-	`CREATE INDEX IF NOT EXISTS features_goal ON features(goal_id)`,
-	// The research card's contract (domain.ResearchMode): empty is the
-	// survey every RS card written before diagnosis existed was, so no
+	`ALTER TABLE sessions ADD COLUMN goal_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN goal_attached INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN goal_dropped_at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN found_by TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN goal_lanes INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN goal_reserve INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN goal_wrapup_at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN goal_partial TEXT NOT NULL DEFAULT ''`,
+	`CREATE INDEX IF NOT EXISTS sessions_goal ON sessions(goal_id)`,
+	// The research session's contract (domain.ResearchMode): empty is the
+	// survey every RS session written before diagnosis existed was, so no
 	// row needs a value.
-	`ALTER TABLE features ADD COLUMN research_mode TEXT NOT NULL DEFAULT ''`,
-	// The branch a card forks from and the spelling of its own branch.
-	// Both empty defaults reproduce the behavior every card had before
+	`ALTER TABLE sessions ADD COLUMN research_mode TEXT NOT NULL DEFAULT ''`,
+	// The branch a session forks from and the spelling of its own branch.
+	// Both empty defaults reproduce the behavior every session had before
 	// either was selectable: fork from the checkout's HEAD, and spell the
 	// branch `gummi/<ID>-<slug>`. That is why no row needs a backfill —
-	// and why an existing card's branch is never renamed underneath it.
-	`ALTER TABLE features ADD COLUMN base TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN branch_scheme TEXT NOT NULL DEFAULT ''`,
-	// The ref an adopted card was minted onto (DESIGN §10 D22). Empty
-	// means the card's branch is derived from its scheme, which is every
-	// card written before adoption existed — so again, no backfill.
-	`ALTER TABLE features ADD COLUMN branch TEXT NOT NULL DEFAULT ''`,
+	// and why an existing session's branch is never renamed underneath it.
+	`ALTER TABLE sessions ADD COLUMN base TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN branch_scheme TEXT NOT NULL DEFAULT ''`,
+	// The ref an adopted session was minted onto (DESIGN §10 D22). Empty
+	// means the session's branch is derived from its scheme, which is every
+	// session written before adoption existed — so again, no backfill.
+	`ALTER TABLE sessions ADD COLUMN branch TEXT NOT NULL DEFAULT ''`,
 	// Stack membership and order (internal/domain/stack.go). Empty stack
-	// id reads as "not stacked", which every pre-existing card is.
-	`ALTER TABLE features ADD COLUMN stack_id TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN stack_pos INTEGER NOT NULL DEFAULT 0`,
-	`CREATE INDEX IF NOT EXISTS features_stack ON features(stack_id)`,
+	// id reads as "not stacked", which every pre-existing session is.
+	`ALTER TABLE sessions ADD COLUMN stack_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN stack_pos INTEGER NOT NULL DEFAULT 0`,
+	`CREATE INDEX IF NOT EXISTS sessions_stack ON sessions(stack_id)`,
 	// The commit a check baseline was measured on. Empty for a baseline
-	// taken before this column existed: its base is unknown, and a card
+	// taken before this column existed: its base is unknown, and a session
 	// excusing checks on an unknown base is re-measured at its next
 	// verify (engine.RebaselineIfBaseMoved).
 	`ALTER TABLE check_baseline ADD COLUMN base_rev TEXT NOT NULL DEFAULT ''`,
-	// Who wrote a diff comment at the board, when a named person at the web
+	// Who wrote a diff comment at the workspace, when a named person at the web
 	// face did (DESIGN §20.3). Empty is the terminal, an agent, or a row
 	// written before the column existed.
 	`ALTER TABLE diff_annotations ADD COLUMN author TEXT NOT NULL DEFAULT ''`,
 	// The attached repository a diff comment is about (DESIGN §27); empty
 	// is the session's own, which is every row written before the column.
 	`ALTER TABLE diff_annotations ADD COLUMN repo TEXT NOT NULL DEFAULT ''`,
-	// The agent and model a freeform card's session runs on when the
+	// The agent and model a session's conversation runs on when the
 	// person chose them (DESIGN §19.8). Empty is the profile's implementer,
 	// which is what every row written before the columns existed ran on.
-	`ALTER TABLE features ADD COLUMN session_backend TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN session_model TEXT NOT NULL DEFAULT ''`,
-	// A freeform card whose session runs in the main checkout instead of
+	`ALTER TABLE sessions ADD COLUMN session_backend TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN session_model TEXT NOT NULL DEFAULT ''`,
+	// A freeform session whose session runs in the main checkout instead of
 	// its own worktree (DESIGN §19). Empty (0) is every row written
-	// before the column existed, and every card that works in a worktree.
-	`ALTER TABLE features ADD COLUMN main_checkout INTEGER NOT NULL DEFAULT 0`,
-	// An agent: a freeform card that works in a home of its own instead
+	// before the column existed, and every session that works in a worktree.
+	`ALTER TABLE sessions ADD COLUMN main_checkout INTEGER NOT NULL DEFAULT 0`,
+	// An agent: a freeform session that works in a home of its own instead
 	// of a repository (DESIGN §19.3d). Empty (0) is every row written
-	// before the column existed, and every card that is not one.
-	`ALTER TABLE features ADD COLUMN home INTEGER NOT NULL DEFAULT 0`,
-	// The branch tip a card's verify pass ran on, beside verified_at's
+	// before the column existed, and every session that is not one.
+	`ALTER TABLE sessions ADD COLUMN home INTEGER NOT NULL DEFAULT 0`,
+	// The branch tip a session's verify pass ran on, beside verified_at's
 	// when (domain.Feature.VerifiedRev). Empty on every row stamped before
 	// the column existed, which domain.Feature.MayLandAt reads as a verify
 	// to run again before landing: there is no record of what it saw.
-	`ALTER TABLE features ADD COLUMN verified_rev TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN verified_rev TEXT NOT NULL DEFAULT ''`,
 	// A user turn's attachment refs (JSON-encoded []ConversationMessage.Images),
 	// so an uploaded image survives a restart with the transcript entry it
 	// was sent on. Empty decodes to no images — every row written before
 	// attachments existed, and every turn that never carried one.
-	`ALTER TABLE session_messages ADD COLUMN images TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversation_messages ADD COLUMN images TEXT NOT NULL DEFAULT ''`,
 	// The feature a freeform session's work went on as, once a spec was
 	// written from it (domain.Feature.ContinuedAs). Empty is every other
-	// card, and every session closed before the column existed.
-	`ALTER TABLE features ADD COLUMN continued_as TEXT NOT NULL DEFAULT ''`,
-	// The session a child card belongs to (domain.Feature.ParentID), and
+	// session, and every session closed before the column existed.
+	`ALTER TABLE sessions ADD COLUMN continued_as TEXT NOT NULL DEFAULT ''`,
+	// The session a child session belongs to (domain.Feature.ParentID), and
 	// the vestigial delegate_* columns of the retired delegation (no
 	// longer read or written). Every empty default reads as "no parent".
-	`ALTER TABLE features ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN delegate_budget INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN delegate_all INTEGER NOT NULL DEFAULT 0`,
-	`CREATE INDEX IF NOT EXISTS features_parent ON features(parent_id)`,
+	`ALTER TABLE sessions ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN delegate_budget INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN delegate_all INTEGER NOT NULL DEFAULT 0`,
+	`CREATE INDEX IF NOT EXISTS sessions_parent ON sessions(parent_id)`,
 	// A session's hidden child (domain.ChildLink): the session it belongs
 	// to, a number on it and a path — a workflow step's run and step path,
-	// or an old crew's number and node id. Empty on every card a person
+	// or an old crew's number and node id. Empty on every session a person
 	// works.
-	`ALTER TABLE features ADD COLUMN crew_of TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE features ADD COLUMN crew_seq INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE features ADD COLUMN crew_node TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN crew_of TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN crew_seq INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN crew_node TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE crews ADD COLUMN partial INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE crews ADD COLUMN budget_warned INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE crews ADD COLUMN out_of_budget INTEGER NOT NULL DEFAULT 0`,
@@ -1060,8 +1066,8 @@ var migrations = []string{
 	// When a session's turn was written, and who typed a user turn, so a
 	// restored thread still places and folds its runs (DESIGN §25.9).
 	// Empty on every row from before.
-	`ALTER TABLE session_messages ADD COLUMN at TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE session_messages ADD COLUMN by_actor TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversation_messages ADD COLUMN at TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversation_messages ADD COLUMN by_actor TEXT NOT NULL DEFAULT ''`,
 	// The schedule that started a run (DESIGN §26.2), and the agent's spec
 	// a run schedule starts its runs against. Empty and 0 on every row
 	// from before, and on every run a session proposed.
@@ -1070,26 +1076,26 @@ var migrations = []string{
 	// A person's standing allowance for a session to publish its own branch
 	// and read its PR's checks (DESIGN §22.14). 0 is every row from before,
 	// and every session nobody allowed.
-	`ALTER TABLE features ADD COLUMN agent_publish INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN agent_publish INTEGER NOT NULL DEFAULT 0`,
 	// The GitHub repository the allowance was given for: a session pushes
 	// there and nowhere else. Empty on every row nobody allowed.
-	`ALTER TABLE features ADD COLUMN agent_publish_repo TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN agent_publish_repo TEXT NOT NULL DEFAULT ''`,
 	// Whether an ended run's report still has to be delivered: set with the
 	// write that ends it, so a crash before the delivery is redelivered.
 	// 0 on every row from before, which were delivered or lost already.
 	`ALTER TABLE workflow_runs ADD COLUMN report_pending INTEGER NOT NULL DEFAULT 0`,
-	// The pool reads a session's legacy crews' cards by crew_of, on every
+	// The pool reads a session's legacy crews' sessions by crew_of, on every
 	// tick and every step spawn.
-	`CREATE INDEX IF NOT EXISTS features_crew_of ON features(crew_of)`,
+	`CREATE INDEX IF NOT EXISTS sessions_crew_of ON sessions(crew_of)`,
 	// Where a person last reverted a run's tree to, so a run reverted to
 	// its start stops offering a revert. Empty on every row from before.
 	`ALTER TABLE workflow_runs ADD COLUMN reverted_to TEXT NOT NULL DEFAULT ''`,
 	// A person's per-session switch for workflows and specs: '' follows the
 	// workspace setting, 'on' or 'off' overrides it. '' on every row from before.
-	`ALTER TABLE features ADD COLUMN session_workflows TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN session_workflows TEXT NOT NULL DEFAULT ''`,
 	// A person's standing allowance for an agent to start sessions in
 	// their repositories (DESIGN §29). 0 on every row from before.
-	`ALTER TABLE features ADD COLUMN may_start_sessions INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN may_start_sessions INTEGER NOT NULL DEFAULT 0`,
 }
 
 // Close releases the database.
@@ -1098,7 +1104,7 @@ func (s *Store) Close() error { return s.db.Close() }
 // TransitionRecord is one audit-trail entry: who moved a feature
 // between which stages, when.
 type TransitionRecord struct {
-	FeatureID domain.FeatureID
+	SessionID domain.SessionID
 	From, To  domain.Stage
 	Actor     string
 	At        time.Time
@@ -1107,8 +1113,8 @@ type TransitionRecord struct {
 const timeFmt = time.RFC3339Nano
 
 // CreateFeature inserts a validated feature.
-func (s *Store) CreateFeature(ctx context.Context, f *domain.Feature) error {
-	if err := s.insertFeature(ctx, s.db, f); err != nil {
+func (s *Store) CreateSession(ctx context.Context, f *domain.Session) error {
+	if err := s.insertSession(ctx, s.db, f); err != nil {
 		return err
 	}
 	s.observeCreated(f)
@@ -1116,18 +1122,18 @@ func (s *Store) CreateFeature(ctx context.Context, f *domain.Feature) error {
 }
 
 // CreateDispatchedFeature inserts f and the dispatch d that minted it
-// (d.Card is set to f.ID) in one transaction: a crash leaves both or
+// (d.Session is set to f.ID) in one transaction: a crash leaves both or
 // neither, never a session no dispatch holds and no restart would find.
-func (s *Store) CreateDispatchedFeature(ctx context.Context, f *domain.Feature, d Dispatch) error {
+func (s *Store) CreateDispatchedSession(ctx context.Context, f *domain.Session, d Dispatch) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
-	if err := s.insertFeature(ctx, tx, f); err != nil {
+	if err := s.insertSession(ctx, tx, f); err != nil {
 		return err
 	}
-	d.Card = f.ID
+	d.Session = f.ID
 	if err := insertDispatch(ctx, tx, d); err != nil {
 		return err
 	}
@@ -1138,7 +1144,7 @@ func (s *Store) CreateDispatchedFeature(ctx context.Context, f *domain.Feature, 
 	return nil
 }
 
-func (s *Store) insertFeature(ctx context.Context, db execer, f *domain.Feature) error {
+func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session) error {
 	if err := f.Validate(); err != nil {
 		return err
 	}
@@ -1150,7 +1156,7 @@ func (s *Store) insertFeature(ctx context.Context, db execer, f *domain.Feature)
 		kind = domain.KindFeature
 	}
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO features (id, num, title, one_liner, slug, stage,
+		INSERT INTO sessions (id, num, title, one_liner, slug, stage,
 			skip_brainstorm, skip_plan, profile,
 			budget_envelope, created_at, updated_at,
 			kind, external_ref, skip_triage, skip_diagnose, quick, gate_approval, severity, fork_point, landed_sha, commit_draft_fail, commit_draft, commit_draft_sha, repo,
@@ -1187,19 +1193,19 @@ func (s *Store) insertFeature(ctx context.Context, db execer, f *domain.Feature)
 	return nil
 }
 
-func (s *Store) observeCreated(f *domain.Feature) {
+func (s *Store) observeCreated(f *domain.Session) {
 	// The observer-only created event: the features row is the record,
-	// but a hook hearing "a card was minted" should not have to poll for
-	// it. CreatedAt is the card's own truth; the observer carries no
+	// but a hook hearing "a session was minted" should not have to poll for
+	// it. CreatedAt is the session's own truth; the observer carries no
 	// payload — enrichment reads the row it just landed in.
 	created := f.CreatedAt
 	if created.IsZero() {
 		created = time.Now().UTC()
 	}
-	s.observe(CardEvent{Feature: f.ID, Stage: f.Stage, Kind: EventCreated, At: created})
+	s.observe(SessionEvent{Session: f.ID, Stage: f.Stage, Kind: EventCreated, At: created})
 }
 
-const featureCols = `id, num, title, one_liner, slug, stage,
+const sessionCols = `id, num, title, one_liner, slug, stage,
 	skip_brainstorm, skip_plan, profile,
 	budget_envelope, spend_credits, spend_est, spend_in, spend_out,
 	spend_decompose_credits, spend_decompose_in, spend_decompose_out,
@@ -1218,9 +1224,9 @@ const featureCols = `id, num, title, one_liner, slug, stage,
 // anti-drift guard for the schema: a fresh database's CREATE TABLE must
 // cover every column here, or a column the code writes would be missing
 // from the base schema.
-func writtenFeatureColumns() map[string]bool {
+func writtenSessionColumns() map[string]bool {
 	cols := map[string]bool{}
-	for _, c := range strings.Split(strings.ReplaceAll(featureCols, "\n", " "), ",") {
+	for _, c := range strings.Split(strings.ReplaceAll(sessionCols, "\n", " "), ",") {
 		name := strings.TrimSpace(c)
 		if name != "" {
 			cols[name] = true
@@ -1231,8 +1237,8 @@ func writtenFeatureColumns() map[string]bool {
 
 type rowScanner interface{ Scan(dest ...any) error }
 
-func scanFeature(r rowScanner) (domain.Feature, error) {
-	var f domain.Feature
+func scanSession(r rowScanner) (domain.Session, error) {
+	var f domain.Session
 	var id, stage, created, updated, kind, verified, handedOff, severity string
 	var foundBy, mode string
 	var continuedAs, parentID, crewOf string
@@ -1241,7 +1247,7 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 	// the columns stay so an older gummi can still read the database and
 	// so no rebuild is needed to drop them. Scanned into a bin.
 	var vestigialSkips [5]bool
-	// gate_approval is vestigial too: it was a workflow card's autopilot
+	// gate_approval is vestigial too: it was a workflow session's autopilot
 	// mode.
 	var vestigialGate string
 	// profile, the commit draft, the linked pull request and the stack
@@ -1268,13 +1274,13 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 	if err != nil {
 		return f, err
 	}
-	f.ContinuedAs = domain.FeatureID(continuedAs)
-	f.ParentID = domain.FeatureID(parentID)
-	f.Child.Of = domain.FeatureID(crewOf)
+	f.ContinuedAs = domain.SessionID(continuedAs)
+	f.ParentID = domain.SessionID(parentID)
+	f.Child.Of = domain.SessionID(crewOf)
 	f.Mode = domain.ResearchMode(mode)
-	f.FoundBy = domain.FeatureID(foundBy)
+	f.FoundBy = domain.SessionID(foundBy)
 	f.Severity = domain.Severity(severity)
-	f.ID = domain.FeatureID(id)
+	f.ID = domain.SessionID(id)
 	f.Kind = domain.Kind(kind)
 	f.Stage = domain.Stage(stage)
 	if f.CreatedAt, err = time.Parse(timeFmt, created); err != nil {
@@ -1290,7 +1296,7 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 			return f, fmt.Errorf("feature %s: corrupt verified_at %q: %w", id, verified, err)
 		}
 	}
-	// handed_off_at is empty on every card but one ended by hand-off, and
+	// handed_off_at is empty on every session but one ended by hand-off, and
 	// is read back exactly the way verified_at is.
 	if handedOff != "" {
 		if f.HandedOffAt, err = time.Parse(timeFmt, handedOff); err != nil {
@@ -1311,9 +1317,9 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 // accumulator so displays can label estimates. It is a metering
 // side-channel (does not touch updated_at or require full-feature
 // validation), so it stays cheap and lock-light.
-func (s *Store) AddSpend(ctx context.Context, id domain.FeatureID, credits, estimated float64, in, out int64) error {
+func (s *Store) AddSpend(ctx context.Context, id domain.SessionID, credits, estimated float64, in, out int64) error {
 	_, err := s.db.ExecContext(ctx, `
-		UPDATE features SET
+		UPDATE sessions SET
 			spend_credits = spend_credits + ?,
 			spend_est = spend_est + ?,
 			spend_in = spend_in + ?,
@@ -1325,15 +1331,15 @@ func (s *Store) AddSpend(ctx context.Context, id domain.FeatureID, credits, esti
 	return nil
 }
 
-// SetHandedOffAt stamps when a card was ended by hand-off: closed with its
+// SetHandedOffAt stamps when a session was ended by hand-off: closed with its
 // branch deliberately left unlanded. Like SetVerifiedAt it is a side-channel
 // write and does not move the stage — the caller crosses the verify→done
 // gate through Advance, which reads this stamp as its permission to cross
 // without a landing. Writing it is therefore the first of the two steps, not
 // a record of the second.
-func (s *Store) SetHandedOffAt(ctx context.Context, id domain.FeatureID, t time.Time) error {
+func (s *Store) SetHandedOffAt(ctx context.Context, id domain.SessionID, t time.Time) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE features SET handed_off_at = ? WHERE id = ?`,
+		`UPDATE sessions SET handed_off_at = ? WHERE id = ?`,
 		t.UTC().Format(timeFmt), string(id))
 	if err != nil {
 		return fmt.Errorf("marking %s handed off: %w", id, err)
@@ -1341,30 +1347,30 @@ func (s *Store) SetHandedOffAt(ctx context.Context, id domain.FeatureID, t time.
 	return nil
 }
 
-// SetContinuedAs records that freeform card id's work went on as the
+// SetContinuedAs records that freeform session id's work went on as the
 // feature spec (domain.Feature.ContinuedAs). Nothing writes it any more —
 // "write a spec" is retired — but legacy rows carry it, and the tests of
-// the landing refusal it still earns seed it here. It refuses any card that is not a
+// the landing refusal it still earns seed it here. It refuses any session that is not a
 // freeform one, the same refusal Validate makes of a row that carries it.
-func (s *Store) SetContinuedAs(ctx context.Context, id, spec domain.FeatureID) error {
+func (s *Store) SetContinuedAs(ctx context.Context, id, spec domain.SessionID) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE features SET continued_as = ? WHERE id = ? AND kind = ?`,
+		`UPDATE sessions SET continued_as = ? WHERE id = ? AND kind = ?`,
 		string(spec), string(id), string(domain.KindFreeform))
 	if err != nil {
 		return fmt.Errorf("recording %s continued as %s: %w", id, spec, err)
 	}
 	if n, err := res.RowsAffected(); err == nil && n == 0 {
-		return fmt.Errorf("recording %s continued as %s: no freeform card %s", id, spec, id)
+		return fmt.Errorf("recording %s continued as %s: no freeform session %s", id, spec, id)
 	}
 	return nil
 }
 
 // ClearHandedOffAt removes the hand-off stamp — the undo behind landing a
-// handed-off card after all. A card that was handed off and then squash-
-// merged is landed, not handed off, and its board row must say so.
-func (s *Store) ClearHandedOffAt(ctx context.Context, id domain.FeatureID) error {
+// handed-off session after all. A session that was handed off and then squash-
+// merged is landed, not handed off, and its workspace row must say so.
+func (s *Store) ClearHandedOffAt(ctx context.Context, id domain.SessionID) error {
 	_, err := s.db.ExecContext(ctx,
-		`UPDATE features SET handed_off_at = '' WHERE id = ?`, string(id))
+		`UPDATE sessions SET handed_off_at = '' WHERE id = ?`, string(id))
 	if err != nil {
 		return fmt.Errorf("clearing the hand-off stamp on %s: %w", id, err)
 	}
@@ -1375,10 +1381,10 @@ func (s *Store) ClearHandedOffAt(ctx context.Context, id domain.FeatureID) error
 // per-cycle counter the engine reads back on resume to size the
 // remaining round budget (plan-critique or review→fix). A feature with
 // no row for (id, kind) reads 0 (it has not started that cycle).
-func (s *Store) Rounds(ctx context.Context, id domain.FeatureID, kind domain.RoundKind) (int, error) {
+func (s *Store) Rounds(ctx context.Context, id domain.SessionID, kind domain.RoundKind) (int, error) {
 	var count int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT count FROM rounds WHERE feature_id = ? AND round_kind = ?`, string(id), string(kind)).Scan(&count)
+		`SELECT count FROM rounds WHERE session_id = ? AND round_kind = ?`, string(id), string(kind)).Scan(&count)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil
@@ -1394,7 +1400,7 @@ func (s *Store) Rounds(ctx context.Context, id domain.FeatureID, kind domain.Rou
 // across sessions (StageBreakdown) or written before the column existed.
 type StageSpend struct {
 	Stage            domain.Stage
-	Session          string
+	Pass             string
 	Model            string
 	Role             string
 	Credits          float64
@@ -1412,11 +1418,11 @@ type StageSpend struct {
 // quietly wrong.
 type SpendSample struct {
 	Stage domain.Stage
-	// Session is the stage session that spent it — the generation key
+	// Pass is the stage session that spent it — the generation key
 	// persist.go derives from the session's start time. Empty attributes
 	// the sample to the stage as a whole, which is what every row written
 	// before the column existed reads as.
-	Session      string
+	Pass         string
 	Role         string
 	Model        string
 	Credits      float64
@@ -1435,7 +1441,7 @@ type SpendSample struct {
 // breakdown still accounts for the spend. Role is part of the key: one
 // model can serve two roles on the same stage (e.g. a critique pass
 // reusing the plan stage), and each keeps its own attribution.
-func (s *Store) RecordStageSpend(ctx context.Context, id domain.FeatureID, sample SpendSample) error {
+func (s *Store) RecordStageSpend(ctx context.Context, id domain.SessionID, sample SpendSample) error {
 	model := sample.Model
 	if model == "" {
 		model = "unknown"
@@ -1443,16 +1449,16 @@ func (s *Store) RecordStageSpend(ctx context.Context, id domain.FeatureID, sampl
 	now := time.Now().UTC().Format(timeFmt)
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO stage_spend
-			(feature_id, stage, session, model, role, credits, est_credits, input_tok, cached_tok, output_tok, updated_at)
+			(session_id, stage, session, model, role, credits, est_credits, input_tok, cached_tok, output_tok, updated_at)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(feature_id, stage, session, model, role) DO UPDATE SET
+		ON CONFLICT(session_id, stage, session, model, role) DO UPDATE SET
 			credits     = credits     + excluded.credits,
 			est_credits = est_credits + excluded.est_credits,
 			input_tok   = input_tok   + excluded.input_tok,
 			cached_tok  = cached_tok  + excluded.cached_tok,
 			output_tok  = output_tok  + excluded.output_tok,
 			updated_at  = excluded.updated_at`,
-		string(id), string(sample.Stage), sample.Session, model, sample.Role,
+		string(id), string(sample.Stage), sample.Pass, model, sample.Role,
 		sample.Credits, sample.Estimated, sample.InputTokens, sample.CachedTokens, sample.OutputTokens, now)
 	if err != nil {
 		return fmt.Errorf("metering stage %s/%s for %s: %w", sample.Stage, model, id, err)
@@ -1467,11 +1473,11 @@ func (s *Store) RecordStageSpend(ctx context.Context, id domain.FeatureID, sampl
 // ran four times reports one row per (stage, model, role), exactly as it
 // did before sessions entered the key. Callers that need to tell one pass
 // from another want SessionBreakdown.
-func (s *Store) StageBreakdown(ctx context.Context, id domain.FeatureID) ([]StageSpend, error) {
+func (s *Store) StageBreakdown(ctx context.Context, id domain.SessionID) ([]StageSpend, error) {
 	return s.spendRows(ctx, `
 		SELECT stage, '', model, role, SUM(credits), SUM(est_credits),
 			SUM(input_tok), SUM(cached_tok), SUM(output_tok), MAX(updated_at)
-		FROM stage_spend WHERE feature_id = ?
+		FROM stage_spend WHERE session_id = ?
 		GROUP BY stage, model, role`, id)
 }
 
@@ -1485,18 +1491,18 @@ func (s *Store) StageBreakdown(ctx context.Context, id domain.FeatureID) ([]Stag
 // only if the session actually exited, these rows are written per usage
 // sample. A stage that was interrupted, exhausted or is still running is
 // therefore accounted for here and nowhere else.
-func (s *Store) SessionBreakdown(ctx context.Context, id domain.FeatureID) ([]StageSpend, error) {
+func (s *Store) SessionBreakdown(ctx context.Context, id domain.SessionID) ([]StageSpend, error) {
 	return s.spendRows(ctx, `
 		SELECT stage, session, model, role, credits, est_credits,
 			input_tok, cached_tok, output_tok, updated_at
-		FROM stage_spend WHERE feature_id = ?`, id)
+		FROM stage_spend WHERE session_id = ?`, id)
 }
 
 // spendRows runs a stage_spend query whose columns are, in order: stage,
 // session, model, role, credits, est_credits, input, cached, output,
 // updated_at — and sorts the result into workflow order, dominant model
 // first within a stage.
-func (s *Store) spendRows(ctx context.Context, query string, id domain.FeatureID) ([]StageSpend, error) {
+func (s *Store) spendRows(ctx context.Context, query string, id domain.SessionID) ([]StageSpend, error) {
 	rows, err := s.db.QueryContext(ctx, query, string(id))
 	if err != nil {
 		return nil, err
@@ -1506,7 +1512,7 @@ func (s *Store) spendRows(ctx context.Context, query string, id domain.FeatureID
 	for rows.Next() {
 		var r StageSpend
 		var stage, updated string
-		if err := rows.Scan(&stage, &r.Session, &r.Model, &r.Role, &r.Credits, &r.EstimatedCredits,
+		if err := rows.Scan(&stage, &r.Pass, &r.Model, &r.Role, &r.Credits, &r.EstimatedCredits,
 			&r.InputTokens, &r.CachedTokens, &r.OutputTokens, &updated); err != nil {
 			return nil, err
 		}
@@ -1527,7 +1533,7 @@ func (s *Store) spendRows(ctx context.Context, query string, id domain.FeatureID
 		if out[i].Credits != out[j].Credits {
 			return out[i].Credits > out[j].Credits
 		}
-		return out[i].Session < out[j].Session
+		return out[i].Pass < out[j].Pass
 	})
 	return out, nil
 }
@@ -1552,9 +1558,9 @@ type CheckResult struct {
 	ExitCode int
 	Output   string
 	RanAt    time.Time
-	// BaseRev is the commit the check was measured on — the card's fork
+	// BaseRev is the commit the check was measured on — the session's fork
 	// point at the time. An excusal is a claim about that commit, and
-	// stops being one once the card's base has moved; "" for a baseline
+	// stops being one once the session's base has moved; "" for a baseline
 	// taken before this was recorded.
 	BaseRev string
 }
@@ -1564,10 +1570,10 @@ type CheckResult struct {
 // these off as "FAIL (pre-existing)" at verify and does not floor the
 // verdict for them — only regressions count against a feature — so a repo
 // whose `lint` has been red for a month has silently lost that gate on
-// every card.
+// every session.
 //
 // That carve-out is right; its invisibility was not. The names are a
-// durable fact about the card, derivable from the baseline alone with no
+// durable fact about the session, derivable from the baseline alone with no
 // new writes, and every surface that reports a verify pass should be able
 // to say what the pass did not cover. Empty when the branch was born
 // clean, which is the ordinary case.
@@ -1584,19 +1590,19 @@ func ExcusedChecks(baseline []CheckResult) []string {
 // SetCheckBaseline replaces the feature's whole check baseline in one
 // transaction (delete + insert), so a re-baseline never leaves stale
 // rows behind renamed or removed checks.
-func (s *Store) SetCheckBaseline(ctx context.Context, id domain.FeatureID, results []CheckResult) error {
+func (s *Store) SetCheckBaseline(ctx context.Context, id domain.SessionID, results []CheckResult) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("baselining checks for %s: %w", id, err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM check_baseline WHERE feature_id = ?`, string(id)); err != nil {
+		`DELETE FROM check_baseline WHERE session_id = ?`, string(id)); err != nil {
 		return fmt.Errorf("baselining checks for %s: %w", id, err)
 	}
 	for _, r := range results {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO check_baseline (feature_id, name, cmd, ok, exit_code, output, ran_at, base_rev)
+			INSERT INTO check_baseline (session_id, name, cmd, ok, exit_code, output, ran_at, base_rev)
 			VALUES (?,?,?,?,?,?,?,?)`,
 			string(id), r.Name, r.Cmd, r.OK, r.ExitCode, r.Output,
 			r.RanAt.UTC().Format(timeFmt), r.BaseRev); err != nil {
@@ -1612,10 +1618,10 @@ func (s *Store) SetCheckBaseline(ctx context.Context, id domain.FeatureID, resul
 // CheckBaseline returns the feature's check baseline, empty when none
 // was ever taken (older features, guarded mode) — callers degrade to
 // treating every failure as live.
-func (s *Store) CheckBaseline(ctx context.Context, id domain.FeatureID) ([]CheckResult, error) {
+func (s *Store) CheckBaseline(ctx context.Context, id domain.SessionID) ([]CheckResult, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT name, cmd, ok, exit_code, output, ran_at, base_rev
-		FROM check_baseline WHERE feature_id = ? ORDER BY name`, string(id))
+		FROM check_baseline WHERE session_id = ? ORDER BY name`, string(id))
 	if err != nil {
 		return nil, err
 	}
@@ -1636,10 +1642,10 @@ func (s *Store) CheckBaseline(ctx context.Context, id domain.FeatureID) ([]Check
 }
 
 // GetFeature loads one feature by ID.
-func (s *Store) GetFeature(ctx context.Context, id domain.FeatureID) (domain.Feature, error) {
+func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Session, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT `+featureCols+` FROM features WHERE id = ?`, string(id))
-	f, err := scanFeature(row)
+		`SELECT `+sessionCols+` FROM sessions WHERE id = ?`, string(id))
+	f, err := scanSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, fmt.Errorf("%s: %w", id, ErrNotFound)
 	}
@@ -1647,49 +1653,49 @@ func (s *Store) GetFeature(ctx context.Context, id domain.FeatureID) (domain.Fea
 }
 
 // FeatureByNum returns the feature with sequence number n, or ErrNotFound.
-// Numbers are unique across kinds, so a number alone names one card.
-func (s *Store) FeatureByNum(ctx context.Context, n int) (domain.Feature, error) {
+// Numbers are unique across kinds, so a number alone names one session.
+func (s *Store) SessionByNum(ctx context.Context, n int) (domain.Session, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT `+featureCols+` FROM features WHERE num = ?`, n)
-	f, err := scanFeature(row)
+		`SELECT `+sessionCols+` FROM sessions WHERE num = ?`, n)
+	f, err := scanSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, fmt.Errorf("#%d: %w", n, ErrNotFound)
 	}
 	return f, err
 }
 
-// ResolveFeature loads the card a person or an agent named: its canonical
+// ResolveFeature loads the session a person or an agent named: its canonical
 // id, an external correlation ref persisted at creation, or its number
 // ("178" or "#178") — tried in that order. The ref comes before the number
-// because a ref was the only reading of a bare number before cards were
+// because a ref was the only reading of a bare number before sessions were
 // typed by one: a driver that mints with --ref 42 must keep reaching its
-// own card, not card 42. It is the one reading of a typed card name; the
-// CLI and a session's card tools share it.
-func (s *Store) ResolveFeature(ctx context.Context, arg string) (domain.Feature, error) {
-	if id, err := domain.ParseFeatureID(arg); err == nil {
-		return s.GetFeature(ctx, id)
+// own session, not session 42. It is the one reading of a typed session name; the
+// CLI and a session's conversation tools share it.
+func (s *Store) ResolveSession(ctx context.Context, arg string) (domain.Session, error) {
+	if id, err := domain.ParseSessionID(arg); err == nil {
+		return s.GetSession(ctx, id)
 	}
-	f, err := s.FeatureByExternalRef(ctx, arg)
+	f, err := s.SessionByExternalRef(ctx, arg)
 	if err == nil || !errors.Is(err, ErrNotFound) {
 		return f, err
 	}
 	if n, ok := domain.ParseRef(arg); ok {
-		return s.FeatureByNum(ctx, n)
+		return s.SessionByNum(ctx, n)
 	}
-	return domain.Feature{}, fmt.Errorf("no card %q (not a card's number or id, and no card carries it as an external ref): %w", arg, err)
+	return domain.Session{}, fmt.Errorf("no session %q (not a session's number or id, and no session carries it as an external ref): %w", arg, err)
 }
 
 // FeatureByExternalRef returns the feature carrying the given external
 // reference (e.g. a GitHub issue URL), or ErrNotFound. Bug ingestion uses
 // it to skip sources already imported, so re-ingesting a repo never mints
 // duplicate bugs. An empty ref never matches (manual items share "").
-func (s *Store) FeatureByExternalRef(ctx context.Context, ref string) (domain.Feature, error) {
+func (s *Store) SessionByExternalRef(ctx context.Context, ref string) (domain.Session, error) {
 	if ref == "" {
-		return domain.Feature{}, ErrNotFound
+		return domain.Session{}, ErrNotFound
 	}
 	row := s.db.QueryRowContext(ctx,
-		`SELECT `+featureCols+` FROM features WHERE external_ref = ? ORDER BY num LIMIT 1`, ref)
-	f, err := scanFeature(row)
+		`SELECT `+sessionCols+` FROM sessions WHERE external_ref = ? ORDER BY num LIMIT 1`, ref)
+	f, err := scanSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, fmt.Errorf("external ref %q: %w", ref, ErrNotFound)
 	}
@@ -1697,16 +1703,16 @@ func (s *Store) FeatureByExternalRef(ctx context.Context, ref string) (domain.Fe
 }
 
 // ListFeatures returns all features ordered by number.
-func (s *Store) ListFeatures(ctx context.Context) ([]domain.Feature, error) {
+func (s *Store) ListSessions(ctx context.Context) ([]domain.Session, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+featureCols+` FROM features ORDER BY num`)
+		`SELECT `+sessionCols+` FROM sessions ORDER BY num`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []domain.Feature
+	var out []domain.Session
 	for rows.Next() {
-		f, err := scanFeature(rows)
+		f, err := scanSession(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -1716,13 +1722,13 @@ func (s *Store) ListFeatures(ctx context.Context) ([]domain.Feature, error) {
 }
 
 // UpdateFeature rewrites a feature's mutable fields (everything except
-// ID/Num/CreatedAt). A card's stage changes only through CloseCard, which
+// ID/Num/CreatedAt). A session's stage changes only through CloseCard, which
 // records history; UpdateFeature refuses stage changes.
-func (s *Store) UpdateFeature(ctx context.Context, f *domain.Feature) error {
+func (s *Store) UpdateSession(ctx context.Context, f *domain.Session) error {
 	if err := f.Validate(); err != nil {
 		return err
 	}
-	cur, err := s.GetFeature(ctx, f.ID)
+	cur, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		return err
 	}
@@ -1731,7 +1737,7 @@ func (s *Store) UpdateFeature(ctx context.Context, f *domain.Feature) error {
 	}
 	now := time.Now().UTC()
 	_, err = s.db.ExecContext(ctx, `
-		UPDATE features SET title=?, one_liner=?, slug=?,
+		UPDATE sessions SET title=?, one_liner=?, slug=?,
 			budget_envelope=?, session_backend=?, session_model=?, updated_at=?
 		WHERE id=?`,
 		f.Title, f.OneLiner, f.Slug,
@@ -1745,11 +1751,11 @@ func (s *Store) UpdateFeature(ctx context.Context, f *domain.Feature) error {
 
 // DeleteFeature removes a feature and (via cascade) its history. A legacy
 // dependency edge onto it, which no cascade covers, goes first.
-func (s *Store) DeleteFeature(ctx context.Context, id domain.FeatureID) error {
+func (s *Store) DeleteSession(ctx context.Context, id domain.SessionID) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM feature_deps WHERE depends_on_id=?`, string(id)); err != nil {
 		return fmt.Errorf("deleting %s: %w", id, err)
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM features WHERE id=?`, string(id))
+	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE id=?`, string(id))
 	if err != nil {
 		return fmt.Errorf("deleting %s: %w", id, err)
 	}
@@ -1763,24 +1769,24 @@ func (s *Store) DeleteFeature(ctx context.Context, id domain.FeatureID) error {
 	return nil
 }
 
-// CloseCard closes a card: it writes domain.StageDone and records the
-// crossing in the card's history, in the same transaction as the stage
-// write, so a card's ending is as auditable as any other change. It
-// closes a session (a freeform card) and a legacy workflow card alike —
+// CloseCard closes a session: it writes domain.StageDone and records the
+// crossing in the session's history, in the same transaction as the stage
+// write, so a session's ending is as auditable as any other change. It
+// closes a session (a freeform session) and a legacy workflow session alike —
 // the latter is never run again, and closing it is how a person puts it
 // away. What it deliberately does NOT do is append a gate event: nothing
 // gated this, and recording one would claim a checkpoint was answered
 // that never existed.
-func (s *Store) CloseCard(ctx context.Context, id domain.FeatureID, actor string) (domain.Feature, error) {
+func (s *Store) CloseSession(ctx context.Context, id domain.SessionID, actor string) (domain.Session, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return domain.Feature{}, err
+		return domain.Session{}, err
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after commit
 
 	row := tx.QueryRowContext(ctx,
-		`SELECT `+featureCols+` FROM features WHERE id = ?`, string(id))
-	f, err := scanFeature(row)
+		`SELECT `+sessionCols+` FROM sessions WHERE id = ?`, string(id))
+	f, err := scanSession(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, fmt.Errorf("%s: %w", id, ErrNotFound)
 	}
@@ -1792,12 +1798,12 @@ func (s *Store) CloseCard(ctx context.Context, id domain.FeatureID, actor string
 	}
 	now := time.Now().UTC()
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE features SET stage=?, updated_at=? WHERE id=?`,
+		`UPDATE sessions SET stage=?, updated_at=? WHERE id=?`,
 		string(domain.StageDone), now.Format(timeFmt), string(id)); err != nil {
 		return f, fmt.Errorf("closing %s: %w", id, err)
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO transitions (feature_id, from_stage, to_stage, actor, at) VALUES (?,?,?,?,?)`,
+		`INSERT INTO transitions (session_id, from_stage, to_stage, actor, at) VALUES (?,?,?,?,?)`,
 		string(id), string(f.Stage), string(domain.StageDone), actor, now.Format(timeFmt)); err != nil {
 		return f, fmt.Errorf("recording %s's close: %w", id, err)
 	}
@@ -1816,7 +1822,7 @@ const mintRetries = 1000
 // retry-on-conflict: .gummi/seq is committed to git, so merges and
 // reverts can rewind it below numbers already minted; blindly trusting
 // it would collide with the num UNIQUE constraint.
-func (s *Store) MintFeatureNum(ctx context.Context, seqFile string) (int, error) {
+func (s *Store) MintSessionNum(ctx context.Context, seqFile string) (int, error) {
 	for range mintRetries {
 		n, err := NextSeq(seqFile)
 		if err != nil {
@@ -1824,7 +1830,7 @@ func (s *Store) MintFeatureNum(ctx context.Context, seqFile string) (int, error)
 		}
 		var used int
 		if err := s.db.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM features WHERE num = ?`, n).Scan(&used); err != nil {
+			`SELECT COUNT(*) FROM sessions WHERE num = ?`, n).Scan(&used); err != nil {
 			return 0, err
 		}
 		if used == 0 {
@@ -1835,10 +1841,10 @@ func (s *Store) MintFeatureNum(ctx context.Context, seqFile string) (int, error)
 }
 
 // History returns a feature's transitions, oldest first.
-func (s *Store) History(ctx context.Context, id domain.FeatureID) ([]TransitionRecord, error) {
+func (s *Store) History(ctx context.Context, id domain.SessionID) ([]TransitionRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT feature_id, from_stage, to_stage, actor, at
-		FROM transitions WHERE feature_id = ? ORDER BY seq`, string(id))
+		SELECT session_id, from_stage, to_stage, actor, at
+		FROM transitions WHERE session_id = ? ORDER BY seq`, string(id))
 	if err != nil {
 		return nil, err
 	}
@@ -1850,7 +1856,7 @@ func (s *Store) History(ctx context.Context, id domain.FeatureID) ([]TransitionR
 		if err := rows.Scan(&fid, &from, &to, &r.Actor, &at); err != nil {
 			return nil, err
 		}
-		r.FeatureID = domain.FeatureID(fid)
+		r.SessionID = domain.SessionID(fid)
 		r.From, r.To = domain.Stage(from), domain.Stage(to)
 		if r.At, err = time.Parse(timeFmt, at); err != nil {
 			return nil, fmt.Errorf("corrupt transition timestamp %q: %w", at, err)
@@ -1860,37 +1866,37 @@ func (s *Store) History(ctx context.Context, id domain.FeatureID) ([]TransitionR
 	return out, rows.Err()
 }
 
-// migrateReviewStage moves cards off the retired Review stage. Review stopped being a stage when the critique it performed
+// migrateReviewStage moves sessions off the retired Review stage. Review stopped being a stage when the critique it performed
 // became the pass the work stage ends with, so `implement → review →
-// verify` collapsed to `implement → verify` and a stored card sitting at
+// verify` collapsed to `implement → verify` and a stored session sitting at
 // `review` has no forward edge left — it would load fine and then refuse
 // to advance, with nothing on screen to explain why.
 //
 // Verify is the destination because that is where a passing review sent
-// the card, and a card at review has by definition already produced the
+// the session, and a session at review has by definition already produced the
 // diff a critique would judge. The alternative — rewinding to the work
 // stage — would re-run work that is finished.
 //
 // Research moves too: its critique now runs at investigate, judging the
-// evidence before shape converges on it, so a research card that had
+// evidence before shape converges on it, so a research session that had
 // already reached Review has been shaped and belongs at verify for the
 // same reason.
 func migrateReviewStage(db *sql.DB) error {
 	_, err := db.ExecContext(context.Background(),
-		`UPDATE features SET stage = 'verify' WHERE stage = 'review'`)
+		`UPDATE sessions SET stage = 'verify' WHERE stage = 'review'`)
 	return err
 }
 
-// migrateMergedStages maps every card off the thirteen-stage era onto the
+// migrateMergedStages maps every session off the thirteen-stage era onto the
 // five stages that replaced it.
 //
 // The plan for this change called for wipe-and-reseed, on the grounds
-// that the mapping is lossy: "a card at brainstorm and one at plan are
+// that the mapping is lossy: "a session at brainstorm and one at plan are
 // not the same state". That was true when brainstorm, spec and plan were
-// three stages. Collapsing them into one IS the change — the two cards
+// three stages. Collapsing them into one IS the change — the two sessions
 // genuinely are in the same state afterwards, and calling that data loss
 // confuses the semantics of the merge with corruption. So this migrates
-// rather than destroys: nobody has to throw away a board to take an
+// rather than destroys: nobody has to throw away a workspace to take an
 // upgrade.
 //
 // The design stages all become plan: brainstorm/spec/plan for a feature,
@@ -1902,11 +1908,11 @@ func migrateReviewStage(db *sql.DB) error {
 // Research is the one kind whose order changed rather than collapsed:
 // the old graph surveyed (investigate) and then converged (shape), while
 // the merged one converges at the design stage and gathers the evidence
-// at implement. An old investigate card therefore lands at plan, not at
+// at implement. An old investigate session therefore lands at plan, not at
 // implement — behind its design gate rather than past it, which is the
 // direction a migration is allowed to be wrong in.
 //
-// A card mid-design loses which sub-stage it was in, and that is the only
+// A session mid-design loses which sub-stage it was in, and that is the only
 // thing lost. It is the fact the merge deliberately stops tracking; the
 // artifact it wrote, its worktree, its branch, its events and its spend
 // all survive untouched.
@@ -1915,9 +1921,9 @@ func migrateReviewStage(db *sql.DB) error {
 // gone, so re-running on a migrated or fresh database does nothing.
 func migrateMergedStages(db *sql.DB) error {
 	for _, stmt := range []string{
-		`UPDATE features SET stage = 'plan' WHERE stage IN
+		`UPDATE sessions SET stage = 'plan' WHERE stage IN
 			('brainstorm', 'spec', 'triage', 'diagnose', 'investigate', 'shape')`,
-		`UPDATE features SET stage = 'implement' WHERE stage = 'fix'`,
+		`UPDATE sessions SET stage = 'implement' WHERE stage = 'fix'`,
 	} {
 		if _, err := db.ExecContext(context.Background(), stmt); err != nil {
 			return err
@@ -1928,9 +1934,9 @@ func migrateMergedStages(db *sql.DB) error {
 
 // DataVersion is SQLite's data_version for the store's connection: it
 // moves when another connection — another gummi process, a headless verb
-// beside a board — commits to the database, and never for this
-// connection's own writes. A board polls it to learn that the store moved
-// under it (a card minted or driven from the CLI) without re-reading
+// beside a workspace — commits to the database, and never for this
+// connection's own writes. A workspace polls it to learn that the store moved
+// under it (a session minted or driven from the CLI) without re-reading
 // everything on every tick.
 func (s *Store) DataVersion(ctx context.Context) (int64, error) {
 	var v int64
@@ -1943,7 +1949,7 @@ func (s *Store) DataVersion(ctx context.Context) (int64, error) {
 // store holds one connection (SetMaxOpenConns(1)), so every write made
 // through it — the engine's spend booking, a verified stamp, a check
 // baseline — moves it, and nothing another process does ever does. A
-// board polls both to learn the store moved, whoever moved it.
+// workspace polls both to learn the store moved, whoever moved it.
 func (s *Store) Changes(ctx context.Context) (int64, error) {
 	var v int64
 	err := s.db.QueryRowContext(ctx, "SELECT total_changes()").Scan(&v)

@@ -13,9 +13,9 @@ import (
 )
 
 // past_search: what earlier sessions in this workspace said and did
-// (DESIGN §30). Every card works in the one workspace, so the next one
+// (DESIGN §30). Every session works in the one workspace, so the next one
 // should not start blind: beside the memory and the skill pack, a session
-// may search the threads every other card left behind, or read one of
+// may search the threads every other session left behind, or read one of
 // them through, the way a person scrolls back. Read-only, answered at
 // once, on every session.
 const (
@@ -35,7 +35,7 @@ func pastSearchTool() agent.ToolDef {
 		Name: pastSearchToolName,
 		Description: "Search what earlier sessions in this workspace said: the person's and the agent's " +
 			"turns of every other session's conversation, newest first. Give query (words that must all appear, any case) " +
-			"to search; give card (an id from a hit) to keep to one thread, or card alone to read " +
+			"to search; give session (an id from a hit) to keep to one thread, or session alone to read " +
 			"that thread from its start.",
 		Parameters: map[string]any{
 			"type": "object",
@@ -44,9 +44,9 @@ func pastSearchTool() agent.ToolDef {
 					"type":        "string",
 					"description": "Words that must all appear in a message.",
 				},
-				"card": map[string]any{
+				"session": map[string]any{
 					"type":        "string",
-					"description": "A card id (e.g. FF-12): search or read that card's thread only.",
+					"description": "A session id (e.g. FF-12): search or read that session's thread only.",
 				},
 			},
 		},
@@ -54,7 +54,7 @@ func pastSearchTool() agent.ToolDef {
 }
 
 const pastSearchHint = `past_search finds what earlier sessions in this workspace said and did:
-search every other card's thread by keyword, then read the one that
+search every other session's thread by keyword, then read the one that
 matters from its start. Look before you redo work someone already did.`
 
 // handlePastSearch answers past_search.
@@ -63,27 +63,27 @@ func (e *Engine) handlePastSearch(s *Conversation, tc *agent.ToolCall) {
 		return
 	}
 	var a struct {
-		Query string `json:"query"`
-		Card  string `json:"card"`
+		Query   string `json:"query"`
+		Session string `json:"session"`
 	}
 	_ = json.Unmarshal(tc.Args, &a)
-	e.resolveNow(s, tc.ID, e.pastSearch(context.Background(), s.Feature.ID, a.Query, a.Card))
+	e.resolveNow(s, tc.ID, e.pastSearch(context.Background(), s.Session.ID, a.Query, a.Session))
 }
 
-// pastSearch is past_search's answer for the card self.
-func (e *Engine) pastSearch(ctx context.Context, self domain.FeatureID, query, card string) string {
+// pastSearch is past_search's answer for the session self.
+func (e *Engine) pastSearch(ctx context.Context, self domain.SessionID, query, session string) string {
 	terms := strings.Fields(query)
-	card = strings.TrimSpace(card)
-	if len(terms) == 0 && card == "" {
-		return "give a query, a card, or both"
+	session = strings.TrimSpace(session)
+	if len(terms) == 0 && session == "" {
+		return "give a query, a session, or both"
 	}
 	q := state.PastQuery{Terms: terms, Skip: self, Limit: pastHitsMax}
-	if card != "" {
-		f, err := e.cfg.Store.ResolveFeature(ctx, card)
+	if session != "" {
+		f, err := e.cfg.Store.ResolveSession(ctx, session)
 		if err != nil {
-			return fmt.Sprintf("no card %q in this workspace", card)
+			return fmt.Sprintf("no session %q in this workspace", session)
 		}
-		q.Card, q.Skip = f.ID, ""
+		q.Session, q.Skip = f.ID, ""
 		if len(terms) == 0 {
 			q.Limit = pastReadMax
 		}
@@ -95,22 +95,22 @@ func (e *Engine) pastSearch(ctx context.Context, self domain.FeatureID, query, c
 	if len(msgs) == 0 {
 		return "nothing found"
 	}
-	titles := map[domain.FeatureID]string{}
-	title := func(id domain.FeatureID) string {
+	titles := map[domain.SessionID]string{}
+	title := func(id domain.SessionID) string {
 		if t, ok := titles[id]; ok {
 			return t
 		}
 		t := string(id)
-		if f, err := e.cfg.Store.GetFeature(ctx, id); err == nil {
+		if f, err := e.cfg.Store.GetSession(ctx, id); err == nil {
 			t = fmt.Sprintf("%s %q (%s, %s)", id, f.Title, f.TypeName(), f.Stage)
 		}
 		titles[id] = t
 		return t
 	}
-	reading := card != "" && len(terms) == 0
+	reading := session != "" && len(terms) == 0
 	var b strings.Builder
 	if reading {
-		fmt.Fprintf(&b, "%s, from its start:\n", title(q.Card))
+		fmt.Fprintf(&b, "%s, from its start:\n", title(q.Session))
 	}
 	for _, p := range msgs {
 		if strings.TrimSpace(p.Content) == "" {
@@ -124,10 +124,10 @@ func (e *Engine) pastSearch(ctx context.Context, self domain.FeatureID, query, c
 			fmt.Fprintf(&b, "\n[%s %s]\n%s\n", at, p.Author, clipRunes(p.Content, pastReadSnippet))
 			continue
 		}
-		fmt.Fprintf(&b, "\n%s — %s, %s:\n%s\n", title(p.Feature), at, p.Author, snippetAround(p.Content, terms, pastSnippet))
+		fmt.Fprintf(&b, "\n%s — %s, %s:\n%s\n", title(p.Session), at, p.Author, snippetAround(p.Content, terms, pastSnippet))
 	}
 	if !reading && len(msgs) == pastHitsMax {
-		b.WriteString("\n(more hits than shown: narrow the query or name a card)")
+		b.WriteString("\n(more hits than shown: narrow the query or name a session)")
 	}
 	return strings.TrimSpace(b.String())
 }

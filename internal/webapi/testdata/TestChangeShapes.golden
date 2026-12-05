@@ -1,13 +1,13 @@
 [
   {
-    "kind": "board"
+    "kind": "workspace"
   },
   {
-    "kind": "card",
+    "kind": "session",
     "id": "FD-012"
   },
   {
-    "kind": "card",
+    "kind": "session",
     "id": "FD-013",
     "gone": true
   },

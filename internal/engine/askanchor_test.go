@@ -16,10 +16,10 @@ import (
 // answer never reached the spec.
 func TestRestoredAskKeepsItsSpecAnchor(t *testing.T) {
 	ctx := context.Background()
-	f := feature(1, "Greeting prefix", domain.StagePlan)
+	f := session(1, "Greeting prefix", domain.StagePlan)
 	e := newEngine(t, agent.NewFake("ack"))
 
-	if err := e.cfg.Store.CreateFeature(ctx, &f); err != nil {
+	if err := e.cfg.Store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 	want := "which configuration source should we use"

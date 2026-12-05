@@ -10,10 +10,10 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 )
 
-// rowSpend is the spend the board's row snapshot holds for a card — what
+// rowSpend is the spend the workspace's row snapshot holds for a session — what
 // the masthead and the run chip read, as opposed to the store row the
 // engine's budget arithmetic reads.
-func rowSpend(t *testing.T, m *Shell, id domain.FeatureID) float64 {
+func rowSpend(t *testing.T, m *Shell, id domain.SessionID) float64 {
 	t.Helper()
 	for _, r := range m.rows {
 		if r.F.ID == id {
@@ -24,13 +24,13 @@ func rowSpend(t *testing.T, m *Shell, id domain.FeatureID) float64 {
 	return 0
 }
 
-// A stage that parks on its envelope must leave the board telling the
+// A stage that parks on its envelope must leave the workspace telling the
 // truth about what is left. The engine suppresses the trailing idle of
 // an exhausted turn, so the EventIdle branch that reloads rows after a
 // finished stage never fires here — without a reload of its own the row
 // keeps the spend it had before the run, and "budget exhausted" lands
 // beside a masthead still offering the credits the stage was denied.
-func TestExhaustionRefreshesTheBoardsSpend(t *testing.T) {
+func TestExhaustionRefreshesTheWorkspacesSpend(t *testing.T) {
 	m, _ := chatWorkspace(t, agent.NewFake("done"))
 	ctx := context.Background()
 
@@ -43,44 +43,44 @@ func TestExhaustionRefreshesTheBoardsSpend(t *testing.T) {
 	}
 
 	m = pump(t, m, m.handleEngineEvent(engine.Event{
-		Kind: engine.EventExhausted, Feature: "FD-001", Stage: domain.StagePlan,
+		Kind: engine.EventExhausted, Session: "FD-001", Stage: domain.StagePlan,
 	}))
 
 	if got := rowSpend(t, m, "FD-001"); got != 283 {
-		t.Errorf("row spend after the budget park = %v, want 283 — the board is still showing pre-run credits", got)
+		t.Errorf("row spend after the budget park = %v, want 283 — the workspace is still showing pre-run credits", got)
 	}
 }
 
 // The same for a threshold crossing: it is the one usage-driven event
-// the board reloads on, so a card deep into its envelope stops quoting
+// the workspace reloads on, so a session deep into its envelope stops quoting
 // the figure it had at spawn.
-func TestBudgetThresholdRefreshesTheBoardsSpend(t *testing.T) {
+func TestBudgetThresholdRefreshesTheWorkspacesSpend(t *testing.T) {
 	m, _ := chatWorkspace(t, agent.NewFake("done"))
 	if err := m.store.AddSpend(context.Background(), "FD-001", 50, 0, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	m = pump(t, m, m.handleEngineEvent(engine.Event{
-		Kind: engine.EventBudget, Feature: "FD-001", Stage: domain.StagePlan, Threshold: 80,
+		Kind: engine.EventBudget, Session: "FD-001", Stage: domain.StagePlan, Threshold: 80,
 	}))
 	if got := rowSpend(t, m, "FD-001"); got != 50 {
 		t.Errorf("row spend after an 80%% nudge = %v, want 50", got)
 	}
 }
 
-// While a session runs nothing reloads the board at all (usage events
+// While a session runs nothing reloads the workspace at all (usage events
 // signal "re-render", not "re-read"), so the masthead takes the running
-// session's own view of the card total over its snapshot. This is the
+// session's own view of the session total over its snapshot. This is the
 // number the engine enforces against: the hint the agent is given says
 // what budgetSummary must agree with.
 // REWRITTEN: budgetSummary no longer prints a "· N left" remainder, so
 // this asserts the same precedence against the figure that remains — the
 // spend itself. The remainder was one subtraction printed twice beside
-// the two numbers it came from, and it cost the card masthead the columns
+// the two numbers it came from, and it cost the session masthead the columns
 // its title needed (budgetSummary's own doc comment has the argument).
 // What is pinned here is unchanged and is the point of the test: a live
-// session's view of the card total beats the board row's stale snapshot.
+// session's view of the session total beats the workspace row's stale snapshot.
 func TestBudgetSummaryPrefersTheLiveTotal(t *testing.T) {
-	f := domain.Feature{ID: "BG-007", Budget: domain.Budget{Envelope: 2000}}
+	f := domain.Session{ID: "BG-007", Budget: domain.Budget{Envelope: 2000}}
 	f.Spend.Credits = 339.1
 
 	if got := budgetSummary(f, 0); !strings.Contains(got, "$3.39 / $20.00") {

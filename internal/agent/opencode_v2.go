@@ -83,7 +83,7 @@ func withInstructions(cfg []byte, path string) ([]byte, error) {
 // model sees no gummi_ask_user, only an `execute` tool it must write
 // JavaScript into to reach tools["gummi"].ask_user. A model told to use
 // ask_user that finds no tool by that name reports it unreachable, and the
-// call it does make shows on the card as `execute` and a script. A config
+// call it does make shows on the session as `execute` and a script. A config
 // with no gummi server is returned unchanged.
 func withoutCodeMode(cfg []byte) ([]byte, error) {
 	var m map[string]any

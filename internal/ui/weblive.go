@@ -9,27 +9,27 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// WebLive is the card's live block (GET /api/cards/{id}/live): what the
-// TUI thread draws from session snapshots rather than from the card's
+// WebLive is the session's live block (GET /api/sessions/{id}/live): what the
+// TUI thread draws from session snapshots rather than from the session's
 // log — the stage session running now, the watched run another process
-// owns, the consult beside it and a freeform card's conversation. It
+// owns, the consult beside it and a freeform session's conversation. It
 // reads snapshots only, so it runs inside Update like every projection.
-// ok is false for a card the board does not have.
+// ok is false for a session the workspace does not have.
 func (m *Shell) WebLive(id string) (webapi.Live, bool) {
-	r, ok := m.rowByID(domain.FeatureID(id))
+	r, ok := m.rowByID(domain.SessionID(id))
 	if !ok {
 		return webapi.Live{}, false
 	}
 	var live webapi.Live
 	f := r.F
-	// A freeform card's own busy-ness is live.Freeform's to carry — its
+	// A freeform session's own busy-ness is live.Freeform's to carry — its
 	// Conversation already holds the verb and the turns — so the generic
 	// field is left alone here; setting both drew two busy rows in the
-	// thread for the one session the card has.
+	// thread for the one session the session has.
 	switch {
-	case m.cardBusy(r) && !f.IsFreeform():
+	case m.sessionBusy(r) && !f.IsFreeform():
 		live.Busy = true
-		live.Verb = m.cardBusyWord(r)
+		live.Verb = m.sessionBusyWord(r)
 	}
 	if r.DrivenAbroad {
 		fd := r.Foreign
@@ -41,18 +41,18 @@ func (m *Shell) WebLive(id string) (webapi.Live, bool) {
 			live.Since = fd.Since
 		}
 	}
-	if m.follow != nil && m.follow.feature == f.ID {
+	if m.follow != nil && m.follow.session == f.ID {
 		snap := m.follow.Snapshot()
 		if live.Elsewhere == nil {
 			live.Elsewhere = &webapi.Elsewhere{PID: m.follow.pid}
 		}
 		live.Elsewhere.Watching = true
 		live.Elsewhere.Note = m.follow.footer(snap)
-		live.Stage, live.Role, live.Model = string(snap.Feature.Stage), string(snap.Role), runModel(snap)
+		live.Stage, live.Role, live.Model = string(snap.Session.Stage), string(snap.Role), runModel(snap)
 		if live.Stage == "" {
 			live.Stage = string(f.Stage)
 		}
-		live.Session = snap.StartedAt
+		live.StartedAt = snap.StartedAt
 		live.Spent = snap.SpentCredits
 		live.Turns, live.Omitted, live.Streaming, live.Tool = webTranscript(snap)
 	}
@@ -61,20 +61,20 @@ func (m *Shell) WebLive(id string) (webapi.Live, bool) {
 	return live, true
 }
 
-// WebLiveEarlier is GET /api/cards/{id}/live/earlier: the turns before
-// turn before of one of the card's live conversations — conv "stage" (a
-// session another gummi runs, which this board follows) or "freeform" —
+// WebLiveEarlier is GET /api/sessions/{id}/live/earlier: the turns before
+// turn before of one of the session's live conversations — conv "stage" (a
+// session another gummi runs, which this workspace follows) or "freeform" —
 // that the block left out. It
 // reads the same snapshot WebLive does, so the numbers agree. ok is false
-// for a card the board does not have or a conversation it is not having.
+// for a session the workspace does not have or a conversation it is not having.
 func (m *Shell) WebLiveEarlier(id, conv string, before int) (webapi.Earlier, bool) {
-	r, ok := m.rowByID(domain.FeatureID(id))
+	r, ok := m.rowByID(domain.SessionID(id))
 	if !ok {
 		return webapi.Earlier{}, false
 	}
 	switch conv {
 	case "stage":
-		if m.follow != nil && m.follow.feature == r.F.ID {
+		if m.follow != nil && m.follow.session == r.F.ID {
 			return webEarlier(m.follow.Snapshot(), before), true
 		}
 	case "freeform":
@@ -91,10 +91,10 @@ func (m *Shell) WebLiveEarlier(id, conv string, before int) (webapi.Earlier, boo
 	return webapi.Earlier{}, false
 }
 
-// webConsult is the card's consult exchange, where the TUI thread draws
-// one (consultBlock): never on a freeform card, whose lines go to its
+// webConsult is the session's consult exchange, where the TUI thread draws
+// one (consultBlock): never on a freeform session, whose lines go to its
 // own session.
-func (m *Shell) webConsult(r featureRow) *webapi.Conversation {
+func (m *Shell) webConsult(r sessionRow) *webapi.Conversation {
 	if r.F.IsFreeform() {
 		return nil
 	}
@@ -113,7 +113,7 @@ func (m *Shell) webConsult(r featureRow) *webapi.Conversation {
 	conv := webConversation(snap, asking, "thinking")
 	conv.Notice = c.Notice()
 	if m.store != nil {
-		// Every question and answer is in the card's log (EventConsult),
+		// Every question and answer is in the session's log (EventConsult),
 		// and the thread draws them from there, where they were asked; the
 		// live block keeps only what the log does not hold yet — the
 		// answer being written, the call in flight, the line on its way.
@@ -127,8 +127,8 @@ func (m *Shell) webConsult(r featureRow) *webapi.Conversation {
 	return conv
 }
 
-// webFreeform is a freeform card's conversation (freeformBlock).
-func (m *Shell) webFreeform(r featureRow) *webapi.Conversation {
+// webFreeform is a freeform session's conversation (freeformBlock).
+func (m *Shell) webFreeform(r sessionRow) *webapi.Conversation {
 	if !r.F.IsFreeform() || m.engine == nil {
 		return nil
 	}

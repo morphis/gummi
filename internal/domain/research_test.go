@@ -13,7 +13,7 @@ import (
 func TestNewResearchID(t *testing.T) {
 	cases := []struct {
 		n    int
-		want FeatureID
+		want SessionID
 		err  bool
 	}{
 		{7, "RS-007", false},
@@ -32,9 +32,9 @@ func TestNewResearchID(t *testing.T) {
 	}
 }
 
-func researchFeature() Feature {
+func researchSession() Session {
 	now := time.Now()
-	return Feature{
+	return Session{
 		ID: "RS-007", Num: 7, Kind: KindResearch, Title: "Widget perf",
 		OneLiner: "study", Slug: "my-topic", Stage: StagePlan,
 		CreatedAt: now, UpdatedAt: now,
@@ -42,27 +42,27 @@ func researchFeature() Feature {
 }
 
 func TestResearchArtifactPath(t *testing.T) {
-	f := researchFeature()
+	f := researchSession()
 	if got := f.ArtifactPath(); got != ".gummi/research/RS-007-my-topic.md" {
 		t.Errorf("research ArtifactPath = %q", got)
 	}
 }
 
 func TestResearchValidate(t *testing.T) {
-	f := researchFeature()
+	f := researchSession()
 	if err := f.Validate(); err != nil {
-		t.Fatalf("valid research card rejected: %v", err)
+		t.Fatalf("valid research session rejected: %v", err)
 	}
-	mutations := map[string]func(*Feature){
-		"unknown kind":    func(f *Feature) { f.Kind = "shipping" },
-		"id/num mismatch": func(f *Feature) { f.Num = 99 },
-		"empty title":     func(f *Feature) { f.Title = "  " },
-		"bad slug":        func(f *Feature) { f.Slug = "../evil" },
-		"invalid stage":   func(f *Feature) { f.Stage = "shipping" },
-		"neg envelope":    func(f *Feature) { f.Budget.Envelope = -1 },
+	mutations := map[string]func(*Session){
+		"unknown kind":    func(f *Session) { f.Kind = "shipping" },
+		"id/num mismatch": func(f *Session) { f.Num = 99 },
+		"empty title":     func(f *Session) { f.Title = "  " },
+		"bad slug":        func(f *Session) { f.Slug = "../evil" },
+		"invalid stage":   func(f *Session) { f.Stage = "shipping" },
+		"neg envelope":    func(f *Session) { f.Budget.Envelope = -1 },
 	}
 	for name, mut := range mutations {
-		g := researchFeature()
+		g := researchSession()
 		mut(&g)
 		if err := g.Validate(); err == nil {
 			t.Errorf("%s: Validate() = nil, want error", name)
@@ -81,7 +81,7 @@ func TestResearchIDDistinct(t *testing.T) {
 		if err1 != nil || err2 != nil || err3 != nil {
 			t.Fatalf("NewID(%d) errored: %v %v %v", n, err1, err2, err3)
 		}
-		ids := []FeatureID{r, f, b}
+		ids := []SessionID{r, f, b}
 		for i := 0; i < len(ids); i++ {
 			for j := i + 1; j < len(ids); j++ {
 				if ids[i] == ids[j] {
@@ -92,10 +92,10 @@ func TestResearchIDDistinct(t *testing.T) {
 	}
 }
 
-// renderResearchSurface renders a research card's domain surface so the
+// renderResearchSurface renders a research session's domain surface so the
 // new kind, prefix, artifact home, stage set, and superstate are reviewable
 // as a golden.
-func renderResearchSurface(f Feature) string {
+func renderResearchSurface(f Session) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "kind: %s\n", f.Kind)
 	fmt.Fprintf(&b, "id: %s\n", f.ID)
@@ -107,7 +107,7 @@ func renderResearchSurface(f Feature) string {
 }
 
 func TestResearchKindSurface(t *testing.T) {
-	f := researchFeature()
+	f := researchSession()
 	golden.RequireEqual(t, []byte(renderResearchSurface(f)))
 }
 
@@ -132,8 +132,8 @@ func TestResearchSeedShape(t *testing.T) {
 
 // TestParseCardType: the one name that is not a Kind resolves, every
 // kind's own word resolves, and nothing else does.
-func TestParseCardType(t *testing.T) {
-	for name, want := range map[string]CardType{
+func TestParseSessionType(t *testing.T) {
+	for name, want := range map[string]SessionType{
 		"feature":   {Kind: KindFeature},
 		"bug":       {Kind: KindBug},
 		"research":  {Kind: KindResearch},
@@ -141,13 +141,13 @@ func TestParseCardType(t *testing.T) {
 		"goal":      {Kind: KindGoal},
 		"  BUG  ":   {Kind: KindBug},
 	} {
-		got, ok := ParseCardType(name)
+		got, ok := ParseSessionType(name)
 		if !ok || got != want {
 			t.Errorf("ParseCardType(%q) = %+v, %v; want %+v", name, got, ok, want)
 		}
 	}
 	for _, bad := range []string{"", "chore", "survey", "dx", "RS"} {
-		if _, ok := ParseCardType(bad); ok {
+		if _, ok := ParseSessionType(bad); ok {
 			t.Errorf("ParseCardType(%q) should not resolve", bad)
 		}
 	}
@@ -156,23 +156,23 @@ func TestParseCardType(t *testing.T) {
 // TestCardTypeValidIsMembership: a mode on a kind that has none is
 // invalid even though both halves are — the combination is what a
 // creation surface can produce by presetting one row and moving another.
-func TestCardTypeValidIsMembership(t *testing.T) {
-	if !(CardType{Kind: KindResearch, Mode: ModeDiagnosis}).Valid() {
+func TestSessionTypeValidIsMembership(t *testing.T) {
+	if !(SessionType{Kind: KindResearch, Mode: ModeDiagnosis}).Valid() {
 		t.Error("diagnosis should be an offered type")
 	}
-	if (CardType{Kind: KindBug, Mode: ModeDiagnosis}).Valid() {
+	if (SessionType{Kind: KindBug, Mode: ModeDiagnosis}).Valid() {
 		t.Error("a mode on a bug names no offered type")
 	}
-	if (CardType{Kind: "chore"}).Valid() {
+	if (SessionType{Kind: "chore"}).Valid() {
 		t.Error("an unknown kind names no offered type")
 	}
 }
 
 // TestCardTypeNamingAndPrefix: the two research modes are two names and
 // one prefix, which is the whole shape of the decision.
-func TestCardTypeNamingAndPrefix(t *testing.T) {
-	survey := CardType{Kind: KindResearch}
-	diag := CardType{Kind: KindResearch, Mode: ModeDiagnosis}
+func TestSessionTypeNamingAndPrefix(t *testing.T) {
+	survey := SessionType{Kind: KindResearch}
+	diag := SessionType{Kind: KindResearch, Mode: ModeDiagnosis}
 	if survey.Name() != "research" || diag.Name() != "diagnosis" {
 		t.Errorf("names = %q / %q", survey.Name(), diag.Name())
 	}
@@ -184,24 +184,24 @@ func TestCardTypeNamingAndPrefix(t *testing.T) {
 // TestModeOnlyOnResearch: Validate refuses a mode stored on a kind that
 // has no second contract, so no reader has to know to ignore one.
 func TestModeOnlyOnResearch(t *testing.T) {
-	diag := &Feature{
+	diag := &Session{
 		ID: "RS-004", Num: 4, Kind: KindResearch, Mode: ModeDiagnosis,
 		Title: "why", Slug: "why", Stage: StageTodo,
 	}
 	if err := diag.Validate(); err != nil {
-		t.Fatalf("a diagnosis card should validate: %v", err)
+		t.Fatalf("a diagnosis session should validate: %v", err)
 	}
 	if !diag.IsDiagnosis() {
-		t.Error("IsDiagnosis should be true for a research card in diagnosis mode")
+		t.Error("IsDiagnosis should be true for a research session in diagnosis mode")
 	}
-	bug := &Feature{
+	bug := &Session{
 		ID: "BG-004", Num: 4, Kind: KindBug, Mode: ModeDiagnosis,
 		Title: "broken", Slug: "broken", Stage: StageTodo,
 	}
 	if err := bug.Validate(); err == nil {
-		t.Error("a mode on a bug card should be refused")
+		t.Error("a mode on a bug session should be refused")
 	}
-	bogus := &Feature{
+	bogus := &Session{
 		ID: "RS-005", Num: 5, Kind: KindResearch, Mode: "survey",
 		Title: "why", Slug: "why", Stage: StageTodo,
 	}

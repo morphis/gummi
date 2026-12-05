@@ -17,9 +17,9 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// waitSessionIdle polls a card's live session until its kickoff turn has
+// waitSessionIdle polls a session's live session until its kickoff turn has
 // settled, so a decision it pins has landed before a test reads it.
-func waitSessionIdle(t *testing.T, eng *engine.Engine, id domain.FeatureID) {
+func waitSessionIdle(t *testing.T, eng *engine.Engine, id domain.SessionID) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
@@ -32,16 +32,16 @@ func waitSessionIdle(t *testing.T, eng *engine.Engine, id domain.FeatureID) {
 }
 
 // sessionBoard is headlessBoard over one session, FF-001.
-func sessionBoard(t *testing.T, ag agent.Agent) (*Bridge, *changeLog, *engine.Engine, domain.Feature, *bytes.Buffer) {
+func attachWorkspace(t *testing.T, ag agent.Agent) (*Bridge, *changeLog, *engine.Engine, domain.Session, *bytes.Buffer) {
 	t.Helper()
-	return headlessBoardFor(t, ag, domain.Feature{
+	return headlessWorkspaceFor(t, ag, domain.Session{
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
 		Stage: domain.StageOpen,
 	})
 }
 
 // startSession opens f's session and sends its opening turn.
-func startSession(t *testing.T, eng *engine.Engine, f domain.Feature) {
+func startSession(t *testing.T, eng *engine.Engine, f domain.Session) {
 	t.Helper()
 	ctx := context.Background()
 	ff, err := eng.OpenFreeform(ctx, f)
@@ -66,11 +66,11 @@ var testPNG = []byte{
 
 // cardAgainst reads id's current pinned decision's Against.Token, if it
 // has one — the design gate a fresh interactive attach pins as soon as
-// its kickoff turn idles, here, which every send against that card must
+// its kickoff turn idles, here, which every send against that session must
 // carry or be refused "moved".
-func cardAgainst(t *testing.T, ctx context.Context, b *Bridge, id domain.FeatureID) string {
+func sessionAgainst(t *testing.T, ctx context.Context, b *Bridge, id domain.SessionID) string {
 	t.Helper()
-	c, err := b.Card(ctx, string(id))
+	c, err := b.Session(ctx, string(id))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +87,8 @@ func TestWebSendAttachmentsSteer(t *testing.T) {
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	b, log, eng, f, _ := sessionBoard(t, ag)
-	log.waitFor(t, "board", func(c webapi.Change) bool { return c.Kind == webapi.ChangeBoard })
+	b, log, eng, f, _ := attachWorkspace(t, ag)
+	log.waitFor(t, "workspace", func(c webapi.Change) bool { return c.Kind == webapi.ChangeWorkspace })
 
 	ctx := context.Background()
 	startSession(t, eng, f)
@@ -99,7 +99,7 @@ func TestWebSendAttachmentsSteer(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := b.Send(ctx, string(f.ID), webapi.SendRequest{
-		Text: "look at this", Attachments: []string{ref.ID}, Against: cardAgainst(t, ctx, b, f.ID),
+		Text: "look at this", Attachments: []string{ref.ID}, Against: sessionAgainst(t, ctx, b, f.ID),
 	}, "Simon")
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +133,8 @@ func TestWebSendAttachmentsRefusedOnVerb(t *testing.T) {
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	b, log, eng, f, _ := sessionBoard(t, ag)
-	log.waitFor(t, "board", func(c webapi.Change) bool { return c.Kind == webapi.ChangeBoard })
+	b, log, eng, f, _ := attachWorkspace(t, ag)
+	log.waitFor(t, "workspace", func(c webapi.Change) bool { return c.Kind == webapi.ChangeWorkspace })
 
 	ctx := context.Background()
 	startSession(t, eng, f)
@@ -148,7 +148,7 @@ func TestWebSendAttachmentsRefusedOnVerb(t *testing.T) {
 	// classifies it as RouteVerb (or RouteMenu), never one of the three
 	// routes images are allowed on.
 	_, err = b.Send(ctx, string(f.ID), webapi.SendRequest{
-		Text: "/pause", Attachments: []string{ref.ID}, Against: cardAgainst(t, ctx, b, f.ID),
+		Text: "/pause", Attachments: []string{ref.ID}, Against: sessionAgainst(t, ctx, b, f.ID),
 	}, "Simon")
 	var werr *WebError
 	if !errors.As(err, &werr) || werr.Code != WebBadRequest {
@@ -159,14 +159,14 @@ func TestWebSendAttachmentsRefusedOnVerb(t *testing.T) {
 // TestWebSendAttachmentsUnknownID asserts that an unresolvable attachment
 // id is refused with a 4xx and never reaches the engine.
 func TestWebSendAttachmentsUnknownID(t *testing.T) {
-	b, log, eng, f, _ := sessionBoard(t, agent.NewFake("ack"))
-	log.waitFor(t, "board", func(c webapi.Change) bool { return c.Kind == webapi.ChangeBoard })
+	b, log, eng, f, _ := attachWorkspace(t, agent.NewFake("ack"))
+	log.waitFor(t, "workspace", func(c webapi.Change) bool { return c.Kind == webapi.ChangeWorkspace })
 
 	ctx := context.Background()
 	startSession(t, eng, f)
 	waitSessionIdle(t, eng, f.ID)
 	_, err := b.Send(ctx, string(f.ID), webapi.SendRequest{
-		Text: "hello", Attachments: []string{"not-a-real-id"}, Against: cardAgainst(t, ctx, b, f.ID),
+		Text: "hello", Attachments: []string{"not-a-real-id"}, Against: sessionAgainst(t, ctx, b, f.ID),
 	}, "Simon")
 	var werr *WebError
 	if !errors.As(err, &werr) || werr.Code != WebBadRequest {
@@ -174,9 +174,9 @@ func TestWebSendAttachmentsUnknownID(t *testing.T) {
 	}
 }
 
-// composerOf is b.Composer once the board has the card's row: the first
-// board change can come before the rows are loaded.
-func composerOf(t *testing.T, b *Bridge, id domain.FeatureID) webapi.Composer {
+// composerOf is b.Composer once the workspace has the session's row: the first
+// workspace change can come before the rows are loaded.
+func composerOf(t *testing.T, b *Bridge, id domain.SessionID) webapi.Composer {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -193,15 +193,15 @@ func composerOf(t *testing.T, b *Bridge, id domain.FeatureID) webapi.Composer {
 }
 
 // TestComposerImagesFollowsBackend asserts that Composer.Images tracks
-// the card's live session capability: true on a capable backend, false
+// the session's live session capability: true on a capable backend, false
 // on one without it.
 func TestComposerImagesFollowsBackend(t *testing.T) {
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	b, log, eng, f, _ := sessionBoard(t, ag)
-	log.waitFor(t, "board", func(c webapi.Change) bool { return c.Kind == webapi.ChangeBoard })
+	b, log, eng, f, _ := attachWorkspace(t, ag)
+	log.waitFor(t, "workspace", func(c webapi.Change) bool { return c.Kind == webapi.ChangeWorkspace })
 
 	startSession(t, eng, f)
 	comp := composerOf(t, b, f.ID)
@@ -213,8 +213,8 @@ func TestComposerImagesFollowsBackend(t *testing.T) {
 	ag2 := agent.NewFake("ack") // Caps.Images left false
 	unregister2 := agent.RegisterCapabilities("fake", ag2.Caps)
 	defer unregister2()
-	b2, log2, eng2, f2, _ := sessionBoard(t, ag2)
-	log2.waitFor(t, "board", func(c webapi.Change) bool { return c.Kind == webapi.ChangeBoard })
+	b2, log2, eng2, f2, _ := attachWorkspace(t, ag2)
+	log2.waitFor(t, "workspace", func(c webapi.Change) bool { return c.Kind == webapi.ChangeWorkspace })
 	startSession(t, eng2, f2)
 	comp2 := composerOf(t, b2, f2.ID)
 	if comp2.Images {
@@ -223,51 +223,51 @@ func TestComposerImagesFollowsBackend(t *testing.T) {
 }
 
 // TestCreateCardUnknownAttachmentMintsNothing asserts that an unresolvable
-// attachment id refuses the create before any card is minted.
-func TestCreateCardUnknownAttachmentMintsNothing(t *testing.T) {
-	b, _, _, _, _ := sessionBoard(t, agent.NewFake("ack"))
+// attachment id refuses the create before any session is minted.
+func TestCreateSessionUnknownAttachmentMintsNothing(t *testing.T) {
+	b, _, _, _, _ := attachWorkspace(t, agent.NewFake("ack"))
 	ctx := context.Background()
 	var store *state.Store
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd { store = m.store; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	before, err := store.ListFeatures(ctx)
+	before, err := store.ListSessions(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = b.CreateCard(ctx, webapi.CreateCardRequest{
+	_, err = b.CreateSession(ctx, webapi.CreateSessionRequest{
 		Kind: "feature", Title: "Fix the broken layout", Attachments: []string{"not-a-real-id"},
 	}, "Simon")
 	var werr *WebError
 	if !errors.As(err, &werr) || werr.Code != WebBadRequest {
 		t.Fatalf("err = %v, want a WebBadRequest refusal", err)
 	}
-	after, err := store.ListFeatures(ctx)
+	after, err := store.ListSessions(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(after) != len(before) {
-		t.Errorf("minted %d card(s) despite the unknown attachment", len(after)-len(before))
+		t.Errorf("minted %d session(s) despite the unknown attachment", len(after)-len(before))
 	}
 }
 
 // TestCreateCardAttachmentsRideTheSessionFirstTurn asserts that a session
-// (a freeform card) started with a first message that carries attachment
+// (a freeform session) started with a first message that carries attachment
 // ids delivers those images to the session's first turn itself, the way a
 // capable backend takes them — not only as links in the text.
-func TestCreateCardAttachmentsRideTheSessionFirstTurn(t *testing.T) {
+func TestCreateSessionAttachmentsRideTheSessionFirstTurn(t *testing.T) {
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	b, _, eng, _, _ := sessionBoard(t, ag)
+	b, _, eng, _, _ := attachWorkspace(t, ag)
 	ctx := context.Background()
 
 	ref, err := b.PutAttachment(bytes.NewReader(testPNG), "shot.png")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := b.CreateCard(ctx, webapi.CreateCardRequest{
+	c, err := b.CreateSession(ctx, webapi.CreateSessionRequest{
 		Kind:        "freeform",
 		Description: "Fix the header: the screenshot shows it wrapping.\n\nSee the attached image.",
 		Attachments: []string{ref.ID},
@@ -275,7 +275,7 @@ func TestCreateCardAttachmentsRideTheSessionFirstTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := domain.FeatureID(c.ID)
+	id := domain.SessionID(c.ID)
 
 	deadline := time.Now().Add(10 * time.Second)
 	var snap engine.Snapshot

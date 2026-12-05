@@ -19,13 +19,13 @@ import (
 
 // consultMCPSockPath is the per-open unix socket address a ConsultSession's
 // MCPTools backend dials — distinct from mcpSockPath's own per-feature path
-// (mcpsock.go) because a card can have both a live stage session and a live
+// (mcpsock.go) because a session can have both a live stage session and a live
 // consult session bound to the same feature id at once (asking a question
-// about a card whose stage is still running), and the two must never share
+// about a session whose stage is still running), and the two must never share
 // a socket. The nonce half (mcpNonce) covers the
-// same case it covers there: this card's consult backend respawning after
+// same case it covers there: this session's consult backend respawning after
 // an idle timeout must never collide with the endpoint it is replacing.
-func consultMCPSockPath(w state.Workspace, id domain.FeatureID, nonce string) string {
+func consultMCPSockPath(w state.Workspace, id domain.SessionID, nonce string) string {
 	path := filepath.Join(w.StateDir(), "mcp", fmt.Sprintf("consult-%s-%s.sock", id, nonce))
 	if len(path) <= unixPathMax {
 		return path
@@ -35,15 +35,15 @@ func consultMCPSockPath(w state.Workspace, id domain.FeatureID, nonce string) st
 }
 
 // consultEndpoint is one ConsultSession spawn's inbound tool-call listener
-// for an MCPTools backend — the card-scoped sibling of workspaceEndpoint,
+// for an MCPTools backend — the session-scoped sibling of workspaceEndpoint,
 // serving only the read-only card_status (consultTools) with id forced to the
-// one card this session is bound to, never the model's own argument.
+// one session this session is bound to, never the model's own argument.
 // Structurally mcpEndpoint's own shape (mcpsock.go), minus the
 // flavor/readOnly fields a stage session needs and this never does, and
 // answering through dispatchConsultTool instead of DispatchClientTool.
 type consultEndpoint struct {
 	engine *Engine
-	id     domain.FeatureID
+	id     domain.SessionID
 	ln     net.Listener
 
 	ctx    context.Context
@@ -62,7 +62,7 @@ type consultEndpoint struct {
 // Session.stop releases it exactly once, the same path a respawn (idle
 // timeout) or Engine.Close already drives for a stage session's own
 // endpoint.
-func (e *Engine) startConsultMCPEndpoint(ctx context.Context, id domain.FeatureID) (string, func(), error) {
+func (e *Engine) startConsultMCPEndpoint(ctx context.Context, id domain.SessionID) (string, func(), error) {
 	path := consultMCPSockPath(e.cfg.Workspace, id, mcpNonce())
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -138,8 +138,8 @@ func (ep *consultEndpoint) acceptLoop() {
 }
 
 // serveConn speaks the same session-socket JSON-RPC 2.0 codec mcpEndpoint
-// does, checking the same {"feature":"<id>"} hello shape (helloParams,
-// mcpsock.go) against this consult session's own bound card.
+// does, checking the same {"session":"<id>"} hello shape (helloParams,
+// mcpsock.go) against this consult session's own bound session.
 func (ep *consultEndpoint) serveConn(conn net.Conn) {
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -158,11 +158,11 @@ func (ep *consultEndpoint) serveConn(conn net.Conn) {
 			var h helloParams
 			_ = json.Unmarshal(req.Params, &h)
 			first = false
-			if req.Method != "hello" || h.Feature != string(ep.id) {
+			if req.Method != "hello" || h.Session != string(ep.id) {
 				if len(req.ID) > 0 {
 					ep.writeFrame(conn, &wmu, mcp.ErrorObject{
 						JSONRPC: mcp.JSONRPC, ID: req.ID,
-						Error: mcp.ErrorData{Code: mcp.FeatureMismatch, Message: "feature mismatch"},
+						Error: mcp.ErrorData{Code: mcp.SessionMismatch, Message: "feature mismatch"},
 					})
 				}
 				return
@@ -170,7 +170,7 @@ func (ep *consultEndpoint) serveConn(conn net.Conn) {
 			if len(req.ID) > 0 {
 				ep.writeFrame(conn, &wmu, mcp.Response{
 					JSONRPC: mcp.JSONRPC, ID: req.ID,
-					Result: json.RawMessage(fmt.Sprintf(`{"feature":%q}`, h.Feature)),
+					Result: json.RawMessage(fmt.Sprintf(`{"session":%q}`, h.Session)),
 				})
 			}
 			continue
@@ -231,7 +231,7 @@ func (ep *consultEndpoint) listTools() (json.RawMessage, error) {
 }
 
 // callTool unmarshals one call_tool request and forwards it to
-// dispatchConsultTool, which forces this endpoint's own bound card in as
+// dispatchConsultTool, which forces this endpoint's own bound session in as
 // the argument regardless of what (if anything) the model's request
 // carried.
 func (ep *consultEndpoint) callTool(req *mcp.Request) (json.RawMessage, error) {

@@ -10,7 +10,7 @@ import { defineConfig, devices } from '@playwright/test';
 //
 // Every test gets its own temp workspace and, when it asks for one, its own
 // `gummi web` server, so tests never share state; workers stay at 1 anyway
-// because each server runs a whole board (agents, checks, git) and the
+// because each server runs a whole workspace (agents, checks, git) and the
 // container is small.
 export default defineConfig({
   globalSetup: './fixtures/global-setup.ts',

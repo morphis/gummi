@@ -18,7 +18,7 @@ func (s *Server) systemRoutes() {
 
 // handleSettings is GET /api/settings: the workspace's own knobs.
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.Settings(r.Context())
+	out, err := s.opt.Workspace.Settings(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -27,7 +27,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSetSettings is PUT /api/settings: what the terminal's settings
-// dialog saves, written to the workspace config. The board's next read
+// dialog saves, written to the workspace config. The workspace's next read
 // carries the new name; the page refetches it from the answer's caller.
 func (s *Server) handleSetSettings(w http.ResponseWriter, r *http.Request) {
 	var req webapi.SettingsRequest
@@ -35,7 +35,7 @@ func (s *Server) handleSetSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
 		return
 	}
-	out, err := s.opt.Board.SetSettings(r.Context(), req)
+	out, err := s.opt.Workspace.SetSettings(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -51,7 +51,7 @@ func (s *Server) handleSetAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
 		return
 	}
-	out, err := s.opt.Board.SetAgent(r.Context(), req)
+	out, err := s.opt.Workspace.SetAgent(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -68,7 +68,7 @@ func (s *Server) handleSetCoAuthors(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
 		return
 	}
-	out, err := s.opt.Board.SetCoAuthors(r.Context(), req)
+	out, err := s.opt.Workspace.SetCoAuthors(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return

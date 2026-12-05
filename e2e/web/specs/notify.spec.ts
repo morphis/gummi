@@ -143,20 +143,20 @@ function worker(origin: string, wins: string[] = []) {
   return { fire };
 }
 
-test('a push becomes a notification that links to its card', async ({ server }) => {
+test('a push becomes a notification that links to its session', async ({ server }) => {
   const msg = { title: 'FD-001 needs you', body: 'plan finished — review & advance', url: '/#FD-001', tag: 'FD-001' };
   const calls = await worker(server.url).fire('push', { data: { json: () => msg, text: () => JSON.stringify(msg) } });
   expect(calls).toEqual([['show', 'FD-001 needs you', expect.objectContaining({ body: msg.body, tag: 'FD-001', data: { url: '/#FD-001' } })]]);
-  // a link off the board is never followed
+  // a link out of the workspace is never followed
   const odd = await worker(server.url).fire('push', { data: { json: () => ({ title: 'x', url: 'https://evil.example/' }), text: () => '' } });
   expect(odd[0][2].data).toEqual({ url: '/' });
   const sneaky = await worker(server.url).fire('push', { data: { json: () => ({ title: 'x', url: '//evil.example/' }), text: () => '' } });
   expect(sneaky[0][2].data).toEqual({ url: '/' });
 });
 
-test('tapping a notification focuses the board and opens the card', async ({ pairedPage: page, server, api }, info) => {
-  const id = (await api('POST', '/api/cards', { kind: 'freeform', title: 'Add a wink helper' })).json.id;
-  // the worker's half: focus the board's window and tell it where to go,
+test('tapping a notification focuses the workspace and opens the session', async ({ pairedPage: page, server, api }, info) => {
+  const id = (await api('POST', '/api/sessions', { kind: 'freeform', title: 'Add a wink helper' })).json.id;
+  // the worker's half: focus the workspace's window and tell it where to go,
   // or open one when there is none
   const tap = { notification: { data: { url: `/#${id}` }, close: () => {} } };
   expect(await worker(server.url, [`${server.url}/#FD-999`, 'https://elsewhere.example/']).fire('notificationclick', tap)).toEqual([
@@ -164,8 +164,8 @@ test('tapping a notification focuses the board and opens the card', async ({ pai
   ]);
   expect(await worker(server.url, ['https://elsewhere.example/']).fire('notificationclick', tap)).toEqual([['open', `${server.url}/#${id}`]]);
 
-  // the page's half: told by its worker, it opens the card
+  // the page's half: told by its worker, it opens the session
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   await page.evaluate((url) => navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'gummi:open', url } })), `/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
 });

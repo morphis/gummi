@@ -3,10 +3,10 @@
 // compile a cadence preset to one, decide whether a stored definition is
 // due, and advance its next run. It has no clock, no IO, and no store —
 // the caller hands it a `now` and gets an answer — so the same rules hold
-// for the board's poll, a forced run-now, and a test.
+// for the workspace's poll, a forced run-now, and a test.
 //
 // Two time-driven primitives share this engine: a schedule that mints a
-// new freeform card on a cadence, and a heartbeat that sends a recurring
+// new freeform session on a cadence, and a heartbeat that sends a recurring
 // turn into one existing freeform session. Which of the two a row is does
 // not matter here; both are `domain.Schedule` rows keyed by cron.
 package schedule
@@ -448,7 +448,7 @@ func Due(s domain.Schedule, now time.Time) bool {
 // Advance returns a definition's next run after now, in its own zone.
 // It advances from now, never from the row's stored next_run — that is
 // how missed fires coalesce into one catch-up fire: however many cadence
-// marks went by while no board was up, one tick fires once and the next
+// marks went by while no workspace was up, one tick fires once and the next
 // run lands strictly after now. The zero time means the expression could
 // not be re-parsed; the store validated it at write, so the zero is a
 // defensive answer the engine treats as a failure, not a cadence.

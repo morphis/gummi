@@ -21,11 +21,11 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// curatorEngine grabs the board's engine on the loop for a curator read
-// or act, refusing when the board runs without one.
+// curatorEngine grabs the workspace's engine on the loop for a curator read
+// or act, refusing when the workspace runs without one.
 func curatorEngine(m *Shell) (*engine.Engine, error) {
 	if m.engine == nil {
-		return nil, webErr(WebUnavailable, "this board has no engine to read the skill pack from")
+		return nil, webErr(WebUnavailable, "this workspace has no engine to read the skill pack from")
 	}
 	return m.engine, nil
 }
@@ -49,26 +49,26 @@ func (b *Bridge) Curator(ctx context.Context) (webapi.Curator, error) {
 	})
 }
 
-// CuratorDoc is GET /api/curator/skills/{name} (card empty) and GET
-// /api/curator/staged/{card}/{name}: one SKILL.md for a person to review,
+// CuratorDoc is GET /api/curator/skills/{name} (session empty) and GET
+// /api/curator/staged/{session}/{name}: one SKILL.md for a person to review,
 // a staged write with its diff against the published one.
-func (b *Bridge) CuratorDoc(ctx context.Context, card, name string) (webapi.CuratorDoc, error) {
+func (b *Bridge) CuratorDoc(ctx context.Context, session, name string) (webapi.CuratorDoc, error) {
 	return webLoad(ctx, b, func(m *Shell) (func(context.Context) (webapi.CuratorDoc, error), error) {
 		eng, err := curatorEngine(m)
 		if err != nil {
 			return nil, err
 		}
-		cardName := ""
-		if card != "" {
-			cardName = m.cardName(domain.FeatureID(card))
+		sessionName := ""
+		if session != "" {
+			sessionName = m.sessionName(domain.SessionID(session))
 		}
 		return func(ctx context.Context) (webapi.CuratorDoc, error) {
-			d, err := eng.SkillDoc(ctx, card, name)
+			d, err := eng.SkillDoc(ctx, session, name)
 			if err != nil {
 				return webapi.CuratorDoc{}, webErr(WebNotFound, "%s", sanitize(err.Error()))
 			}
 			out := webapi.CuratorDoc{
-				Name: d.Name, Card: d.Card, CardName: cardName, Op: d.Op, Status: d.Status,
+				Name: d.Name, Session: d.Session, SessionName: sessionName, Op: d.Op, Status: d.Status,
 				Text: d.Text, Published: d.Published,
 			}
 			if d.Text != "" && d.Published != "" && d.Text != d.Published {
@@ -96,7 +96,7 @@ func webCurator(v engine.CuratorView) webapi.Curator {
 	}
 	for _, c := range v.Staged {
 		out.Staged = append(out.Staged, webapi.CuratorStaged{
-			Card: c.Card, CardName: c.CardName, Name: c.Name, Op: c.Op, Status: c.Status,
+			Session: c.Session, SessionName: c.SessionName, Name: c.Name, Op: c.Op, Status: c.Status,
 			Why: c.Why, Verdict: c.Verdict, At: c.At,
 		})
 	}
@@ -240,7 +240,7 @@ func (b *Bridge) SetCurator(ctx context.Context, req *webapi.CuratorConfig) (web
 	if req != nil {
 		c = &config.Curator{Backend: req.Backend, Model: req.Model, Schedule: req.Schedule, Budget: req.Budget, Monthly: req.Monthly, ReviewGap: req.ReviewGap}
 	}
-	// The model is checked against what the backend offers off the board's
+	// The model is checked against what the backend offers off the workspace's
 	// loop: asking a backend for its catalog can take seconds.
 	var eng *engine.Engine
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd { eng = m.engine; return nil }); err != nil {
@@ -261,13 +261,13 @@ func (b *Bridge) SetCurator(ctx context.Context, req *webapi.CuratorConfig) (web
 	return b.Curator(ctx)
 }
 
-// RunCuratorNow is POST /api/curator/run: the board runs the curator at
+// RunCuratorNow is POST /api/curator/run: the workspace runs the curator at
 // its next tick, the same request the TUI's curator view leaves.
 func (b *Bridge) RunCuratorNow(ctx context.Context) (WebOutcome, error) {
 	return b.curatorAct(ctx, func(_ context.Context, eng *engine.Engine) (string, error) {
 		if err := eng.RequestCuratorRun(); err != nil {
 			return "", err
 		}
-		return "skill curator asked to run — it starts at the board's next tick", nil
+		return "skill curator asked to run — it starts at the workspace's next tick", nil
 	})
 }

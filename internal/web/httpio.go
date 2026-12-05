@@ -123,10 +123,10 @@ func notYet(w http.ResponseWriter, r *http.Request) {
 	writeError(w, http.StatusNotImplemented, "not built yet: "+r.Method+" "+r.URL.Path)
 }
 
-// do runs fn on the board's model and reports a failure to reach it as the
+// do runs fn on the workspace's model and reports a failure to reach it as the
 // response. It returns false when the caller should stop.
 func (s *Server) do(w http.ResponseWriter, r *http.Request, fn func(m *ui.Shell) tea.Cmd) bool {
-	err := s.opt.Board.Do(r.Context(), fn)
+	err := s.opt.Workspace.Do(r.Context(), fn)
 	if err == nil {
 		return true
 	}
@@ -134,11 +134,11 @@ func (s *Server) do(w http.ResponseWriter, r *http.Request, fn func(m *ui.Shell)
 	return false
 }
 
-// doFailed answers a request whose read of the board failed (Bridge.Do).
+// doFailed answers a request whose read of the workspace failed (Bridge.Do).
 func (s *Server) doFailed(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ui.ErrBridgeStopped):
-		writeError(w, http.StatusServiceUnavailable, "the board has stopped")
+		writeError(w, http.StatusServiceUnavailable, "the workspace has stopped")
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		// the browser went away; nobody is left to answer
 	default:

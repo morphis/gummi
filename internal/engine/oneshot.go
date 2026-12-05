@@ -8,25 +8,25 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// A one-shot card pass is a single scribe-role turn asked about one
-// card: open a read-only session in the card's worktree, send one
+// A one-shot session pass is a single scribe-role turn asked about one
+// session: open a read-only session in the session's worktree, send one
 // prompt, take the reply, close. It is the shape Estimate and
 // DiscoverChecks already had — this file is that shape named, shared,
 // and metered.
 //
 // METERING IS THE PART THAT WAS MISSING. Estimate and DiscoverChecks
 // each spend real credits and neither books them: their transient
-// sessions are not on the board and their usage events go nowhere, so
-// the card's masthead reports a number smaller than the card actually
+// sessions are not on the workspace and their usage events go nowhere, so
+// the session's masthead reports a number smaller than the session actually
 // cost. That was tolerable while the only one-shots were sized once at
 // approval; it is not tolerable for a pass that runs at every approve-
 // shaped stop. Every turn through here books its usage against the
-// card's CURRENT stage — stamped when the pass opens, the way
+// session's CURRENT stage — stamped when the pass opens, the way
 // ConsultSession stamps its own — so the envelope the reader is looking
 // at is the money that was actually spent.
 
 // recordOneShotUsage books one usage sample from a one-shot pass against
-// the card's overall spend and its (stage, role, model) breakdown, under
+// the session's overall spend and its (stage, role, model) breakdown, under
 // the scribe role.
 //
 // It is recordUsage's shape without the pending-estimate bookkeeping,
@@ -40,7 +40,7 @@ import (
 // reason: the per-session rate lives on a *Session this pass does not
 // have, and a token-only backend would otherwise contribute zero to a
 // credits-denominated envelope.
-func (e *Engine) recordOneShotUsage(id domain.FeatureID, stage domain.Stage, u agent.Usage) {
+func (e *Engine) recordOneShotUsage(id domain.SessionID, stage domain.Stage, u agent.Usage) {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return
 	}
@@ -51,7 +51,7 @@ func (e *Engine) recordOneShotUsage(id domain.FeatureID, stage domain.Stage, u a
 	// match matters more than the rule: the masthead prefixes "~" and
 	// labels a figure "est." from this field, so the same usage sample
 	// booked by a stage and by a one-shot has to be labelled the same
-	// way or one card reads as estimated purely because of which code
+	// way or one session reads as estimated purely because of which code
 	// path spent the credits. A positive credit figure the adapter did
 	// not flag as an estimate is real; a token-priced one is not.
 	var estimated float64

@@ -1,33 +1,33 @@
-// selection.js — the open card and what the page holds about it: the head
-// (GET /api/cards/{id}), the thread (upserted by key from ?after=<seq>) and
-// the live moment (GET …/live). It reacts to the event stream: a "card"
+// selection.js — the open session and what the page holds about it: the head
+// (GET /api/sessions/{id}), the thread (upserted by key from ?after=<seq>) and
+// the live moment (GET …/live). It reacts to the event stream: a "session"
 // event refetches the head and the thread's newer items, a "live" event the
-// live block. It never decides anything about the card; it only fetches.
+// live block. It never decides anything about the session; it only fetches.
 
-import { get, post, cardPath } from './api.js?v=__ASSET_V__'
+import { get, post, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state, rows, shownTab } from './store.js?v=__ASSET_V__'
 import { write as writeHash } from './router.js?v=__ASSET_V__'
 import { isMobile } from './dom.js?v=__ASSET_V__'
 import { readAt } from './events.js?v=__ASSET_V__'
 import { cached, keep, drop } from './threadcache.js?v=__ASSET_V__'
 
-export async function loadBoard () {
+export async function loadWorkspace () {
   try {
-    const b = await get('/api/board')
+    const b = await get('/api/workspace')
     readAt(b.eventId)
-    // most events move one card, or nothing this read can see: an answer
+    // most events move one session, or nothing this read can see: an answer
     // the page already holds (bar the stream id it was read at) is not
     // drawn again, so the rail keeps its scroll, hover and focus
-    if (state.board && same({ ...b, eventId: '' }, { ...state.board, eventId: '' })) return
-    const patch = { board: b }
+    if (state.workspace && same({ ...b, eventId: '' }, { ...state.workspace, eventId: '' })) return
+    const patch = { workspace: b }
     if (Array.isArray(b.viewers) && b.viewers.length) patch.viewers = b.viewers
     set(patch)
-    // the open card's head came from its own route; when the board says
+    // the open session's head came from its own route; when the workspace says
     // its row moved (a stage, waits, the budget), read the head again
     const r = state.sel && b.rows?.find(x => x.id === state.sel)
-    if (r && state.card && rowMoved(r, state.card)) loadCard(state.sel)
+    if (r && state.session && rowMoved(r, state.session)) loadSession(state.sel)
   } catch (err) {
-    if (!state.board) set({ board: { repo: state.session?.repo || '', rows: [], counts: { needs: 0, running: 0 }, today: { spent: 0 }, viewers: [] } })
+    if (!state.workspace) set({ workspace: { repo: state.identity?.repo || '', rows: [], counts: { needs: 0, running: 0 }, today: { spent: 0 }, viewers: [] } })
   }
 }
 
@@ -48,26 +48,26 @@ function rowMoved (r, c) {
     JSON.stringify(r.waits || []) !== JSON.stringify(c.waits || [])
 }
 
-// select opens a card. tab, when given, wins; then the tab a person last
-// picked on this card, on this page; otherwise the panel stays where it
+// select opens a session. tab, when given, wins; then the tab a person last
+// picked on this session, on this page; otherwise the panel stays where it
 // was. Whichever it lands on is written into the address, so a reload opens the same —
-// unless named is false: a card the page picked by itself on a phone's
-// cards list, which a reload must not read as a deep link.
-const picked = new Map() // card id -> the tab a person chose on it
+// unless named is false: a session the page picked by itself on a phone's
+// sessions list, which a reload must not read as a deep link.
+const picked = new Map() // session id -> the tab a person chose on it
 
-// rememberTab records a person's own choice of a tab on a card (the
-// panel's setTab), which a later visit to the card returns to.
+// rememberTab records a person's own choice of a tab on a session (the
+// panel's setTab), which a later visit to the session returns to.
 export function rememberTab (id, tab) { if (id && tab) picked.set(id, tab) }
 
 export async function select (id, { tab = null, view = true, named = true } = {}) {
   if (!id) return
   const changed = id !== state.sel
   if (changed) {
-    // a card opened before draws its thread as this browser last saw it,
+    // a session opened before draws its thread as this browser last saw it,
     // marked cached, until the read below replaces it (threadcache.js)
     const was = cached(id)
     const thread = was ? { ...was.thread, cached: true } : null
-    set({ sel: id, card: null, cardErr: null, thread, live: was?.live || null, outgoing: null, hi: 0, showNext: null, mdecOpen: false, decAll: false, gone: null })
+    set({ sel: id, session: null, sessionErr: null, thread, live: was?.live || null, outgoing: null, hi: 0, showNext: null, mdecOpen: false, decAll: false, gone: null })
   }
   // on a phone a link that names a tab opens that document, not the
   // thread; a remembered tab only says which document waits behind it
@@ -85,7 +85,7 @@ export async function select (id, { tab = null, view = true, named = true } = {}
   if (changed) focus()
   // the head, the thread and the live block are read side by side: none
   // needs another's answer, and on a slow link each wait is a round trip
-  const head = loadCard(id)
+  const head = loadSession(id)
   if (changed) {
     loadThread(id, true)
     loadLive(id)
@@ -93,21 +93,21 @@ export async function select (id, { tab = null, view = true, named = true } = {}
   await head
 }
 
-export async function loadCard (id = state.sel) {
+export async function loadSession (id = state.sel) {
   if (!id || state.gone === id) return null
   try {
-    const c = await get(cardPath(id))
+    const c = await get(sessionPath(id))
     if (state.sel !== id || state.gone === id) return c
-    if (!state.cardErr && same(c, state.card)) return state.card
-    const patch = { card: c, cardErr: null }
+    if (!state.sessionErr && same(c, state.session)) return state.session
+    const patch = { session: c, sessionErr: null }
     const n = c.decision?.options?.length || 0
     if (state.hi >= n) patch.hi = 0
     set(patch)
     return c
   } catch (err) {
-    // a read in flight when the card left the board fails for that reason:
-    // the card is said to be gone (initSelection), not that it did not load
-    if (state.sel === id && state.gone !== id) set({ cardErr: err })
+    // a read in flight when the session left the workspace fails for that reason:
+    // the session is said to be gone (initSelection), not that it did not load
+    if (state.sel === id && state.gone !== id) set({ sessionErr: err })
     return null
   }
 }
@@ -117,7 +117,7 @@ export async function loadThread (id = state.sel, full = false) {
   // a cached thread is no base to page from: it is read whole
   const after = !full && state.thread?.items && !state.thread.cached ? state.thread.lastSeq || 0 : 0
   try {
-    const t = await get(cardPath(id, 'thread') + (after ? `?after=${after}` : ''))
+    const t = await get(sessionPath(id, 'thread') + (after ? `?after=${after}` : ''))
     if (state.sel !== id || state.gone === id) return
     const items = after ? upsert(withoutGone(state.thread.items, t.items || []), t.items || []) : (t.items || [])
     const lastSeq = Math.max(t.lastSeq || 0, after)
@@ -128,8 +128,8 @@ export async function loadThread (id = state.sel, full = false) {
     if (moved) set({ thread: { items, lastSeq } })
     if (t.live !== undefined && !liveRoute) setLive(liveOrNull(t.live))
   } catch (err) {
-    // a read in flight when the card was deleted comes back not found:
-    // the thread already says the card is gone, and keeps saying so
+    // a read in flight when the session was deleted comes back not found:
+    // the thread already says the session is gone, and keeps saying so
     if (state.sel !== id || state.gone === id) return
     set({ thread: { items: state.thread?.items || [], lastSeq: state.thread?.lastSeq || 0, unavailable: err.notBuilt, err } })
   }
@@ -172,7 +172,7 @@ export async function loadLive (id = state.sel) {
   liveBusy = true
   const n = ++liveAsks
   try {
-    const l = await get(cardPath(id, 'live'))
+    const l = await get(sessionPath(id, 'live'))
     // a read asked before the stream brought a block is older than it
     if (n <= pushedAt) return
     if (state.sel === id && state.gone !== id) {
@@ -194,8 +194,8 @@ export async function loadLive (id = state.sel) {
   }
 }
 
-// The event stream's name (its hello) and the card this page told it it
-// shows: a live change about that card comes with its live block (pushLive)
+// The event stream's name (its hello) and the session this page told it it
+// shows: a live change about that session comes with its live block (pushLive)
 // rather than as word to fetch it. A server without the route leaves
 // every live change bare, and the page fetches as it always did.
 let stream = ''
@@ -209,15 +209,15 @@ export function setStream (name) {
 
 function focus () {
   if (!stream || !focusRoute || focused === (state.sel || '')) return
-  const card = state.sel || ''
-  focused = card
-  post('/api/events/focus', { stream, card }).catch((err) => {
+  const session = state.sel || ''
+  focused = session
+  post('/api/events/focus', { stream, session }).catch((err) => {
     if (err.notBuilt) focusRoute = false
-    else if (focused === card) focused = ''
+    else if (focused === session) focused = ''
   })
 }
 
-// pushLive draws the live block a "live" event brought for the open card:
+// pushLive draws the live block a "live" event brought for the open session:
 // the read it stands for is done, and a read still on its way, asked
 // before it, is older and is let go (loadLive).
 export function pushLive (id, l) {
@@ -231,7 +231,7 @@ export function pushLive (id, l) {
   if (Object.keys(patch).length) set(patch)
 }
 
-// outgoing is a line on its way to the open card's session, drawn under
+// outgoing is a line on its way to the open session's session, drawn under
 // the thread from the moment it is sent rather than a round trip later.
 // sendOut puts it there; sendTaken says the server took it — as a message
 // to the agent (keep), so the next live read stands in for it, or as
@@ -270,7 +270,7 @@ export function sendFailed () {
 }
 
 // setLive stores the live block unless it is the one already held: a
-// "live" event is sent for a delta of any of the card's conversations, and
+// "live" event is sent for a delta of any of the session's conversations, and
 // often for none the read can see.
 function setLive (l) {
   if (!same(l, state.live)) set({ live: l })
@@ -288,29 +288,29 @@ export function liveOrNull (l) {
   return any ? l : null
 }
 
-// refresh is what a "card" event for the open card does. The live block is
-// read again too: a card that moved (a run ended, a pause taken, a check
+// refresh is what a "session" event for the open session does. The live block is
+// read again too: a session that moved (a run ended, a pause taken, a check
 // finished) has usually ended what the block was drawing, and the page must
 // not keep a spinner the server no longer reports.
 export function refresh (id = state.sel) {
   if (!id || id !== state.sel) return
-  loadCard(id)
+  loadSession(id)
   loadThread(id)
   loadLive(id)
-  set({ cardRev: (state.cardRev || 0) + 1 })
+  set({ sessionRev: (state.sessionRev || 0) + 1 })
 }
 
 export function refreshAll () {
-  loadBoard()
+  loadWorkspace()
   if (state.sel) {
-    loadCard(state.sel)
+    loadSession(state.sel)
     loadThread(state.sel, true)
     loadLive(state.sel)
-    set({ cardRev: (state.cardRev || 0) + 1 })
+    set({ sessionRev: (state.sessionRev || 0) + 1 })
   }
 }
 
-// nextNeeding opens the next card that needs a person, after the open one.
+// nextNeeding opens the next session that needs a person, after the open one.
 export function nextNeeding (toast) {
   const list = rows().filter(r => r.status === 'needs')
   if (!list.length) { toast?.('Nothing needs you'); return }
@@ -318,7 +318,7 @@ export function nextNeeding (toast) {
   select(list[(i + 1) % list.length].id)
 }
 
-// nextRunning opens the next card an agent is working on, after the open one.
+// nextRunning opens the next session an agent is working on, after the open one.
 export function nextRunning (toast) {
   const list = rows().filter(r => r.status === 'running')
   if (!list.length) { toast?.('Nothing is running'); return }
@@ -335,20 +335,20 @@ export function step (dir, ids) {
 }
 
 export function initSelection () {
-  // a card that left the board (deleted, here or on another device) is
+  // a session that left the workspace (deleted, here or on another device) is
   // said to be gone where it was open. The page used to move itself onto
-  // another card: a line half-typed for this one was dropped, and enter
-  // then answered that other card's decision — a landing, say — which
-  // its reader had never looked at. Only a card the board has held is
-  // gone: one made a moment ago is opened beside the board's read of it,
+  // another session: a line half-typed for this one was dropped, and enter
+  // then answered that other session's decision — a landing, say — which
+  // its reader had never looked at. Only a session the workspace has held is
+  // gone: one made a moment ago is opened beside the workspace's read of it,
   // and an older read still on its way does not hold it yet.
   const seen = new Set()
   on(['thread', 'live'], () => keep(state.sel, state.thread, state.live))
-  on('board', () => {
+  on('workspace', () => {
     for (const r of rows()) seen.add(r.id)
-    if (state.sel && seen.has(state.sel) && state.board && !rows().some(r => r.id === state.sel) && state.card) {
+    if (state.sel && seen.has(state.sel) && state.workspace && !rows().some(r => r.id === state.sel) && state.session) {
       drop(state.sel)
-      set({ card: null, live: null, gone: state.sel, thread: { items: [], lastSeq: 0, gone: true } })
+      set({ session: null, live: null, gone: state.sel, thread: { items: [], lastSeq: 0, gone: true } })
     }
   })
 }

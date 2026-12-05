@@ -12,7 +12,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// orchestraFake answers every card's turns, recording each by the card it
+// orchestraFake answers every session's turns, recording each by the session it
 // was sent to. A session whose prompt says [ask] asks one question on its
 // first turn and ends the turn once it is answered.
 type orchestraFake struct {
@@ -27,10 +27,10 @@ func newOrchestraFake() *orchestraFake {
 	o.Caps = agent.Capabilities{ClientTools: true, Interrupt: true, UsageEvents: true}
 	o.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
 		o.mu.Lock()
-		o.turns[opts.FeatureID] = append(o.turns[opts.FeatureID], msg)
-		ask := strings.Contains(msg, "[ask]") && !o.asked[opts.FeatureID]
+		o.turns[opts.GummiSessionID] = append(o.turns[opts.GummiSessionID], msg)
+		ask := strings.Contains(msg, "[ask]") && !o.asked[opts.GummiSessionID]
 		if ask {
-			o.asked[opts.FeatureID] = true
+			o.asked[opts.GummiSessionID] = true
 		}
 		o.mu.Unlock()
 		if ask {
@@ -45,14 +45,14 @@ func newOrchestraFake() *orchestraFake {
 	return o
 }
 
-func (o *orchestraFake) turnsOf(id domain.FeatureID) []string {
+func (o *orchestraFake) turnsOf(id domain.SessionID) []string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return append([]string(nil), o.turns[string(id)]...)
 }
 
 // waitTurn waits for a turn sent to id that holds want.
-func (o *orchestraFake) waitTurn(t *testing.T, id domain.FeatureID, want string) {
+func (o *orchestraFake) waitTurn(t *testing.T, id domain.SessionID, want string) {
 	t.Helper()
 	deadline := time.Now().Add(testWaitTimeout)
 	for time.Now().Before(deadline) {
@@ -68,13 +68,13 @@ func (o *orchestraFake) waitTurn(t *testing.T, id domain.FeatureID, want string)
 
 // orchestraEngine is an engine with one agent, FF-001 — a session that is
 // no child — with an envelope of $20.
-func orchestraEngine(t *testing.T) (*Engine, *orchestraFake, domain.Feature) {
+func orchestraEngine(t *testing.T) (*Engine, *orchestraFake, domain.Session) {
 	t.Helper()
 	ag := newOrchestraFake()
 	e := newEngine(t, ag)
-	f := freeformCard(1, "keep CI green")
+	f := freeformSession(1, "keep CI green")
 	f.Budget.Envelope = 20
-	createFeature(t, e.cfg.Store, f)
+	createSession(t, e.cfg.Store, f)
 	return e, ag, f
 }
 
@@ -92,13 +92,13 @@ func startArgs(t *testing.T, prompt string, envelope int) json.RawMessage {
 }
 
 // startedChild reads the one session the agent started.
-func startedChild(t *testing.T, e *Engine, agentID domain.FeatureID) domain.Feature {
+func startedChild(t *testing.T, e *Engine, agentID domain.SessionID) domain.Session {
 	t.Helper()
 	ds, err := e.cfg.Store.Dispatched(context.Background(), agentID)
 	if err != nil || len(ds) != 1 {
 		t.Fatalf("the agent started %d sessions (%v), want 1", len(ds), err)
 	}
-	f, err := e.cfg.Store.GetFeature(context.Background(), ds[0].Card)
+	f, err := e.cfg.Store.GetSession(context.Background(), ds[0].Session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,25 +106,25 @@ func startedChild(t *testing.T, e *Engine, agentID domain.FeatureID) domain.Feat
 }
 
 func TestAnAgentStartsASessionOnlyUnderTheAllowance(t *testing.T) {
-	e, ag, agentCard := orchestraEngine(t)
+	e, ag, agentSession := orchestraEngine(t)
 	ctx := context.Background()
 
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "fix the flaky test", 5)); err == nil ||
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "fix the flaky test", 5)); err == nil ||
 		!strings.Contains(err.Error(), "not allowed this agent to start sessions") {
 		t.Fatalf("a start without the allowance = %v, want it refused", err)
 	}
-	if ds, _ := e.cfg.Store.Dispatched(ctx, agentCard.ID); len(ds) != 0 {
+	if ds, _ := e.cfg.Store.Dispatched(ctx, agentSession.ID); len(ds) != 0 {
 		t.Fatalf("a refused start left %d sessions", len(ds))
 	}
 
-	if err := e.SetMayStartSessions(ctx, agentCard.ID, true); err != nil {
+	if err := e.SetMayStartSessions(ctx, agentSession.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	out, err := e.sessionStartText(ctx, agentCard, startArgs(t, "fix the flaky test", 5))
+	out, err := e.sessionStartText(ctx, agentSession, startArgs(t, "fix the flaky test", 5))
 	if err != nil {
 		t.Fatalf("a start under the allowance: %v", err)
 	}
-	child := startedChild(t, e, agentCard.ID)
+	child := startedChild(t, e, agentSession.ID)
 	if !strings.Contains(out, string(child.ID)) {
 		t.Errorf("the start says %q, want it to name %s", out, child.ID)
 	}
@@ -133,36 +133,36 @@ func TestAnAgentStartsASessionOnlyUnderTheAllowance(t *testing.T) {
 	}
 	ag.waitTurn(t, child.ID, "fix the flaky test")
 
-	if err := e.SetMayStartSessions(ctx, agentCard.ID, false); err != nil {
+	if err := e.SetMayStartSessions(ctx, agentSession.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "and another", 1)); err == nil {
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "and another", 1)); err == nil {
 		t.Error("a start after the allowance was taken back went through")
 	}
 }
 
 func TestASessionsEnvelopeIsCarvedFromItsAgents(t *testing.T) {
-	e, ag, agentCard := orchestraEngine(t)
+	e, ag, agentSession := orchestraEngine(t)
 	ctx := context.Background()
-	if err := e.SetMayStartSessions(ctx, agentCard.ID, true); err != nil {
+	if err := e.SetMayStartSessions(ctx, agentSession.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "too much", 21)); err == nil ||
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "too much", 21)); err == nil ||
 		!strings.Contains(err.Error(), "more than") {
 		t.Fatalf("an envelope past the agent's pool = %v, want it refused", err)
 	}
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "first", 15)); err != nil {
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "first", 15)); err != nil {
 		t.Fatal(err)
 	}
-	child := startedChild(t, e, agentCard.ID)
+	child := startedChild(t, e, agentSession.ID)
 	ag.waitTurn(t, child.ID, "first")
 
 	// the open session holds its 15 of the agent's 20
-	if got := e.SessionPoolSpent(ctx, agentCard); got < 15 {
+	if got := e.SessionPoolSpent(ctx, agentSession); got < 15 {
 		t.Errorf("the agent's pool has %v spent, want at least the 15 its session holds", got)
 	}
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "second", 6)); err == nil {
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "second", 6)); err == nil {
 		t.Error("a second session past what the pool has left went through")
 	}
 	// raising the session past the agent's pool is refused too
@@ -172,12 +172,12 @@ func TestASessionsEnvelopeIsCarvedFromItsAgents(t *testing.T) {
 }
 
 func TestAnAgentReachesOnlyTheSessionsItStarted(t *testing.T) {
-	e, _, agentCard := orchestraEngine(t)
+	e, _, agentSession := orchestraEngine(t)
 	ctx := context.Background()
-	other := freeformCard(2, "someone else's")
-	createFeature(t, e.cfg.Store, other)
+	other := freeformSession(2, "someone else's")
+	createSession(t, e.cfg.Store, other)
 
-	for name, fn := range map[string]func(context.Context, domain.Feature, json.RawMessage) (string, error){
+	for name, fn := range map[string]func(context.Context, domain.Session, json.RawMessage) (string, error){
 		"session_status":   e.sessionStatusText,
 		"session_send":     e.sessionSendText,
 		"session_stop":     e.sessionStopText,
@@ -185,8 +185,8 @@ func TestAnAgentReachesOnlyTheSessionsItStarted(t *testing.T) {
 		"session_answer":   e.sessionAnswerText,
 		"session_escalate": e.sessionEscalateText,
 	} {
-		args := jsonArgs(t, map[string]string{"card": string(other.ID), "message": "hi", "answer": "x"})
-		if _, err := fn(ctx, agentCard, args); err == nil || !strings.Contains(err.Error(), "not a session you started") {
+		args := jsonArgs(t, map[string]string{"session": string(other.ID), "message": "hi", "answer": "x"})
+		if _, err := fn(ctx, agentSession, args); err == nil || !strings.Contains(err.Error(), "not a session you started") {
 			t.Errorf("%s on a session the agent did not start = %v, want it refused", name, err)
 		}
 	}
@@ -196,18 +196,18 @@ func TestAnAgentReachesOnlyTheSessionsItStarted(t *testing.T) {
 // the agent's answer reaches the session, and a person's answer after it
 // is refused — the first answer wins.
 func TestASessionsQuestionGoesToItsAgentFirst(t *testing.T) {
-	e, ag, agentCard := orchestraEngine(t)
+	e, ag, agentSession := orchestraEngine(t)
 	ctx := context.Background()
-	if err := e.SetMayStartSessions(ctx, agentCard.ID, true); err != nil {
+	if err := e.SetMayStartSessions(ctx, agentSession.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "pick a flag [ask]", 5)); err != nil {
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "pick a flag [ask]", 5)); err != nil {
 		t.Fatal(err)
 	}
-	child := startedChild(t, e, agentCard.ID)
-	ag.waitTurn(t, agentCard.ID, "is asking: Which flag?")
+	child := startedChild(t, e, agentSession.ID)
+	ag.waitTurn(t, agentSession.ID, "is asking: Which flag?")
 
-	out, err := e.sessionAnswerText(ctx, agentCard, jsonArgs(t, map[string]string{"card": string(child.ID), "answer": "safe"}))
+	out, err := e.sessionAnswerText(ctx, agentSession, jsonArgs(t, map[string]string{"session": string(child.ID), "answer": "safe"}))
 	if err != nil || !strings.Contains(out, "answered") {
 		t.Fatalf("the agent's answer = %q, %v", out, err)
 	}
@@ -216,24 +216,24 @@ func TestASessionsQuestionGoesToItsAgentFirst(t *testing.T) {
 	}
 	// the session goes on with the agent's answer and, at its turn's end,
 	// wakes the agent again with its last reply
-	ag.waitTurn(t, agentCard.ID, "went with safe")
+	ag.waitTurn(t, agentSession.ID, "went with safe")
 }
 
 // TestAnEscalatedQuestionIsThePersons: handing the question on leaves it
 // open for the person, whose answer then reaches the session.
 func TestAnEscalatedQuestionIsThePersons(t *testing.T) {
-	e, ag, agentCard := orchestraEngine(t)
+	e, ag, agentSession := orchestraEngine(t)
 	ctx := context.Background()
-	if err := e.SetMayStartSessions(ctx, agentCard.ID, true); err != nil {
+	if err := e.SetMayStartSessions(ctx, agentSession.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "pick a flag [ask]", 5)); err != nil {
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "pick a flag [ask]", 5)); err != nil {
 		t.Fatal(err)
 	}
-	child := startedChild(t, e, agentCard.ID)
-	ag.waitTurn(t, agentCard.ID, "is asking")
+	child := startedChild(t, e, agentSession.ID)
+	ag.waitTurn(t, agentSession.ID, "is asking")
 
-	if _, err := e.sessionEscalateText(ctx, agentCard, jsonArgs(t, map[string]string{"card": string(child.ID), "why": "a product call"})); err != nil {
+	if _, err := e.sessionEscalateText(ctx, agentSession, jsonArgs(t, map[string]string{"session": string(child.ID), "why": "a product call"})); err != nil {
 		t.Fatal(err)
 	}
 	if ff := e.Freeform(child.ID); ff == nil || ff.Snapshot().PendingAsk == nil {
@@ -242,7 +242,7 @@ func TestAnEscalatedQuestionIsThePersons(t *testing.T) {
 	if err := e.Answer(ctx, child.ID, "fast"); err != nil {
 		t.Fatalf("the person's answer to an escalated question: %v", err)
 	}
-	out, err := e.sessionAnswerText(ctx, agentCard, jsonArgs(t, map[string]string{"card": string(child.ID), "answer": "safe"}))
+	out, err := e.sessionAnswerText(ctx, agentSession, jsonArgs(t, map[string]string{"session": string(child.ID), "answer": "safe"}))
 	if err != nil || !strings.Contains(out, "no question open") {
 		t.Errorf("the agent's answer after the person's = %q, %v; want it told the question is gone", out, err)
 	}
@@ -251,23 +251,23 @@ func TestAnEscalatedQuestionIsThePersons(t *testing.T) {
 // TestAnAgentIsWokenWhenItsSessionEndsATurnAndCloses: a session that ends
 // its turn wakes its agent, and so does closing it, with what it spent.
 func TestAnAgentIsWokenWhenItsSessionEndsATurnAndCloses(t *testing.T) {
-	e, ag, agentCard := orchestraEngine(t)
+	e, ag, agentSession := orchestraEngine(t)
 	ctx := context.Background()
-	if err := e.SetMayStartSessions(ctx, agentCard.ID, true); err != nil {
+	if err := e.SetMayStartSessions(ctx, agentSession.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.sessionStartText(ctx, agentCard, startArgs(t, "fix it", 5)); err != nil {
+	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "fix it", 5)); err != nil {
 		t.Fatal(err)
 	}
-	child := startedChild(t, e, agentCard.ID)
-	ag.waitTurn(t, agentCard.ID, "ended its turn")
+	child := startedChild(t, e, agentSession.ID)
+	ag.waitTurn(t, agentSession.ID, "ended its turn")
 
-	out, err := e.sessionCloseText(ctx, agentCard, jsonArgs(t, map[string]string{"card": string(child.ID)}))
+	out, err := e.sessionCloseText(ctx, agentSession, jsonArgs(t, map[string]string{"session": string(child.ID)}))
 	if err != nil || !strings.Contains(out, "closed "+string(child.ID)) {
 		t.Fatalf("closing the session = %q, %v", out, err)
 	}
-	ag.waitTurn(t, agentCard.ID, "closed, spent")
-	if f, err := e.cfg.Store.GetFeature(ctx, child.ID); err != nil || f.Stage != domain.StageDone {
+	ag.waitTurn(t, agentSession.ID, "closed, spent")
+	if f, err := e.cfg.Store.GetSession(ctx, child.ID); err != nil || f.Stage != domain.StageDone {
 		t.Errorf("the closed session is at %v (%v), want done", f.Stage, err)
 	}
 }

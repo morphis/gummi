@@ -6,7 +6,7 @@ import "strings"
 // event stream. Streaming adapters emit incremental deltas AND the
 // completed message they were streaming (the message is authoritative),
 // so each completed message replaces the deltas accumulated since the
-// last one — collecting both would double the text. Board sessions have
+// last one — collecting both would double the text. Workspace sessions have
 // the same rule in Session.finishAssistant; this is the collector for
 // passes that only need the final prose.
 type assistantText struct {

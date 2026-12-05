@@ -35,7 +35,7 @@ type Status struct {
 type Use struct {
 	Count int
 	Views int `json:",omitempty"`
-	// Staged counts uses of a card's own staged copy (§23.5), apart from
+	// Staged counts uses of a session's own staged copy (§23.5), apart from
 	// the published skill's: the curator weighs whether a change helped.
 	Staged int `json:",omitempty"`
 	Last   time.Time

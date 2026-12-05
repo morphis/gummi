@@ -34,20 +34,20 @@ type curatorBody struct {
 		Reverted   bool   `json:"reverted"`
 	} `json:"runs"`
 	Staged []struct {
-		Card     string `json:"card"`
-		CardName string `json:"cardName"`
-		Name     string `json:"name"`
-		Op       string `json:"op"`
-		Status   string `json:"status"`
-		Why      string `json:"why"`
-		Verdict  string `json:"verdict"`
+		Session     string `json:"session"`
+		SessionName string `json:"sessionName"`
+		Name        string `json:"name"`
+		Op          string `json:"op"`
+		Status      string `json:"status"`
+		Why         string `json:"why"`
+		Verdict     string `json:"verdict"`
 	} `json:"staged"`
 }
 
 // curatorWrote stands in for a curator run: one skill written to the
 // pack in a commit of its own, and the ledger row naming the pack's tip
 // before and after it.
-func curatorWrote(t *testing.T, b *boardHarness, id, name string) {
+func curatorWrote(t *testing.T, b *workspaceHarness, id, name string) {
 	t.Helper()
 	ctx := context.Background()
 	pack := b.eng.SkillPack()
@@ -91,12 +91,12 @@ func curatorWrote(t *testing.T, b *boardHarness, id, name string) {
 // wrote it; a person pins and unpins the skill and reverts the run, and
 // the read follows each act.
 func TestCuratorRoutes(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 
 	var empty curatorBody
 	b.must(http.StatusOK, http.MethodGet, "/api/curator", nil, &empty)
 	if empty.Config != nil || len(empty.Skills) != 0 || len(empty.Runs) != 0 || empty.Published != "" {
-		t.Fatalf("a board with no curator and no pack reads %+v", empty)
+		t.Fatalf("a workspace with no curator and no pack reads %+v", empty)
 	}
 
 	curatorWrote(t, b, "cur-1", "scoped-tests")
@@ -137,14 +137,14 @@ func TestCuratorRoutes(t *testing.T) {
 	}
 }
 
-// TestCuratorRouteStaged: what card sessions staged reaches the page by
-// card title, a pending change with its reason and a rejected one with
+// TestCuratorRouteStaged: what session sessions staged reaches the page by
+// session title, a pending change with its reason and a rejected one with
 // the curator's.
 func TestCuratorRouteStaged(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 	ctx := context.Background()
 	curatorWrote(t, b, "cur-1", "scoped-tests")
-	f := b.card(7, "rate limits", domain.StageImplement)
+	f := b.session(7, "rate limits", domain.StageImplement)
 	pack := b.eng.SkillPack()
 	if l, err := pack.StageWrite(ctx, string(f.ID), skillpack.Draft{
 		Name: "always-sleep", Description: "Sleep before a flaky assertion", Body: "Sleep a second first.\n",
@@ -166,8 +166,8 @@ func TestCuratorRouteStaged(t *testing.T) {
 	byName := map[string]int{}
 	for i, c := range got.Staged {
 		byName[c.Name] = i
-		if c.Card != string(f.ID) || c.CardName != f.Name() {
-			t.Errorf("staged %s names its card %q %q; want %s %q", c.Name, c.Card, c.CardName, f.ID, f.Name())
+		if c.Session != string(f.ID) || c.SessionName != f.Name() {
+			t.Errorf("staged %s names its session %q %q; want %s %q", c.Name, c.Session, c.SessionName, f.ID, f.Name())
 		}
 	}
 	if c := got.Staged[byName["always-sleep"]]; c.Op != "write" || c.Status != "rejected" || c.Verdict != "a sleep hides the race" {
@@ -182,11 +182,11 @@ func TestCuratorRouteStaged(t *testing.T) {
 // staged write's with its diff against the published one, and an
 // archive's published one; a skill or change the pack lacks is not found.
 func TestCuratorRouteDocs(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 	ctx := context.Background()
 	curatorWrote(t, b, "cur-1", "scoped-tests")
-	f := b.card(7, "rate limits", domain.StageImplement)
-	g := b.card(8, "lint config", domain.StageImplement)
+	f := b.session(7, "rate limits", domain.StageImplement)
+	g := b.session(8, "lint config", domain.StageImplement)
 	pack := b.eng.SkillPack()
 	if l, err := pack.StageWrite(ctx, string(f.ID), skillpack.Draft{
 		Name: "scoped-tests", Description: "Run the named tests and check they ran", Body: "Run them with -count=1, then count them.\n",
@@ -198,17 +198,17 @@ func TestCuratorRouteDocs(t *testing.T) {
 	}
 
 	type docBody struct {
-		Name, Card, CardName, Op, Status, Text, Published, Diff string
+		Name, Session, SessionName, Op, Status, Text, Published, Diff string
 	}
 	var pub docBody
 	b.must(http.StatusOK, http.MethodGet, "/api/curator/skills/scoped-tests", nil, &pub)
-	if !strings.Contains(pub.Text, "Run them, then count them.") || pub.Card != "" || pub.Diff != "" {
+	if !strings.Contains(pub.Text, "Run them, then count them.") || pub.Session != "" || pub.Diff != "" {
 		t.Errorf("the published read = %+v", pub)
 	}
 
 	var w docBody
 	b.must(http.StatusOK, http.MethodGet, "/api/curator/staged/"+string(f.ID)+"/scoped-tests", nil, &w)
-	if w.Op != "write" || w.Status != "pending" || w.CardName != f.Name() ||
+	if w.Op != "write" || w.Status != "pending" || w.SessionName != f.Name() ||
 		!strings.Contains(w.Text, "-count=1") || w.Published != pub.Text ||
 		!strings.Contains(w.Diff, "-Run them, then count them.") || !strings.Contains(w.Diff, "+Run them with -count=1, then count them.") || strings.Contains(w.Diff, "No newline") {
 		t.Errorf("the staged write reads %+v", w)
@@ -230,11 +230,11 @@ func TestCuratorRouteDocs(t *testing.T) {
 }
 
 // TestCuratorRouteRefusals: an unknown run or skill is not found, a run
-// asked of a board with no curator is a conflict in the engine's words,
-// and every write is refused unpaired or cross-origin before the board
+// asked of a workspace with no curator is a conflict in the engine's words,
+// and every write is refused unpaired or cross-origin before the workspace
 // is asked anything.
 func TestCuratorRouteRefusals(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 	curatorWrote(t, b, "cur-1", "scoped-tests")
 
 	var out map[string]any
@@ -268,11 +268,11 @@ func TestCuratorRouteRefusals(t *testing.T) {
 }
 
 // TestCuratorConfigRoute: a person turns the curator on from the page,
-// the block lands in the workspace config and the board runs on it at
+// the block lands in the workspace config and the workspace runs on it at
 // once; a block it could not curate on is refused before anything is
 // written, and turning it off removes the block again.
 func TestCuratorConfigRoute(t *testing.T) {
-	b := newBoardHarness(t)
+	b := newWorkspaceHarness(t)
 	cfgPath := filepath.Join(b.root, ".gummi", "config.yaml")
 
 	var out map[string]any
@@ -315,7 +315,7 @@ func TestCuratorConfigRoute(t *testing.T) {
 	if c := b.eng.CuratorConfig(); c == nil || c.Backend != "claude" {
 		t.Fatalf("the engine runs on %+v, want the block just saved", c)
 	}
-	// the board takes a run at once: the refusal a curator-less board gives is gone
+	// the workspace takes a run at once: the refusal a curator-less workspace gives is gone
 	b.must(http.StatusOK, http.MethodPost, "/api/curator/run", struct{}{}, &out)
 
 	got.Config = nil // the answer omits it when off

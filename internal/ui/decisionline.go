@@ -1,7 +1,7 @@
 package ui
 
-// The decisions a loop made on a legacy workflow card, pulled out of a
-// folded stage, and the read mark a card's log is looked at against.
+// The decisions a loop made on a legacy workflow session, pulled out of a
+// folded stage, and the read mark a session's log is looked at against.
 
 import (
 	"strings"
@@ -17,7 +17,7 @@ import (
 // stretchDecisionLine renders one crossing or answer a loop made, pulled
 // out of the fold so it keeps the position it happened at. What the line
 // says, and whose it is, is threadfold.DecisionLine's.
-func stretchDecisionLine(s *theme.Styles, ev state.CardEvent, w int) string {
+func stretchDecisionLine(s *theme.Styles, ev state.SessionEvent, w int) string {
 	line := threadfold.DecisionLine(ev)
 	if line == "" {
 		return ""
@@ -43,8 +43,8 @@ func stampedLine(s *theme.Styles, line string, at time.Time, w int) string {
 }
 
 // newestSeq is the high-water mark of an event slice, or 0 for an empty
-// one — what gets recorded as read once a card has been looked at.
-func newestSeq(events []state.CardEvent) int64 {
+// one — what gets recorded as read once a session has been looked at.
+func newestSeq(events []state.SessionEvent) int64 {
 	if len(events) == 0 {
 		return 0
 	}

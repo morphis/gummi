@@ -35,7 +35,7 @@ func putTestImage(t *testing.T, e *Engine) AttachmentRef {
 
 func TestSendTurnDeliversImages(t *testing.T) {
 	ctx := context.Background()
-	f := freeformCard(1, "Dark mode")
+	f := freeformSession(1, "Dark mode")
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
@@ -79,7 +79,7 @@ func TestSendTurnDeliversImages(t *testing.T) {
 
 func TestSendTurnRefusesWithoutImageCapability(t *testing.T) {
 	ctx := context.Background()
-	f := freeformCard(1, "Dark mode")
+	f := freeformSession(1, "Dark mode")
 	ag := agent.NewFake("ack") // Caps.Images left false
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
@@ -102,8 +102,8 @@ func TestSendTurnRefusesWithoutImageCapability(t *testing.T) {
 func TestSendTurnImagesSurviveRestore(t *testing.T) {
 	ctx := context.Background()
 	ws, store := newRepo(t)
-	f := freeformCard(1, "Dark mode")
-	createFeature(t, store, f)
+	f := freeformSession(1, "Dark mode")
+	createSession(t, store, f)
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
@@ -141,13 +141,13 @@ func TestSendTurnImagesSurviveRestore(t *testing.T) {
 // turn's images, refused only once the send actually reaches the backend
 // (a live per-model check checkImageCapable's structural gate cannot see
 // — simulated via Fake.RefuseImages), are never durably recorded: not in
-// the card's event log, and not as an echo in the consult session's own
+// the session's event log, and not as an echo in the consult session's own
 // transcript.
 func TestConsultSendTurnRefusedImagesNotRecorded(t *testing.T) {
 	ctx := context.Background()
 	ws, store := newRepo(t)
-	f := freeformCard(1, "dark mode")
-	createFeature(t, store, f)
+	f := freeformSession(1, "dark mode")
+	createSession(t, store, f)
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	ag.RefuseImages = true
@@ -176,7 +176,7 @@ func TestConsultSendTurnRefusedImagesNotRecorded(t *testing.T) {
 	}
 	for _, ev := range evs {
 		if ev.Kind == state.EventConsult {
-			t.Errorf("refused turn was recorded on the card's log: %+v", ev)
+			t.Errorf("refused turn was recorded on the session's log: %+v", ev)
 		}
 	}
 }

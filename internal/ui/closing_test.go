@@ -9,13 +9,13 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// A finished card used to say nothing at all: stageActions returned early
+// A finished session used to say nothing at all: stageActions returned early
 // for it, so the one surface holding the
 // commit, the branch's fate and the cost showed none of them. These tests
 // pin the three halves of the fix — the answer set, the paragraph, and
 // the decision that carries both.
 
-// doneAt reads the LAST done edge: a card can be closed, adopted back and
+// doneAt reads the LAST done edge: a session can be closed, adopted back and
 // closed again, and the date on screen is the current ending's.
 func TestDoneAtTakesTheLatestClosing(t *testing.T) {
 	first := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
@@ -34,16 +34,16 @@ func TestDoneAtTakesTheLatestClosing(t *testing.T) {
 }
 
 // The decision is what puts the paragraph and the answers on the page at
-// all. A closed card used to be excluded from it by name.
-func TestClosedCardRaisesItsOwnDecision(t *testing.T) {
-	m := attachedBoard(t, 120, 34)
+// all. A closed session used to be excluded from it by name.
+func TestClosedSessionRaisesItsOwnDecision(t *testing.T) {
+	m := attachedWorkspace(t, 120, 34)
 	row := m.rows[m.sel]
 	row.F.Stage = domain.StageDone
 	row.F.LandedSHA = "9f2c1ab4d5e6f7a8b9c0"
 
 	d := m.openDecision(row)
 	if d == nil {
-		t.Fatal("a closed card raises no decision — its page is blank again")
+		t.Fatal("a closed session raises no decision — its page is blank again")
 	}
 	if d.kind != decisionClosed {
 		t.Fatalf("decision kind = %q, want closed", d.kind)

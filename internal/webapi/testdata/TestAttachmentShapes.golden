@@ -11,7 +11,7 @@
       "ab12ef34"
     ]
   },
-  "CreateCard": {
+  "CreateSession": {
     "kind": "freeform",
     "title": "Dark mode",
     "attachments": [

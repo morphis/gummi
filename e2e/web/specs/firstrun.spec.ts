@@ -59,7 +59,7 @@ test.describe('first run', () => {
     await page.getByTestId('firstrun-agent-claude').click();
     await page.getByTestId('firstrun-continue').click();
     await expect(page.getByTestId('firstrun-step')).toHaveText('2/2');
-    // the claude stub's list (the board's model lists are sorted),
+    // the claude stub's list (the workspace's model lists are sorted),
     // preselected on the CLI's everyday alias
     await expect(page.getByTestId('firstrun-model')).toHaveValue('sonnet');
     await expect(page.getByTestId('firstrun-model').locator('option')).toHaveText(['haiku', 'opus', 'sonnet']);
@@ -83,7 +83,7 @@ test.describe('first run', () => {
     expect(file).toMatch(/^\s+backend: claude$/m);
     expect(file).toMatch(/^\s+model: opus$/m);
 
-    // done: the board offers it no more, and a second answer is refused
+    // done: the workspace offers it no more, and a second answer is refused
     expect((await api('GET', '/api/firstrun')).json.pending).toBe(false);
     expect((await api('POST', '/api/firstrun', { skip: true })).status).toBe(409);
     await page.reload();

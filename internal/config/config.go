@@ -22,7 +22,7 @@ import (
 // Config is the parsed .gummi/config.yaml.
 type Config struct {
 	// Name is what this gummi instance is called: shown in the TUI's status
-	// bar and the web page's header and tab title, so several boards
+	// bar and the web page's header and tab title, so several workspaces
 	// running side by side can be told apart. Workspace-only — a name in
 	// the user config would be every instance's name. Empty means unnamed.
 	Name string `yaml:"name"`
@@ -44,7 +44,7 @@ type Config struct {
 	// Triage is whether a session minted from a sentence is named by a
 	// cheap read of its first request before its agent hears it: "on" (the
 	// default, empty) or "off". The read runs on the session's own model
-	// and is charged to the card.
+	// and is charged to the session.
 	Triage string `yaml:"triage"`
 	// Env is the operator-configured environment prerequisite map. Each
 	// entry names a prerequisite that may be referenced by [env: <name>]
@@ -52,7 +52,7 @@ type Config struct {
 	// at Verify kickoff and in `gummi doctor`.
 	Env map[string]EnvPrereq `yaml:"env"`
 	// Instructions is a list of extra instruction-file paths that are
-	// appended to the workspace environment card, in user-then-workspace
+	// appended to the workspace environment session, in user-then-workspace
 	// order. Every entry must be an absolute path; Load rejects relative or
 	// empty entries so a path cannot silently walk out of the workspace.
 	Instructions []string `yaml:"instructions"`
@@ -61,11 +61,11 @@ type Config struct {
 	// skills would load and its skills would silently stop arriving.
 	// Sessions now see what each backend discovers itself (DESIGN §4.1a).
 	RemovedSkills any `yaml:"skills"`
-	// Checks supplied workspace-wide default checks to a workflow card's
-	// check discovery. Nothing reads it since workflow cards were retired;
+	// Checks supplied workspace-wide default checks to a workflow session's
+	// check discovery. Nothing reads it since workflow sessions were retired;
 	// it is still parsed so an existing config loads.
 	Checks ChecksConfig `yaml:"checks"`
-	// Hooks are the scripts run on board events (the notification surface
+	// Hooks are the scripts run on workspace events (the notification surface
 	// beside GUMMI_NOTIFY's bell/desktop). Each entry runs on every event,
 	// or on the events its filter names; see internal/hooks for the
 	// vocabulary and the advisory contract. User-level and workspace
@@ -74,7 +74,7 @@ type Config struct {
 	Hooks []hooks.Hook `yaml:"hooks"`
 	// CoAuthors are the people named in a Co-authored-by trailer on every
 	// commit made in this workspace, each written "Name <email>": gummi
-	// appends them to the commits it makes and tells a card's agent to end
+	// appends them to the commits it makes and tells a session's agent to end
 	// its own with them. Empty means no trailer. A workspace list replaces
 	// a user-level one.
 	CoAuthors []string `yaml:"coauthors"`
@@ -185,7 +185,7 @@ type ChecksConfig struct {
 // EnvPrereq is one operator-configured environment prerequisite.
 type EnvPrereq struct {
 	// Probe is the shell command that decides whether the prerequisite is
-	// present. It runs via `sh -c` in the card's worktree. A clean exit 0
+	// present. It runs via `sh -c` in the session's worktree. A clean exit 0
 	// means PRESENT; a clean non-zero exit (other than the shell's 126/127
 	// "not executable"/"command not found" codes) means ABSENT.
 	Probe string `yaml:"probe"`
@@ -524,17 +524,17 @@ permissions: allow-all
 #   - Ada Lovelace <ada@example.com>
 
 # instructions: — a list of absolute paths to extra instruction files that
-# are appended to the workspace environment card, in user-then-workspace
+# are appended to the workspace environment session, in user-then-workspace
 # order. User-level instructions live at $XDG_CONFIG_HOME/gummi/config.yaml
 # (falling back to ~/.config/gummi/config.yaml); workspace instructions live
 # here. Every path must be absolute.
 # instructions:
 #   - /home/you/.config/gummi/instructions.md
 
-# hooks: — scripts run when the board changes (the notification surface
+# hooks: — scripts run when the workspace changes (the notification surface
 # beside GUMMI_NOTIFY's bell/desktop). Each entry is a shell command line
 # run via "sh -c" in the workspace root, with a JSON payload on stdin and
-# GUMMI_EVENT/GUMMI_CARD/GUMMI_WORKSPACE in the environment. The event is
+# GUMMI_EVENT/GUMMI_SESSION/GUMMI_WORKSPACE in the environment. The event is
 # the shell's "$1": forward it (as below) if the script wants it as an
 # argument — a line naming a script and nothing else passes it none.
 # An entry without "events:" fires on every event; with it, only on the
@@ -542,8 +542,8 @@ permissions: allow-all
 # stdout goes nowhere, a slow script is killed after 15s, and none of it
 # can fail a run — but failures and undelivered events are counted and
 # reported in one line when the process exits. Event vocabulary:
-# card.created, card.parked, question.waiting, budget.exhausted,
-# card.failed.
+# session.created, session.parked, question.waiting, budget.exhausted,
+# session.failed.
 # hooks:
 #   - run: ~/bin/gummi-hook "$1"       # every event
 #   - run: page-oncall.sh "$1"

@@ -60,23 +60,23 @@ func (l *changeLog) waitFor(t *testing.T, what string, want func(webapi.Change) 
 }
 
 // headlessBoard builds an attached Shell with a fake-agent engine and one
-// card at plan, and runs it under a Bridge. out receives anything the
+// session at plan, and runs it under a Bridge. out receives anything the
 // program writes to its output.
-func headlessBoard(t *testing.T, ag agent.Agent) (*Bridge, *changeLog, *engine.Engine, domain.Feature, *bytes.Buffer) {
+func headlessWorkspace(t *testing.T, ag agent.Agent) (*Bridge, *changeLog, *engine.Engine, domain.Session, *bytes.Buffer) {
 	t.Helper()
-	return headlessBoardFor(t, ag, domain.Feature{ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StagePlan})
+	return headlessWorkspaceFor(t, ag, domain.Session{ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StagePlan})
 }
 
-// headlessBoardFor is headlessBoard with the one card given.
-func headlessBoardFor(t *testing.T, ag agent.Agent, f domain.Feature) (*Bridge, *changeLog, *engine.Engine, domain.Feature, *bytes.Buffer) {
+// headlessBoardFor is headlessBoard with the one session given.
+func headlessWorkspaceFor(t *testing.T, ag agent.Agent, f domain.Session) (*Bridge, *changeLog, *engine.Engine, domain.Session, *bytes.Buffer) {
 	t.Helper()
-	b, log, eng, out := headlessBoardWith(t, ag, []domain.Feature{f}, nil)
+	b, log, eng, out := headlessWorkspaceWith(t, ag, []domain.Session{f}, nil)
 	return b, log, eng, f, out
 }
 
-// headlessBoardWith is headlessBoard with the cards given, and the
+// headlessBoardWith is headlessBoard with the sessions given, and the
 // engine's config tuned by tune (nil leaves it).
-func headlessBoardWith(t *testing.T, ag agent.Agent, feats []domain.Feature, tune func(*engine.Config)) (*Bridge, *changeLog, *engine.Engine, *bytes.Buffer) {
+func headlessWorkspaceWith(t *testing.T, ag agent.Agent, feats []domain.Session, tune func(*engine.Config)) (*Bridge, *changeLog, *engine.Engine, *bytes.Buffer) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -99,7 +99,7 @@ func headlessBoardWith(t *testing.T, ag agent.Agent, feats []domain.Feature, tun
 	t.Cleanup(func() { eng.Close() })
 
 	for i := range feats {
-		if err := store.CreateFeature(context.Background(), &feats[i]); err != nil {
+		if err := store.CreateSession(context.Background(), &feats[i]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,20 +119,20 @@ func headlessBoardWith(t *testing.T, ag agent.Agent, feats []domain.Feature, tun
 	return b, log, eng, &out
 }
 
-// waitBoard polls the board through the bridge until ok accepts it.
-func waitBoard(t *testing.T, b *Bridge, ok func(webapi.Board) bool) webapi.Board {
+// waitBoard polls the workspace through the bridge until ok accepts it.
+func waitWorkspace(t *testing.T, b *Bridge, ok func(webapi.Workspace) bool) webapi.Workspace {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		var board webapi.Board
-		if err := b.Do(context.Background(), func(m *Shell) tea.Cmd { board = m.WebBoard(); return nil }); err != nil {
+		var workspace webapi.Workspace
+		if err := b.Do(context.Background(), func(m *Shell) tea.Cmd { workspace = m.WebWorkspace(); return nil }); err != nil {
 			t.Fatal(err)
 		}
-		if ok(board) {
-			return board
+		if ok(workspace) {
+			return workspace
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("board never settled: %+v", board)
+			t.Fatalf("workspace never settled: %+v", workspace)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -142,21 +142,21 @@ func waitBoard(t *testing.T, b *Bridge, ok func(webapi.Board) bool) webapi.Board
 // listener — and reports what an engine event changed, all without
 // writing a byte of output.
 func TestHeadlessShellReactsToEngineEvents(t *testing.T) {
-	sess := domain.Feature{
+	sess := domain.Session{
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
 		Stage: domain.StageOpen,
 	}
-	b, log, eng, f, out := headlessBoardFor(t, agent.NewFake("on it"), sess)
+	b, log, eng, f, out := headlessWorkspaceFor(t, agent.NewFake("on it"), sess)
 
-	// Init's row load landed: a board change was reported, and the row is
+	// Init's row load landed: a workspace change was reported, and the row is
 	// readable through the bridge.
-	log.waitFor(t, "board", func(c webapi.Change) bool { return c.Kind == webapi.ChangeBoard })
-	board := waitBoard(t, b, func(bd webapi.Board) bool { return len(bd.Rows) == 1 })
-	if board.Rows[0].ID != "FF-001" || board.Rows[0].Status != webapi.StatusIdle {
-		t.Fatalf("board rows = %+v, want FF-001 idle", board.Rows)
+	log.waitFor(t, "workspace", func(c webapi.Change) bool { return c.Kind == webapi.ChangeWorkspace })
+	workspace := waitWorkspace(t, b, func(bd webapi.Workspace) bool { return len(bd.Rows) == 1 })
+	if workspace.Rows[0].ID != "FF-001" || workspace.Rows[0].Status != webapi.StatusIdle {
+		t.Fatalf("workspace rows = %+v, want FF-001 idle", workspace.Rows)
 	}
 
-	// The engine listener is live: a turn on the card reaches the hook.
+	// The engine listener is live: a turn on the session reaches the hook.
 	ctx := context.Background()
 	ff, err := eng.OpenFreeform(ctx, f)
 	if err != nil {
@@ -165,27 +165,27 @@ func TestHeadlessShellReactsToEngineEvents(t *testing.T) {
 	if err := ff.Send(ctx, "hello"); err != nil {
 		t.Fatal(err)
 	}
-	log.waitFor(t, "card", func(c webapi.Change) bool { return c.Kind == webapi.ChangeCard && c.ID == "FF-001" })
+	log.waitFor(t, "session", func(c webapi.Change) bool { return c.Kind == webapi.ChangeSession && c.ID == "FF-001" })
 	log.waitFor(t, "live", func(c webapi.Change) bool { return c.Kind == webapi.ChangeLive && c.ID == "FF-001" })
 
-	var card webapi.Card
+	var session webapi.Session
 	var ok bool
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { card, ok = m.WebCard("FF-001"); return nil }); err != nil {
+	if err := b.Do(ctx, func(m *Shell) tea.Cmd { session, ok = m.WebSession("FF-001"); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if !ok || card.Title != "Dark mode" {
-		t.Errorf("card = %+v (ok %v), want the head of FF-001", card, ok)
+	if !ok || session.Title != "Dark mode" {
+		t.Errorf("session = %+v (ok %v), want the head of FF-001", session, ok)
 	}
 	b.Stop()
 	if out.Len() != 0 {
-		t.Errorf("a headless board wrote %d bytes of output: %q", out.Len(), out.String())
+		t.Errorf("a headless workspace wrote %d bytes of output: %q", out.Len(), out.String())
 	}
 }
 
 // Do runs inside Update, one call at a time, and returns only after its
 // function ran.
 func TestBridgeDoSerializesWithUpdate(t *testing.T) {
-	b, _, _, _, _ := headlessBoard(t, agent.NewFake("ok"))
+	b, _, _, _, _ := headlessWorkspace(t, agent.NewFake("ok"))
 	ctx := context.Background()
 
 	counter := 0 // deliberately unsynchronized: only the loop may touch it
@@ -226,12 +226,12 @@ func TestBridgeDoSerializesWithUpdate(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// A panic in fn is an error for the caller, not a dead board.
+	// A panic in fn is an error for the caller, not a dead workspace.
 	if err := b.Do(ctx, func(*Shell) tea.Cmd { panic("boom") }); err == nil {
 		t.Error("a panicking Do reported no error")
 	}
 	if err := b.Do(ctx, func(*Shell) tea.Cmd { return nil }); err != nil {
-		t.Errorf("the board did not survive a panicking Do: %v", err)
+		t.Errorf("the workspace did not survive a panicking Do: %v", err)
 	}
 
 	// A caller that has given up before the loop took the call gets its
@@ -258,21 +258,21 @@ func TestBridgeDoSerializesWithUpdate(t *testing.T) {
 }
 
 // A needs-you item reaches the hook when it is raised and cleared, from
-// whichever goroutine raised it, and the board row groups under needs.
+// whichever goroutine raised it, and the workspace row groups under needs.
 func TestInboxChangesReachTheHookAndTheRow(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []featureRow{
-		{F: domain.Feature{ID: "FD-001", Title: "a", Stage: domain.StagePlan}},
-		{F: domain.Feature{ID: "FD-002", Title: "b", Stage: domain.StageTodo}},
-		{F: domain.Feature{ID: "FD-003", Title: "c", Stage: domain.StageDone}},
+	m.rows = []sessionRow{
+		{F: domain.Session{ID: "FD-001", Title: "a", Stage: domain.StagePlan}},
+		{F: domain.Session{ID: "FD-002", Title: "b", Stage: domain.StageTodo}},
+		{F: domain.Session{ID: "FD-003", Title: "c", Stage: domain.StageDone}},
 	}
 	log := newChangeLog()
 	m.SetChangeHook(log.add)
 
 	m.inbox.add("FD-001", attnQuestion, "Persist where?")
-	log.waitFor(t, "card", func(c webapi.Change) bool { return c.Kind == webapi.ChangeCard && c.ID == "FD-001" })
+	log.waitFor(t, "session", func(c webapi.Change) bool { return c.Kind == webapi.ChangeSession && c.ID == "FD-001" })
 
-	b := m.WebBoard()
+	b := m.WebWorkspace()
 	if b.Counts.Needs != 1 || b.Rows[0].Status != webapi.StatusNeeds ||
 		b.Rows[0].Needs == nil || b.Rows[0].Needs.Question != "Persist where?" || b.Rows[0].Needs.Color != "info" {
 		t.Errorf("row = %+v needs %+v, want an open question", b.Rows[0], b.Rows[0].Needs)
@@ -286,13 +286,13 @@ func TestInboxChangesReachTheHookAndTheRow(t *testing.T) {
 	if len(log.all) == n {
 		t.Error("clearing a needs-you item reported nothing")
 	}
-	if got := m.WebBoard().Rows[0].Status; got != webapi.StatusIdle {
+	if got := m.WebWorkspace().Rows[0].Status; got != webapi.StatusIdle {
 		t.Errorf("status after clearing = %s, want idle", got)
 	}
 }
 
 // Messages that change nothing a page shows report nothing: a hook fired
-// on every tick would have each open page refetching the board.
+// on every tick would have each open page refetching the workspace.
 func TestQuietMessagesReportNoChange(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	log := newChangeLog()

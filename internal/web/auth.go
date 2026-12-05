@@ -14,7 +14,7 @@ import (
 const cookieName = "gummi_web"
 
 // Who is the person behind a request: the paired device's person and the
-// device itself. Every write records Person as the actor where the board
+// device itself. Every write records Person as the actor where the workspace
 // takes one.
 //
 // Pending is a device paired but still waiting to be let in (approval.go):
@@ -28,7 +28,7 @@ type Who struct {
 	Status   string
 }
 
-// openWho is the synthetic viewer of a --no-pairing board.
+// openWho is the synthetic viewer of a --no-pairing workspace.
 var openWho = Who{Person: "local", Device: "unpaired access", DeviceID: "open"}
 
 type whoKey struct{}
@@ -62,7 +62,7 @@ func (s *Server) identify(r *http.Request) (_ Who, _ bool, renew string) {
 	}
 	// honoured only on the origin it was issued for: a cookie reaches
 	// every port on its host, and a token another server received there
-	// is no key to this board by another name or port
+	// is no key to this workspace by another name or port
 	dev, ok, touched := s.opt.Devices.VerifyAt(c.Value, requestOrigin(r))
 	if !ok {
 		return Who{DeviceID: dev.ID, Status: dev.Status}, false, ""
@@ -109,7 +109,7 @@ func (s *Server) authed(h http.HandlerFunc, waitingOK bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who, ok, renew := s.identify(r)
 		if !ok {
-			writeError(w, http.StatusUnauthorized, "this browser is not paired with the board")
+			writeError(w, http.StatusUnauthorized, "this browser is not paired with the workspace")
 			return
 		}
 		if who.Pending && !waitingOK {
@@ -123,7 +123,7 @@ func (s *Server) authed(h http.HandlerFunc, waitingOK bool) http.Handler {
 	})
 }
 
-// api registers an authenticated route: a device with the board only.
+// api registers an authenticated route: a device with the workspace only.
 func (s *Server) api(pattern string, h http.HandlerFunc) {
 	s.mux.Handle(pattern, s.authed(compressJSON(h), false))
 }

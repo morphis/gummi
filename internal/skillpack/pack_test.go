@@ -283,7 +283,7 @@ func TestARestoredSkillIsBornAgain(t *testing.T) {
 
 // A conversation keeps the revision it started with across a resume while
 // a new one takes the published revision; a revision stays on disk while
-// a live card's conversation reads it, and goes once none does.
+// a live session's conversation reads it, and goes once none does.
 func TestAConversationKeepsItsRevision(t *testing.T) {
 	ctx := context.Background()
 	p := newPack(t)
@@ -300,13 +300,13 @@ func TestAConversationKeepsItsRevision(t *testing.T) {
 	if _, rev, _ := p.SessionDir(ctx, "FF-2", "FF-2", false); rev != p.Published(ctx) || rev == rev1 {
 		t.Errorf("a new conversation got %s, want the published %s", rev, p.Published(ctx))
 	}
-	p.Release(ctx, func(card string) bool { return true })
+	p.Release(ctx, func(session string) bool { return true })
 	if _, err := os.Stat(first); err != nil {
-		t.Fatalf("a revision a live card reads was pruned: %v", err)
+		t.Fatalf("a revision a live session reads was pruned: %v", err)
 	}
-	p.Release(ctx, func(card string) bool { return card != "FF-1" })
+	p.Release(ctx, func(session string) bool { return session != "FF-1" })
 	if _, err := os.Stat(first); !os.IsNotExist(err) {
-		t.Errorf("a revision no card reads is still on disk: %v", err)
+		t.Errorf("a revision no session reads is still on disk: %v", err)
 	}
 }
 
@@ -321,7 +321,7 @@ func TestDefaultScopeReachesTheDefaultRepository(t *testing.T) {
 	}
 }
 
-// Another process holding the pack (a CLI's pin beside a board's curator
+// Another process holding the pack (a CLI's pin beside a workspace's curator
 // write) makes a write wait for it rather than interleave with it.
 func TestAWriteWaitsForTheLock(t *testing.T) {
 	ctx := context.Background()

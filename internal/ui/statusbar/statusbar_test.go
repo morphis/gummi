@@ -55,7 +55,7 @@ func TestRenderTightDropsHints(t *testing.T) {
 	golden.RequireEqual(t, []byte(out))
 }
 
-// decisionHints is threadInputBindings' bar subset for a card page with a
+// decisionHints is threadInputBindings' bar subset for a session page with a
 // pinned decision (internal/ui/threadinput.go), condensed to the fields
 // Render cares about: ↑↓ choose, enter <option label> (Sticky — F15),
 // pgup/pgdn scroll, alt+o outputs, esc backlog.
@@ -70,7 +70,7 @@ func decisionHints(enterLabel string) []Hint {
 }
 
 // TestRenderStickyEnterSurvivesTightDecisionBar is F15's repro and fix: a
-// card page with a pinned decision, the board's ordinary pills on the
+// session page with a pinned decision, the workspace's ordinary pills on the
 // left, and a long first-option label ("start the architect", the real
 // label a four-option diagnose-stage gate carries) used to collapse all
 // the way to "↑↓ choose · esc backlog" at 120 columns — losing the one
@@ -79,7 +79,7 @@ func decisionHints(enterLabel string) []Hint {
 // binding.sticky) makes pgup/pgdn and outputs shed first instead.
 func TestRenderStickyEnterSurvivesTightDecisionBar(t *testing.T) {
 	s := theme.New(theme.GummiDark())
-	pills, _ := testParts() // the standard board pills: mode, counts, needs-you
+	pills, _ := testParts() // the standard workspace pills: mode, counts, needs-you
 	hints := decisionHints("start the architect")
 
 	out := Render(s, 120, pills, hints)

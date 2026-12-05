@@ -69,15 +69,15 @@ func (h *harness) driver(opts Options) *Driver {
 }
 
 // run is `gummi run`.
-func (h *harness) run(opts Options, prompt string) (Outcome, domain.Feature) {
+func (h *harness) run(opts Options, prompt string) (Outcome, domain.Session) {
 	h.t.Helper()
 	out, err := h.driver(opts).Run(context.Background(), prompt)
 	if err != nil && out.Status != StatusError {
 		h.t.Fatalf("Run: %v", err)
 	}
-	var f domain.Feature
+	var f domain.Session
 	if out.ID != "" {
-		if f, err = h.store.GetFeature(context.Background(), out.ID); err != nil {
+		if f, err = h.store.GetSession(context.Background(), out.ID); err != nil {
 			h.t.Fatal(err)
 		}
 	}

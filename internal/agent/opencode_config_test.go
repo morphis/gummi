@@ -61,7 +61,7 @@ func TestBuildOpencodeConfig(t *testing.T) {
 	if gummi["type"] != "local" {
 		t.Errorf("mcp.gummi.type = %v, want local", gummi["type"])
 	}
-	if !reflect.DeepEqual(gummi["command"], []any{"/opt/gummi", "__mcp", "--feature", "FD-011"}) {
+	if !reflect.DeepEqual(gummi["command"], []any{"/opt/gummi", "__mcp", "--session", "FD-011"}) {
 		t.Errorf("mcp.gummi.command = %v, want [/opt/gummi __mcp --feature FD-011]", gummi["command"])
 	}
 	env := gummi["environment"].(map[string]any)
@@ -167,7 +167,7 @@ func TestOpencodeConfigNeverSetsSkills(t *testing.T) {
 	}
 }
 
-// The stage hints send a session to the card's scratch directory for
+// The stage hints send a session to the session's scratch directory for
 // throwaway files, so the cage must let it in: external_directory opens
 // for that directory alone, and edit/write allow it beside the worktree.
 // A cage that denied it answered a followed instruction with a refusal.

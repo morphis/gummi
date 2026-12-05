@@ -18,14 +18,14 @@ func TestSessionBreakdownSeparatesPasses(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "bounced through review")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
 	for _, x := range []SpendSample{
-		{Stage: domain.StageImplement, Session: "first", Role: "implementer", Model: "m", Credits: 10, InputTokens: 100, OutputTokens: 20},
-		{Stage: domain.StageImplement, Session: "first", Role: "implementer", Model: "m", Credits: 2, InputTokens: 10, OutputTokens: 2},
-		{Stage: domain.StageImplement, Session: "redo", Role: "implementer", Model: "m", Credits: 13, InputTokens: 200, OutputTokens: 40},
+		{Stage: domain.StageImplement, Pass: "first", Role: "implementer", Model: "m", Credits: 10, InputTokens: 100, OutputTokens: 20},
+		{Stage: domain.StageImplement, Pass: "first", Role: "implementer", Model: "m", Credits: 2, InputTokens: 10, OutputTokens: 2},
+		{Stage: domain.StageImplement, Pass: "redo", Role: "implementer", Model: "m", Credits: 13, InputTokens: 200, OutputTokens: 40},
 	} {
 		if err := s.RecordStageSpend(ctx, f.ID, x); err != nil {
 			t.Fatal(err)
@@ -41,7 +41,7 @@ func TestSessionBreakdownSeparatesPasses(t *testing.T) {
 	}
 	byPass := map[string]float64{}
 	for _, r := range sess {
-		byPass[r.Session] = r.Credits
+		byPass[r.Pass] = r.Credits
 	}
 	// the two samples of the first pass accumulate onto its own row; the
 	// redo never joins them.
@@ -62,8 +62,8 @@ func TestSessionBreakdownSeparatesPasses(t *testing.T) {
 	if bd[0].Credits != 25 || bd[0].InputTokens != 310 || bd[0].OutputTokens != 62 {
 		t.Errorf("stage row = %+v, want 25 credits / 310 in / 62 out", bd[0])
 	}
-	if bd[0].Session != "" {
-		t.Errorf("stage row session = %q, want empty: it is a sum across sessions", bd[0].Session)
+	if bd[0].Pass != "" {
+		t.Errorf("stage row session = %q, want empty: it is a sum across sessions", bd[0].Pass)
 	}
 }
 
@@ -80,8 +80,8 @@ func TestStageSpendSessionMigrationKeepsOldRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := feat(1, "old card")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	f := feat(1, "old session")
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -96,7 +96,7 @@ func TestStageSpendSessionMigrationKeepsOldRows(t *testing.T) {
 	for _, stmt := range []string{
 		`DROP TABLE stage_spend`,
 		`CREATE TABLE stage_spend (
-			feature_id TEXT    NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+			session_id TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 			stage      TEXT    NOT NULL,
 			model      TEXT    NOT NULL,
 			role       TEXT    NOT NULL,
@@ -106,7 +106,7 @@ func TestStageSpendSessionMigrationKeepsOldRows(t *testing.T) {
 			cached_tok  INTEGER NOT NULL DEFAULT 0,
 			output_tok  INTEGER NOT NULL DEFAULT 0,
 			updated_at  TEXT    NOT NULL,
-			PRIMARY KEY (feature_id, stage, model, role)
+			PRIMARY KEY (session_id, stage, model, role)
 		)`,
 		`INSERT INTO stage_spend VALUES ('FD-001','implement','m','implementer',42.5,0,900,10,80,'2026-01-01T00:00:00Z')`,
 	} {
@@ -131,14 +131,14 @@ func TestStageSpendSessionMigrationKeepsOldRows(t *testing.T) {
 	if len(sess) != 1 || sess[0].Credits != 42.5 || sess[0].InputTokens != 900 {
 		t.Fatalf("migrated rows = %+v, want the one 42.5-credit row carried over", sess)
 	}
-	if sess[0].Session != "" {
-		t.Errorf("migrated session = %q, want empty: nothing knew which pass spent it", sess[0].Session)
+	if sess[0].Pass != "" {
+		t.Errorf("migrated session = %q, want empty: nothing knew which pass spent it", sess[0].Pass)
 	}
 
 	// and the migrated row is a normal row: a new sample under a real
 	// session opens its own, rather than colliding with the legacy one.
 	if err := s.RecordStageSpend(ctx, f.ID, SpendSample{
-		Stage: domain.StageImplement, Session: "now", Role: "implementer", Model: "m", Credits: 1,
+		Stage: domain.StageImplement, Pass: "now", Role: "implementer", Model: "m", Credits: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}

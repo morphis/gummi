@@ -1,20 +1,20 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { expect, showTab, test, type GummiServer } from '../fixtures/test';
-import { seedBoard, seedLive, type Board } from '../fixtures/board';
+import { seedWorkspace, seedLive, type SeededWorkspace } from '../fixtures/seeded';
 import { shot } from '../fixtures/shots';
 
-// Visual QA: a board with a card in every state, and every surface of the
+// Visual QA: a workspace with a session in every state, and every surface of the
 // page photographed in the light and the dark theme (screens/, per
 // viewport project). The screenshots are for a person to read; the test
 // itself only fails on what a machine can see — text a template leaked
 // ("undefined", "null", "NaN"), a page that scrolls sideways, a surface
 // that did not open.
 
-let board: Board;
+let seeded: SeededWorkspace;
 
 test.use({
   workspaceEnv: { GUMMI_E2E_SLOW_SECONDS: '900' },
-  seed: { run: async (ws) => { board = await seedBoard(ws); } },
+  seed: { run: async (ws) => { seeded = await seedWorkspace(ws); } },
 });
 
 const LEAKS = /\b(undefined|null|NaN|\[object Object\])\b/;
@@ -55,10 +55,10 @@ class Look {
 
   async open(id: string, tab?: string) {
     await this.page.evaluate(([i, t]) => { location.hash = t ? `${i}/${t}` : i; }, [id, tab ?? '']);
-    await expect(this.page.getByTestId('card-id')).toHaveAttribute('data-id', id);
-    // back on the cards with the hash unchanged, the card is opened as a
+    await expect(this.page.getByTestId('session-id')).toHaveAttribute('data-id', id);
+    // back on the sessions with the hash unchanged, the session is opened as a
     // person would: from its row
-    if (this.phone && !(await this.page.getByTestId('card-back').isVisible())) await this.page.getByTestId(`rail-row-${id}`).click();
+    if (this.phone && !(await this.page.getByTestId('session-back').isVisible())) await this.page.getByTestId(`rail-row-${id}`).click();
     if (this.phone) await this.page.getByTestId('tab-thread').click();
     await this.settle();
   }
@@ -70,8 +70,8 @@ class Look {
   }
 
   async rail() {
-    // back to the cards, unless they are already the screen
-    const back = this.page.getByTestId('card-back');
+    // back to the sessions, unless they are already the screen
+    const back = this.page.getByTestId('session-back');
     if (this.phone && (await back.isVisible())) await back.click();
   }
 
@@ -93,16 +93,16 @@ class Look {
 
 test('every surface, in both themes', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(600_000);
-  await seedLive(page.context().request, server, board);
+  await seedLive(page.context().request, server, seeded);
   await page.reload();
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   const L = new Look(page, info, server);
-  const b = board;
+  const b = seeded;
 
   for (const theme of ['light', 'dark'] as const) {
     await L.theme_(theme);
 
-    // the board, with a session whose work is committed open
+    // the workspace, with a session whose work is committed open
     await L.open(b.ready);
     await L.rail();
     await L.snap('rail');
@@ -121,7 +121,7 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
     await L.open(b.ask);
     await L.snap('ask-thread');
 
-    // a running card, streaming
+    // a running session, streaming
     await L.open(b.running!);
     await L.snap('running-thread');
 
@@ -135,16 +135,16 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
     await L.open(b.freeform!);
     await L.snap('freeform-thread');
 
-    // the card's menu and one of its dialogs
+    // the session's menu and one of its dialogs
     await L.open(b.sessions[0]);
-    await page.getByTestId('card-actions').click();
-    await expect(page.getByTestId('card-actions-menu')).toBeVisible();
-    await L.snap('card-menu');
+    await page.getByTestId('session-actions').click();
+    await expect(page.getByTestId('session-actions-menu')).toBeVisible();
+    await L.snap('session-menu');
     await page.getByTestId('action-envelope').click();
     await expect(page.getByTestId('action-dialog')).toBeVisible();
     await L.snap('action-dialog');
     await page.getByTestId('action-cancel').click();
-    await page.getByTestId('card-actions').click();
+    await page.getByTestId('session-actions').click();
     await page.getByTestId('action-delete').click();
     await L.snap('confirm-dialog');
     await page.getByTestId('action-cancel').click();
@@ -174,8 +174,8 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
     });
     await L.snap('toasts');
 
-    // the board's other surfaces
-    await L.view('newcard', async () => { await L.rail(); await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); });
+    // the workspace's other surfaces
+    await L.view('newsession', async () => { await L.rail(); await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); });
     await L.view('schedules', () => L.more('schedules'));
     await L.view('doctor', () => L.more('doctor'));
     await L.view('fleet', async () => { await L.rail(); await page.getByTestId('rail-fleet').click(); });

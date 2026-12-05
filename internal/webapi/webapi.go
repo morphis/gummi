@@ -18,7 +18,7 @@
 //   - Credits are float64, the unit the rest of gummi books spend in.
 //   - Optional values are pointers or omitempty, so an absent field means
 //     "does not apply", never "zero".
-//   - Ids are strings: a card's id is domain.FeatureID's text ("FD-012").
+//   - Ids are strings: a session's id is domain.FeatureID's text ("FD-012").
 package webapi
 
 // ChangeKind names what a Change invalidates.
@@ -29,28 +29,28 @@ type ChangeKind string
 // invalidations, not payloads: the page refetches the JSON route the kind
 // names. Toast and viewers are the exceptions — each carries its whole
 // (small) value, because there is no route to refetch it from — and so is
-// a live change sent to a stream focused on its card (Change.Live).
+// a live change sent to a stream focused on its session (Change.Live).
 const (
-	// ChangeBoard: the board's rows, counts or the needs-you queue moved.
-	// Refetch GET /api/board.
-	ChangeBoard ChangeKind = "board"
-	// ChangeCard: one card's head, decision, actions or thread moved (ID
-	// set). Refetch GET /api/cards/{id} and its open tab.
-	ChangeCard ChangeKind = "card"
-	// ChangeLive: one card's live session streamed (ID set) — a delta, a
-	// tool call, spend. Refetch GET /api/cards/{id}/live — unless the
+	// ChangeBoard: the workspace's rows, counts or the needs-you queue moved.
+	// Refetch GET /api/workspace.
+	ChangeWorkspace ChangeKind = "workspace"
+	// ChangeCard: one session's head, decision, actions or thread moved (ID
+	// set). Refetch GET /api/sessions/{id} and its open tab.
+	ChangeSession ChangeKind = "session"
+	// ChangeLive: one session's live session streamed (ID set) — a delta, a
+	// tool call, spend. Refetch GET /api/sessions/{id}/live — unless the
 	// change carries Live, which is that read's answer, sent to a stream
-	// focused on the card (FocusRequest).
+	// focused on the session (FocusRequest).
 	ChangeLive ChangeKind = "live"
 	// ChangeToast: a notice the TUI would have shown in its status band.
-	// Carries Text, Err and, when it is about one card, ID.
+	// Carries Text, Err and, when it is about one session, ID.
 	ChangeToast ChangeKind = "toast"
-	// ChangeViewers: who is looking at the board changed. Carries Viewers.
+	// ChangeViewers: who is looking at the workspace changed. Carries Viewers.
 	ChangeViewers ChangeKind = "viewers"
 	// ChangePairing: a device asked to be let in, or was let in, turned
 	// away or unpaired while it waited (ID is the device). A page at the
-	// board refetches GET /api/devices/pending; the page of the device it
-	// names refetches GET /api/session. It is the one event a device still
+	// workspace refetches GET /api/devices/pending; the page of the device it
+	// names refetches GET /api/identity. It is the one event a device still
 	// waiting is sent, and only about itself.
 	ChangePairing ChangeKind = "pairing"
 )
@@ -62,7 +62,7 @@ const (
 const EventResync = "resync"
 
 // EventHello opens every event stream. Its data is a StreamHello: the
-// name a page gives the stream when it says which card it shows
+// name a page gives the stream when it says which session it shows
 // (POST /api/events/focus). It has no id and is never replayed.
 const EventHello = "hello"
 
@@ -71,14 +71,14 @@ type StreamHello struct {
 	Stream string `json:"stream"`
 }
 
-// FocusRequest is POST /api/events/focus: the card the page on Stream
-// has open (empty for none). A live change about that card is sent to
+// FocusRequest is POST /api/events/focus: the session the page on Stream
+// has open (empty for none). A live change about that session is sent to
 // the stream with the live block in it (Change.Live), so the page draws
 // a streamed delta as it arrives rather than a round trip later. Answers
 // 204; 404 when this device has no such stream open.
 type FocusRequest struct {
-	Stream string `json:"stream"`
-	Card   string `json:"card,omitempty"`
+	Stream  string `json:"stream"`
+	Session string `json:"session,omitempty"`
 }
 
 // Change is one invalidation the model reports and the server fans out.
@@ -86,20 +86,20 @@ type FocusRequest struct {
 // id is assigned by the server and is not part of the value.
 type Change struct {
 	Kind ChangeKind `json:"kind"`
-	// ID is the card the change is about: set for card and live, and for
-	// a toast about one card; empty for board and viewers.
+	// ID is the session the change is about: set for session and live, and for
+	// a toast about one session; empty for workspace and viewers.
 	ID string `json:"id,omitempty"`
-	// Gone marks a card change whose card has left the board (it was
+	// Gone marks a session change whose session has left the workspace (it was
 	// deleted): there is nothing left to refetch, and a page showing it
-	// moves off it with the board change that comes with it.
+	// moves off it with the workspace change that comes with it.
 	Gone bool `json:"gone,omitempty"`
 	// Text and Err are a toast's message and whether it reports a failure.
 	Text string `json:"text,omitempty"`
 	Err  bool   `json:"err,omitempty"`
 	// Viewers is the whole presence list, on a viewers change.
 	Viewers []Viewer `json:"viewers,omitempty"`
-	// Live is the card's live block (GET /api/cards/{id}/live's answer)
-	// on a live change sent to a stream focused on the card; absent on
+	// Live is the session's live block (GET /api/sessions/{id}/live's answer)
+	// on a live change sent to a stream focused on the session; absent on
 	// every other stream, and on a change replayed to one reconnecting.
 	Live *Live `json:"live,omitempty"`
 	// Except is a device the change is not sent to: the one a toast is
@@ -113,7 +113,7 @@ type Change struct {
 // Toasts never coalesce with each other, since each says something.
 func (c Change) Key() string {
 	switch c.Kind {
-	case ChangeCard, ChangeLive, ChangePairing:
+	case ChangeSession, ChangeLive, ChangePairing:
 		return string(c.Kind) + ":" + c.ID
 	case ChangeToast:
 		return ""
@@ -123,7 +123,7 @@ func (c Change) Key() string {
 }
 
 // OptionKeepBranch is the Error.Option of a confirmation whose act closes
-// a card and would take its worktree and branch with it: the request that
+// a session and would take its worktree and branch with it: the request that
 // says yes may set KeepBranch to leave them standing.
 const OptionKeepBranch = "keepBranch"
 
@@ -145,7 +145,7 @@ type Error struct {
 	Receipt string `json:"receipt,omitempty"`
 	// Text is a composer line handed back unsent (409 "busy"), so the page
 	// can put it back in the field; the question a "needs" or "confirm"
-	// asks; the line a "newcard" would start a card with.
+	// asks; the line a "newcard" would start a session with.
 	Text string `json:"text,omitempty"`
 	// Needs is the input a "needs" question asks for.
 	Needs ActionNeeds `json:"needs,omitempty"`
@@ -156,7 +156,7 @@ type Error struct {
 	Confirm string `json:"confirm,omitempty"`
 	// Option names a choice a "confirm" question carries beside its yes,
 	// which the request that answers it may set: OptionKeepBranch, where
-	// the act would take the card's worktree and branch with it.
+	// the act would take the session's worktree and branch with it.
 	Option string `json:"option,omitempty"`
 	// Draft is the landing message a landing stopped to have read (a
 	// "needs" with needs "message"): the page shows it, editable, and sends

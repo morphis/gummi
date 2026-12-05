@@ -16,10 +16,10 @@ import (
 
 // observer collects what the store reports, in order.
 type observer struct {
-	events []CardEvent
+	events []SessionEvent
 }
 
-func (o *observer) handle(ev CardEvent) { o.events = append(o.events, ev) }
+func (o *observer) handle(ev SessionEvent) { o.events = append(o.events, ev) }
 
 func (o *observer) kinds() []string {
 	out := make([]string, 0, len(o.events))
@@ -36,11 +36,11 @@ func TestObserverDedupedInsertIsSilent(t *testing.T) {
 	s.SetObserver(obs.handle)
 
 	f := feat(4, "Once only")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC()
-	ev := CardEvent{Feature: f.ID, Stage: domain.StageTodo, Kind: EventPark, At: at, Dedupe: "one-park"}
+	ev := SessionEvent{Session: f.ID, Stage: domain.StageTodo, Kind: EventPark, At: at, Dedupe: "one-park"}
 	if err := s.AppendEvent(ctx, ev); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestObserverParkAndDecisionPayloads(t *testing.T) {
 	s.SetObserver(obs.handle)
 
 	f := feat(5, "Waiting")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	obs.events = nil
@@ -104,19 +104,19 @@ func TestObserverSkipsNarration(t *testing.T) {
 	s.SetObserver(obs.handle)
 
 	f := feat(6, "Chatty")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	obs.events = nil
 	at := time.Now().UTC()
 	// The mirror batch's vocabulary: a stage run and its messages and
 	// tool calls. None of it is a state change, so none of it reports.
-	if err := s.AppendEvents(ctx, []CardEvent{
-		{Feature: f.ID, Stage: domain.StageTodo, Kind: EventStageEnter, At: at},
-		{Feature: f.ID, Stage: domain.StageTodo, Kind: EventMessage, At: at},
-		{Feature: f.ID, Stage: domain.StageTodo, Kind: EventTool, At: at},
-		{Feature: f.ID, Stage: domain.StageTodo, Kind: EventToolResult, At: at},
-		{Feature: f.ID, Stage: domain.StageTodo, Kind: EventMessage, At: at},
+	if err := s.AppendEvents(ctx, []SessionEvent{
+		{Session: f.ID, Stage: domain.StageTodo, Kind: EventStageEnter, At: at},
+		{Session: f.ID, Stage: domain.StageTodo, Kind: EventMessage, At: at},
+		{Session: f.ID, Stage: domain.StageTodo, Kind: EventTool, At: at},
+		{Session: f.ID, Stage: domain.StageTodo, Kind: EventToolResult, At: at},
+		{Session: f.ID, Stage: domain.StageTodo, Kind: EventMessage, At: at},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -129,10 +129,10 @@ func TestObserverNilIsNoop(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(7, "Quiet")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AppendPark(ctx, f.ID, domain.StagePlan, ParkReasonQuit, "board quit", "", time.Now().UTC()); err != nil {
+	if err := s.AppendPark(ctx, f.ID, domain.StagePlan, ParkReasonQuit, "workspace quit", "", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -1,4 +1,4 @@
-// Package hooks runs user-configured scripts when the board changes —
+// Package hooks runs user-configured scripts when the workspace changes —
 // the script surface beside the bell/desktop notifier (DESIGN §4.2's
 // needs-attention hooks), driven by the same events from the inside out.
 // A hook is a shell command line (config.yaml's `hooks:` list) run on
@@ -29,7 +29,7 @@
 //     line at Close, because a hook nobody can see failing is a hook
 //     nobody can fix.
 //   - Hooks fire where the event is committed. The store reports
-//     committed card events (parks, decisions, creations); a hook therefore
+//     committed session events (parks, decisions, creations); a hook therefore
 //     fires from whichever process performed the write, exactly once per
 //     committed row (the store's own dedupe keys are honored — a
 //     decision re-raise that deduped to a no-op raises no hook).
@@ -59,41 +59,41 @@ import (
 // milestones. Nothing session-shaped (messages, tool calls, critiques)
 // is hooked — that volume belongs to `run --verbose`'s NDJSON stream.
 const (
-	// EventCardCreated: a card was minted (the new-card form, a schedule).
-	EventCardCreated = "card.created"
-	// EventStageEnter: a workflow card crossed a stage edge. Never raised
-	// since workflow cards were retired; still accepted in a filter so an
+	// EventCardCreated: a session was minted (the new-session form, a schedule).
+	EventSessionCreated = "session.created"
+	// EventStageEnter: a workflow session crossed a stage edge. Never raised
+	// since workflow sessions were retired; still accepted in a filter so an
 	// existing config loads.
 	EventStageEnter = "stage.enter"
-	// EventCardVerified: a workflow card reached done with a verified
-	// branch. Never raised since workflow cards were retired; still
+	// EventCardVerified: a workflow session reached done with a verified
+	// branch. Never raised since workflow sessions were retired; still
 	// accepted in a filter so an existing config loads.
-	EventCardVerified = "card.verified"
-	// EventCardParked: the card stopped and waits (reason/detail say why:
+	EventSessionVerified = "session.verified"
+	// EventCardParked: the session stopped and waits (reason/detail say why:
 	// needs-you, gave-up, blocked, quit).
-	EventCardParked = "card.parked"
-	// EventCardMerged: a card's branch was landed. Never raised since gummi
+	EventSessionParked = "session.parked"
+	// EventCardMerged: a session's branch was landed. Never raised since gummi
 	// stopped landing branches; still accepted so an existing config loads.
-	EventCardMerged = "card.merged"
-	// EventGateWaiting: a workflow card blocked on a design-gate
-	// approval. Never raised since workflow cards were retired; still
+	EventSessionMerged = "session.merged"
+	// EventGateWaiting: a workflow session blocked on a design-gate
+	// approval. Never raised since workflow sessions were retired; still
 	// accepted in a filter so an existing config loads.
 	EventGateWaiting = "gate.waiting"
-	// EventAskWaiting: the card's agent asked a question and awaits an
+	// EventAskWaiting: the session's agent asked a question and awaits an
 	// answer.
 	EventAskWaiting = "question.waiting"
-	// EventBudgetGone: the card's envelope is spent.
+	// EventBudgetGone: the session's envelope is spent.
 	EventBudgetGone = "budget.exhausted"
-	// EventCardFailed: the card stopped on a failure — its session could
+	// EventCardFailed: the session stopped on a failure — its session could
 	// not run, or it went idle; decision_kind distinguishes (failure|idle).
-	EventCardFailed = "card.failed"
+	EventSessionFailed = "session.failed"
 )
 
 // AllEvents is the whole vocabulary, for validation and doctor's render.
 var AllEvents = []string{
-	EventCardCreated, EventStageEnter, EventCardVerified, EventCardParked,
-	EventCardMerged, EventGateWaiting, EventAskWaiting, EventBudgetGone,
-	EventCardFailed,
+	EventSessionCreated, EventStageEnter, EventSessionVerified, EventSessionParked,
+	EventSessionMerged, EventGateWaiting, EventAskWaiting, EventBudgetGone,
+	EventSessionFailed,
 }
 
 // ValidEvent reports whether name is in the closed vocabulary, so a
@@ -132,9 +132,9 @@ func (h Hook) matches(ev string) bool {
 }
 
 // Features is the enrichment source the dispatcher reads to fill a
-// payload's card fields (kind, title, stage). *state.Store satisfies it.
-type Features interface {
-	GetFeature(ctx context.Context, id domain.FeatureID) (domain.Feature, error)
+// payload's session fields (kind, title, stage). *state.Store satisfies it.
+type Sessions interface {
+	GetSession(ctx context.Context, id domain.SessionID) (domain.Session, error)
 }
 
 // Payload is the JSON object a hook receives on stdin (and the shape of
@@ -146,12 +146,12 @@ type Payload struct {
 	// Workspace is the absolute workspace root (where .gummi lives); also
 	// exported as GUMMI_WORKSPACE.
 	Workspace string `json:"workspace,omitempty"`
-	// ID is the card ("FD-004"); empty on workspace-wide events. Also
-	// GUMMI_CARD.
+	// ID is the session ("FD-004"); empty on workspace-wide events. Also
+	// GUMMI_SESSION.
 	ID string `json:"id,omitempty"`
-	// CardKind is the card's kind: feature, bug, research or goal.
-	CardKind string `json:"card_kind,omitempty"`
-	// Title is the card's title, at enrichment time.
+	// CardKind is the session's kind: feature, bug, research or goal.
+	SessionKind string `json:"session_kind,omitempty"`
+	// Title is the session's title, at enrichment time.
 	Title string `json:"title,omitempty"`
 	// Stage is the stage the event happened in (for stage.enter: the
 	// stage entered).
@@ -166,11 +166,11 @@ type Payload struct {
 	// with `gummi status`'s decisions.
 	Decision string `json:"decision,omitempty"`
 	// DecisionKind is the waiting decision's kind (gate, ask, verify,
-	// conflict, budget, idle) — how the card is stopped.
+	// conflict, budget, idle) — how the session is stopped.
 	DecisionKind string `json:"decision_kind,omitempty"`
 	// Question is what a waiting decision asked, verbatim.
 	Question string `json:"question,omitempty"`
-	// Reason/Detail are card.parked's why: the park reason and the
+	// Reason/Detail are session.parked's why: the park reason and the
 	// sentence the user was shown.
 	Reason string `json:"reason,omitempty"`
 	Detail string `json:"detail,omitempty"`
@@ -199,13 +199,13 @@ const drainBudget = hookTimeout
 // short enough that a chatty script cannot grow the dispatcher.
 const stderrTail = 200
 
-// Dispatcher runs a config's hooks against the board's events. The zero
+// Dispatcher runs a config's hooks against the workspace's events. The zero
 // use is fine: all methods are nil-safe no-ops, so a workspace with no
 // hooks configured wires up without conditionals.
 type Dispatcher struct {
 	ws    string
 	hooks []Hook
-	feats Features
+	feats Sessions
 
 	// hookTimeout bounds one script's run and drainBudget bounds Close's
 	// whole drain; the consts of the same names are the production
@@ -240,10 +240,10 @@ type Dispatcher struct {
 }
 
 // New builds a dispatcher for cfg's hooks, running scripts in ws (the
-// workspace root) and enriching card payloads from feats (the store; nil
+// workspace root) and enriching session payloads from feats (the store; nil
 // skips enrichment). No hooks configured → a nil dispatcher, whose
 // methods are all no-ops.
-func New(cfg []Hook, ws string, feats Features) *Dispatcher {
+func New(cfg []Hook, ws string, feats Sessions) *Dispatcher {
 	if len(cfg) == 0 {
 		return nil
 	}
@@ -262,10 +262,10 @@ func New(cfg []Hook, ws string, feats Features) *Dispatcher {
 	return d
 }
 
-// Observe implements the store's Observer: translate one committed card
+// Observe implements the store's Observer: translate one committed session
 // event to its hook event and queue it. Non-blocking by contract — a full
 // queue drops the event (counted) rather than stalling the store write.
-func (d *Dispatcher) Observe(ev state.CardEvent) {
+func (d *Dispatcher) Observe(ev state.SessionEvent) {
 	p, ok := d.translate(ev)
 	if !ok {
 		return
@@ -482,7 +482,7 @@ func (d *Dispatcher) fire(p Payload, deadline time.Time) {
 	}
 }
 
-// enrich fills the card fields from the store. Best-effort: a card that
+// enrich fills the session fields from the store. Best-effort: a session that
 // cannot be read (deleted, concurrent churn) keeps the event's own
 // fields and ships without enrichment.
 func (d *Dispatcher) enrich(p *Payload) {
@@ -492,9 +492,9 @@ func (d *Dispatcher) enrich(p *Payload) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if f, err := d.feats.GetFeature(ctx, domain.FeatureID(p.ID)); err == nil {
-		if p.CardKind == "" {
-			p.CardKind = string(f.Kind)
+	if f, err := d.feats.GetSession(ctx, domain.SessionID(p.ID)); err == nil {
+		if p.SessionKind == "" {
+			p.SessionKind = string(f.Kind)
 		}
 		if p.Title == "" {
 			p.Title = f.Title
@@ -516,7 +516,7 @@ func (d *Dispatcher) enrich(p *Payload) {
 // deadline, when non-zero, is Close's drain budget: the script's own
 // timeout is clamped to what is left of it, so the last event in a queue
 // cannot add a full hookTimeout to an exiting process.
-func (d *Dispatcher) exec(h Hook, ev, card string, body []byte, deadline time.Time) {
+func (d *Dispatcher) exec(h Hook, ev, session string, body []byte, deadline time.Time) {
 	timeout := d.hookTimeout
 	if !deadline.IsZero() {
 		if left := time.Until(deadline); left < timeout {
@@ -541,7 +541,7 @@ func (d *Dispatcher) exec(h Hook, ev, card string, body []byte, deadline time.Ti
 	cmd.Env = append(os.Environ(),
 		"GUMMI_EVENT="+ev,
 		"GUMMI_WORKSPACE="+d.ws,
-		"GUMMI_CARD="+card,
+		"GUMMI_SESSION="+session,
 	)
 	// Run in its own process group and kill the group on cancel: a script
 	// that spawned children (a notifier daemon, a curl) must not orphan
@@ -586,24 +586,24 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 // exec.Cmd has joined its copying goroutine by then.
 func (t *tailBuffer) bytes() []byte { return t.buf }
 
-// translate maps one committed card event to its hook payload. The event
+// translate maps one committed session event to its hook payload. The event
 // kinds are the store's log vocabulary plus its two observer-only
 // synthetics (created, verified); anything else (messages, tool calls,
 // stage_enter runs, ask answers) is not hookable and returns false.
 // Payload decode failures leave the specific fields empty — the event
 // still fires with its identity, because a notification that knows the
-// card beats one that knows nothing.
-func (d *Dispatcher) translate(ev state.CardEvent) (Payload, bool) {
+// session beats one that knows nothing.
+func (d *Dispatcher) translate(ev state.SessionEvent) (Payload, bool) {
 	p := Payload{
-		ID:    string(ev.Feature),
+		ID:    string(ev.Session),
 		Stage: string(ev.Stage),
 		At:    ev.At.UTC().Format(time.RFC3339),
 	}
 	switch ev.Kind {
 	case state.EventCreated:
-		p.Event = EventCardCreated
+		p.Event = EventSessionCreated
 	case state.EventVerified:
-		p.Event = EventCardVerified
+		p.Event = EventSessionVerified
 	case state.EventGate:
 		var gp state.GatePayload
 		_ = json.Unmarshal([]byte(ev.Payload), &gp)
@@ -613,7 +613,7 @@ func (d *Dispatcher) translate(ev state.CardEvent) (Payload, bool) {
 	case state.EventPark:
 		var pp state.ParkPayload
 		_ = json.Unmarshal([]byte(ev.Payload), &pp)
-		p.Event = EventCardParked
+		p.Event = EventSessionParked
 		p.Reason, p.Detail = pp.Reason, pp.Detail
 	case state.EventDecisionOpen:
 		var dp state.DecisionPayload
@@ -628,8 +628,8 @@ func (d *Dispatcher) translate(ev state.CardEvent) (Payload, bool) {
 			p.Event = EventBudgetGone
 		default:
 			// verify, conflict, idle — and anything a later kind adds —
-			// are all "the card stopped on a failure-shaped decision".
-			p.Event = EventCardFailed
+			// are all "the session stopped on a failure-shaped decision".
+			p.Event = EventSessionFailed
 		}
 	default:
 		return Payload{}, false

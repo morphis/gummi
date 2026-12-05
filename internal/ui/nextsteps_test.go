@@ -33,7 +33,7 @@ func TestNextActionsCarryTheirWords(t *testing.T) {
 	}
 }
 
-// TestWhyItStoppedNamesTheStop: the narration's sentence for an open card
+// TestWhyItStoppedNamesTheStop: the narration's sentence for an open session
 // stopped on a person, in the order the answer set reads the state.
 func TestWhyItStoppedNamesTheStop(t *testing.T) {
 	for _, c := range []struct {
@@ -42,7 +42,7 @@ func TestWhyItStoppedNamesTheStop(t *testing.T) {
 	}{
 		{nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, attn: attnQuestion}, "asked a question"},
 		{nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, attn: attnBudget}, "spent its budget"},
-		{nextInput{stage: domain.StageImplement, kind: domain.KindFeature}, "retired workflow card"},
+		{nextInput{stage: domain.StageImplement, kind: domain.KindFeature}, "retired workflow session"},
 	} {
 		if got := whyItStopped(c.in); !strings.Contains(got, c.want) {
 			t.Errorf("whyItStopped(%+v) = %q, want it to say %q", c.in, got, c.want)
@@ -61,15 +61,15 @@ func TestNextActionsByState(t *testing.T) {
 		in   nextInput
 		want string // expected key sequence, "" for no suggestions
 	}{
-		// A closed card answers with its follow-up, a keyless row.
+		// A closed session answers with its follow-up, a keyless row.
 		{"a closed session offers its follow-up", nextInput{stage: domain.StageDone, kind: ff}, ""},
 		{"an idle session closes", nextInput{stage: domain.StageOpen, kind: ff}, "h"},
 		{"a turn in flight is stopped", nextInput{stage: domain.StageOpen, kind: ff, freeformBusy: true}, "p"},
 		{"a question is answered", nextInput{stage: domain.StageOpen, kind: ff, attn: attnQuestion}, "enter"},
 		{"a failure is settled", nextInput{stage: domain.StageOpen, kind: ff, attn: attnFailure}, ""},
 		{"a budget stop tops up", nextInput{stage: domain.StageOpen, kind: ff, attn: attnBudget}, ""},
-		// a retired workflow card is never run again, and has no answers
-		{"a retired card has nothing to do", nextInput{stage: domain.StageImplement, kind: feat}, ""},
+		// a retired workflow session is never run again, and has no answers
+		{"a retired session has nothing to do", nextInput{stage: domain.StageImplement, kind: feat}, ""},
 	}
 	for _, c := range cases {
 		if got := keysOf(nextActions(c.in)); got != c.want {
@@ -84,8 +84,8 @@ func TestNextActionsByState(t *testing.T) {
 // nextInputFor pulls together inbox, session and row state.
 func TestNextInputForAssembly(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	row := featureRow{
-		F: domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen},
+	row := sessionRow{
+		F: domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen},
 	}
 	m.raiseAttention("FF-001", attnQuestion, "persist where?")
 
@@ -95,9 +95,9 @@ func TestNextInputForAssembly(t *testing.T) {
 		attn: attnQuestion, attnText: "persist where?",
 		ending: row.F.Ending(false),
 	}
-	// names is the board's lookup, a func: present, and not comparable.
+	// names is the workspace's lookup, a func: present, and not comparable.
 	if in.names == nil {
-		t.Error("nextInputFor left the card-name lookup unset")
+		t.Error("nextInputFor left the session-name lookup unset")
 	}
 	in.names = nil
 	if !reflect.DeepEqual(in, want) {

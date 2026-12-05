@@ -86,13 +86,13 @@ function commandLines (text) {
   return text.split('\n').map(l => l.trim()).filter(l => /^git\s/.test(l))
 }
 
-// An acknowledgement (opts.ack: the card it is about) is the page's own
-// "done" for something a person just did on a card — "Rebase · FD-004".
-// The board usually says the outcome itself, in its own words, to every
+// An acknowledgement (opts.ack: the session it is about) is the page's own
+// "done" for something a person just did on a session — "Rebase · FD-004".
+// The workspace usually says the outcome itself, in its own words, to every
 // viewer ("FD-004 rebased onto main"); when it does, that is the one
 // notice the action gets. So an acknowledgement waits a moment, is
-// dropped when a notice naming its card has arrived or arrives, and
-// stands only for an action the board says nothing about.
+// dropped when a notice naming its session has arrived or arrives, and
+// stands only for an action the workspace says nothing about.
 const ACK_WAIT = 500
 const ACK_MS = 4000
 const named = [] // { text, at }: recent notices that are not acknowledgements
@@ -121,7 +121,7 @@ function show (text, opts, ack) {
   const box = document.getElementById('toasts')
   if (!box || !text || isHushed(text)) return
   if (!ack) {
-    // a notice naming a card stands for any acknowledgement of it
+    // a notice naming a session stands for any acknowledgement of it
     named.push({ text, at: Date.now() })
     for (const el of [...box.children]) if (el.dataset.ack && names(text, el.dataset.ack)) el.remove()
   }

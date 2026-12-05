@@ -25,7 +25,7 @@ func TestBG046ReproHistoryLabelUsesRawAuthorNotRole(t *testing.T) {
 		Author:  string(engine.AuthorAssistant),
 		Content: "Repo checks clean; verification plan satisfied.\n\nVERDICT: pass",
 	})
-	ev := state.CardEvent{Kind: state.EventMessage, Payload: string(payload)}
+	ev := state.SessionEvent{Kind: state.EventMessage, Payload: string(payload)}
 
 	got := ansi.Strip(stageEventLine(s, ev, 80, "reviewer", answered))
 	t.Logf("got=%q", got)

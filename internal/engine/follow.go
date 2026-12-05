@@ -12,8 +12,8 @@ import (
 // Follower rebuilds a session view from another process's live file
 // (internal/livelog). It is the read side of what bindLiveLog publishes:
 // feed it the records Follow delivers and its Snapshot renders exactly
-// like a local session's, so a watcher — a board that doesn't own the
-// card, `gummi watch` — can show the run without owning it.
+// like a local session's, so a watcher — a workspace that doesn't own the
+// session, `gummi watch` — can show the run without owning it.
 //
 // A Follower is a view, never a handle: it has no agent, no resolver, no
 // way to answer a question or send a turn. Surfaces that render one must
@@ -22,7 +22,7 @@ import (
 // It is not safe for concurrent use; apply records and read Snapshot from
 // one goroutine (the Bubble Tea update loop, a CLI's render loop).
 type Follower struct {
-	feature   domain.Feature
+	session   domain.Session
 	role      agent.Role
 	agentName string
 	model     string
@@ -52,20 +52,20 @@ type Follower struct {
 // NewFollower starts an empty view of f. The feature is the caller's own
 // (from the store), so the view carries its title and metadata; the live
 // file's header overwrites the stage, which is the fresher truth.
-func NewFollower(f domain.Feature) *Follower {
-	return &Follower{feature: f}
+func NewFollower(f domain.Session) *Follower {
+	return &Follower{session: f}
 }
 
 // Apply folds one record into the view.
 func (fl *Follower) Apply(r livelog.Record) {
 	switch r.Kind {
 	case livelog.KindReset, livelog.KindSession:
-		// both mean a session took the card over: drop everything the
+		// both mean a session took the session over: drop everything the
 		// previous one left behind, then take the new identity.
 		fl.resetSession()
 		if r.Kind == livelog.KindSession {
 			if r.Stage != "" {
-				fl.feature.Stage = domain.Stage(r.Stage)
+				fl.session.Stage = domain.Stage(r.Stage)
 			}
 			fl.role = agent.Role(r.Role)
 			fl.agentName, fl.model, fl.pid = r.Agent, r.Model, r.PID
@@ -146,7 +146,7 @@ func (fl *Follower) appendDelta(text string) {
 //
 // Mirroring includes the index tracking, and it must: this side had the
 // same duplication bug for the same reason. A follower renders another
-// process's session — `gummi watch`, the board's own view of a card
+// process's session — `gummi watch`, the workspace's own view of a session
 // driven elsewhere — so a tool line or an answer landing between a
 // message's first delta and its completion produced the same paragraph
 // twice here too.
@@ -217,7 +217,7 @@ func (fl *Follower) resolveTool(r livelog.Record) {
 // produces, so every transcript surface can render either.
 func (fl *Follower) Snapshot() Snapshot {
 	return Snapshot{
-		Feature:     fl.feature,
+		Session:     fl.session,
 		Role:        fl.role,
 		Interactive: false,
 		State:       fl.state,

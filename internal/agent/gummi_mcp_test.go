@@ -23,7 +23,7 @@ func TestBuildGummiMCPServerConfig(t *testing.T) {
 	if g["command"] != "/opt/gummi" {
 		t.Errorf("command = %v, want /opt/gummi", g["command"])
 	}
-	if !reflect.DeepEqual(g["args"], []any{"__mcp", "--feature", "FD-012"}) {
+	if !reflect.DeepEqual(g["args"], []any{"__mcp", "--session", "FD-012"}) {
 		t.Errorf("args = %v, want [__mcp --feature FD-012]", g["args"])
 	}
 	env, ok := g["env"].(map[string]any)

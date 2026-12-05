@@ -12,11 +12,11 @@ func TestObjectiveRoundTripsAndClears(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := freeformFeat(1, "make the parser fast")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if o, err := s.Objective(ctx, f.ID); err != nil || o != nil {
-		t.Fatalf("a new card has an objective: %+v, %v", o, err)
+		t.Fatalf("a new session has an objective: %+v, %v", o, err)
 	}
 	at := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 	want := domain.Objective{
@@ -42,15 +42,15 @@ func TestObjectiveRoundTripsAndClears(t *testing.T) {
 	}
 }
 
-func TestAWorkflowCardRefusesAnObjective(t *testing.T) {
+func TestAWorkflowSessionRefusesAnObjective(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "a feature")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	o := domain.Objective{Text: "x", State: domain.ObjectiveActive, SetAt: time.Now()}
 	if err := s.SetObjective(ctx, f.ID, &o); err == nil {
-		t.Fatal("a feature card took an objective")
+		t.Fatal("a feature session took an objective")
 	}
 }

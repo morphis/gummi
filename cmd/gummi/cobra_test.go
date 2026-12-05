@@ -141,11 +141,11 @@ func TestNoCommandParsesItsOwnFlags(t *testing.T) {
 	}
 }
 
-// The board and the browser are the ways a person drives gummi, and `run`
+// The workspace and the browser are the ways a person drives gummi, and `run`
 // the one way a script does: the root launches the TUI, and the other
 // subcommands serve, check or identify it (plus the hidden shim an agent
 // backend starts).
-func TestTheCommandSurfaceIsTheBoardTheWebAndRun(t *testing.T) {
+func TestTheCommandSurfaceIsTheWorkspaceTheWebAndRun(t *testing.T) {
 	var got []string
 	for _, c := range rootCmd.Commands() {
 		got = append(got, c.Name())

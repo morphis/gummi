@@ -9,26 +9,26 @@ let other: string;
 test.use({ seed: { run: async (ws) => { id = await ws.seedReady('Add a wave helper'); [other] = await ws.seedSessions(['Add a shrug helper']); } } });
 
 test.beforeEach(({}, info) => {
-  test.skip(info.project.name === 'phone', 'the panel sits beside the thread here; the phone moves the same tabs into the card screen');
+  test.skip(info.project.name === 'phone', 'the panel sits beside the thread here; the phone moves the same tabs into the session screen');
 });
 
-test('the tab a person picked on a card is where its next visit opens', async ({ pairedPage: page }) => {
+test('the tab a person picked on a session is where its next visit opens', async ({ pairedPage: page }) => {
   await page.goto(page.url().replace(/#.*$/, '') + `#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await showTab(page, 'memory');
   await expect(page.getByTestId('tab-memory')).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(new RegExp(`#${id}/memory$`));
   await page.getByTestId(`rail-row-${other}`).click();
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', other);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', other);
   await page.getByTestId(`rail-row-${id}`).click();
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('tab-memory')).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(new RegExp(`#${id}/memory$`));
 });
 
 test('every surface beside the thread opens at one width', async ({ pairedPage: page }) => {
   await page.goto(page.url().replace(/#.*$/, '') + `#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   const surface = page.getByTestId('surface');
   const tabs = ['memory', 'stats'];
   const widthsOf = async () => {
@@ -62,14 +62,14 @@ test('every surface beside the thread opens at one width', async ({ pairedPage: 
 
 test('a new session’s draft has no documents, and Cancel goes back', async ({ pairedPage: page }) => {
   await page.goto(page.url().replace(/#.*$/, '') + `#${other}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', other);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', other);
   await page.getByTestId('rail-new-session').click();
   await expect(page.getByTestId('draft-hero')).toBeVisible();
   await expect(page.getByTestId('tab-stats')).toHaveCount(0);
   // a draft has no documents, so no surface stands open beside it, even
-  // one that was open on the card before
+  // one that was open on the session before
   await expect(page.getByTestId('surface')).toBeHidden();
   expect(new URL(page.url()).hash).toBe('');
   await page.getByTestId('draft-cancel').click();
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', other);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', other);
 });

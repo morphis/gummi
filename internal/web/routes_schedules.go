@@ -28,7 +28,7 @@ func (s *Server) handleSchedulePreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
 		return
 	}
-	out, err := s.opt.Board.SchedulePreview(r.Context(), req)
+	out, err := s.opt.Workspace.SchedulePreview(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -39,7 +39,7 @@ func (s *Server) handleSchedulePreview(w http.ResponseWriter, r *http.Request) {
 // handleScheduleCatalog is GET /api/schedules/catalog: the session
 // picker's catalog, for the schedule form's backend and model pickers.
 func (s *Server) handleScheduleCatalog(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.ScheduleCatalog(r.Context())
+	out, err := s.opt.Workspace.ScheduleCatalog(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -49,7 +49,7 @@ func (s *Server) handleScheduleCatalog(w http.ResponseWriter, r *http.Request) {
 
 // handleSchedules is GET /api/schedules: every row, oldest first.
 func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
-	list, err := s.opt.Board.Schedules(r.Context())
+	list, err := s.opt.Workspace.Schedules(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -67,7 +67,7 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, bodyError(err, "bad request body: "+err.Error()))
 		return
 	}
-	sc, err := s.opt.Board.CreateSchedule(r.Context(), req)
+	sc, err := s.opt.Workspace.CreateSchedule(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -83,7 +83,7 @@ func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, bodyError(err, "bad request body: "+err.Error()))
 		return
 	}
-	sc, err := s.opt.Board.UpdateSchedule(r.Context(), r.PathValue("id"), req)
+	sc, err := s.opt.Workspace.UpdateSchedule(r.Context(), r.PathValue("id"), req)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -94,7 +94,7 @@ func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 // handleEnableSchedule is POST /api/schedules/{id}/enable: on goes with
 // the first fire the cadence computes from now.
 func (s *Server) handleEnableSchedule(w http.ResponseWriter, r *http.Request) {
-	sc, err := s.opt.Board.EnableSchedule(r.Context(), r.PathValue("id"))
+	sc, err := s.opt.Workspace.EnableSchedule(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -104,7 +104,7 @@ func (s *Server) handleEnableSchedule(w http.ResponseWriter, r *http.Request) {
 
 // handleDisableSchedule is POST /api/schedules/{id}/disable.
 func (s *Server) handleDisableSchedule(w http.ResponseWriter, r *http.Request) {
-	sc, err := s.opt.Board.DisableSchedule(r.Context(), r.PathValue("id"))
+	sc, err := s.opt.Workspace.DisableSchedule(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -113,9 +113,9 @@ func (s *Server) handleDisableSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRunSchedule is POST /api/schedules/{id}/run: the forced fire —
-// the one fire a disabled row may take, a person at the board's confirm.
+// the one fire a disabled row may take, a person at the workspace's confirm.
 func (s *Server) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
-	fire, err := s.opt.Board.RunScheduleNow(r.Context(), r.PathValue("id"))
+	fire, err := s.opt.Workspace.RunScheduleNow(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -124,9 +124,9 @@ func (s *Server) handleRunSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDeleteSchedule is DELETE /api/schedules/{id}: the row goes; the
-// cards it minted stay.
+// sessions it minted stay.
 func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.DeleteSchedule(r.Context(), r.PathValue("id"))
+	out, err := s.opt.Workspace.DeleteSchedule(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return

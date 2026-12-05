@@ -21,7 +21,7 @@ func TestAltZRewindsAFreeformConversation(t *testing.T) {
 	m, eng := agentWorkspace(t, ag)
 	r := freeformRow(7, "tidy the parser", true)
 	ctx := context.Background()
-	if err := m.store.CreateFeature(ctx, &r.F); err != nil {
+	if err := m.store.CreateSession(ctx, &r.F); err != nil {
 		t.Fatal(err)
 	}
 	ff, err := eng.OpenFreeform(ctx, r.F)

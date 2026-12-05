@@ -54,7 +54,7 @@ var (
 	}
 	costCommand = ProjectCommand{
 		Name:        "cost",
-		Description: "what this session and the card have spent — sends nothing",
+		Description: "what this session and the session have spent — sends nothing",
 		builtin:     true,
 	}
 	objectiveCommand = ProjectCommand{
@@ -145,7 +145,7 @@ func (ff *FreeformSession) runBuiltin(ctx context.Context, c ProjectCommand, arg
 		}
 		sess.appendToolDone("gummi /"+c.Name, true, out)
 		ff.engine.persist(sess)
-		ff.engine.send(Event{Feature: ff.id, Kind: EventUpdated})
+		ff.engine.send(Event{Session: ff.id, Kind: EventUpdated})
 		return true, nil
 	}
 	return false, nil
@@ -182,8 +182,8 @@ func contextReport(sess *Conversation) string {
 func costReport(sess *Conversation) string {
 	snap := sess.Snapshot()
 	lines := []string{fmt.Sprintf("This backend has spent %.1f cr.", snap.SpentCredits)}
-	if card := sess.CardSpent(); card > 0 {
-		lines = append(lines, fmt.Sprintf("The card has spent %.1f cr in all.", card))
+	if session := sess.SessionSpent(); session > 0 {
+		lines = append(lines, fmt.Sprintf("The session has spent %.1f cr in all.", session))
 	}
 	if b := sess.Budget(); b > 0 {
 		left := max(b-snap.SpentCredits, 0)
@@ -212,7 +212,7 @@ func helpReport(cmds []ProjectCommand) string {
 	if len(names) > 0 {
 		fmt.Fprintf(&b, "%s's own commands and skills, sent to it as typed: %s\n", backend, strings.Join(names, " "))
 	}
-	b.WriteString("The card's own commands (/land, /close, /model…) are in its menu.")
+	b.WriteString("The session's own commands (/land, /close, /model…) are in its menu.")
 	return b.String()
 }
 
@@ -280,7 +280,7 @@ func (ff *FreeformSession) restartBackend(sess *Conversation) {
 	} else {
 		ff.engine.persist(sess)
 	}
-	ff.engine.send(Event{Feature: ff.id, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Kind: EventUpdated})
 }
 
 // finishCompact replaces the conversation with the summary the agent
@@ -292,7 +292,7 @@ func (ff *FreeformSession) finishCompact(sess *Conversation) {
 	if !ok {
 		sess.appendActivity("/compact wrote no summary — the conversation was left as it was")
 		ff.engine.persist(sess)
-		ff.engine.send(Event{Feature: ff.id, Kind: EventUpdated})
+		ff.engine.send(Event{Session: ff.id, Kind: EventUpdated})
 		return
 	}
 	sess.truncateAll()
@@ -311,7 +311,7 @@ func (ff *FreeformSession) finishHandoff(ctx context.Context, sess *Conversation
 	if !ok {
 		sess.appendActivity("/handoff wrote no handoff — the conversation was left as it was")
 		ff.engine.persist(sess)
-		ff.engine.send(Event{Feature: ff.id, Kind: EventUpdated})
+		ff.engine.send(Event{Session: ff.id, Kind: EventUpdated})
 		return false
 	}
 	sess.truncateAll()
@@ -387,7 +387,7 @@ func (ff *FreeformSession) runObjectiveCommand(ctx context.Context, args string)
 		o, auditing := ff.objectiveView()
 		sess.appendToolDone("gummi /"+objectiveCommand.Name, true, objectiveReport(o, auditing))
 		e.persist(sess)
-		e.send(Event{Feature: ff.id, Kind: EventUpdated})
+		e.send(Event{Session: ff.id, Kind: EventUpdated})
 		return nil
 	}
 	check, text, err := ParseObjectiveArgs(args)

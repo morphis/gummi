@@ -14,7 +14,7 @@ var ErrNothingToRewind = errors.New("no earlier message of yours to rewind to")
 // there so a face can put it back in the composer to edit and resend.
 //
 // It rewinds the CONVERSATION, never the branch. Every commit on a
-// freeform card's branch is one the agent made on purpose (DESIGN §19),
+// freeform session's branch is one the agent made on purpose (DESIGN §19),
 // and the work since that message stays where it is, in commits and in
 // the worktree. A note says so, both to the reader and, through the
 // replay, to the agent, so neither takes the code to match the shorter

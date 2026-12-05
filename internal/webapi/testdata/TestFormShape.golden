@@ -6,7 +6,7 @@
     }
   ],
   "envelope": 2000,
-  "sessions": {
+  "models": {
     "default": {
       "backend": "copilot",
       "model": "gpt-5"

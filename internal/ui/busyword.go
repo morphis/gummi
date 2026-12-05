@@ -7,14 +7,14 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 )
 
-// What a busy card is doing, in a word: the board row's word beside its
+// What a busy session is doing, in a word: the workspace row's word beside its
 // spinner, and the thread's busy line with its clock.
 
-// cardBusyWord names the work behind a busy board row's spinner, only
+// cardBusyWord names the work behind a busy workspace row's spinner, only
 // meaningful when cardBusy(r) is true: a consult line on its way, a
 // session's turn (or its objective's audit), or another gummi
-// process driving the card.
-func (m *Shell) cardBusyWord(r featureRow) string {
+// process driving the session.
+func (m *Shell) sessionBusyWord(r sessionRow) string {
 	if m.consultSending[r.F.ID] != "" {
 		return "asking"
 	}

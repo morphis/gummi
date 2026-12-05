@@ -1,7 +1,7 @@
-// rail.js — the card rail: the board's rows grouped by status (in the
+// rail.js — the session rail: the workspace's rows grouped by status (in the
 // server's order within a group), a filter box and one menu for the rest
 // (kind, status, what a row shows), a compact form below 1280px or on `[`, and the foot that opens
-// the board's other surfaces (new session, new card, fleet stats, More).
+// the workspace's other surfaces (new session, the new-session form, fleet stats, More).
 
 import { $, h, icon, clear, kindTag, typeName, needsWord, STAGES, cr, isMobile, storage, ref } from './dom.js?v=__ASSET_V__'
 import { on, set, state, rows } from './store.js?v=__ASSET_V__'
@@ -21,33 +21,33 @@ const DONE_SHOWN = 3
 const KINDS = { FD: 'Feature', BG: 'Bug', RS: 'Research', GL: 'Goal', FF: 'Session' }
 // SHOWS is what a row's second line may add to its status word
 const SHOWS = [['stage', 'Stage'], ['spend', 'Spend']]
-// NEAR is how much of its budget a card has spent before the row says so
+// NEAR is how much of its budget a session has spent before the row says so
 const NEAR = 0.8
 
-let selectCard = () => {}
+let selectSession = () => {}
 
 export function initRail ({ select, unpair, newSession }) {
-  selectCard = select
+  selectSession = select
   $('#filter-icon').replaceWith(icon('search'))
   $('#filter-menu').append(icon('filter'))
   $('#filter-menu').addEventListener('click', openFilters)
   $('#filter').addEventListener('input', (e) => set({ filter: e.target.value.toLowerCase().trim() }))
   $('#filter').addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.target.value = ''; set({ filter: '' }); e.target.blur() }
-    if (e.key === 'Enter') { const first = visibleIds()[0]; if (first) selectCard(first) }
+    if (e.key === 'Enter') { const first = visibleIds()[0]; if (first) selectSession(first) }
   })
-  const cards = $('#cards')
-  cards.addEventListener('click', (e) => {
+  const sessions = $('#sessions')
+  sessions.addEventListener('click', (e) => {
     if (e.target.closest('.more-done')) { set({ doneAll: !state.doneAll }); return }
     if (e.target.closest('.clear-filters')) { clearFilters(); return }
     const r = e.target.closest('.row')
-    if (r) { hideHover(); selectCard(r.dataset.id) }
+    if (r) { hideHover(); selectSession(r.dataset.id) }
   })
   // a row's facts wait behind a pause of the pointer on it; a touch
-  // screen has no hover, and its card screen shows them instead
-  cards.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') armHover(e.target.closest('.row')) })
-  cards.addEventListener('pointerleave', hideHover)
-  cards.addEventListener('scroll', hideHover, { passive: true })
+  // screen has no hover, and its session screen shows them instead
+  sessions.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') armHover(e.target.closest('.row')) })
+  sessions.addEventListener('pointerleave', hideHover)
+  sessions.addEventListener('scroll', hideHover, { passive: true })
   // nor does it stand over what a key just opened (the palette, a dialog)
   document.addEventListener('keydown', hideHover)
   $('#filter-tokens').addEventListener('click', (e) => {
@@ -58,8 +58,8 @@ export function initRail ({ select, unpair, newSession }) {
     $('#filter').focus()
   })
   renderFoot(unpair, newSession)
-  on(['board', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'railShow'], renderRail)
-  on(['board'], retickMenu)
+  on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'railShow'], renderRail)
+  on(['workspace'], retickMenu)
   on(['railManual'], applyRail)
   window.addEventListener('resize', applyRail)
   applyRail()
@@ -82,7 +82,7 @@ function applyRail () {
   t.setAttribute('aria-pressed', String(!compact))
 }
 
-// quality is the one thing a row's dot says: what the card is waiting on,
+// quality is the one thing a row's dot says: what the session is waiting on,
 // never which stage it is in.
 function quality (r) {
   if (r.status === 'needs') {
@@ -107,7 +107,7 @@ function word (r) {
   return (r.stage === 'open' || r.kind === 'freeform') ? '' : 'idle'
 }
 
-// isAgent is a card that orchestrates sessions of its own: one the person
+// isAgent is a session that orchestrates sessions of its own: one the person
 // let start them, or one that has. It heads its own group on the rail.
 const isAgent = (r) => !r.dispatchedBy && (r.mayStartSessions || r.dispatched > 0)
 
@@ -121,7 +121,7 @@ function matches (r) {
 
 // visibleIds is the rail's rows in on-screen order: what j and k walk.
 export function visibleIds () {
-  return [...document.querySelectorAll('#cards .row')].map(r => r.dataset.id)
+  return [...document.querySelectorAll('#sessions .row')].map(r => r.dataset.id)
 }
 
 function clearFilters () {
@@ -138,7 +138,7 @@ const flip = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...lis
 
 // openFilters drops the one menu that holds what the chips used to: how
 // which kinds and statuses show (each
-// with how many cards it has), and what a row's second line adds.
+// with how many sessions it has), and what a row's second line adds.
 function openFilters () {
   const all = rows()
   // read when drawn and again while the menu stays open (retickMenu)
@@ -188,7 +188,7 @@ function renderRail () {
   const all = rows()
   renderTokens()
   const vis = all.filter(r => matches(r))
-  const box = $('#cards')
+  const box = $('#sessions')
   const top = box.scrollTop
   // the rows are drawn anew on every change, the one a keyboard just
   // activated included: focus goes back to that row (or the fold button),
@@ -197,7 +197,7 @@ function renderRail () {
   const had = box.contains(a) ? (a.classList.contains('more-done') ? { more: true } : { id: a.dataset?.id }) : null
   const hovered = hoverFor?.dataset.id
   clear(box)
-  if (!state.board) {
+  if (!state.workspace) {
     box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     return
   }
@@ -208,13 +208,13 @@ function renderRail () {
     box.append(h('button', {
       class: 'rail-filtered', type: 'button', testid: 'rail-filtered',
       title: `Filtered: ${filtered.join(' · ')} — show the filters`,
-      'aria-label': `Cards filtered by ${filtered.join(', ')}. Show the filters`,
+      'aria-label': `Sessions filtered by ${filtered.join(', ')}. Show the filters`,
       onclick: () => { set({ railManual: false }); storage.set('railManual', false) }
     }, icon('search'), h('span', null, state.kinds[0] || '…')))
   }
   // agents first, in a group of their own whatever their status: the
   // status groups reorder with every turn, and an agent is there for months.
-  // A closed one goes to Done with every other closed card.
+  // A closed one goes to Done with every other closed session.
   const agents = vis.filter(r => isAgent(r) && r.status !== 'done')
   // an open session an agent dispatched stands directly under that agent
   // when the agent is in this group; otherwise it keeps its own place
@@ -235,7 +235,7 @@ function renderRail () {
     const total = list.length
     const fold = k === 'done' && !state.doneAll && !state.filter && total > DONE_SHOWN
     if (fold) {
-      // a folded card that is open (from the palette, a link) still shows,
+      // a folded session that is open (from the palette, a link) still shows,
       // highlighted, under the ones the fold keeps: j and k walk on from it
       const open = list.slice(DONE_SHOWN).find(r => r.id === state.sel)
       list = list.slice(0, DONE_SHOWN)
@@ -252,10 +252,10 @@ function renderRail () {
   }
   if (!box.querySelector('.row')) {
     box.append(h('div', { class: 'empty', testid: 'rail-empty' }, all.length
-      ? h('span', null, 'No cards match.', h('br'), h('button', { class: 'link clear-filters', type: 'button', testid: 'rail-empty-clear' }, 'Clear filters'))
-      : h('span', null, h('b', null, 'No cards yet'), h('br'), 'Start a session: say what you want done, and an agent works on it in this workspace.')))
+      ? h('span', null, 'No sessions match.', h('br'), h('button', { class: 'link clear-filters', type: 'button', testid: 'rail-empty-clear' }, 'Clear filters'))
+      : h('span', null, h('b', null, 'No sessions yet'), h('br'), 'Start a session: say what you want done, and an agent works on it in this workspace.')))
   }
-  // a board that changed under a resting pointer keeps that row's card up
+  // a workspace that changed under a resting pointer keeps that row's session up
   const still = hovered && box.querySelector(`.row[data-id="${CSS.escape(hovered)}"]`)
   if (still) hoverFor = still
   else hideHover()
@@ -267,7 +267,7 @@ function renderRail () {
   }
 }
 
-// near says a card has spent most of its budget: the one time a row
+// near says a session has spent most of its budget: the one time a row
 // names the budget at all.
 const near = (r) => !!r.envelope && r.spend / r.envelope >= NEAR
 
@@ -276,8 +276,8 @@ function rowEl (r, nested = false) {
   const q = quality(r)
   const w = word(r)
   const show = state.railShow
-  // a card between its stages (or with its stage asked for) names it: the
-  // word of a card that needs you or is running already does
+  // a session between its stages (or with its stage asked for) names it: the
+  // word of a session that needs you or is running already does
   const staged = STAGES.includes(r.stage) && r.stage !== 'todo' && r.stage !== 'done' && (show.includes('stage') || !w)
   const sep = () => h('i', { 'aria-hidden': 'true' }, '·')
   const bits = [
@@ -289,10 +289,10 @@ function rowEl (r, nested = false) {
     r.waits?.length ? h('span', { class: 'waits' }, `waits on ${r.waits.map(ref).join(', ')}`) : null,
     r.dispatchedBy && !nested ? h('span', { class: 'dispatched', title: `Dispatched by ${r.dispatchedByTitle || r.dispatchedBy}`, testid: `rail-row-dispatched-by-${r.id}` }, `from ${r.dispatchedByTitle || r.dispatchedBy}`) : null,
     r.dispatched ? h('span', { class: 'dispatched', title: 'Sessions this agent dispatched that are still open', testid: `rail-row-dispatched-${r.id}` }, `${r.dispatched} dispatched`) : null,
-    r.elsewhere ? h('span', { class: 'else', title: 'Another gummi is driving this card' }, 'elsewhere') : null
+    r.elsewhere ? h('span', { class: 'else', title: 'Another gummi is driving this session' }, 'elsewhere') : null
   ].filter(Boolean)
-  // the same figure as the card's head. The budget joins it only once
-  // the card is near it; a card that spent nothing says nothing
+  // the same figure as the session's head. The budget joins it only once
+  // the session is near it; a session that spent nothing says nothing
   const money = near(r)
     ? h('span', { class: 'spend near', testid: `rail-row-spend-${r.id}` }, `${cr(r.spend)} of ${cr(r.envelope)}`)
     : show.includes('spend') && r.spend ? h('span', { class: 'spend', testid: `rail-row-spend-${r.id}` }, cr(r.spend)) : null
@@ -310,7 +310,7 @@ function rowEl (r, nested = false) {
   h('span', { class: 'meta' }, h('span', { class: 'l' }, bits.flatMap((b, i) => i ? [sep(), b] : [b])), money))
 }
 
-// ---- the hover card: what the row no longer spells out ----
+// ---- the hover preview: what the row no longer spells out ----
 let hoverT = 0
 let hoverFor = null
 
@@ -319,14 +319,14 @@ function armHover (el) {
   hideHover()
   if (!el) return
   hoverFor = el
-  // by id: the board may redraw the row before the pause is over
+  // by id: the workspace may redraw the row before the pause is over
   hoverT = setTimeout(() => showHover(el.dataset.id), 500)
 }
 
 function hideHover () {
   clearTimeout(hoverT)
   hoverFor = null
-  document.getElementById('rowcard')?.remove()
+  document.getElementById('rowhover')?.remove()
 }
 
 function showHover (id) {
@@ -335,21 +335,21 @@ function showHover (id) {
   if (!r || !el || el.dataset.id !== id || !document.contains(el)) return
   const pct = r.envelope ? Math.min(100, (r.spend / r.envelope) * 100) : 0
   const fact = (k, v) => v ? [h('dt', null, k), h('dd', null, v)] : []
-  // told to the eye only: a screen reader has the row and, opened, the card's head
-  const card = h('div', { class: 'rowcard', id: 'rowcard', testid: 'rail-row-card', 'aria-hidden': 'true' },
+  // told to the eye only: a screen reader has the row and, opened, the session's head
+  const hover = h('div', { class: 'rowhover', id: 'rowhover', testid: 'rail-row-hover', 'aria-hidden': 'true' },
     h('b', null, r.title),
     h('dl', null,
-      fact('Card', `${typeName(r) || KINDS[kindTag(r)] || r.kind || ''} ${ref(r.id)}`),
+      fact('Session', `${typeName(r) || KINDS[kindTag(r)] || r.kind || ''} ${ref(r.id)}`),
       fact('Status', [word(r), STAGES.includes(r.stage) ? r.stage : ''].filter(Boolean).join(' · ')),
       fact('Asks', r.needs?.question),
       fact('Doing', r.running?.why),
       fact('Waits on', r.waits?.map(ref).join(', ')),
       fact('Budget', `${cr(r.spend)} of ${r.envelope ? cr(r.envelope) : 'no cap'}`)),
     r.envelope ? h('span', { class: ['bar', near(r) && 'near'] }, h('i', { style: { '--pct': pct + '%' } })) : null)
-  document.body.append(card)
+  document.body.append(hover)
   const b = el.getBoundingClientRect()
-  card.style.setProperty('left', (b.right + 8) + 'px')
-  card.style.setProperty('top', Math.max(8, Math.min(b.top, window.innerHeight - card.offsetHeight - 8)) + 'px')
+  hover.style.setProperty('left', (b.right + 8) + 'px')
+  hover.style.setProperty('top', Math.max(8, Math.min(b.top, window.innerHeight - hover.offsetHeight - 8)) + 'px')
 }
 
 function renderFoot (unpair, newSession) {
@@ -365,13 +365,13 @@ function renderFoot (unpair, newSession) {
       item('settings', 'Settings', 'settings')
     ]
     items.push({ label: 'Notifications on this device', icon: 'bell', testid: 'menu-push', onClick: openPush })
-    if (!state.session?.openAccess) items.push('sep', { label: 'Unpair this browser', icon: 'unpair', danger: true, testid: 'menu-unpair', onClick: unpair })
+    if (!state.identity?.openAccess) items.push('sep', { label: 'Unpair this browser', icon: 'unpair', danger: true, testid: 'menu-unpair', onClick: unpair })
     openMenu(more, items, { up: true, testid: 'rail-more-menu' })
   })
   // what else can be started, behind the one button's arrow
   const other = h('button', { class: 'split-more', testid: 'rail-new-menu', title: 'The full form', 'aria-label': 'The full form', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('chevron'))
   other.addEventListener('click', () => openMenu(other, [
-    { label: 'New session…', icon: 'plus', testid: 'rail-new', hint: 'The full form: name, budget, agent', onClick: () => openView('newcard') }
+    { label: 'New session…', icon: 'plus', testid: 'rail-new', hint: 'The full form: name, budget, agent', onClick: () => openView('newsession') }
   ], { up: true, testid: 'rail-new-menu-list' }))
   foot.append(
     h('div', { class: 'split' },

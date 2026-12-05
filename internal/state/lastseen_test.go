@@ -7,15 +7,15 @@ import (
 	"testing"
 )
 
-// A card that has never been marked seen reads as 0 — both through the
-// single-card read and through the bulk read, where it is simply absent
+// A session that has never been marked seen reads as 0 — both through the
+// single-session read and through the bulk read, where it is simply absent
 // from the map rather than present with a zero value.
 func TestLastSeenDefaultsUnseen(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 
 	f := feat(1, "Never opened")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -24,7 +24,7 @@ func TestLastSeenDefaultsUnseen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got != 0 {
-		t.Errorf("LastSeen on an unmarked card = %d, want 0", got)
+		t.Errorf("LastSeen on an unmarked session = %d, want 0", got)
 	}
 
 	all, err := s.LastSeenSeqs(ctx)
@@ -32,23 +32,23 @@ func TestLastSeenDefaultsUnseen(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := all[f.ID]; ok {
-		t.Errorf("LastSeenSeqs carries an entry for a card never marked seen: %+v", all)
+		t.Errorf("LastSeenSeqs carries an entry for a session never marked seen: %+v", all)
 	}
 }
 
 // SetLastSeen then LastSeen round-trips the exact seq, a later call
 // overwrites rather than accumulates, and LastSeenSeqs reflects the same
-// value for the same card alongside an unmarked sibling.
+// value for the same session alongside an unmarked sibling.
 func TestLastSeenRoundtrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 
 	f1 := feat(1, "Caught up")
 	f2 := feat(2, "Still unread")
-	if err := s.CreateFeature(ctx, f1); err != nil {
+	if err := s.CreateSession(ctx, f1); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateFeature(ctx, f2); err != nil {
+	if err := s.CreateSession(ctx, f2); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,7 +60,7 @@ func TestLastSeenRoundtrip(t *testing.T) {
 	}
 
 	// a later mark overwrites, it does not add to, the stored seq —
-	// re-opening the card and scrolling further must move the mark
+	// re-opening the session and scrolling further must move the mark
 	// forward to the new position, not stack on top of the old one.
 	if err := s.SetLastSeen(ctx, f1.ID, 9); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestLastSeenRoundtrip(t *testing.T) {
 
 // A database created before card_last_seen existed opens cleanly (the
 // table is created on open the same way card_events itself was, per
-// TestCardEventsSchemaFreshAndMigratedMatch) and every card in it reads
+// TestCardEventsSchemaFreshAndMigratedMatch) and every session in it reads
 // as never-seen — no backfill is needed or attempted.
 func TestLastSeenOldSchemaStillOpens(t *testing.T) {
 	dir := t.TempDir()
@@ -108,7 +108,7 @@ func TestLastSeenOldSchemaStillOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(context.Background(), `CREATE TABLE features (
+	if _, err := db.ExecContext(context.Background(), `CREATE TABLE sessions (
 		id              TEXT PRIMARY KEY,
 		num             INTEGER NOT NULL UNIQUE,
 		title           TEXT NOT NULL,
@@ -139,10 +139,10 @@ func TestLastSeenOldSchemaStillOpens(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Seed a row directly (bypassing CreateFeature, which requires columns
-	// this old shape doesn't have yet) so there is a pre-existing card to
+	// this old shape doesn't have yet) so there is a pre-existing session to
 	// read last-seen for once OpenStore has migrated the schema.
 	if _, err := db.ExecContext(context.Background(), `
-		INSERT INTO features (id, num, title, slug, stage, created_at, updated_at)
+		INSERT INTO sessions (id, num, title, slug, stage, created_at, updated_at)
 		VALUES ('FD-001', 1, 'Old DB feature', 'old-db-feature', 'todo', '2020-01-01T00:00:00Z', '2020-01-01T00:00:00Z')`); err != nil {
 		db.Close()
 		t.Fatal(err)

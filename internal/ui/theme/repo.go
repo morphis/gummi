@@ -14,7 +14,7 @@ const RepoSlots = 6
 
 // repoAccents is the palette a repository's chip is drawn from. A repo's
 // color is a hash of its name onto these slots, never a setting, so one
-// repo reads the same on every board and in every theme. None of them is
+// repo reads the same on every workspace and in every theme. None of them is
 // a stage accent or the destructive red, so a chip never reads as a stage.
 var repoAccents = [RepoSlots]color.Color{
 	charmtone.Malibu,

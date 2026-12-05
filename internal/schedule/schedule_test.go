@@ -347,7 +347,7 @@ func TestNextRunAndZone(t *testing.T) {
 }
 
 // TestNextCoalescesMissedFires: Advance returns Next(now), never
-// Next(next_run) — however many cadence marks went by while no board was
+// Next(next_run) — however many cadence marks went by while no workspace was
 // up, one tick fires once and the next run lands after now.
 func TestAdvanceCoalescesMissedFires(t *testing.T) {
 	s := domain.Schedule{

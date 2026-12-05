@@ -13,7 +13,7 @@ import (
 // option carried a label. An option whose label decoded empty rendered as
 // a blank picker row enter could never answer: decisionAnswerText
 // returned "", answerDecision returned nil, and nothing at all happened —
-// no answer, no notice, no error. The card parked on a question that
+// no answer, no notice, no error. The session parked on a question that
 // could not be answered from the TUI. parseAsk now rejects it at the
 // boundary; this asserts the UI no longer swallows the keystroke either.
 func TestUnlabelledAskOptionIsNotSilentlyUnanswerable(t *testing.T) {

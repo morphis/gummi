@@ -40,15 +40,15 @@ func TestLockFileUnderState(t *testing.T) {
 	}
 }
 
-// CardLockFile is keyed to a work item: two disjoint cards resolve to
+// CardLockFile is keyed to a work item: two disjoint sessions resolve to
 // disjoint lock paths, so they drive concurrently (each acquires its own
-// lock), while re-acquiring the same card's lock is refused.
-func TestCardLockFileIndependentAndExclusive(t *testing.T) {
+// lock), while re-acquiring the same session's lock is refused.
+func TestSessionLockFileIndependentAndExclusive(t *testing.T) {
 	w := Workspace{Root: t.TempDir()}
-	a, b := domain.FeatureID("FD-001"), domain.FeatureID("FD-002")
-	lockA, lockB := w.CardLockFile(a), w.CardLockFile(b)
+	a, b := domain.SessionID("FD-001"), domain.SessionID("FD-002")
+	lockA, lockB := w.SessionLockFile(a), w.SessionLockFile(b)
 	if lockA == lockB {
-		t.Fatalf("disjoint cards share a lock path %q", lockA)
+		t.Fatalf("disjoint sessions share a lock path %q", lockA)
 	}
 
 	releaseA, err := AcquireLock(lockA)
@@ -59,11 +59,11 @@ func TestCardLockFileIndependentAndExclusive(t *testing.T) {
 	// B is independent: its lock is free even while A is held.
 	releaseB, err := AcquireLock(lockB)
 	if err != nil {
-		t.Fatalf("acquire B while A held: %v (independent cards must drive concurrently)", err)
+		t.Fatalf("acquire B while A held: %v (independent sessions must drive concurrently)", err)
 	}
 	releaseB()
 
-	// The same card is guarded: a second acquire of A is refused.
+	// The same session is guarded: a second acquire of A is refused.
 	if _, err := AcquireLock(lockA); !errors.Is(err, ErrLocked) {
 		t.Fatalf("re-acquire A err = %v, want ErrLocked", err)
 	}

@@ -12,8 +12,8 @@ import (
 )
 
 // command is one entry in the command menu (DESIGN §space-key palette): an
-// action that belongs to no particular card — creating work, importing it,
-// opening the inbox — rather than a card-scoped verb the board already
+// action that belongs to no particular session — creating work, importing it,
+// opening the inbox — rather than a session-scoped verb the workspace already
 // binds to a letter.
 type command struct {
 	id    string // stable identifier the Shell switches on to run it
@@ -25,8 +25,8 @@ type command struct {
 	name string
 	// alias is extra filter words, matched by commandMatches and by
 	// nothing else. It is deliberately NOT name: name is the canonical
-	// word a command answers to, and the card verbs need to stay findable
-	// in THIS menu without being mistaken for one of the board-root
+	// word a command answers to, and the session verbs need to stay findable
+	// in THIS menu without being mistaken for one of the workspace-root
 	// globals whose names are already taken — so they get a different
 	// field.
 	alias     string
@@ -92,13 +92,13 @@ func (m *commandMenu) ID() string { return "command-menu" }
 // lowercased) filter query — an empty query matches everything. Matches
 // on the label (what the user reads), the id (what they might recall
 // typing before), the name (the word the command answers to after a "/"
-// on the board thread) and the alias (extra words a card action answers
+// on the workspace thread) and the alias (extra words a session action answers
 // to in this filter only), so any of the four can narrow the set.
 //
 // The name is what makes the on-screen rule's degradation land
 // (threadinput.go): "/autopilot" opens this menu with "autopilot" in the
-// filter, and the card action it means wears the label "hand to
-// autopilot" — or, on a card already handed over, "stop autopilot".
+// filter, and the session action it means wears the label "hand to
+// autopilot" — or, on a session already handed over, "stop autopilot".
 // Before that label was plain English it read "take back the gates",
 // which shared not one letter with the word that was typed. Matching the
 // name is what keeps the pre-filtered menu one enter from firing rather

@@ -16,25 +16,25 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// The event stream (GET /api/events) is how a page learns the board moved.
-// It carries invalidations, not state: "board", "card FD-012", "live
+// The event stream (GET /api/events) is how a page learns the workspace moved.
+// It carries invalidations, not state: "workspace", "session FD-012", "live
 // FD-012". The page refetches the JSON route an event names, so an event
 // lost or coalesced costs at most a fetch, never a wrong screen.
 //
 // One exception buys back a round trip where it is paid most often: a
 // streaming agent's live block. A stream opens with a hello naming it, and
-// its page says which card it shows (POST /api/events/focus); a live
-// change about that card is sent to it with the live block read once at
+// its page says which session it shows (POST /api/events/focus); a live
+// change about that session is sent to it with the live block read once at
 // the flush (hub.fill), so a delta is drawn as it arrives, not a fetch
 // later. Every other stream gets the bare invalidation, and the ring keeps
 // only that: a page that resumes refetches, as it always did.
 //
 // Three properties make that hold:
 //
-//   - Coalescing. The board's model reports a change per message, and a
+//   - Coalescing. The workspace's model reports a change per message, and a
 //     streaming agent is many messages a second. Changes are held for a
 //     short window and flushed once, one event per key (the last one wins),
-//     so a page refetches a card once per window rather than once per
+//     so a page refetches a session once per window rather than once per
 //     token.
 //   - Resumption. Every event has a monotonic id, and the last few hundred
 //     are kept. A page that reconnects with Last-Event-ID gets what it
@@ -81,7 +81,7 @@ type client struct {
 	who   Who
 	since time.Time
 	// stream names the connection to its page (webapi.StreamHello), and
-	// focus is the card that page shows (webapi.FocusRequest); both under
+	// focus is the session that page shows (webapi.FocusRequest); both under
 	// the hub's lock.
 	stream string
 	focus  string
@@ -94,7 +94,7 @@ type client struct {
 type hub struct {
 	now    func() time.Time
 	window time.Duration
-	// fill reads a card's live block for a live change some stream is
+	// fill reads a session's live block for a live change some stream is
 	// focused on; nil sends every live change bare. It runs off the lock,
 	// and flushMu keeps flushes in order while it does.
 	fill    func(id string) *webapi.Live
@@ -155,7 +155,7 @@ func (h *hub) publishLocked(c webapi.Change) {
 }
 
 // flush sends every held change, in the order each key first arrived. A
-// live change about a card some stream is focused on is read first, off
+// live change about a session some stream is focused on is read first, off
 // the lock (fill), and sent to those streams with the block in it.
 func (h *hub) flush() {
 	h.flushMu.Lock()
@@ -200,7 +200,7 @@ func (h *hub) flush() {
 	}
 }
 
-// focusedLocked says some stream's page shows card id.
+// focusedLocked says some stream's page shows session id.
 func (h *hub) focusedLocked(id string) bool {
 	for cl := range h.clients {
 		if id != "" && cl.focus == id {
@@ -210,8 +210,8 @@ func (h *hub) focusedLocked(id string) bool {
 	return false
 }
 
-// emitLocked sends c to every stream, and withLive — c with its card's
-// live block in it, when it was read — to those focused on the card.
+// emitLocked sends c to every stream, and withLive — c with its session's
+// live block in it, when it was read — to those focused on the session.
 func (h *hub) emitLocked(c webapi.Change, withLive []byte) {
 	data, err := json.Marshal(c)
 	if err != nil {
@@ -274,14 +274,14 @@ func newStreamID() string {
 	return hex.EncodeToString(b)
 }
 
-// focus sets the card the page on stream shows; false when device has no
+// focus sets the session the page on stream shows; false when device has no
 // such stream open. A page names only its own device's streams.
-func (h *hub) focus(device, stream, card string) bool {
+func (h *hub) focus(device, stream, session string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for cl := range h.clients {
 		if cl.stream == stream && cl.who.DeviceID == device {
-			cl.focus = card
+			cl.focus = session
 			return true
 		}
 	}
@@ -346,7 +346,7 @@ func (h *hub) dropDevice(id string) {
 	}
 }
 
-// viewers is who has the board open: one entry per device, however many
+// viewers is who has the workspace open: one entry per device, however many
 // tabs it has, oldest first.
 func (h *hub) viewers() []webapi.Viewer {
 	h.mu.Lock()
@@ -358,7 +358,7 @@ func (h *hub) viewersLocked() []webapi.Viewer {
 	byDevice := map[string]webapi.Viewer{}
 	for cl := range h.clients {
 		if cl.who.Pending {
-			continue // not at the board yet
+			continue // not at the workspace yet
 		}
 		v := cl.who.viewer()
 		v.Since = cl.since
@@ -404,7 +404,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	cl, backlog, resync := s.hub.subscribe(who, last)
 	if cl == nil {
-		writeError(w, http.StatusServiceUnavailable, "the board is closing")
+		writeError(w, http.StatusServiceUnavailable, "the workspace is closing")
 		return
 	}
 	defer s.hub.unsubscribe(cl)
@@ -438,7 +438,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		return rc.Flush() == nil
 	}
-	// A device waiting to be let in is sent nothing about the board: only
+	// A device waiting to be let in is sent nothing about the workspace: only
 	// the pairing events about itself, which tell its page to look again.
 	send := func(ev sseEvent) bool {
 		if who.Pending && (ev.name != string(webapi.ChangePairing) || ev.about != who.DeviceID) {
@@ -481,7 +481,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// every revokeCheck besides. A device unpaired from another terminal
 	// (`gummi web unpair`) is a file edit this server only learns of by
 	// asking — a stat of the devices file, so asking often costs nothing
-	// — and a revoked device stops hearing about the board within a
+	// — and a revoked device stops hearing about the workspace within a
 	// second, not at the next heartbeat.
 	revoke := time.NewTicker(min(beat, revokeCheck))
 	defer revoke.Stop()
@@ -490,7 +490,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		// A waiting device's stream lasts while it waits. Once it is let
 		// in, turned away, withdrawn or lapsed, its page is told to look
 		// again and the stream ends: a device let in reconnects as one at
-		// the board, and one turned away has nothing to hear.
+		// the workspace, and one turned away has nothing to hear.
 		paired = func() bool {
 			if st, ok := s.opt.Devices.StatusOf(who.DeviceID); ok && st == StatusPending {
 				return true

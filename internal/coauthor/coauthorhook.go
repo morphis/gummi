@@ -10,7 +10,7 @@ import (
 	"github.com/morphis/gummi/internal/gitenv"
 )
 
-// The co-author hook is how a commit gummi did not write — a card's agent's,
+// The co-author hook is how a commit gummi did not write — a session's agent's,
 // a person's in the web terminal — ends with the configured co-authors. git
 // has no setting that adds a trailer, so gummi names a hooks directory of
 // its own (core.hooksPath) in the environment every process it starts

@@ -1,21 +1,21 @@
 // session.js — a session from the page's side (DESIGN §19.8). A session is
-// a freeform card: one agent in the workspace, on the model its person
+// a freeform session: one agent in the workspace, on the model its person
 // picked, with no stages. Two things live here.
 //
 // The draft: "New session" opens no dialog. The conversation column becomes
 // an empty session whose budget and model sit in the composer,
-// and the first message sent is what creates it (POST /api/cards) and its
+// and the first message sent is what creates it (POST /api/sessions) and its
 // first turn.
 //
 // The model picker beside Send, on a draft and on an open session: the
 // agents this host can run, the models each agent says it provides (the
 // server asked them live) merged with the ids the workspace already runs,
-// the pairs sessions on the board use, and any id typed in. On a session
-// that exists, a pick is the card's "model" action. A retired workflow
-// card shows no picker.
+// the pairs sessions in the workspace use, and any id typed in. On a session
+// that exists, a pick is the session's "model" action. A retired workflow
+// session shows no picker.
 
-import { $, h, clear, isMobile, cr, dollarsInput, parseDollars, cardName } from './dom.js?v=__ASSET_V__'
-import { get, post, cardPath } from './api.js?v=__ASSET_V__'
+import { $, h, clear, isMobile, cr, dollarsInput, parseDollars, sessionName } from './dom.js?v=__ASSET_V__'
+import { get, post, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { openPop, closePop, popKind, openModelPicker as openPairPicker } from './modelpick.js?v=__ASSET_V__'
@@ -28,10 +28,10 @@ const BUDGETS = [500, 1500, 5000, 0]
 
 export function initSession (c) {
   ctx = c
-  // opening a card leaves the draft; what was typed stays in the composer
+  // opening a session leaves the draft; what was typed stays in the composer
   // only while the draft is what it was typed into
   on(['sel'], () => { if (state.sel && state.sessionDraft) set({ sessionDraft: null }) })
-  on(['sessionDraft', 'card', 'sel', 'conn'], render)
+  on(['sessionDraft', 'session', 'sel', 'conn'], render)
   render()
 }
 
@@ -58,14 +58,14 @@ export function budgetOf (raw) {
 }
 
 // budgetWord is how a draft says its budget: none picked yet and the
-// board's default still on its way says so, rather than "uncapped".
+// workspace's default still on its way says so, rather than "uncapped".
 function budgetWord (env) {
-  if (env == null) return 'the board default'
+  if (env == null) return 'the workspace default'
   return env ? cr(env) : 'uncapped'
 }
 
 // newSession opens an empty draft in the conversation column. cameFrom
-// is the card open before it, which Cancel goes back to.
+// is the session open before it, which Cancel goes back to.
 let cameFrom = null
 export async function newSession () {
   closePop()
@@ -73,16 +73,16 @@ export async function newSession () {
   // the draft opens at once, on what the page already knows; the form's
   // defaults fill it when they arrive, without touching what was typed
   const known = form
-  // envelope null is "the board's default, not here yet": never 0, which
+  // envelope null is "the workspace's default, not here yet": never 0, which
   // would start the session uncapped
   const draftOf = (f) => {
-    const d = f?.sessions?.default || {}
+    const d = f?.models?.default || {}
     return { envelope: f ? (f.envelope || 0) : null, backend: d.backend || '', model: d.model || '' }
   }
   set({
     sel: null,
-    card: null,
-    cardErr: null,
+    session: null,
+    sessionErr: null,
     thread: null,
     live: null,
     gone: null,
@@ -103,11 +103,11 @@ function pickedOnly (d) {
   return out
 }
 
-// startSession sends the draft's first message: the card is created with
-// it, the page moves onto the card, and its first turn is already running.
+// startSession sends the draft's first message: the session is created with
+// it, the page moves onto the session, and its first turn is already running.
 // A refusal is thrown back to the composer, which keeps the line. atts
 // are the ids of images already uploaded (the composer's paperclip) —
-// they ride the description the card is seeded with, and its first turn
+// they ride the description the session is seeded with, and its first turn
 // carries them natively when the agent it starts on can take images.
 export async function startSession (text, atts = []) {
   let d = state.sessionDraft
@@ -117,17 +117,17 @@ export async function startSession (text, atts = []) {
     await (formLoad || loadForm())
     d = state.sessionDraft || d
     if (d.envelope == null && form) d = { ...d, envelope: form.envelope || 0 }
-    if (d.envelope == null) throw new Error('The board’s default budget did not load. Set a budget beside the composer, then send again.')
+    if (d.envelope == null) throw new Error('The workspace’s default budget did not load. Set a budget beside the composer, then send again.')
   }
   const req = { kind: 'freeform', description: text, backend: d.backend, model: d.model, envelope: d.envelope }
   if (d.name?.trim()) req.name = d.name.trim()
   if (atts.length) req.attachments = atts
-  const c = await post('/api/cards', req)
+  const c = await post('/api/sessions', req)
   set({ sessionDraft: null })
-  // the board and the new card are read side by side: on a slow link each
+  // the workspace and the new session are read side by side: on a slow link each
   // read waited for is a round trip before the session is on screen
-  await Promise.all([ctx.refreshBoard?.(), ctx.select(c.id)])
-  toast(`${cardName(c.id)} started on ${pairLabel(c.session || d)}`)
+  await Promise.all([ctx.refreshWorkspace?.(), ctx.select(c.id)])
+  toast(`${sessionName(c.id)} started on ${pairLabel(c.model || d)}`)
   return c
 }
 
@@ -140,13 +140,13 @@ export function draftHead () {
   const d = state.sessionDraft
   return [
     h('div', { class: 'head-row' },
-      h('span', { class: 'kind', testid: 'card-kind' }, 'session'),
-      h('h1', { testid: 'card-title' }, 'New session'),
+      h('span', { class: 'kind', testid: 'session-kind' }, 'session'),
+      h('h1', { testid: 'session-title' }, 'New session'),
       h('div', { class: 'head-actions' },
         h('button', { class: 'btn', type: 'button', testid: 'draft-cancel', onclick: cancelDraft }, 'Cancel'))),
     h('div', { class: 'subline' },
       draftName(d),
-      h('span', null, `in ${state.board?.repo || 'the workspace'}`),
+      h('span', null, `in ${state.workspace?.repo || 'the workspace'}`),
       h('span', null, `budget ${budgetWord(d.envelope)}`))
   ]
 }
@@ -168,7 +168,7 @@ function draftName (d) {
 
 // draftHero is the empty conversation a draft shows.
 export function draftHero () {
-  const where = state.board?.repo || 'this workspace'
+  const where = state.workspace?.repo || 'this workspace'
   const starters = ['Fix a failing test', 'Explain how this part of the code works', 'Look after the open pull requests']
   return h('div', { class: 'draft-hero', testid: 'draft-hero' },
     h('b', null, `What are we working on in ${where}?`),
@@ -181,23 +181,23 @@ function cancelDraft () {
   closePop()
   set({ sessionDraft: null })
   ctx.clearComposer?.()
-  const back = state.board?.rows?.some(r => r.id === cameFrom) ? cameFrom : state.board?.rows?.[0]?.id
+  const back = state.workspace?.rows?.some(r => r.id === cameFrom) ? cameFrom : state.workspace?.rows?.[0]?.id
   if (back) ctx.select(back)
 }
 
 // draftTakesImages is whether the session this draft would start can
 // take a turn's images: the agent its pair names, the form's default
 // pair answering for one that has not picked (or has not loaded its
-// form) — the backend-level half of the live answer a card's composer
+// form) — the backend-level half of the live answer a session's composer
 // state reports once the session exists. The first message's attachments
-// ride the description the card is seeded with, and an agent that cannot
+// ride the description the session is seeded with, and an agent that cannot
 // take them natively still gets each one by its path, so nothing here
 // can be refused.
 export function draftTakesImages () {
   const d = state.sessionDraft
   if (!d) return false
-  const backend = d.backend || form?.sessions?.default?.backend || ''
-  const a = (form?.sessions?.agents || []).find((x) => x.name === backend)
+  const backend = d.backend || form?.models?.default?.backend || ''
+  const a = (form?.models?.agents || []).find((x) => x.name === backend)
   return !!a?.images
 }
 
@@ -205,8 +205,8 @@ export function draftTakesImages () {
 // open session runs on. null hides the picker.
 function sessionPair () {
   if (state.sessionDraft) return state.sessionDraft
-  const c = state.card
-  if (c && c.session && c.stage === 'open' && c.actions?.some(a => a.id === 'model')) return c.session
+  const c = state.session
+  if (c && c.model && c.stage === 'open' && c.actions?.some(a => a.id === 'model')) return c.model
   return null
 }
 
@@ -272,7 +272,7 @@ export function openModelPicker () {
 async function openPicker (anchor) {
   if (!form) await loadForm()
   openPairPicker(anchor, {
-    catalog: form?.sessions,
+    catalog: form?.models,
     current: sessionPair() || {},
     onPick: choose,
     note: state.sessionDraft
@@ -293,9 +293,9 @@ async function choose (backend, model) {
   const id = state.sel
   if (!id) return
   try {
-    const c = await post(cardPath(id, 'actions/model'), { backend, model })
-    if (c && state.sel === id) set({ card: c })
-    toast(`${cardName(id)} now runs on ${pairLabel({ backend, model })}`)
+    const c = await post(sessionPath(id, 'actions/model'), { backend, model })
+    if (c && state.sel === id) set({ session: c })
+    toast(`${sessionName(id)} now runs on ${pairLabel({ backend, model })}`)
     ctx.refresh?.(id)
   } catch (err) {
     const e = err.data || {}

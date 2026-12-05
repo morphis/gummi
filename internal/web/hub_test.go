@@ -43,14 +43,14 @@ func TestHubCoalescesPerKey(t *testing.T) {
 
 	for range 50 {
 		h.publish(webapi.Change{Kind: webapi.ChangeLive, ID: "FD-1"})
-		h.publish(webapi.Change{Kind: webapi.ChangeBoard})
+		h.publish(webapi.Change{Kind: webapi.ChangeWorkspace})
 	}
 	h.publish(webapi.Change{Kind: webapi.ChangeToast, Text: "one"})
 	h.publish(webapi.Change{Kind: webapi.ChangeToast, Text: "two"})
 	got := drain(t, cl, 4)
 	names := []string{got[0].name, got[1].name, got[2].name, got[3].name}
-	if names[0] != "live" || names[1] != "board" || names[2] != "toast" || names[3] != "toast" {
-		t.Errorf("events = %v, want live, board, toast, toast", names)
+	if names[0] != "live" || names[1] != "workspace" || names[2] != "toast" || names[3] != "toast" {
+		t.Errorf("events = %v, want live, workspace, toast, toast", names)
 	}
 	for i := 1; i < len(got); i++ {
 		if got[i].id <= got[i-1].id {
@@ -64,14 +64,14 @@ func TestHubResumesFromTheRingOrAsksForAResync(t *testing.T) {
 	h := newHub(nil, time.Millisecond)
 	cl, _, _ := h.subscribe(Who{DeviceID: "d1"}, "")
 	first := drain(t, cl, 1)[0]
-	h.publish(webapi.Change{Kind: webapi.ChangeCard, ID: "FD-1"})
+	h.publish(webapi.Change{Kind: webapi.ChangeSession, ID: "FD-1"})
 	second := drain(t, cl, 1)[0]
 	h.unsubscribe(cl)
 
 	id := strconv.FormatUint(first.id, 10)
 	cl2, backlog, resync := h.subscribe(Who{DeviceID: "d1"}, id)
 	if resync || len(backlog) < 1 || backlog[0].id != second.id {
-		t.Errorf("resume from %s = %+v resync %v, want the card event", id, backlog, resync)
+		t.Errorf("resume from %s = %+v resync %v, want the session event", id, backlog, resync)
 	}
 	h.unsubscribe(cl2)
 
@@ -91,7 +91,7 @@ func TestHubDropsASlowReader(t *testing.T) {
 	slow, _, _ := h.subscribe(Who{Person: "slow", DeviceID: "d-slow"}, "")
 	fast, _, _ := h.subscribe(Who{Person: "fast", DeviceID: "d-fast"}, "")
 	for i := range clientBuffer + 10 {
-		h.publish(webapi.Change{Kind: webapi.ChangeCard, ID: "FD-" + strconv.Itoa(i)})
+		h.publish(webapi.Change{Kind: webapi.ChangeSession, ID: "FD-" + strconv.Itoa(i)})
 		// keep the fast reader drained
 		for len(fast.ch) > 0 {
 			<-fast.ch
@@ -137,14 +137,14 @@ func TestHubCloseEndsEveryStream(t *testing.T) {
 	if c, _, _ := h.subscribe(Who{DeviceID: "d1"}, ""); c != nil {
 		t.Error("a closed hub accepted a subscriber")
 	}
-	h.publish(webapi.Change{Kind: webapi.ChangeBoard}) // must not panic or block
+	h.publish(webapi.Change{Kind: webapi.ChangeWorkspace}) // must not panic or block
 }
 
-// A live change goes whole to the stream whose page shows its card, read
+// A live change goes whole to the stream whose page shows its session, read
 // once however many streams show it, and bare to every other stream; the
 // ring keeps it bare, so a page that resumes refetches. A page names only
 // its own device's streams.
-func TestHubSendsALiveChangeWholeToTheStreamShowingItsCard(t *testing.T) {
+func TestHubSendsALiveChangeWholeToTheStreamShowingItsSession(t *testing.T) {
 	h := newHub(nil, time.Millisecond)
 	var reads []string
 	h.fill = func(id string) *webapi.Live {

@@ -1,5 +1,5 @@
 // views/settings.js — the workspace's own settings: the name this gummi
-// instance goes by, so boards running side by side can be told apart in a
+// instance goes by, so workspaces running side by side can be told apart in a
 // header and a browser tab (the terminal's settings dialog writes the same
 // config key), the agent and model a new session runs on when none is
 // picked, who git writes this workspace's commits as, and who those
@@ -41,7 +41,7 @@ registerView('settings', {
       try {
         const [cur, form] = await Promise.all([ctx.api.get('/api/settings'), ctx.api.get('/api/form').catch(() => null)])
         v.cur = cur
-        v.agents = (form?.sessions?.agents || []).filter(a => a.installed)
+        v.agents = (form?.models?.agents || []).filter(a => a.installed)
       } catch (err) { v.err = err }
       if (v.alive) draw()
     }
@@ -52,7 +52,7 @@ registerView('settings', {
       draw()
       try {
         v.cur = await ctx.api.put('/api/settings', { name })
-        ctx.refreshBoard?.()
+        ctx.refreshWorkspace?.()
         ctx.toast?.(v.cur.name ? `Named “${v.cur.name}”` : 'Name cleared')
       } catch (err) { v.err = err }
       v.saving = false
@@ -110,7 +110,7 @@ registerView('settings', {
       list.value = (v.cur.coAuthors || []).join('\n')
       return h('section', { class: 'vcreds' },
         h('div', { class: 'vhead' }, h('b', null, 'Co-authors'),
-          tip('One per line, written Name <email>. Each is added as a Co-authored-by trailer to every commit made in this workspace from here on: a git hook of gummi’s own adds them to the commits a card’s agent makes, whatever the repository’s instructions say about trailers. Nothing is written to the repository. A session started before the first co-author was set commits through the hook from its next start. Leave empty for no trailer.', 'settings-coauthors-tip')),
+          tip('One per line, written Name <email>. Each is added as a Co-authored-by trailer to every commit made in this workspace from here on: a git hook of gummi’s own adds them to the commits a session’s agent makes, whatever the repository’s instructions say about trailers. Nothing is written to the repository. A session started before the first co-author was set commits through the hook from its next start. Leave empty for no trailer.', 'settings-coauthors-tip')),
         h('form', { class: 'vform', onsubmit: (e) => { e.preventDefault(); saveCoAuthors(list.value.split('\n').map((s) => s.trim()).filter(Boolean)) } },
           h('div', { class: 'field' }, list),
           h('div', { class: 'vrow' },

@@ -45,8 +45,8 @@ type webAnswer struct {
 	option string
 	// refused is the dialog's own refusal of the value it was given.
 	refused string
-	// newCard is a line the dialog would start a new card with.
-	newCard string
+	// newCard is a line the dialog would start a new session with.
+	newSession string
 }
 
 // webAnswerable is a dialog a web intent can answer.
@@ -55,14 +55,14 @@ type webAnswerable interface {
 }
 
 // webConfirmToken is the yes to one question: the dialog that asks it,
-// the card it is about and every word of it. The page gets it with the
+// the session it is about and every word of it. The page gets it with the
 // question (a 409 "confirm") and sends it back when the person has read
 // that question and said yes — so a yes is never given to a question
 // nobody was shown: one that reads differently now (a goal that has
-// grown a card, a check list that changed, a hand-off that would now
+// grown a session, a check list that changed, a hand-off that would now
 // leave a dependent behind) has another token, and is asked again.
-func webConfirmToken(dialog string, card domain.FeatureID, question string) string {
-	sum := sha256.Sum256([]byte(dialog + "\x00" + string(card) + "\x00" + question))
+func webConfirmToken(dialog string, session domain.SessionID, question string) string {
+	sum := sha256.Sum256([]byte(dialog + "\x00" + string(session) + "\x00" + question))
 	return "c" + hex.EncodeToString(sum[:12])
 }
 
@@ -82,19 +82,19 @@ func (in *webInput) takeConfirm(token string) bool {
 
 // confirmAsk is the answer a confirmation gives a request that did not
 // say yes to it: its question, whole, and the token that answers it.
-func confirmAsk(dialog string, card domain.FeatureID, question string) webAnswer {
-	return webAnswer{needs: webapi.ActionNeedsConfirm, question: question, token: webConfirmToken(dialog, card, question)}
+func confirmAsk(dialog string, session domain.SessionID, question string) webAnswer {
+	return webAnswer{needs: webapi.ActionNeedsConfirm, question: question, token: webConfirmToken(dialog, session, question)}
 }
 
 // A confirm answers yes only when the request carries the yes to its own
 // question: the page shows the question the server asked — this one, word
 // for word, line breaks and all — and sends back the token it came with.
 // A request that did not is told the question. A confirm about another
-// card is not the request's at all: the yes the page sent was for its own
-// card's question, and taking it as another's would spend or destroy on a
-// card nobody looked at.
+// session is not the request's at all: the yes the page sent was for its own
+// session's question, and taking it as another's would spend or destroy on a
+// session nobody looked at.
 func (d *confirmDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
-	if d.card != "" && d.card != in.card {
+	if d.session != "" && d.session != in.session {
 		return webAnswer{dismiss: true}
 	}
 	q := d.question
@@ -105,8 +105,8 @@ func (d *confirmDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
 	if detail = strings.TrimSpace(detail); detail != "" {
 		q += "\n" + detail
 	}
-	if !in.takeConfirm(webConfirmToken(d.id, in.card, q)) {
-		return confirmAsk(d.id, in.card, q)
+	if !in.takeConfirm(webConfirmToken(d.id, in.session, q)) {
+		return confirmAsk(d.id, in.session, q)
 	}
 	return webAnswer{cmd: d.onConfirm()}
 }
@@ -114,7 +114,7 @@ func (d *confirmDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
 // The budget dialog takes the number.
 func (d *envelopeDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
 	if in.number == nil {
-		return webAnswer{needs: webapi.ActionNeedsNumber, question: "set " + d.feature.Name() + "'s budget (dollars; 0 = uncapped)"}
+		return webAnswer{needs: webapi.ActionNeedsNumber, question: "set " + d.session.Name() + "'s budget (dollars; 0 = uncapped)"}
 	}
 	if *in.number < 0 {
 		return webAnswer{refused: "a budget is $0 (uncapped) or more"}
@@ -135,14 +135,14 @@ func (d *envelopeDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
 	return webAnswer{cmd: cmd}
 }
 
-// The new-card form a flow opens seeded with a line (the re-entry's "not
-// this card's work") goes back to the page, which has its own form.
-func (d *cardForm) webAnswer(_ *Shell, _ *webInput) webAnswer {
+// The new-session form a flow opens seeded with a line (the re-entry's "not
+// this session's work") goes back to the page, which has its own form.
+func (d *sessionForm) webAnswer(_ *Shell, _ *webInput) webAnswer {
 	text := strings.TrimSpace(d.Text())
 	if text == "" {
 		text = " "
 	}
-	return webAnswer{newCard: text}
+	return webAnswer{newSession: text}
 }
 
 // tooLong is the refusal for a value longer than the terminal's input

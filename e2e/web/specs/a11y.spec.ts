@@ -1,18 +1,18 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, showTab, test } from '../fixtures/test';
-import { seedBoard, seedLive, type Board } from '../fixtures/board';
+import { seedWorkspace, seedLive, type SeededWorkspace } from '../fixtures/seeded';
 
-// Accessibility: axe on the page's main surfaces — the board with a card
+// Accessibility: axe on the page's main surfaces — the workspace with a session
 // open, each document tab, each view, the palette and the keys sheet — in
 // the light and the dark theme. A serious or critical violation fails the
 // test, listed by rule and the elements it found.
 
-let board: Board;
+let seeded: SeededWorkspace;
 
 test.use({
   workspaceEnv: { GUMMI_E2E_SLOW_SECONDS: '900' },
-  seed: { run: async (ws) => { board = await seedBoard(ws); } },
+  seed: { run: async (ws) => { seeded = await seedWorkspace(ws); } },
 });
 
 async function audit(page: Page, where: string, found: string[]) {
@@ -32,7 +32,7 @@ async function audit(page: Page, where: string, found: string[]) {
 
 async function open(page: Page, id: string, tab?: string) {
   await page.evaluate(([i, t]) => { location.hash = t ? `${i}/${t}` : i; }, [id, tab ?? '']);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('thread-loading')).toHaveCount(0);
   await expect(page.getByTestId('panel-loading')).toHaveCount(0);
 }
@@ -40,18 +40,18 @@ async function open(page: Page, id: string, tab?: string) {
 test('the main surfaces pass axe in both themes', async ({ pairedPage: page, server }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough for the audit');
   test.setTimeout(300_000);
-  await seedLive(page.context().request, server, board);
+  await seedLive(page.context().request, server, seeded);
   await page.reload();
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   const found: string[] = [];
-  const b = board;
+  const b = seeded;
 
   for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     const at = (s: string) => `${theme}/${s}`;
 
     await open(page, b.commented);
-    await audit(page, at('board, a committed session'), found);
+    await audit(page, at('workspace, a committed session'), found);
     for (const tab of ['memory', 'stats']) {
       await showTab(page, tab);
       await expect(page.getByTestId('panel-pane')).toHaveAttribute('data-tab', tab);
@@ -60,7 +60,7 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
     }
     for (const id of [b.ready, b.ask, b.running!, b.freeform!, b.closed]) {
       await open(page, id);
-      await audit(page, at(`card ${id}`), found);
+      await audit(page, at(`session ${id}`), found);
     }
 
     await page.getByTestId('btn-palette').click();
@@ -69,12 +69,12 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
     await page.getByTestId('btn-keys').click();
     await audit(page, at('keys'), found);
     await page.keyboard.press('Escape');
-    await page.getByTestId('card-actions').click();
-    await audit(page, at('card menu'), found);
+    await page.getByTestId('session-actions').click();
+    await audit(page, at('session menu'), found);
     await page.keyboard.press('Escape');
 
     const views: Array<[string, () => Promise<void>]> = [
-      ['newcard', async () => { await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); }],
+      ['newsession', async () => { await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); }],
       ['fleet', () => page.getByTestId('rail-fleet').click()],
     ];
     for (const name of ['schedules', 'skills', 'doctor', 'settings']) {

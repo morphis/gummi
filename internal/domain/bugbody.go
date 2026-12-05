@@ -10,7 +10,7 @@ import (
 // bug-report template headings. The text is raw markdown a person wrote
 // or pasted; its structure is real signal a bug report should keep, so
 // triage doesn't have to re-split it by hand. The same parser serves the
-// GitHub import and the new-card dialog, so a heading typed by hand
+// GitHub import and the new-session dialog, so a heading typed by hand
 // lands exactly where the same heading in an issue body does. Everything before the first recognized heading (and any
 // text that doesn't sit under a recognized heading) stays in Description,
 // preserving the source's original framing. Comment threads are not the

@@ -67,12 +67,12 @@ func (c *sockConn) read(id string) map[string]any {
 	return got
 }
 
-func (c *sockConn) hello(feature string) map[string]any {
+func (c *sockConn) hello(session string) map[string]any {
 	c.t.Helper()
 	id := c.nextID()
 	c.send(mcp.Request{
 		JSONRPC: mcp.JSONRPC, ID: jsonRaw(id), Method: "hello",
-		Params: jsonRaw(`{"feature":"` + feature + `"}`),
+		Params: jsonRaw(`{"session":"` + session + `"}`),
 	})
 	return c.read(id)
 }
@@ -121,7 +121,7 @@ func jsonRaw(s string) json.RawMessage { return json.RawMessage(s) }
 
 func i2s(n int) string { return strconv.Itoa(n) }
 
-// TestMCPSockCallToolReachesAFreeformSession: a freeform card's session
+// TestMCPSockCallToolReachesAFreeformSession: a session's conversation
 // lives in e.freeform, never e.live, and an MCP backend's ask_user must
 // still reach it — it used to be refused as "no live session".
 func TestMCPSockCallToolReachesAFreeformSession(t *testing.T) {
@@ -130,8 +130,8 @@ func TestMCPSockCallToolReachesAFreeformSession(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, "poke at the pty leak")
-	createFeature(t, store, f)
+	f := freeformSession(1, "poke at the pty leak")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestMCPSockCallToolReachesAFreeformSession(t *testing.T) {
 // the returned path succeeds synchronously before any child spawns.
 func TestMCPSockBindOrderingDial(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
-	f := domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
+	f := domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
 	path, teardown, err := e.startMCPEndpoint(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -188,9 +188,9 @@ func TestMCPSockBindOrderingDial(t *testing.T) {
 
 // a hello for the wrong feature is answered -32000 and the endpoint
 // closes the connection rather than serving it.
-func TestMCPSockHandshakeFeatureMismatch(t *testing.T) {
+func TestMCPSockHandshakeSessionMismatch(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
-	f := domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
+	f := domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
 	path, teardown, err := e.startMCPEndpoint(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +198,8 @@ func TestMCPSockHandshakeFeatureMismatch(t *testing.T) {
 	defer teardown()
 	resp := dialSock(t, path).hello("FD-999")
 	er := resp["error"].(map[string]any)
-	if int(er["code"].(float64)) != mcp.FeatureMismatch {
-		t.Fatalf("error code = %v, want %d", er["code"], mcp.FeatureMismatch)
+	if int(er["code"].(float64)) != mcp.SessionMismatch {
+		t.Fatalf("error code = %v, want %d", er["code"], mcp.SessionMismatch)
 	}
 }
 
@@ -207,7 +207,7 @@ func TestMCPSockHandshakeFeatureMismatch(t *testing.T) {
 // own tools (freeformTools), in order.
 func TestMCPSockListTools(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
-	f := domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
+	f := domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
 	path, teardown, err := e.startMCPEndpoint(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestMCPSockListTools(t *testing.T) {
 // call_tool with no live session for the feature answers an error.
 func TestMCPSockCallToolNoSession(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
-	f := domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
+	f := domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
 	path, teardown, err := e.startMCPEndpoint(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -255,7 +255,7 @@ func TestMCPSockCallToolNoSession(t *testing.T) {
 // teardown removes the socket file and leaves the accept loop done.
 func TestMCPSockTeardown(t *testing.T) {
 	e := newEngine(t, &fakeNoTools{agent.NewFake("")})
-	f := domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
+	f := domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
 	path, teardown, err := e.startMCPEndpoint(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)

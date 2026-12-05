@@ -1,7 +1,7 @@
-// router.js — the address bar. `#FD-012` opens a card, `#FD-012/stats` opens
+// router.js — the address bar. `#FD-012` opens a session, `#FD-012/stats` opens
 // it with a panel tab showing; a push notification links to `/#<id>`. The
 // hash is written with replaceState, so walking the rail does not fill the
-// back button with every card passed on the way.
+// back button with every session passed on the way.
 
 import { stepping } from './back.js?v=__ASSET_V__'
 
@@ -10,7 +10,7 @@ export const TABS = ['memory', 'stats', 'terminal']
 export function parse (hash = location.hash) {
   const raw = decodeURIComponent(String(hash || '').replace(/^#/, ''))
   const [id, tab] = raw.split('/')
-  // a card id typed by hand in lower case (#fd-003) still names the card
+  // a session id typed by hand in lower case (#fd-003) still names the session
   const norm = /^[a-z]+-\d+$/i.test(id || '') ? id.toUpperCase() : id
   return { id: norm || null, tab: TABS.includes(tab) ? tab : null }
 }
@@ -29,7 +29,7 @@ export function write (id, tab) {
 // not follow.
 export function restore () { if (last) put(last) }
 
-// clear takes the hash off the address: the page shows no card by name.
+// clear takes the hash off the address: the page shows no session by name.
 export function clear () {
   last = null
   if (!location.hash) return
@@ -45,9 +45,9 @@ function put (next) {
 
 // onRoute follows a hash typed or linked into the address bar. A hash
 // changed by stepping back through the page's own layers (back.js) is not
-// one: the entry under a layer may still name the card open before it.
-// The address goes back to what the page last wrote for the open card —
-// not to a hash rebuilt from the tab showing now, which a card picked in
+// one: the entry under a layer may still name the session open before it.
+// The address goes back to what the page last wrote for the open session —
+// not to a hash rebuilt from the tab showing now, which a session picked in
 // the palette has not settled yet (its decision may still move it).
 export function onRoute (fn, current) {
   window.addEventListener('hashchange', () => {

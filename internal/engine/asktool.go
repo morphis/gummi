@@ -138,10 +138,10 @@ func freeformTools() []agent.ToolDef {
 	return []agent.ToolDef{askUserToolFreeform()}
 }
 
-// askUserToolFreeform is ask_user stripped to what a card with no
+// askUserToolFreeform is ask_user stripped to what a session with no
 // artifact and no stage can use: no changes_section (there is no
 // section for an answer to change the content of), no gate (a freeform
-// card has no stage to cross) and no spec_anchor (nothing to anchor
+// session has no stage to cross) and no spec_anchor (nothing to anchor
 // into). What is left is the whole of what a plain coding-agent
 // session's "ask the user" tool needs — question, options, multi-select.
 func askUserToolFreeform() agent.ToolDef {
@@ -183,7 +183,7 @@ const freeformToolHint = `You have two gummi tools. ask_user: put a decision to 
 few options and get their choice back — prefer it over asking in prose
 (faster for the user, cheaper); lead with your recommended option, marked
 as such in its label; ask one question at a time (parallel ask_user calls
-are bounced). This card has no gate and no artifact, so leave gate and
+are bounced). This session has no gate and no artifact, so leave gate and
 changes_section unset. resolve_annotation: mark a diff review comment
 addressed — call it once per comment, right after you make the edit it
 asks for.`
@@ -259,21 +259,21 @@ func (e *Engine) DispatchClientTool(ctx context.Context, s *Conversation, name s
 }
 
 // AskBouncedNote prefixes the activity line a bounced ask_user leaves on
-// the card. A rejected ask is answered straight back to the model as a
+// the session. A rejected ask is answered straight back to the model as a
 // tool error and the agent carries on without the answer, so without this
 // the only trace of a question that never reached the reader lived in the
-// backend's own log: the card showed a bare ask_user tool line, no
+// backend's own log: the session showed a bare ask_user tool line, no
 // question, and a run that appeared to hang for no stated reason. Three
 // separate investigations have started from that silence.
 const AskBouncedNote = "question not put to you"
 
 // bounceAsk rejects an ask_user call back to the model AND records why on
-// the card, so a question that never became a decision is visible to the
+// the session, so a question that never became a decision is visible to the
 // person the question was for. The activity line is best-effort narration
 // beside the tool call; resolveNow still owns the actual rejection.
 func (e *Engine) bounceAsk(s *Conversation, callID, reason string) {
 	s.appendActivity(AskBouncedNote + ": " + reason)
-	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventUpdated})
+	e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventUpdated})
 	e.resolveNow(s, callID, reason)
 }
 
@@ -288,18 +288,18 @@ func (e *Engine) handleAsk(s *Conversation, tc *agent.ToolCall) {
 		e.bounceAsk(s, tc.ID, err.Error()+" — ask again with valid arguments, or proceed")
 		return
 	}
-	if ask.Gate && s.Feature.Stage == domain.StageOpen {
-		// A freeform card has no stage to cross, so "gate" has nothing to
+	if ask.Gate && s.Session.Stage == domain.StageOpen {
+		// A freeform session has no stage to cross, so "gate" has nothing to
 		// mean here — the tool schema omits it, but a bare JSON call could
 		// still set it, and parseAsk has already swapped in the gate's own
 		// options by this point. Bounce rather than let an advance/hold
 		// picker stand in for a plain question nothing will act on.
-		e.bounceAsk(s, tc.ID, "a freeform card has no gate to cross — ask again without gate")
+		e.bounceAsk(s, tc.ID, "a freeform session has no gate to cross — ask again without gate")
 		return
 	}
 	e.installAsk(s, tc.ID, ask)
 	// a session an agent started puts its question to that agent first
-	e.wakeParentOnAsk(s.Feature, ask)
+	e.wakeParentOnAsk(s.Session, ask)
 }
 
 // installAsk puts a parsed ask to the person: the pending question, its
@@ -317,18 +317,18 @@ func (e *Engine) installAsk(s *Conversation, callID string, ask *Ask) {
 	// the question is now blocking a human: the open decision's durable
 	// row goes down in the same breath, on both the tool and convention
 	// paths, TUI and driver alike — this is the one seam every ask_user
-	// passes through (DESIGN §10.18: nothing may block a card without
+	// passes through (DESIGN §10.18: nothing may block a session without
 	// leaving a row).
 	// the question is now blocking a human: the open decision's durable
 	// row goes down in the same breath, on both the tool and convention
 	// paths, TUI and driver alike — this is the one seam every ask_user
-	// passes through (DESIGN §10.18: nothing may block a card without
+	// passes through (DESIGN §10.18: nothing may block a session without
 	// leaving a row). It sits after the spinner drop so the render pass
 	// that sees the pending ask does not also see a busy spinner.
 	s.setBusy(false)
 	e.openAskDecision(s, ask)
 	e.persist(s)
-	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventQuestion})
+	e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventQuestion})
 }
 
 // decisionIDFor mints the ask's durable identity: the tool-call id on the
@@ -352,7 +352,7 @@ func (e *Engine) openAskDecision(s *Conversation, ask *Ask) {
 	if e.cfg.Store == nil || ask.DecisionID == "" {
 		return
 	}
-	_ = e.cfg.Store.OpenDecision(context.Background(), s.Feature.ID, s.Feature.Stage,
+	_ = e.cfg.Store.OpenDecision(context.Background(), s.Session.ID, s.Session.Stage,
 		state.DecisionPayload{
 			ID: ask.DecisionID, Kind: state.DecisionKindAsk,
 			Question: ask.Question, Multi: ask.MultiPick,
@@ -385,7 +385,7 @@ func (e *Engine) resolveNow(s *Conversation, callID, result string) {
 	}
 }
 
-// AskOutlivedNote is the activity line left on a card whose agent stopped
+// AskOutlivedNote is the activity line left on a session whose agent stopped
 // waiting on its own question.
 const AskOutlivedNote = "the agent stopped waiting for your answer — the question stays open, " +
 	"and your answer reaches it as its next turn"
@@ -407,10 +407,10 @@ const askOutlivedReply = "the question is still open with the user — their ans
 // question is still up, says the question is with the user and ends its
 // turn. That idle used to read as the design stage finishing: the critique
 // replaced the session, the question was filed "unanswered, superseded"
-// under the eyes of the person reading it, and the gate then held the card
+// under the eyes of the person reading it, and the gate then held the session
 // for the sections the answer was supposed to decide.
 //
-// A turn that ended on an open question has finished nothing. The card
+// A turn that ended on an open question has finished nothing. The session
 // stays where it is, parked on the question, and the ask is cut loose from
 // its dead call so the answer is delivered as a turn rather than resolved
 // into a call nobody is waiting on — which would also raise the spinner
@@ -435,7 +435,7 @@ func (e *Engine) askOutlivedItsCall(s *Conversation) bool {
 // either side is free to reword.
 const GateAdvanceLabel = "Yes, move on"
 
-// gateHoldLabel is the option that leaves the card where it is.
+// gateHoldLabel is the option that leaves the session where it is.
 const gateHoldLabel = "Not yet"
 
 // GateAskOptions are the choices every gate offers, whatever stage asked
@@ -444,7 +444,7 @@ const gateHoldLabel = "Not yet"
 func GateAskOptions() []AskOption {
 	return []AskOption{
 		{Label: GateAdvanceLabel, Detail: "cross the gate and start what is behind it"},
-		{Label: gateHoldLabel, Detail: "leave the card here — nothing moves"},
+		{Label: gateHoldLabel, Detail: "leave the session here — nothing moves"},
 	}
 }
 
@@ -477,7 +477,7 @@ func permissionQuestion(tool, detail string) string {
 	return "Allow " + tool + " — " + detail + "?"
 }
 
-// handlePermissionEvent turns a guarded tool-call approval into the card's
+// handlePermissionEvent turns a guarded tool-call approval into the session's
 // open decision, on the same machinery an ask_user question rides: one
 // open decision at a time, a durable row the moment it is installed, and
 // the answer delivered through the ask answer route to the session's
@@ -485,7 +485,7 @@ func permissionQuestion(tool, detail string) string {
 // server-side, where the call was held.
 //
 // A permission arriving while another decision is open is refused at
-// once rather than parked: two things cannot both hold the card, and the
+// once rather than parked: two things cannot both hold the session, and the
 // refused call's model sees the refusal and can go another way.
 func (e *Engine) handlePermissionEvent(s *Conversation, ev agent.Event) {
 	if ev.CallID == "" {
@@ -501,7 +501,7 @@ func (e *Engine) handlePermissionEvent(s *Conversation, ev agent.Event) {
 	if !s.trySetPendingAsk(ask) {
 		s.appendActivity("tool call refused while another decision is open: " +
 			permissionQuestion(ev.Tool, ev.Detail))
-		e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventUpdated})
+		e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventUpdated})
 		if r, ok := s.agent().(agent.PermissionResolver); ok {
 			_ = r.ResolvePermission(context.Background(), ev.CallID, false)
 		}
@@ -510,11 +510,11 @@ func (e *Engine) handlePermissionEvent(s *Conversation, ev agent.Event) {
 	// the call is now holding a human: the open decision's durable row
 	// goes down in the same breath, and the spinner drops the same way an
 	// ask_user's does — the turn is blocked, and the decision is what the
-	// card is doing.
+	// session is doing.
 	s.setBusy(false)
 	e.openAskDecision(s, ask)
 	e.persist(s)
-	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventQuestion})
+	e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventQuestion})
 }
 
 // parseAsk decodes an ask_user tool call's arguments into an Ask.
@@ -538,7 +538,7 @@ func parseAsk(callID string, args json.RawMessage) (*Ask, error) {
 	// Every option must carry a label. An unlabelled option is not a
 	// cosmetic problem: the label IS the answer text the picker delivers
 	// (decisionAnswerText, internal/ui), so a blank one renders as a row
-	// enter can never answer, and the card parks forever on a question
+	// enter can never answer, and the session parks forever on a question
 	// with no reachable answer. Reject it here, at the boundary, where the
 	// agent still gets a tool error it can correct — rather than letting a
 	// malformed call become an unanswerable picker.
@@ -604,31 +604,31 @@ func (e *Engine) maybeConventionAsk(s *Conversation) bool {
 // model's blocked turn resumes with the answer as the tool's result.
 // The answerer is the person who chose it (state.ActorUser); the
 // unattended loop answers through AnswerAs.
-func (e *Engine) Answer(ctx context.Context, id domain.FeatureID, answer string) error {
+func (e *Engine) Answer(ctx context.Context, id domain.SessionID, answer string) error {
 	return e.AnswerAs(ctx, id, answer, state.ActorUser)
 }
 
 // AnswerAs is Answer with the answerer declared: ActorUser for an answer
 // a person chose, ActorAutopilot for one the unattended loop took by
 // itself. The actor is the caller's to declare, not the engine's to
-// infer from the card's stored gate-approval mode — a headless
-// --autonomous run on a card stored at "gates" takes its own answers,
+// infer from the session's stored gate-approval mode — a headless
+// --autonomous run on a session stored at "gates" takes its own answers,
 // and the record must say so, or the morning receipt silently
 // under-counts what ran unattended (DESIGN §6.3).
-func (e *Engine) AnswerAs(ctx context.Context, id domain.FeatureID, answer, by string) error {
+func (e *Engine) AnswerAs(ctx context.Context, id domain.SessionID, answer, by string) error {
 	return e.AnswerCall(ctx, id, "", answer, by)
 }
 
 // ErrQuestionMoved is AnswerCall's refusal of an answer to a question
-// call the card no longer has open: another was asked since, or the same
+// call the session no longer has open: another was asked since, or the same
 // one again under a new call.
 var ErrQuestionMoved = errors.New("the question answered is no longer open")
 
 // AnswerCall is AnswerAs for the question call (Ask.CallID) a person read:
-// once the card asks another — answered on another face, or asked again
+// once the session asks another — answered on another face, or asked again
 // since — the answer is refused rather than given to a question the
 // person never saw. An empty call answers whatever is open.
-func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answer, by string) error {
+func (e *Engine) AnswerCall(ctx context.Context, id domain.SessionID, call, answer, by string) error {
 	mu, _ := e.answering.LoadOrStore(id, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
@@ -641,7 +641,7 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 			}
 		}
 	}
-	// Every session that can ask is a freeform card's (DESIGN §24): the
+	// Every session that can ask is a freeform session's (DESIGN §24): the
 	// answer reaches its own session, the same way whether its call is
 	// still blocked or the question was restored.
 	var s *Conversation
@@ -678,7 +678,7 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 		}
 	}
 	// Where the answer goes is settled before anything is recorded: an
-	// answer written to the transcript, the card's log and the spec that
+	// answer written to the transcript, the session's log and the spec that
 	// then reaches nobody is an answer the record says was given. The log
 	// closes the decision on it, so the question the person is still
 	// looking at is gone after the next restart, and the spec carries a
@@ -708,18 +708,18 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 
 	// record the exchange so the transcript and any restore read cleanly.
 	// appendUserAs rather than appendUser: the echo carries who answered,
-	// so the card-event mirror can leave a machine-taken answer out of
+	// so the session-event mirror can leave a machine-taken answer out of
 	// the log the stretch derivation reads (an unattributed echo lands
-	// there as a user message and reads as a person taking the card
+	// there as a user message and reads as a person taking the session
 	// back). A human's answer is stamped with ActorUser and mirrors on.
 	s.appendUserAs(answer, by)
-	// best-effort card-event log capture, actor included, so the decision
+	// best-effort session-event log capture, actor included, so the decision
 	// receipt can tell an autopilot-taken answer from a typed one; recorded
 	// before delivery, the same way the transcript line above is, once the
 	// route above has found something that can take the answer.
 	e.appendAskEvent(s, ask, answer, by)
 	e.persist(s)
-	e.send(Event{Feature: id, Stage: s.Feature.Stage, Kind: EventUpdated})
+	e.send(Event{Session: id, Stage: s.Session.Stage, Kind: EventUpdated})
 
 	// resolve the blocked tool call if the backend supports it; otherwise
 	// deliver the answer as a normal turn (the convention path, and the
@@ -785,10 +785,10 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 		// deliverTurn refuses a session with no agent behind it — which a
 		// restored one never has until something attaches. Returning the
 		// error without putting the question back consumed the ask and
-		// recorded an answer that reached nobody: the card was left with
+		// recorded an answer that reached nobody: the session was left with
 		// nothing open to answer and no agent to answer it, and the
 		// person who had just typed the answer was told only that the
-		// card was "still starting".
+		// session was "still starting".
 		s.trySetPendingAsk(ask)
 		return err
 	}
@@ -802,12 +802,12 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 // as every other failing answer branch does.
 func (e *Engine) answerPermission(ctx context.Context, s *Conversation, ask *Ask, answer, by string, r agent.PermissionResolver) error {
 	if ask == nil {
-		return fmt.Errorf("%s has no open question", s.Feature.ID)
+		return fmt.Errorf("%s has no open question", s.Session.ID)
 	}
 	approve := answer == PermissionApproveLabel
 	if err := r.ResolvePermission(ctx, ask.CallID, approve); err != nil {
 		s.trySetPendingAsk(ask)
-		return fmt.Errorf("answer for %s not delivered: %w", s.Feature.ID, err)
+		return fmt.Errorf("answer for %s not delivered: %w", s.Session.ID, err)
 	}
 	verb := "denied"
 	if approve {
@@ -891,7 +891,7 @@ func askOptionLabels(ask *Ask) []string {
 // unblocked the agent's call, and says so on the stream.
 //
 // handleAsk drops the working flag when the question goes up, which is
-// right — a card waiting on a person is not working, and a spinner
+// right — a session waiting on a person is not working, and a spinner
 // beside a question you have not answered is a lie. But the two resolve
 // paths hand the turn straight back to the agent without going through
 // deliverTurn, which is where every other dispatch sets the flag. So the
@@ -903,17 +903,17 @@ func askOptionLabels(ask *Ask) []string {
 func (e *Engine) resumeAfterAnswer(s *Conversation) {
 	s.setBusy(true)
 	e.persist(s)
-	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventUpdated})
+	e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventUpdated})
 }
 
-// appendAskEvent records an answered ask_user question in the card's own
+// appendAskEvent records an answered ask_user question in the session's own
 // event log, actor included — the raw material the decision receipt
 // (internal/ui's receipt.go) counts as "took N answers", only for an
 // autopilot-taken one. The answerer declares itself (by) instead of the
-// event inferring it from the card's stored gate-approval mode: the
+// event inferring it from the session's stored gate-approval mode: the
 // headless driver auto-answers off its own --autonomous flag, so a mode
 // read here recorded a machine-taken answer as a human's whenever the
-// card's stored mode disagreed with how the run was actually being
+// session's stored mode disagreed with how the run was actually being
 // driven, and the receipt silently under-counted what ran unattended.
 // The answerer's word is the record. Best-effort, like every other
 // event write; deduped on the decision id the ask opened, so a
@@ -943,8 +943,8 @@ func (e *Engine) appendAskEvent(s *Conversation, ask *Ask, answer, by string) {
 	} else if ask.CallID != "" {
 		dedupe = ask.CallID + ":ask"
 	}
-	_ = e.cfg.Store.AppendEvent(context.Background(), state.CardEvent{
-		Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: state.EventAsk, At: e.now(),
+	_ = e.cfg.Store.AppendEvent(context.Background(), state.SessionEvent{
+		Session: s.Session.ID, Stage: s.Session.Stage, Kind: state.EventAsk, At: e.now(),
 		Payload: string(payload), Dedupe: dedupe,
 	})
 }

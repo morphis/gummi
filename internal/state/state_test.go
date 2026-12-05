@@ -185,11 +185,11 @@ func openStore(t *testing.T) *Store {
 	return s
 }
 
-func feat(num int, title string) *domain.Feature {
-	id, _ := domain.NewFeatureID(num)
+func feat(num int, title string) *domain.Session {
+	id, _ := domain.NewSessionID(num)
 	slug, _ := domain.Slugify(title)
 	now := time.Now().UTC()
-	return &domain.Feature{
+	return &domain.Session{
 		ID: id, Num: num, Title: title, Slug: slug,
 		Stage:     domain.StageTodo,
 		CreatedAt: now, UpdatedAt: now,
@@ -203,14 +203,14 @@ func TestStoreCRUD(t *testing.T) {
 	f := feat(1, "Dark mode")
 	f.OneLiner = "a toggle"
 	f.Budget = domain.Budget{Envelope: 300}
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateFeature(ctx, f); err == nil {
+	if err := s.CreateSession(ctx, f); err == nil {
 		t.Fatal("duplicate ID accepted")
 	}
 
-	got, err := s.GetFeature(ctx, f.ID)
+	got, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,40 +223,40 @@ func TestStoreCRUD(t *testing.T) {
 	}
 
 	got.Title = "Dark mode toggle"
-	if err := s.UpdateFeature(ctx, &got); err != nil {
+	if err := s.UpdateSession(ctx, &got); err != nil {
 		t.Fatal(err)
 	}
-	got2, err := s.GetFeature(ctx, f.ID)
+	got2, err := s.GetSession(ctx, f.ID)
 	if err != nil || got2.Title != "Dark mode toggle" {
 		t.Fatalf("update lost: %+v err=%v", got2, err)
 	}
 
 	// stage changes must be rejected outside Transition
 	got2.Stage = domain.StageImplement
-	if err := s.UpdateFeature(ctx, &got2); err == nil {
+	if err := s.UpdateSession(ctx, &got2); err == nil {
 		t.Fatal("UpdateFeature accepted a stage change")
 	}
 
-	if err := s.CreateFeature(ctx, feat(2, "CSV export")); err != nil {
+	if err := s.CreateSession(ctx, feat(2, "CSV export")); err != nil {
 		t.Fatal(err)
 	}
-	list, err := s.ListFeatures(ctx)
+	list, err := s.ListSessions(ctx)
 	if err != nil || len(list) != 2 || list[0].Num != 1 || list[1].Num != 2 {
 		t.Fatalf("list = %+v, err=%v", list, err)
 	}
 
-	if err := s.DeleteFeature(ctx, f.ID); err != nil {
+	if err := s.DeleteSession(ctx, f.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.GetFeature(ctx, f.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.GetSession(ctx, f.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after delete: err=%v, want ErrNotFound", err)
 	}
-	if err := s.DeleteFeature(ctx, f.ID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteSession(ctx, f.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("double delete: err=%v, want ErrNotFound", err)
 	}
 }
 
-func TestMintFeatureNumSkipsUsedNumbers(t *testing.T) {
+func TestMintSessionNumSkipsUsedNumbers(t *testing.T) {
 	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -269,14 +269,14 @@ func TestMintFeatureNumSkipsUsedNumbers(t *testing.T) {
 	ctx := context.Background()
 
 	// mint normally
-	n, err := s.MintFeatureNum(ctx, w.SeqFile())
+	n, err := s.MintSessionNum(ctx, w.SeqFile())
 	if err != nil || n != 1 {
 		t.Fatalf("first mint = %d, %v; want 1", n, err)
 	}
-	if err := s.CreateFeature(ctx, feat(1, "First")); err != nil {
+	if err := s.CreateSession(ctx, feat(1, "First")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateFeature(ctx, feat(2, "Second")); err != nil {
+	if err := s.CreateSession(ctx, feat(2, "Second")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -284,7 +284,7 @@ func TestMintFeatureNumSkipsUsedNumbers(t *testing.T) {
 	if err := os.WriteFile(w.SeqFile(), []byte("0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	n, err = s.MintFeatureNum(ctx, w.SeqFile())
+	n, err = s.MintSessionNum(ctx, w.SeqFile())
 	if err != nil || n != 3 {
 		t.Fatalf("mint after rewind = %d, %v; want 3 (skipping used 1 and 2)", n, err)
 	}
@@ -293,15 +293,15 @@ func TestMintFeatureNumSkipsUsedNumbers(t *testing.T) {
 func TestStoreRejectsCorruptRow(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
-	if err := s.CreateFeature(ctx, feat(1, "Fine")); err != nil {
+	if err := s.CreateSession(ctx, feat(1, "Fine")); err != nil {
 		t.Fatal(err)
 	}
 	// corrupt the slug behind the store's back
 	if _, err := s.db.ExecContext(ctx,
-		`UPDATE features SET slug='../../etc' WHERE num=1`); err != nil {
+		`UPDATE sessions SET slug='../../etc' WHERE num=1`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.GetFeature(ctx, "FD-001"); err == nil {
+	if _, err := s.GetSession(ctx, "FD-001"); err == nil {
 		t.Fatal("corrupt slug row loaded without error")
 	}
 }
@@ -316,7 +316,7 @@ func TestStorePersistsAcrossReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err := s.CreateFeature(ctx, feat(1, "Persist me")); err != nil {
+	if err := s.CreateSession(ctx, feat(1, "Persist me")); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -328,7 +328,7 @@ func TestStorePersistsAcrossReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s2.Close()
-	list, err := s2.ListFeatures(ctx)
+	list, err := s2.ListSessions(ctx)
 	if err != nil || len(list) != 1 || list[0].Title != "Persist me" {
 		t.Fatalf("reopen lost data: %+v, err=%v", list, err)
 	}
@@ -365,7 +365,7 @@ func TestMigrations(t *testing.T) {
 	ctx := context.Background()
 	var n int
 	if err := db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM pragma_table_info('features') WHERE name='severity'`,
+		`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name='severity'`,
 	).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestMigrations(t *testing.T) {
 	f.ID = id
 	f.Kind = domain.KindBug
 	f.Severity = domain.SeverityCritical
-	if err := s1.CreateFeature(ctx, f); err != nil {
+	if err := s1.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -388,7 +388,7 @@ func TestMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s3.Close()
-	got, err := s3.GetFeature(ctx, f.ID)
+	got, err := s3.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestMigrations(t *testing.T) {
 	// session's pass identity through a fresh open.
 	var fn int
 	if err := db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM pragma_table_info('sessions') WHERE name='flavor'`,
+		`SELECT COUNT(*) FROM pragma_table_info('conversations') WHERE name='flavor'`,
 	).Scan(&fn); err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestMigrations(t *testing.T) {
 		t.Fatalf("flavor column missing from sessions schema (count=%d)", fn)
 	}
 	if err := s3.SaveConversation(ctx, ConversationSnapshot{
-		Feature: f.ID, Stage: f.Stage, Role: "implementer",
+		Session: f.ID, Stage: f.Stage, Role: "implementer",
 		Flavor: "rebase", State: "done",
 	}); err != nil {
 		t.Fatal(err)
@@ -445,8 +445,8 @@ func TestFreshSchemaCoversWrites(t *testing.T) {
 		t.Fatalf("building base schema: %v", err)
 	}
 
-	written := writtenFeatureColumns()
-	rows, err := db.QueryContext(ctx, `SELECT name FROM pragma_table_info('features')`)
+	written := writtenSessionColumns()
+	rows, err := db.QueryContext(ctx, `SELECT name FROM pragma_table_info('sessions')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,7 +488,7 @@ func TestOldSchemaStillOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(context.Background(), `CREATE TABLE features (
+	if _, err := db.ExecContext(context.Background(), `CREATE TABLE sessions (
 		id              TEXT PRIMARY KEY,
 		num             INTEGER NOT NULL UNIQUE,
 		title           TEXT NOT NULL,
@@ -528,10 +528,10 @@ func TestOldSchemaStillOpens(t *testing.T) {
 
 	ctx := context.Background()
 	f := feat(1, "Old DB feature")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GetFeature(ctx, f.ID)
+	got, err := s.GetSession(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,7 +541,7 @@ func TestOldSchemaStillOpens(t *testing.T) {
 
 	var severity, budgetSpent string
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT severity, budget_spent FROM features WHERE id = ?`,
+		`SELECT severity, budget_spent FROM sessions WHERE id = ?`,
 		string(f.ID)).Scan(&severity, &budgetSpent); err != nil {
 		t.Fatal(err)
 	}
@@ -571,7 +571,7 @@ func TestOldSchemaStillOpens(t *testing.T) {
 // (which would make it silently absent from a pre-existing database
 // that already ran a stale migrations list up to some earlier point,
 // since migrations are one-shot ADD COLUMNs, not idempotent creates).
-func TestCardEventsSchemaFreshAndMigratedMatch(t *testing.T) {
+func TestSessionEventsSchemaFreshAndMigratedMatch(t *testing.T) {
 	ctx := context.Background()
 
 	// Fresh: base schema const only, same shape as TestFreshSchemaCoversWrites.
@@ -583,7 +583,7 @@ func TestCardEventsSchemaFreshAndMigratedMatch(t *testing.T) {
 	if _, err := freshDB.ExecContext(ctx, schema); err != nil {
 		t.Fatalf("building base schema: %v", err)
 	}
-	freshCols := tableColumns(t, freshDB, "card_events")
+	freshCols := tableColumns(t, freshDB, "session_events")
 
 	// Migrated: a hand-built pre-existing database with no card_events
 	// table at all (following TestOldSchemaStillOpens' pattern), opened
@@ -599,7 +599,7 @@ func TestCardEventsSchemaFreshAndMigratedMatch(t *testing.T) {
 	// CREATE INDEX statements reference (e.g. external_ref), which a
 	// truly minimal table would not, so it opens cleanly through the
 	// real migration path.
-	if _, err := oldDB.ExecContext(ctx, `CREATE TABLE features (
+	if _, err := oldDB.ExecContext(ctx, `CREATE TABLE sessions (
 		id              TEXT PRIMARY KEY,
 		num             INTEGER NOT NULL UNIQUE,
 		title           TEXT NOT NULL,
@@ -633,16 +633,16 @@ func TestCardEventsSchemaFreshAndMigratedMatch(t *testing.T) {
 
 	s, err := OpenStore(dbPath)
 	if err != nil {
-		t.Fatalf("open over pre-card_events schema: %v", err)
+		t.Fatalf("open over pre-session_events schema: %v", err)
 	}
 	defer s.Close()
-	migratedCols := tableColumns(t, s.db, "card_events")
+	migratedCols := tableColumns(t, s.db, "session_events")
 
 	if len(freshCols) == 0 {
-		t.Fatal("fresh schema has no card_events columns at all")
+		t.Fatal("fresh schema has no session_events columns at all")
 	}
 	if !equalStringSets(freshCols, migratedCols) {
-		t.Errorf("card_events columns differ:\n  fresh:    %v\n  migrated: %v", freshCols, migratedCols)
+		t.Errorf("session_events columns differ:\n  fresh:    %v\n  migrated: %v", freshCols, migratedCols)
 	}
 }
 
@@ -688,13 +688,13 @@ func TestSessionStartedAtRoundTrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Started at")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
 	started := time.Now().UTC().Format(timeFmt)
 	if err := s.SaveConversation(ctx, ConversationSnapshot{
-		Feature: f.ID, Stage: f.Stage, Role: "implementer",
+		Session: f.ID, Stage: f.Stage, Role: "implementer",
 		State: "running", StartedAt: started,
 	}); err != nil {
 		t.Fatal(err)
@@ -719,7 +719,7 @@ func TestSessionMessageImagesRoundTrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Images round trip")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -728,7 +728,7 @@ func TestSessionMessageImagesRoundTrip(t *testing.T) {
 		{ID: "def456", Name: "another.jpg", MediaType: "image/jpeg", Size: 7},
 	}
 	if err := s.SaveConversation(ctx, ConversationSnapshot{
-		Feature: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
+		Session: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
 		Transcript: []ConversationMessage{
 			{Author: "user", Content: "look at these", Images: refs},
 			{Author: "assistant", Content: "ok"},
@@ -760,12 +760,12 @@ func TestSessionMessageStampAndAuthorRoundTrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Stamps round trip")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 23, 4, 9, 1, 500, time.UTC)
 	if err := s.SaveConversation(ctx, ConversationSnapshot{
-		Feature: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
+		Session: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
 		Transcript: []ConversationMessage{
 			{Author: "user", Content: "Run 1 has reported.", At: at, By: "workflow"},
 			{Author: "assistant", Content: "ok"},
@@ -795,16 +795,16 @@ func TestSessionMessageLegacyRowHasNoImages(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Legacy row")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SaveConversation(ctx, ConversationSnapshot{
-		Feature: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
+		Session: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO session_messages (feature_id, ord, author, content, tool_status, tool_output, answered_by)
+		`INSERT INTO conversation_messages (session_id, ord, author, content, tool_status, tool_output, answered_by)
 		VALUES (?,?,?,?,?,?,?)`,
 		string(f.ID), 0, "user", "an old turn", "", "", ""); err != nil {
 		t.Fatal(err)

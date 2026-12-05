@@ -176,7 +176,7 @@ func (s *Store) Remove(device string) error {
 
 // RemoveDevices drops every listed device's subscription — what
 // unpairing them calls for, so a revoked phone stops hearing about the
-// board.
+// workspace.
 func (s *Store) RemoveDevices(devices ...string) error {
 	if len(devices) == 0 {
 		return nil

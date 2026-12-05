@@ -30,7 +30,7 @@ func (s *Server) checkHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostAllowed(r) {
 			writeError(w, http.StatusMisdirectedRequest,
-				"this board does not answer to that name — open it at the address `gummi web` printed")
+				"this workspace does not answer to that name — open it at the address `gummi web` printed")
 			return
 		}
 		next.ServeHTTP(w, r)

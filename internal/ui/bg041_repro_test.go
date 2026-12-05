@@ -21,7 +21,7 @@ func TestBG041ReproMultiLineMessageDropped(t *testing.T) {
 		Author:  "reviewer",
 		Content: "Repo checks clean; verification plan satisfied.\n\nVERDICT: pass",
 	})
-	ev := state.CardEvent{Kind: state.EventMessage, Payload: string(payload)}
+	ev := state.SessionEvent{Kind: state.EventMessage, Payload: string(payload)}
 
 	for _, w := range []int{60, 56, 52, 48, 44, 40} {
 		got := ansi.Strip(stageEventLine(s, ev, w, "", answered))

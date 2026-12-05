@@ -82,7 +82,7 @@ func TestNotifierDebouncesATag(t *testing.T) {
 		t.Fatalf("a repeat 2s later was sent: %+v", r)
 	}
 	if r := send("FD-2"); r.Debounced {
-		t.Fatal("another card's notification was debounced")
+		t.Fatal("another session's notification was debounced")
 	}
 	if r := send(""); r.Debounced {
 		t.Fatal("an untagged notification was debounced")

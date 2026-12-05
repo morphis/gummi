@@ -26,7 +26,7 @@ in a clone of canonical/lxd. Its story, turn by turn:
   validate    MET for every done-when item; the report reaches the session
   session     explains the report; told to commit it, commits the tree
 
-Every other session (the board's seeded ones) gets a short, generic turn
+Every other session (the workspace's seeded ones) gets a short, generic turn
 that edits one file and commits it. A session whose title ends in "?"
 asks its person a question first and stops there.
 
@@ -48,7 +48,7 @@ FAST = os.environ.get("GUMMI_DEMO_FAST") == "1"
 DEBUG = os.environ.get("GUMMI_DEMO_DEBUG")
 
 # The hero session is created live during the recording, so its number
-# depends on how many cards the seed made first. Recognise it by title.
+# depends on how many sessions the seed made first. Recognise it by title.
 HERO_MARKER = "disk usage percent"
 
 
@@ -477,7 +477,7 @@ def generic_turn(ctx, text):
         fh.write("- %s\n" % (first_line(text)[:120] or "(empty)"))
     tool("edit", "DEMO-NOTES.md")
     git(wd, "add", "DEMO-NOTES.md")
-    git(wd, "commit", "-qm", "chore: demo board placeholder change")
+    git(wd, "commit", "-qm", "chore: demo workspace placeholder change")
     say("Done, and committed on this session's branch.")
     usage(ctx, 18, 5200, 340)
 
@@ -501,7 +501,7 @@ def scribe(ctx, prompt):
                     "  quota, which is unset on most instances\n"
                     "- render a blank cell when no honest percentage exists\n"
                     "```")
-        return "```gummi-commit\nchore: demo board placeholder change\n```"
+        return "```gummi-commit\nchore: demo workspace placeholder change\n```"
     return None
 
 
@@ -526,7 +526,7 @@ def handle(ctx, text):
         usage(ctx, 3)
         return
     if STEP_RE.search(text) or ctx.get("step"):
-        # a step's card carries its session's title, so it reads as the
+        # a step's session carries its session's title, so it reads as the
         # hero's too: its brief says it is a step
         step_turn(ctx, text)
     elif ctx["hero"]:

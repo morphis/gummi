@@ -50,13 +50,13 @@ func (d *diesAskingFake) sent() []string {
 	return slices.Clone(d.turns)
 }
 
-func askEvents(t *testing.T, e *Engine, id domain.FeatureID) []state.CardEvent {
+func askEvents(t *testing.T, e *Engine, id domain.SessionID) []state.SessionEvent {
 	t.Helper()
 	evs, err := e.cfg.Store.Events(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []state.CardEvent
+	var out []state.SessionEvent
 	for _, ev := range evs {
 		if ev.Kind == state.EventAsk {
 			out = append(out, ev)
@@ -66,11 +66,11 @@ func askEvents(t *testing.T, e *Engine, id domain.FeatureID) []state.CardEvent {
 }
 
 // A backend that dies while its question is up leaves the question with
-// the person, and the person's answer is what brings the card back: it
+// the person, and the person's answer is what brings the session back: it
 // reaches a fresh backend as a turn, once, and the question closes on it.
 // It used to be refused on every try — the dead process could resolve
 // nothing, and a turn could not reach it either — while each try was
-// written to the transcript, the card's log and the spec, so the log
+// written to the transcript, the session's log and the spec, so the log
 // closed the decision and the next restart showed no question at all.
 func TestAnAnswerReachesAQuestionWhoseBackendDied(t *testing.T) {
 	ag := newDiesAskingFake(askArgs(t, Ask{
@@ -80,8 +80,8 @@ func TestAnAnswerReachesAQuestionWhoseBackendDied(t *testing.T) {
 	}))
 	e := newEngine(t, ag.Fake)
 	ctx := context.Background()
-	f := freeformCard(1, "Dark mode")
-	if err := e.cfg.Store.CreateFeature(ctx, &f); err != nil {
+	f := freeformSession(1, "Dark mode")
+	if err := e.cfg.Store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 	attach(t, e, f)
@@ -118,9 +118,9 @@ func TestAnAnswerReachesAQuestionWhoseBackendDied(t *testing.T) {
 // the log and the question stay exactly as they were.
 func TestAnAnswerThatCannotLandLeavesNoRecord(t *testing.T) {
 	ctx := context.Background()
-	f := freeformCard(1, "Dark mode")
+	f := freeformSession(1, "Dark mode")
 	e := newEngine(t, agent.NewFake("ack"))
-	if err := e.cfg.Store.CreateFeature(ctx, &f); err != nil {
+	if err := e.cfg.Store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 	s := attach(t, e, f)
@@ -158,7 +158,7 @@ func TestAnAnswerThatCannotLandLeavesNoRecord(t *testing.T) {
 // answer lands; the other is told the question is no longer open.
 func TestTwoAnswersToAQuestionWhoseBackendIsGoneLandOnce(t *testing.T) {
 	ctx := context.Background()
-	f := freeformCard(1, "Greeting prefix")
+	f := freeformSession(1, "Greeting prefix")
 	var mu sync.Mutex
 	var turns []string
 	ag := agent.NewFake("")

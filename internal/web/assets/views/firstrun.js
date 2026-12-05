@@ -40,7 +40,7 @@ registerView('firstrun', {
         const r = await ctx.api.post('/api/firstrun', req)
         v.done = true
         ctx.toast?.(r.notice)
-        ctx.refreshBoard?.()
+        ctx.refreshWorkspace?.()
         ctx.close()
         onDone?.()
       } catch (err) {
@@ -120,7 +120,7 @@ registerView('firstrun', {
 
     return () => {
       body.removeEventListener('keydown', onKey)
-      // closed any other way: a skip, so the board stops offering it
+      // closed any other way: a skip, so the workspace stops offering it
       if (!v.done && !v.busy) ctx.api.post('/api/firstrun', { skip: true }).catch(() => {})
     }
   }

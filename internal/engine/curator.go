@@ -23,14 +23,14 @@ import (
 	"github.com/morphis/gummi/internal/skillpack"
 )
 
-// The skill curator (DESIGN §23.4): a background job, not a card. On its
+// The skill curator (DESIGN §23.4): a background job, not a session. On its
 // schedule it runs one model session that reads what sessions recorded
 // and writes the workspace skill pack through two tools; gummi lints and
-// commits each write. Its spend is its own ledger, never a card's.
+// commits each write. Its spend is its own ledger, never a session's.
 
-// curatorID is what the curator's tool endpoint is bound to: no card has
-// it, and a card id can never take it.
-const curatorID = domain.FeatureID("curator")
+// curatorID is what the curator's tool endpoint is bound to: no session has
+// it, and a session id can never take it.
+const curatorID = domain.SessionID("curator")
 
 // curatorRunTimeout bounds one run.
 const curatorRunTimeout = 20 * time.Minute
@@ -43,7 +43,7 @@ const (
 	CuratorNoBudget = "paused"    // this month's budget is spent; nothing ran
 	// CuratorRunning is a row checkpointed while its run goes on. One the
 	// ledger still holds after its run is gone is read as failed: the
-	// board stopped mid-run, and the row keeps what it had spent and
+	// workspace stopped mid-run, and the row keeps what it had spent and
 	// written by then.
 	CuratorRunning = "running"
 )
@@ -66,12 +66,12 @@ type CuratorRun struct {
 	Written  []string  `json:"written,omitempty"`
 	Archived []string  `json:"archived,omitempty"`
 	// Accepted and Rejected are the staged changes the run decided, as
-	// card/name (§23.5): accepted ones are in Written or Archived too.
+	// session/name (§23.5): accepted ones are in Written or Archived too.
 	Accepted []string `json:"accepted,omitempty"`
 	Rejected []string `json:"rejected,omitempty"`
 	Detail   string   `json:"detail,omitempty"`
-	// ReadMemory and ReadEvents are the cards the run opened with
-	// curator_read and curator_events, and when: a card is new to the
+	// ReadMemory and ReadEvents are the sessions the run opened with
+	// curator_read and curator_events, and when: a session is new to the
 	// next run only where it changed after the last read of it.
 	ReadMemory map[string]time.Time `json:"read_memory,omitempty"`
 	ReadEvents map[string]time.Time `json:"read_events,omitempty"`
@@ -89,7 +89,7 @@ func (r CuratorRun) Revertable() bool { return r.Changed() && !r.Reverted }
 type curatorState struct {
 	mu sync.Mutex
 	// cfg replaces the configuration the engine started with once a person
-	// has set it on a running board (SetCuratorConfig); set says it has.
+	// has set it on a running workspace (SetCuratorConfig); set says it has.
 	cfg       *config.Curator
 	set       bool
 	running   bool
@@ -97,7 +97,7 @@ type curatorState struct {
 	armedAt   time.Time
 	lastSweep time.Time
 	// reports are background runs a person should hear about, kept until
-	// the board's tick takes them (TakeCuratorReports).
+	// the workspace's tick takes them (TakeCuratorReports).
 	reports []CuratorRun
 }
 
@@ -120,7 +120,7 @@ func (e *Engine) CuratorConfig() *config.Curator {
 }
 
 // SetCuratorConfig is the curator's configuration from here on, nil to
-// turn it off: what a person saved to the workspace config while the board
+// turn it off: what a person saved to the workspace config while the workspace
 // runs. A run already going finishes on the configuration it started with.
 func (e *Engine) SetCuratorConfig(c *config.Curator) {
 	e.curator.mu.Lock()
@@ -184,7 +184,7 @@ func (e *Engine) CuratorRuns() ([]CuratorRun, error) {
 	for i := range runs {
 		if runs[i].Outcome == CuratorRunning && runs[i].ID != current {
 			runs[i].Outcome = CuratorFailed
-			runs[i].Detail = "the board stopped before the run finished"
+			runs[i].Detail = "the workspace stopped before the run finished"
 		}
 	}
 	return runs, err
@@ -249,8 +249,8 @@ func CuratorMonthSpent(runs []CuratorRun, now time.Time) float64 {
 	return spent
 }
 
-// CuratorRunNow asks the board to run the curator once, at its next tick,
-// whatever its schedule says. It is a file, so the CLI can ask a board it
+// CuratorRunNow asks the workspace to run the curator once, at its next tick,
+// whatever its schedule says. It is a file, so the CLI can ask a workspace it
 // does not host; the run still spends the curator's own budget.
 func CuratorRunNow(w interface{ StateDir() string }) error {
 	path := filepath.Join(w.StateDir(), "curator.runnow")
@@ -285,9 +285,9 @@ func CuratorCron(c *config.Curator) (string, error) { return curatorCron(c) }
 func curatorCron(c *config.Curator) (string, error) { return config.CuratorCron(c) }
 
 // curatorArmed is when the curator was first armed on this workspace. It
-// is kept in a file, so a fire missed while no board ran is caught up at
-// the next board's first tick, as a schedule's is, rather than measured
-// afresh from each board's start (a board up only by day would then never
+// is kept in a file, so a fire missed while no workspace ran is caught up at
+// the next workspace's first tick, as a schedule's is, rather than measured
+// afresh from each workspace's start (a workspace up only by day would then never
 // reach an @daily's midnight).
 func (e *Engine) curatorArmed(now time.Time) time.Time {
 	e.curator.mu.Lock()
@@ -314,13 +314,13 @@ func (e *Engine) curatorArmed(now time.Time) time.Time {
 const curatorSweepEvery = time.Hour
 
 // curatorWhyStaged is the run a staged change starts: it reviews what
-// card sessions staged and reads nothing else (§23.5).
+// session sessions staged and reads nothing else (§23.5).
 const curatorWhyStaged = "staged"
 
 // A staged change starts a review once its session has staged nothing
 // for stagedQuiet, so a session's few changes go to one run, and no
 // sooner than the curator's review_gap after the last run began, so a
-// busy board does not run the curator all day.
+// busy workspace does not run the curator all day.
 const stagedQuiet = 30 * time.Minute
 
 // stagedDue reports whether a change waits for review that a run should
@@ -364,7 +364,7 @@ func curatorBudget(c *config.Curator, runs []CuratorRun, now time.Time) float64 
 	return budget
 }
 
-// CuratorTick is the board's clock for the pack (called beside
+// CuratorTick is the workspace's clock for the pack (called beside
 // ScheduleTick): it folds skill usage and archives what the timers
 // came due on, at most hourly and whether or not a curator is configured,
 // then starts a curator run when one is due, a person asked for one, or
@@ -434,12 +434,12 @@ func (e *Engine) TakeCuratorReports() []CuratorRun {
 	return out
 }
 
-// Digest is the one line a curator run says on the board: its Summary
+// Digest is the one line a curator run says on the workspace: its Summary
 // and, where it changed the pack, where a person undoes it.
 func (r CuratorRun) Digest() string {
 	line := r.Summary()
 	if r.Changed() {
-		line += " — undo it from the skill curator (E on the board, Skills on the web page)"
+		line += " — undo it from the skill curator (E on the workspace, Skills on the web page)"
 	}
 	return line
 }
@@ -570,17 +570,17 @@ func (e *Engine) runCurator(ctx context.Context, why string) (CuratorRun, error)
 	return finish(CuratorDone, text, nil)
 }
 
-// curatorSeen is when the curator last read each card: its memory and
-// its events apart, since a workflow card has only events.
+// curatorSeen is when the curator last read each session: its memory and
+// its events apart, since a workflow session has only events.
 type curatorSeen struct {
 	memory, events map[string]time.Time
 }
 
-// curatorSeenIn folds the ledger into the last read of every card, over
+// curatorSeenIn folds the ledger into the last read of every session, over
 // every run that got to read: a run that failed or timed out still read
-// what it read, and offering those cards again would spend each run of a
-// large backlog on the same ones. It is per card, not one cutoff for the
-// run: a run that read three cards of fifty leaves the other forty-seven
+// what it read, and offering those sessions again would spend each run of a
+// large backlog on the same ones. It is per session, not one cutoff for the
+// run: a run that read three sessions of fifty leaves the other forty-seven
 // new to the next.
 func curatorSeenIn(runs []CuratorRun) curatorSeen {
 	seen := curatorSeen{memory: map[string]time.Time{}, events: map[string]time.Time{}}
@@ -598,8 +598,8 @@ func curatorSeenIn(runs []CuratorRun) curatorSeen {
 	return seen
 }
 
-// markRead records that this run read card's memory or events.
-func (ct *curatorTurn) markRead(events bool, card string) {
+// markRead records that this run read session's memory or events.
+func (ct *curatorTurn) markRead(events bool, session string) {
 	ct.mu.Lock()
 	defer ct.mu.Unlock()
 	m := &ct.run.ReadMemory
@@ -609,10 +609,10 @@ func (ct *curatorTurn) markRead(events bool, card string) {
 	if *m == nil {
 		*m = map[string]time.Time{}
 	}
-	(*m)[card] = time.Now()
+	(*m)[session] = time.Now()
 }
 
-// checkpoint writes the run's row as it stands, so a board that stops
+// checkpoint writes the run's row as it stands, so a workspace that stops
 // mid-run leaves what it spent, wrote and read in the ledger: the month's
 // spend still counts it, and its commits can still be reverted as a run.
 func (ct *curatorTurn) checkpoint(ctx context.Context) {
@@ -688,15 +688,15 @@ func (e *Engine) curatorSession(ctx context.Context, ag agent.Agent, c *config.C
 	tctx, cancel := context.WithTimeout(ctx, curatorRunTimeout)
 	defer cancel()
 	sess, err := ag.NewSession(tctx, agent.SessionOpts{
-		WorkDir:     dir,
-		Role:        agent.RoleScribe,
-		Model:       c.Model,
-		Permission:  e.cfg.Permission,
-		SystemHints: []string{curatorHint},
-		Tools:       tools,
-		MaxCredits:  budget * capHeadroom,
-		FeatureID:   string(curatorID),
-		MCPSockPath: sockPath,
+		WorkDir:        dir,
+		Role:           agent.RoleScribe,
+		Model:          c.Model,
+		Permission:     e.cfg.Permission,
+		SystemHints:    []string{curatorHint},
+		Tools:          tools,
+		MaxCredits:     budget * capHeadroom,
+		GummiSessionID: string(curatorID),
+		MCPSockPath:    sockPath,
 		// It writes through its tools alone; where the backend can
 		// enforce a read-only session, it gets one.
 		ReadOnly: caps.ReadOnlyEnforce,
@@ -721,7 +721,7 @@ func (e *Engine) curatorSession(ctx context.Context, ag agent.Agent, c *config.C
 				credits += domain.Spend{Credits: ev.Usage.Credits, InputTokens: ev.Usage.InputTokens, OutputTokens: ev.Usage.OutputTokens}.CreditEquivalent()
 				ct.spent(tctx, credits)
 				// gummi stops the run at its budget, as it stops a
-				// card's turn: not every backend honors MaxCredits.
+				// session's turn: not every backend honors MaxCredits.
 				if credits >= budget {
 					_ = sess.Interrupt(context.Background())
 					return text.String(), credits, errCuratorSpent
@@ -736,7 +736,7 @@ func (e *Engine) curatorSession(ctx context.Context, ag agent.Agent, c *config.C
 				}
 				resolve(tctx, sess, ev.ToolCall.ID, out)
 			case agent.EventPermission:
-				// Nobody is at the board to answer a curator's permission:
+				// Nobody is at the workspace to answer a curator's permission:
 				// it is refused at once and the model goes another way.
 				if r, ok := sess.(agent.PermissionResolver); ok {
 					_ = r.ResolvePermission(context.Background(), ev.CallID, false)
@@ -803,23 +803,23 @@ func (ct *curatorTurn) allTools() []agent.ToolDef {
 	return append([]agent.ToolDef{
 		{
 			Name: curatorInputsTool,
-			Description: "List what is new to curate: every card whose session memory or dead-ends " +
-				"changed since the last curator run, every card whose events since then hold a lesson " +
+			Description: "List what is new to curate: every session whose session memory or dead-ends " +
+				"changed since the last curator run, every session whose events since then hold a lesson " +
 				"(a critique or review asking for changes, a failed verify or check, a stage sent back, " +
 				"an answered question), and the pack's skills with their use and age.",
 			Parameters: obj(map[string]any{}),
 		},
 		{
 			Name:        curatorReadTool,
-			Description: "Read one card's session memory and dead-ends, or the workspace's global memory (card \"global\").",
-			Parameters:  obj(map[string]any{"card": str("A card id from curator_inputs, or \"global\".")}, "card"),
+			Description: "Read one session's memory and dead-ends, or the workspace's global memory (session \"global\").",
+			Parameters:  obj(map[string]any{"session": str("A session id from curator_inputs, or \"global\".")}, "session"),
 		},
 		{
 			Name: curatorEventsTool,
-			Description: "Read one card's notable events across its history, newest last: the verdicts " +
+			Description: "Read one session's notable events across its history, newest last: the verdicts " +
 				"that asked for changes or failed (with the pass's last word), failed checks, stages sent " +
 				"back, questions a person answered, and why it stopped.",
-			Parameters: obj(map[string]any{"card": str("A card id from curator_inputs.")}, "card"),
+			Parameters: obj(map[string]any{"session": str("A session id from curator_inputs.")}, "session"),
 		},
 		{
 			Name:        skillReadTool,
@@ -863,17 +863,17 @@ func (ct *curatorTurn) dispatch(ctx context.Context, name string, raw json.RawMe
 	case curatorInputsTool:
 		return ct.inputs(ctx), nil
 	case curatorReadTool:
-		var a struct{ Card string }
+		var a struct{ Session string }
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", err
 		}
-		return ct.readMemory(a.Card)
+		return ct.readMemory(a.Session)
 	case curatorEventsTool:
-		var a struct{ Card string }
+		var a struct{ Session string }
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return "", err
 		}
-		return ct.readEvents(ctx, a.Card)
+		return ct.readEvents(ctx, a.Session)
 	case skillReadTool:
 		var a struct{ Name string }
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -930,28 +930,28 @@ func (ct *curatorTurn) dispatch(ctx context.Context, name string, raw json.RawMe
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-// memoryCard is a card whose session memory is new to the curator, and
+// memoryCard is a session whose session memory is new to the curator, and
 // how much of it there is.
-type memoryCard struct {
+type memorySession struct {
 	id   string
 	mod  time.Time
 	size int64
 }
 
-// memoryCards lists the cards whose session memory changed after the
+// memoryCards lists the sessions whose session memory changed after the
 // curator last read it, or that it never read, newest first.
-func (ct *curatorTurn) memoryCards() []memoryCard {
+func (ct *curatorTurn) memorySessions() []memorySession {
 	root := ct.e.cfg.Workspace.MemoryDir()
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil
 	}
-	var cards []memoryCard
+	var sessions []memorySession
 	for _, en := range entries {
 		if !en.IsDir() {
 			continue
 		}
-		c := memoryCard{id: en.Name()}
+		c := memorySession{id: en.Name()}
 		for _, f := range []string{"memory.md", "dead-ends.md"} {
 			fi, err := os.Stat(filepath.Join(root, en.Name(), f))
 			if err != nil || fi.Size() == 0 {
@@ -963,11 +963,11 @@ func (ct *curatorTurn) memoryCards() []memoryCard {
 			}
 		}
 		if c.size > 0 && c.mod.After(ct.seen.memory[c.id]) {
-			cards = append(cards, c)
+			sessions = append(sessions, c)
 		}
 	}
-	sort.Slice(cards, func(i, j int) bool { return cards[i].mod.After(cards[j].mod) })
-	return cards
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].mod.After(sessions[j].mod) })
+	return sessions
 }
 
 // kb says a memory's size the way the curator weighs it.
@@ -980,10 +980,10 @@ func kb(n int64) string {
 
 func (ct *curatorTurn) inputs(ctx context.Context) string {
 	var b strings.Builder
-	ct.writeStagedCards(ctx, &b)
+	ct.writeStagedSessions(ctx, &b)
 	if !ct.reviewOnly {
-		ct.writeMemoryCards(ctx, &b)
-		ct.writeEventCards(ctx, &b)
+		ct.writeMemorySessions(ctx, &b)
+		ct.writeEventSessions(ctx, &b)
 	}
 	ct.writePack(ctx, &b)
 	if !ct.reviewOnly {
@@ -1009,8 +1009,8 @@ func (ct *curatorTurn) writeSuspectSkills(ctx context.Context, b *strings.Builde
 		}
 	}
 	named := map[string][]string{}
-	for _, c := range ct.memoryCards() {
-		path, ok := memoryPath(ct.e.cfg.Workspace, domain.FeatureID(c.id), memoryDeadEnds)
+	for _, c := range ct.memorySessions() {
+		path, ok := memoryPath(ct.e.cfg.Workspace, domain.SessionID(c.id), memoryDeadEnds)
 		if !ok {
 			continue
 		}
@@ -1026,10 +1026,10 @@ func (ct *curatorTurn) writeSuspectSkills(ctx context.Context, b *strings.Builde
 		return
 	}
 	b.WriteString("\nYour published skills named in a dead-end you have not read (a session may have " +
-		"followed one into a failure; read those cards first and check the skill against the repository):\n")
+		"followed one into a failure; read those sessions first and check the skill against the repository):\n")
 	for _, n := range names {
-		if cards := named[n]; len(cards) > 0 {
-			fmt.Fprintf(b, "- %s: %s\n", n, strings.Join(cards, ", "))
+		if sessions := named[n]; len(sessions) > 0 {
+			fmt.Fprintf(b, "- %s: %s\n", n, strings.Join(sessions, ", "))
 		}
 	}
 }
@@ -1053,22 +1053,22 @@ func skillsNamedIn(text string, names []string) []string {
 	return out
 }
 
-// writeMemoryCards is curator_inputs' list of cards whose session memory
+// writeMemoryCards is curator_inputs' list of sessions whose session memory
 // is new to the curator.
-func (ct *curatorTurn) writeMemoryCards(ctx context.Context, b *strings.Builder) {
+func (ct *curatorTurn) writeMemorySessions(ctx context.Context, b *strings.Builder) {
 	e := ct.e
-	cards := ct.memoryCards()
-	fmt.Fprintf(b, "Cards whose session memory you have not read since it last changed (%d, newest first):\n", len(cards))
-	for _, c := range cards {
+	sessions := ct.memorySessions()
+	fmt.Fprintf(b, "Sessions whose session memory you have not read since it last changed (%d, newest first):\n", len(sessions))
+	for _, c := range sessions {
 		title := ""
 		if e.cfg.Store != nil {
-			if f, err := e.cfg.Store.GetFeature(ctx, domain.FeatureID(c.id)); err == nil {
+			if f, err := e.cfg.Store.GetSession(ctx, domain.SessionID(c.id)); err == nil {
 				title = f.Name()
 			}
 		}
 		fmt.Fprintf(b, "- %s %s: %s of memory\n", c.id, title, kb(c.size))
 	}
-	if len(cards) == 0 {
+	if len(sessions) == 0 {
 		b.WriteString("(none)\n")
 	}
 }
@@ -1104,46 +1104,46 @@ func (ct *curatorTurn) writePack(ctx context.Context, b *strings.Builder) {
 		}
 		fmt.Fprintf(b, "]: %s\n", s.Description)
 	}
-	b.WriteString("\nEvery card works in the one workspace, scope default. Use scope general for a lesson " +
+	b.WriteString("\nEvery session works in the one workspace, scope default. Use scope general for a lesson " +
 		"about the tools or the environment, default for one about what is in this workspace.\n")
 }
 
-// writeEventCards is curator_inputs' list of cards whose events since the
+// writeEventCards is curator_inputs' list of sessions whose events since the
 // last run hold something to learn from.
-func (ct *curatorTurn) writeEventCards(ctx context.Context, b *strings.Builder) {
-	cards, err := ct.eventCards(ctx)
-	fmt.Fprintf(b, "\nCards whose events since you last read them hold a lesson (%d", len(cards))
-	if len(cards) == curatorMaxEventCards {
+func (ct *curatorTurn) writeEventSessions(ctx context.Context, b *strings.Builder) {
+	sessions, err := ct.eventSessions(ctx)
+	fmt.Fprintf(b, "\nCards whose events since you last read them hold a lesson (%d", len(sessions))
+	if len(sessions) == curatorMaxEventSessions {
 		b.WriteString(", the most recent shown")
 	}
 	b.WriteString("; read one with curator_events):\n")
 	switch {
 	case err != nil:
 		fmt.Fprintf(b, "(cannot be read: %v)\n", err)
-	case len(cards) == 0:
+	case len(sessions) == 0:
 		b.WriteString("(none)\n")
 	}
-	for _, c := range cards {
+	for _, c := range sessions {
 		title := ""
-		if f, err := ct.e.cfg.Store.GetFeature(ctx, c.ID); err == nil {
+		if f, err := ct.e.cfg.Store.GetSession(ctx, c.ID); err == nil {
 			title = f.Name()
 		}
 		fmt.Fprintf(b, "- %s %s: %s\n", c.ID, title, c.summary())
 	}
 }
 
-func (ct *curatorTurn) readMemory(card string) (string, error) {
+func (ct *curatorTurn) readMemory(session string) (string, error) {
 	w := ct.e.cfg.Workspace
-	if card == "global" {
+	if session == "global" {
 		raw, err := os.ReadFile(w.GlobalMemoryFile())
 		if os.IsNotExist(err) {
 			return "(global memory is empty)", nil
 		}
 		return clip(string(raw), curatorMaxInputLen), err
 	}
-	id := domain.FeatureID(card)
-	if card == "" || strings.ContainsAny(card, `/\.`) {
-		return "", fmt.Errorf("no card %q", card)
+	id := domain.SessionID(session)
+	if session == "" || strings.ContainsAny(session, `/\.`) {
+		return "", fmt.Errorf("no session %q", session)
 	}
 	var b strings.Builder
 	for _, which := range []string{memoryMemory, memoryDeadEnds} {
@@ -1158,15 +1158,15 @@ func (ct *curatorTurn) readMemory(card string) (string, error) {
 		fmt.Fprintf(&b, "## %s\n\n%s\n\n", which, strings.TrimSpace(string(raw)))
 	}
 	if b.Len() == 0 {
-		return fmt.Sprintf("(card %s has no session memory)", card), nil
+		return fmt.Sprintf("(session %s has no session memory)", session), nil
 	}
-	ct.markRead(false, card)
+	ct.markRead(false, session)
 	return clip(b.String(), curatorMaxInputLen), nil
 }
 
 func (ct *curatorTurn) kickoff(ctx context.Context) string {
 	if ct.reviewOnly {
-		return "Review the changes card sessions staged for the workspace skill pack. Here they are, " +
+		return "Review the changes session sessions staged for the workspace skill pack. Here they are, " +
 			"with the pack as it stands:\n\n" + ct.inputs(ctx) +
 			"\nThis run reviews the staged changes only: read each with staged_read, check what it claims " +
 			"with workspace_read and workspace_grep, and decide it with staged_decide. Do not curate anything else; " +
@@ -1175,25 +1175,25 @@ func (ct *curatorTurn) kickoff(ctx context.Context) string {
 	}
 	return "Curate the workspace skill pack. Here is what is new:\n\n" + ct.inputs(ctx) +
 		"\nWork through the lists: first review every staged change with staged_read and decide it with " +
-		"staged_decide, then read every card's session memory with curator_read, newest first, " +
-		"then the event cards with curator_events, writing, merging or archiving skills as lessons recur. " +
-		"Where a skill of yours is listed as named in a dead-end, read those cards before the rest, and fix " +
+		"staged_decide, then read every session's memory with curator_read, newest first, " +
+		"then the event sessions with curator_events, writing, merging or archiving skills as lessons recur. " +
+		"Where a skill of yours is listed as named in a dead-end, read those sessions before the rest, and fix " +
 		"or archive the skill if it led the session wrong. " +
-		"Stop early only when your budget runs low; a card you leave unread is offered to the next run. " +
+		"Stop early only when your budget runs low; a session you leave unread is offered to the next run. " +
 		"When you are done, reply with one short paragraph saying what you changed and why, or that nothing " +
-		"was worth changing, and how many of the listed cards you read and left."
+		"was worth changing, and how many of the listed sessions you read and left."
 }
 
 const curatorHint = `You are gummi's skill curator. gummi runs a fleet of coding-agent
-sessions in this workspace, one per card. Each session may write down
+sessions in this workspace, one per session. Each session may write down
 what it learned in its session memory ("memory") and what it tried that
 failed ("dead-ends"). Your job is to turn the lessons that will matter to
 LATER sessions into skills, and to keep the pack small and true.
 
-Workflow cards keep no memory: what they teach is in their events. A
+Workflow sessions keep no memory: what they teach is in their events. A
 critique or review that asked for changes, a verify or check that failed,
 a stage sent back, a question a person had to answer: when the same kind
-of thing recurs across cards, that is a lesson a skill can save.
+of thing recurs across sessions, that is a lesson a skill can save.
 
 Every skill you write reaches every later session on this workspace (or,
 with a scope, every session in one repository) with no person checking it
@@ -1201,9 +1201,9 @@ first. A person can revert you afterwards. So:
 
 - Write a skill only for a lesson that recurs or is costly to relearn:
   a command that must be run a certain way, a trap in this codebase or
-  environment, a procedure. Not a one-off fact about one card.
+  environment, a procedure. Not a one-off fact about one session.
 - Write the rule and how to apply it, not the story of how it was learned.
-  No card ids, no "today", no "I tried".
+  No session ids, no "today", no "I tried".
 - The description is what a backend reads to decide when to use the skill:
   say what it does and when to use it, in one line.
 - Prefer updating or merging an existing curator skill over adding a near
@@ -1214,16 +1214,16 @@ first. A person can revert you afterwards. So:
 - The pack is only what curator_inputs lists as published. Skills your
   own backend loads from its home are not in it and reach no other
   backend: a lesson they hold is not covered.
-- Read before you judge: a title says nothing about what a card's
+- Read before you judge: a title says nothing about what a session's
   memory holds. Writing nothing is a fine outcome after reading.
 
-Card sessions may also stage changes to the pack: a new skill, a
-rewrite, an archive. Only the staging card sees one until you decide it,
-so you are the review between one card's lesson and every session.
+Session sessions may also stage changes to the pack: a new skill, a
+rewrite, an archive. Only the staging session sees one until you decide it,
+so you are the review between one session's lesson and every session.
 Accept a change that is true, general enough for its scope and not a
 near duplicate; when it overlaps a skill, write the merged skill with
 skill_write and mark the change merged; reject one that is wrong, a
-one-off, or a story rather than a rule, and say why: the card reads it.
+one-off, or a story rather than a rule, and say why: the session reads it.
 Check what a skill claims against the workspace with workspace_read and
 workspace_grep (an AGENTS.md first: a skill must not repeat it, or
 contradict it). A published skill whose claims no longer

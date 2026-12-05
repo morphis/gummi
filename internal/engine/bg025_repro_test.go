@@ -14,9 +14,9 @@ import (
 // generation's already-answered "mcp-1" row and is silently deduped away.
 func TestHeadlessGenerationsMintCollidingMCPCallIDs(t *testing.T) {
 	ws, store := newRepo(t)
-	f := freeformCard(1, "Dark mode")
+	f := freeformSession(1, "Dark mode")
 	ctx := context.Background()
-	if err := store.CreateFeature(ctx, &f); err != nil {
+	if err := store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -33,7 +33,7 @@ func TestHeadlessGenerationsMintCollidingMCPCallIDs(t *testing.T) {
 	}
 	e1.Close()
 
-	// Generation 2: a brand-new Engine against the same store and card,
+	// Generation 2: a brand-new Engine against the same store and session,
 	// exactly what the next headless `gummi resume` constructs. Its
 	// mcpSeq starts back at zero, so its first ask mints "mcp-1" again.
 	e2 := New(Config{Agents: singleAgent(agent.NewFake("hi")), Store: store, Workspace: ws, Model: "fake-model"})
@@ -45,7 +45,7 @@ func TestHeadlessGenerationsMintCollidingMCPCallIDs(t *testing.T) {
 	go e2.DispatchClientTool(ctx2, s2, "ask_user", askArgs(t, Ask{ChangesSection: "Problem", Question: "Second question?", Options: []AskOption{{Label: "yes"}}}))
 	waitFor(t, e2, EventQuestion)
 
-	// The card is genuinely blocked on a second, different question — but
+	// The session is genuinely blocked on a second, different question — but
 	// because "mcp-1" already exists (closed) in card_events for this
 	// feature, the dedupe key collides and the new decision_open never
 	// lands.

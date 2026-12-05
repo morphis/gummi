@@ -30,7 +30,7 @@ func (m *Shell) spinner() string {
 
 // spinnerGlyph returns the advancing frame when animate is true, and the
 // spinner's fixed first frame otherwise — a busy marker that isn't the
-// board's selected card, or any marker at all with motion disabled.
+// workspace's selected session, or any marker at all with motion disabled.
 func (m *Shell) spinnerGlyph(animate bool) string {
 	if animate {
 		return m.spinner()
@@ -39,10 +39,10 @@ func (m *Shell) spinnerGlyph(animate bool) string {
 }
 
 // spinnerActive reports whether anything on screen animates: a busy
-// agent session (chat header, board card, dashboard activity) or a
+// agent session (chat header, workspace session, dashboard activity) or a
 // running ingest pass (feed header, status pill). While true, Update
 // keeps exactly one tick loop alive; when it goes false the loop stops
-// so an idle board schedules no wake-ups.
+// so an idle workspace schedules no wake-ups.
 func (m *Shell) spinnerActive() bool {
 	if !m.motionEnabled {
 		return false
@@ -53,7 +53,7 @@ func (m *Shell) spinnerActive() bool {
 	if len(m.consultSending) > 0 {
 		return true
 	}
-	// a foreign-driven card's busy state lives only in its row snapshot —
+	// a foreign-driven session's busy state lives only in its row snapshot —
 	// unlike the local sources above, no live engine session covers
 	// another process's session, so this is the one place that state can
 	// be read from.

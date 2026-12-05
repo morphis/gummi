@@ -19,11 +19,11 @@ const DefaultPoll = 100 * time.Millisecond
 // readChunk bounds one read from the tailed file.
 const readChunk = 32 << 10
 
-// ErrNoLiveFile reports that a card has no live file — nothing has ever
+// ErrNoLiveFile reports that a session has no live file — nothing has ever
 // driven it in a process that writes one, or the workspace was cleaned.
 // Callers that must fail loud (rather than wait for a run that may never
 // start) check for it before following.
-var ErrNoLiveFile = errors.New("no live file for this card")
+var ErrNoLiveFile = errors.New("no live file for this session")
 
 // Exists reports whether path names a readable live file.
 func Exists(path string) bool {

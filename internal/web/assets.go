@@ -18,7 +18,7 @@ import (
 )
 
 // The page ships inside the binary, so `gummi web` needs nothing on disk
-// and no network to serve the board. There is no build step: the page is
+// and no network to serve the workspace. There is no build step: the page is
 // plain ES modules and a stylesheet.
 //
 //go:embed assets
@@ -267,7 +267,7 @@ func secureHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// hstsValue keeps a browser that reached the board over HTTPS from being
+// hstsValue keeps a browser that reached the workspace over HTTPS from being
 // talked down to HTTP for half a year. It covers the one name only, not
 // its subdomains.
 const hstsValue = "max-age=15552000"

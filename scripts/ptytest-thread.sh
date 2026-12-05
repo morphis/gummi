@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# regression suite for the CARD THREAD view — the surface the card
+# regression suite for the SESSION THREAD view — the surface the session
 # page opens onto (internal/ui/thread.go, threadinput.go, decision.go).
 # Everything here runs against a real gummi binary inside tmux and
 # asserts on what the pane actually shows; nothing is stubbed at the
@@ -9,11 +9,11 @@
 #
 #   scripts/ptytest-thread.sh
 #
-# It is deliberately separate from ptytest-tui.sh, which owns the board,
+# It is deliberately separate from ptytest-tui.sh, which owns the workspace,
 # the command menu and the creation forms. This one owns the thread.
 #
 # It began as a defect ledger — twenty-one findings from a pty drive of
-# the new card page, each one asserted as an xfail so that fixing it
+# the new session page, each one asserted as an xfail so that fixing it
 # would say so out loud. All of them are fixed, and every xfail has been
 # promoted to a real assertion. The `known` helpers below are kept
 # rather than deleted: the next drive that finds something will want
@@ -136,7 +136,7 @@ git -C "$WS" add .; git -C "$WS" commit -q -m init
 ( cd "$WS" && "$BIN" init >/dev/null 2>&1 )
 # workflows are off by default; section 12 drives [workflow] turns
 printf 'workflows: on\n' >> "$WS/.gummi/config.yaml"
-# a profiles.yaml already there keeps the first-run wizard off the board
+# a profiles.yaml already there keeps the first-run wizard off the workspace
 mkdir -p "$WS/.gummi"
 printf 'default: e2e\nprofiles:\n  e2e:\n    implementer: { model: demo-session }\n' > "$WS/.gummi/profiles.yaml"
 
@@ -152,7 +152,7 @@ tmux kill-session -t $S 2>/dev/null
 tmux new-session -d -s $S -x 120 -y 40 \
   "cd '$WS' && GUMMI_AGENT=headless GUMMI_AGENT_CMD='$GUMMI_AGENT_CMD' '$BIN'"
 sleep 1.8
-# first start opens the agent-tab CLI picker over the board; dismiss it.
+# first start opens the agent-tab CLI picker over the workspace; dismiss it.
 send Escape
 
 # FF-003 asks a question with options. It is created here, through the
@@ -165,7 +165,7 @@ send Enter
 expect "the asking session was created"       'Where should FF-003.s helper live\?'
 send Escape
 
-# goto <title> — move the board cursor onto a card by its title.
+# goto <title> — move the workspace cursor onto a session by its title.
 goto() {
   local want="$1" i
   for i in $(seq 1 8); do
@@ -180,7 +180,7 @@ goto() {
 }
 
 # reopen <title> — return to a known state from wherever the last section
-# left the UI: back out to the board, land on the card, open its page,
+# left the UI: back out to the workspace, land on the session, open its page,
 # and empty the composer. Sections are not allowed to inherit each
 # other's focus, draft, or overlay stack — a suite that let state leak
 # between sections could not tell a leaking flag apart from its own
@@ -188,7 +188,7 @@ goto() {
 reopen() {
   local want="$1" i
   for i in 1 2 3 4; do
-    pane | grep -qE 'BOARD  3 cards' && break
+    pane | grep -qE 'WORKSPACE  3 sessions' && break
     send Escape
   done
   goto "$want" || { echo "reopen: could not reach $want"; exit 2; }
@@ -197,39 +197,39 @@ reopen() {
 }
 
 # ============================================================ 1. opening
-section "1. opening a card lands on the composer, at the newest event"
+section "1. opening a session lands on the composer, at the newest event"
 reopen 'Seeded session 1'
-expect "the card page opened"                 'esc board'
-expect "the crumb names the card's position"  '·  [0-9]+ of 3'
-expect "the crumb names the step key in force" 'alt\+j/k prev/next card'
-expect "the masthead names the card"          'FF-001 · Seeded session 1'
+expect "the session page opened"                 'esc workspace'
+expect "the crumb names the session's position"  '·  [0-9]+ of 3'
+expect "the crumb names the step key in force" 'alt\+j/k prev/next session'
+expect "the masthead names the session"          'FF-001 · Seeded session 1'
 expect "the masthead names the branch"        'ff/seeded-session-1-for-the-thread-drive'
 expect "the composer is present and focused"  '┃ '
 expect "it opens anchored at the newest event" 'follow-up turn 14'
-alive  "still alive after opening a card"
+alive  "still alive after opening a session"
 
 section "2. the composer holds the keyboard — typing is text, not accelerators"
 lit 't'
 expect "t types rather than toggling anything" '┃ t'
 clear_composer
 lit 'dmh'
-expect "the board's own accelerators type too" '┃ dmh'
+expect "the workspace's own accelerators type too" '┃ dmh'
 clear_composer
 
 section "3. esc leaves in one press, and the draft is kept"
 lit 'a draft that must survive'
 send Escape
-expect "esc left the card page"                'BOARD  3 cards'
+expect "esc left the session page"                'WORKSPACE  3 sessions'
 send Enter
 expect "reopening finds the draft intact"      '┃ a draft that must survive'
 
-section "4. the draft is scoped to its own card — alt+j never carries it forward"
+section "4. the draft is scoped to its own session — alt+j never carries it forward"
 clear_composer
-lit 'a draft for this card'
-expect "a draft types into the composer"       '┃ a draft for this card'
+lit 'a draft for this session'
+expect "a draft types into the composer"       '┃ a draft for this session'
 tmux send-keys -t $S M-j; sleep 0.8
-expect "alt+j steps to the next card"          'FF-002 · Seeded session 2'
-refute "a draft does not follow to the next card" '┃ a draft for this card'
+expect "alt+j steps to the next session"          'FF-002 · Seeded session 2'
+refute "a draft does not follow to the next session" '┃ a draft for this session'
 tmux send-keys -t $S M-k; sleep 0.8
 expect "alt+k steps back"                      'FF-001 · Seeded session 1'
 clear_composer
@@ -289,11 +289,11 @@ alive  "still alive after the verbs"
 section "8. a word no verb covers routes through the command menu"
 reopen 'Seeded session 2'
 # a word the menu owns rather than the verb vocabulary — budget lives only
-# in the card's action inventory — has to find the card's own entry now
-# that the menu carries it while a card page is open.
+# in the session's action inventory — has to find the session's own entry now
+# that the menu carries it while a session page is open.
 lit '/budget'
 send Enter
-expect "/<card action> finds the card's own entry" '▸ budget +u'
+expect "/<session action> finds the session's own entry" '▸ budget +u'
 send Escape
 clear_composer
 lit '/nosuchverb'
@@ -302,7 +302,7 @@ expect "an unknown word dead-ends in the menu, said so" 'no commands match'
 send Escape
 clear_composer
 
-section "9. reaching the card's actions"
+section "9. reaching the session's actions"
 reopen 'Seeded session 2'
 expect "an idle session pins no decision"      '┃ say what to do next'
 send Up
@@ -332,9 +332,9 @@ for dim in "120 40" "100 30" "80 24" "60 16" "36 9" "24 6" "20 5" "18 4" "120 3"
   alive "survives ${1}x${2}"
 done
 size 36 9
-expect "36x9 keeps the card named"             'FF-001 · Seede'
+expect "36x9 keeps the session named"             'FF-001 · Seede'
 expect "36x9 keeps the composer"               '┃ '
-refute "36x9 spends nothing on the crumb"      'esc board  ·'
+refute "36x9 spends nothing on the crumb"      'esc workspace  ·'
 size 20 5
 expect "at h=5 the layout survives"            'FF-001'
 size 120 40
@@ -353,7 +353,7 @@ expect_long() {
   printf '  FAIL  %s   (no match for: %s)\n' "$name" "$re"; dump; return 1
 }
 for i in 1 2 3 4; do
-  pane | grep -qE 'BOARD  [0-9]+ cards' && break
+  pane | grep -qE 'WORKSPACE  [0-9]+ sessions' && break
   send Escape
 done
 # the scripted session writes a spec and proposes the bundled deliver on
@@ -421,7 +421,7 @@ alive "still alive after the run"
 
 section "13. steps at work side by side"
 for i in 1 2 3 4; do
-  pane | grep -qE 'BOARD  [0-9]+ cards' && break
+  pane | grep -qE 'WORKSPACE  [0-9]+ sessions' && break
   send Escape
 done
 # every step of this run works a few seconds before it answers, so the two

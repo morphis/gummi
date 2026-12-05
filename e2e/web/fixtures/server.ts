@@ -7,12 +7,12 @@ import { gummiBin } from './paths';
 import { run, type Exec, type Workspace } from './workspace';
 
 /**
- * One `gummi web` process serving a Workspace's board on a loopback port.
+ * One `gummi web` process serving a Workspace's workspace on a loopback port.
  *
  * Coded against the web command's contract (docs/DESIGN.md §20 and the web
  * brief): `gummi web --addr 127.0.0.1:<port>` prints
  * `pairing code NNNNNN` when no device is paired yet, answers
- * `GET /api/session` without auth, redeems `POST /api/pair {code, name}`
+ * `GET /api/identity` without auth, redeems `POST /api/pair {code, name}`
  * into an HttpOnly cookie, and `gummi web pair` asks the running server
  * for a fresh code.
  */
@@ -39,7 +39,7 @@ export class GummiServer {
   }
 
   /**
-   * Start a server for ws and wait until it answers /api/session. `args`
+   * Start a server for ws and wait until it answers /api/identity. `args`
    * adds flags (e.g. ['--no-pairing']); `port` pins the port (restart).
    */
   static async start(ws: Workspace, opts: { port?: number; args?: string[]; timeoutMs?: number } = {}): Promise<GummiServer> {
@@ -79,9 +79,9 @@ export class GummiServer {
         throw new Error(`gummi web exited (${proc.exitCode ?? proc.signalCode}) before serving:\n${this.output}`);
       }
       try {
-        const res = await fetch(`${this.url}/api/session`);
+        const res = await fetch(`${this.url}/api/identity`);
         if (res.ok) {
-          // the pairing code is printed just after the board answers: wait
+          // the pairing code is printed just after the workspace answers: wait
           // a moment for it, so freshCode never asks `gummi web pair` for a
           // second one while this one is still on its way
           if (!args.includes('--no-pairing')) {
@@ -96,7 +96,7 @@ export class GummiServer {
       await sleep(100);
     }
     await this.stop();
-    throw new Error(`gummi web did not answer /api/session within ${timeoutMs}ms:\n${this.output}`);
+    throw new Error(`gummi web did not answer /api/identity within ${timeoutMs}ms:\n${this.output}`);
   }
 
   /** Everything the server has printed so far (also in logFile). */
@@ -146,7 +146,7 @@ export class GummiServer {
 
   /**
    * Run a second `gummi web` against the same workspace while this one
-   * holds the board, and return what it printed and its exit code: the
+   * holds the workspace, and return what it printed and its exit code: the
    * instance lock must refuse it and name the holder.
    */
   async startSecond(opts: { args?: string[]; timeoutMs?: number } = {}): Promise<Exec> {
@@ -158,7 +158,7 @@ export class GummiServer {
     });
   }
 
-  /** Run the TUI (`gummi` with no args) while this server holds the board. */
+  /** Run the TUI (`gummi` with no args) while this server holds the workspace. */
   async startTUI(opts: { timeoutMs?: number } = {}): Promise<Exec> {
     return run(gummiBin, [], { cwd: this.ws.repo, env: this.ws.env, timeoutMs: opts.timeoutMs ?? 15_000 });
   }
@@ -169,7 +169,7 @@ export class GummiServer {
  *
  * via "api" (default) redeems a fresh code with `POST /api/pair` through the
  * context's own request client, so the cookie lands in the context's jar,
- * then opens the board. via "ui" opens the page and types the code into the
+ * then opens the workspace. via "ui" opens the page and types the code into the
  * pairing form (a text box labelled "code", one labelled "name", a "Pair"
  * button) — use it in the pairing spec; everything else should use "api".
  */
@@ -250,13 +250,13 @@ export async function api<T = any>(
 }
 
 /**
- * Create a freeform card through the test server's web API, paired: what
- * the Workspace seeders do on a board of their own before it starts.
+ * Create a freeform session through the test server's web API, paired: what
+ * the Workspace seeders do in a workspace of their own before it starts.
  */
 export async function seedFreeform(request: APIRequestContext, server: GummiServer, title: string, extra: Record<string, unknown> = {}): Promise<string> {
-  const r = await api(request, server, 'POST', '/api/cards', { kind: 'freeform', title, ...extra });
-  if (!r.ok) throw new Error(`POST /api/cards (freeform) → ${r.status}: ${r.text}`);
-  return String(r.json?.id ?? r.json?.card?.id);
+  const r = await api(request, server, 'POST', '/api/sessions', { kind: 'freeform', title, ...extra });
+  if (!r.ok) throw new Error(`POST /api/sessions (freeform) → ${r.status}: ${r.text}`);
+  return String(r.json?.id ?? r.json?.session?.id);
 }
 
 /** An ephemeral loopback port nobody is listening on right now. */

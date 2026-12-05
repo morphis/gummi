@@ -17,7 +17,7 @@ func TestRecordStageSpendAccumulates(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Dark mode")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
@@ -93,7 +93,7 @@ func TestRecordStageSpendRoleRows(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Dark mode")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RecordStageSpend(ctx, f.ID, SpendSample{
@@ -147,7 +147,7 @@ func TestRecordStageSpendEstimated(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Dark mode")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	// token-derived (estimated == credits), then provider-metered (0)
@@ -172,7 +172,7 @@ func TestRecordStageSpendEmptyModel(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "x")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RecordStageSpend(ctx, f.ID, SpendSample{Stage: domain.StageImplement, Role: "implementer", Model: "", Credits: 5, InputTokens: 10, OutputTokens: 20}); err != nil {
@@ -203,7 +203,7 @@ func TestStageSpendPKRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := feat(1, "Dark mode")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -218,7 +218,7 @@ func TestStageSpendPKRebuild(t *testing.T) {
 	for _, stmt := range []string{
 		`DROP TABLE stage_spend`,
 		`CREATE TABLE stage_spend (
-			feature_id TEXT    NOT NULL REFERENCES features(id) ON DELETE CASCADE,
+			session_id TEXT    NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
 			stage      TEXT    NOT NULL,
 			model      TEXT    NOT NULL,
 			role       TEXT    NOT NULL,
@@ -228,7 +228,7 @@ func TestStageSpendPKRebuild(t *testing.T) {
 			cached_tok  INTEGER NOT NULL DEFAULT 0,
 			output_tok  INTEGER NOT NULL DEFAULT 0,
 			updated_at  TEXT    NOT NULL,
-			PRIMARY KEY (feature_id, stage, model)
+			PRIMARY KEY (session_id, stage, model)
 		)`,
 		`INSERT INTO stage_spend VALUES
 			('FD-001','plan','claude-haiku','architect',20,0,1000,0,500,'2026-07-01T00:00:00Z')`,
@@ -281,7 +281,7 @@ func TestStageBreakdownEmpty(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "x")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	bd, err := s.StageBreakdown(ctx, f.ID)
@@ -299,13 +299,13 @@ func TestRecordStageSpendCascades(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "x")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RecordStageSpend(ctx, f.ID, SpendSample{Stage: domain.StageVerify, Role: "reviewer", Model: "gpt-5", Credits: 1, InputTokens: 1, OutputTokens: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteFeature(ctx, f.ID); err != nil {
+	if err := s.DeleteSession(ctx, f.ID); err != nil {
 		t.Fatal(err)
 	}
 	bd, err := s.StageBreakdown(ctx, f.ID)

@@ -73,7 +73,7 @@ type Sender struct {
 	Timeout time.Duration
 	// AllowPrivate lets the default client dial loopback and private
 	// addresses. It exists for a test's stand-in push service and is
-	// never on for a real board (GUMMI_WEB_PUSH_ALLOW_PRIVATE).
+	// never on for a real workspace (GUMMI_WEB_PUSH_ALLOW_PRIVATE).
 	AllowPrivate bool
 
 	now func() time.Time

@@ -1,16 +1,16 @@
 package skillpack
 
-// stage.go is a card's staged changes to the pack (DESIGN §23.5): what a
-// card's own sessions wrote or archived through gummi's skill tools, kept
-// out of the pack until the curator reviews it. Only the card's own
+// stage.go is a session's staged changes to the pack (DESIGN §23.5): what a
+// session's own sessions wrote or archived through gummi's skill tools, kept
+// out of the pack until the curator reviews it. Only the session's own
 // sessions read it, layered over the revision they pinned (Overlay); no
-// other card sees it, so a bad lesson cannot spread before review.
+// other session sees it, so a bad lesson cannot spread before review.
 //
-// Plain files, not commits: <StageDir>/<card>/stage.json lists the
+// Plain files, not commits: <StageDir>/<session>/stage.json lists the
 // changes, skills/<name>/ holds each staged write, and views/ holds the
-// composed packs the card's sessions read. The curator's verdict turns an
+// composed packs the session's conversations read. The curator's verdict turns an
 // accepted change into a pack commit; a rejected one stays, with its
-// reason, for the card to read, and reaches no session.
+// reason, for the session to read, and reaches no session.
 
 import (
 	"context"
@@ -37,7 +37,7 @@ const (
 	StatusRejected = "rejected"
 )
 
-// Staged is one change a card staged.
+// Staged is one change a session staged.
 type Staged struct {
 	Name string `json:"name"`
 	Op   string `json:"op"`
@@ -52,14 +52,14 @@ type Staged struct {
 }
 
 // Pending reports whether the change still waits for review and reaches
-// the card's sessions.
+// the session's conversations.
 func (s Staged) Pending() bool { return s.Status == StatusPending }
 
-func (p *Pack) stageDir(card string) (string, error) {
-	if card == "" || strings.ContainsAny(card, `/\.`) || p.StageDir == "" {
-		return "", fmt.Errorf("no card %q to stage for", card)
+func (p *Pack) stageDir(session string) (string, error) {
+	if session == "" || strings.ContainsAny(session, `/\.`) || p.StageDir == "" {
+		return "", fmt.Errorf("no session %q to stage for", session)
 	}
-	return filepath.Join(p.StageDir, card), nil
+	return filepath.Join(p.StageDir, session), nil
 }
 
 func (p *Pack) readStage(dir string) []Staged {
@@ -94,10 +94,10 @@ func upsert(list []Staged, c Staged) []Staged {
 }
 
 // StageWrite lints d as the curator's own write would be linted, against
-// the published pack, and if it passes stages it for card: a new skill, or
+// the published pack, and if it passes stages it for session: a new skill, or
 // a whole replacement of a curator skill. A refused draft stages nothing.
-func (p *Pack) StageWrite(ctx context.Context, card string, d Draft, repos []string) (Lint, error) {
-	dir, err := p.stageDir(card)
+func (p *Pack) StageWrite(ctx context.Context, session string, d Draft, repos []string) (Lint, error) {
+	dir, err := p.stageDir(session)
 	if err != nil {
 		return Lint{}, err
 	}
@@ -141,7 +141,7 @@ func (p *Pack) StageWrite(ctx context.Context, card string, d Draft, repos []str
 		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 			return l, err
 		}
-		if err := os.WriteFile(path, c, 0o644); err != nil { //nolint:gosec // read by the card's sessions
+		if err := os.WriteFile(path, c, 0o644); err != nil { //nolint:gosec // read by the session's conversations
 			return l, err
 		}
 	}
@@ -149,9 +149,9 @@ func (p *Pack) StageWrite(ctx context.Context, card string, d Draft, repos []str
 	return l, p.writeStage(dir, list)
 }
 
-// StageArchive stages archiving a published curator skill for card.
-func (p *Pack) StageArchive(ctx context.Context, card, name, why string) error {
-	dir, err := p.stageDir(card)
+// StageArchive stages archiving a published curator skill for session.
+func (p *Pack) StageArchive(ctx context.Context, session, name, why string) error {
+	dir, err := p.stageDir(session)
 	if err != nil {
 		return err
 	}
@@ -175,10 +175,10 @@ func (p *Pack) StageArchive(ctx context.Context, card, name, why string) error {
 	return p.writeStage(dir, list)
 }
 
-// Unstage drops card's change to name, whatever its status: a session
+// Unstage drops session's change to name, whatever its status: a session
 // withdrawing it, or the curator having taken it into the pack.
-func (p *Pack) Unstage(card, name string) error {
-	dir, err := p.stageDir(card)
+func (p *Pack) Unstage(session, name string) error {
+	dir, err := p.stageDir(session)
 	if err != nil {
 		return err
 	}
@@ -190,16 +190,16 @@ func (p *Pack) Unstage(card, name string) error {
 	n := len(list)
 	list = slices.DeleteFunc(list, func(s Staged) bool { return s.Name == name })
 	if len(list) == n {
-		return fmt.Errorf("card %s has staged nothing for %q", card, name)
+		return fmt.Errorf("session %s has staged nothing for %q", session, name)
 	}
 	_ = os.RemoveAll(filepath.Join(dir, "skills", name))
 	return p.writeStage(dir, list)
 }
 
-// Reject keeps card's change to name with the curator's reason; it no
-// longer reaches the card's sessions, which may stage it again.
-func (p *Pack) Reject(card, name, reason string) error {
-	dir, err := p.stageDir(card)
+// Reject keeps session's change to name with the curator's reason; it no
+// longer reaches the session's conversations, which may stage it again.
+func (p *Pack) Reject(session, name, reason string) error {
+	dir, err := p.stageDir(session)
 	if err != nil {
 		return err
 	}
@@ -207,24 +207,24 @@ func (p *Pack) Reject(card, name, reason string) error {
 	list := p.readStage(dir)
 	i := slices.IndexFunc(list, func(s Staged) bool { return s.Name == name })
 	if i < 0 {
-		return fmt.Errorf("card %s has staged nothing for %q", card, name)
+		return fmt.Errorf("session %s has staged nothing for %q", session, name)
 	}
 	list[i].Status, list[i].Verdict = StatusRejected, strings.TrimSpace(reason)
 	return p.writeStage(dir, list)
 }
 
-// StagedFor lists card's changes, pending and rejected, by name.
-func (p *Pack) StagedFor(card string) []Staged {
-	dir, err := p.stageDir(card)
+// StagedFor lists session's changes, pending and rejected, by name.
+func (p *Pack) StagedFor(session string) []Staged {
+	dir, err := p.stageDir(session)
 	if err != nil {
 		return nil
 	}
 	return p.readStage(dir)
 }
 
-// StageCards lists every card holding a staged change, pending or
+// StageCards lists every session holding a staged change, pending or
 // rejected, with its changes.
-func (p *Pack) StageCards() map[string][]Staged {
+func (p *Pack) StageSessions() map[string][]Staged {
 	out := map[string][]Staged{}
 	if p.StageDir == "" {
 		return out
@@ -243,7 +243,7 @@ func (p *Pack) StageCards() map[string][]Staged {
 	return out
 }
 
-// AllStaged lists every card's changes that wait for review.
+// AllStaged lists every session's changes that wait for review.
 func (p *Pack) AllStaged() map[string][]Staged {
 	out := map[string][]Staged{}
 	if p.StageDir == "" {
@@ -270,9 +270,9 @@ func (p *Pack) AllStaged() map[string][]Staged {
 	return out
 }
 
-// StagedDraft reads card's staged write of name back as a draft.
-func (p *Pack) StagedDraft(card, name string) (Draft, error) {
-	dir, err := p.stageDir(card)
+// StagedDraft reads session's staged write of name back as a draft.
+func (p *Pack) StagedDraft(session, name string) (Draft, error) {
+	dir, err := p.stageDir(session)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -282,7 +282,7 @@ func (p *Pack) StagedDraft(card, name string) (Draft, error) {
 	skill := filepath.Join(dir, "skills", name)
 	md, err := os.ReadFile(filepath.Join(skill, "SKILL.md"))
 	if err != nil {
-		return Draft{}, fmt.Errorf("card %s has staged no write of %q", card, name)
+		return Draft{}, fmt.Errorf("session %s has staged no write of %q", session, name)
 	}
 	m, body, err := Parse(md)
 	if err != nil {
@@ -297,7 +297,7 @@ func (p *Pack) StagedDraft(card, name string) (Draft, error) {
 		if err != nil || rel == "SKILL.md" {
 			return err
 		}
-		raw, err := os.ReadFile(path) //nolint:gosec // inside the card's stage
+		raw, err := os.ReadFile(path) //nolint:gosec // inside the session's stage
 		if err != nil {
 			return err
 		}
@@ -307,9 +307,9 @@ func (p *Pack) StagedDraft(card, name string) (Draft, error) {
 	return d, err
 }
 
-// StagedFile reads one file of card's staged write of name.
-func (p *Pack) StagedFile(card, name, rel string) (string, bool) {
-	dir, err := p.stageDir(card)
+// StagedFile reads one file of session's staged write of name.
+func (p *Pack) StagedFile(session, name, rel string) (string, bool) {
+	dir, err := p.stageDir(session)
 	if err != nil || !nameRE.MatchString(name) || !safeRel(rel) {
 		return "", false
 	}
@@ -320,16 +320,16 @@ func (p *Pack) StagedFile(card, name, rel string) (string, bool) {
 	return string(raw), true
 }
 
-// Overlay returns the pack card's sessions read: base (a materialized
-// revision, or "" where the pack has none) with card's pending changes
+// Overlay returns the pack session's conversations read: base (a materialized
+// revision, or "" where the pack has none) with session's pending changes
 // laid over it — its staged writes in, its staged archives out. With
 // nothing pending it is base itself. A composed view is made once per
-// content, under the card's stage, and kept until the card is released:
+// content, under the session's stage, and kept until the session is released:
 // a live session may still read an older one.
-func (p *Pack) Overlay(base, card string) (string, error) {
-	dir, err := p.stageDir(card)
+func (p *Pack) Overlay(base, session string) (string, error) {
+	dir, err := p.stageDir(session)
 	if err != nil {
-		return base, nil //nolint:nilerr // a card that cannot stage reads the pack as it is
+		return base, nil //nolint:nilerr // a session that cannot stage reads the pack as it is
 	}
 	var pending []Staged
 	for _, s := range p.readStage(dir) {
@@ -395,10 +395,10 @@ func (p *Pack) Overlay(base, card string) (string, error) {
 	return dest, nil
 }
 
-// ReleaseStage removes the composed views of every card live does not
+// ReleaseStage removes the composed views of every session live does not
 // hold. Its staged changes stay: they wait for review whether or not the
-// card still runs.
-func (p *Pack) ReleaseStage(live func(card string) bool) {
+// session still runs.
+func (p *Pack) ReleaseStage(live func(session string) bool) {
 	if p.StageDir == "" {
 		return
 	}
@@ -435,7 +435,7 @@ func copyTree(src, dst string) error {
 		case !d.Type().IsRegular():
 			return nil
 		}
-		raw, err := os.ReadFile(path) //nolint:gosec // inside the pack or a card's stage
+		raw, err := os.ReadFile(path) //nolint:gosec // inside the pack or a session's stage
 		if err != nil {
 			return err
 		}

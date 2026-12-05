@@ -32,8 +32,8 @@ func objectiveSessionWith(t *testing.T, verdicts ...string) (e *Engine, ff *Free
 	ws, store := newRepo(t)
 	e = New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, "tidy the parser")
-	createFeature(t, store, f)
+	f := freeformSession(1, "tidy the parser")
+	createSession(t, store, f)
 	ff, err := e.OpenFreeform(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func objectiveSessionWith(t *testing.T, verdicts ...string) (e *Engine, ff *Free
 	return e, ff, snap(&work), snap(&audits)
 }
 
-// awaitObjective waits for the card's objective to reach state with its
+// awaitObjective waits for the session's objective to reach state with its
 // audit finished.
 func awaitObjective(t *testing.T, ff *FreeformSession, state domain.ObjectiveState) domain.Objective {
 	t.Helper()
@@ -195,16 +195,16 @@ func TestPauseAndResume(t *testing.T) {
 }
 
 // TestAWorkflowCardRefusesAnObjectiveAtTheEngine: its stages already loop.
-func TestAWorkflowCardRefusesAnObjectiveAtTheEngine(t *testing.T) {
+func TestAWorkflowSessionRefusesAnObjectiveAtTheEngine(t *testing.T) {
 	ws, store := newRepo(t)
 	e := New(Config{Agents: singleAgent(&agent.Fake{}), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
-	f := freeformCard(1, "a feature")
+	f := freeformSession(1, "a feature")
 	f.ID, _ = domain.NewID(domain.KindFeature, 1)
 	f.Kind, f.Stage = domain.KindFeature, domain.StageTodo
-	createFeature(t, store, f)
+	createSession(t, store, f)
 	if err := e.SetObjective(context.Background(), f.ID, "x", ""); err == nil {
-		t.Fatal("a feature card took an objective")
+		t.Fatal("a feature session took an objective")
 	}
 }
 
@@ -229,20 +229,20 @@ func TestParseObjectiveArgs(t *testing.T) {
 }
 
 // TestARestoredObjectiveIsAuditedOnce: the turn that ended before the
-// restart was never audited, so the board that comes back audits it
+// restart was never audited, so the workspace that comes back audits it
 // before it sends anything.
 func TestARestoredObjectiveIsAuditedOnce(t *testing.T) {
 	ws, store := newRepo(t)
 	ctx := context.Background()
-	f := freeformCard(21, "outlive the board")
-	createFeature(t, store, f)
+	f := freeformSession(21, "outlive the workspace")
+	createSession(t, store, f)
 	e1 := New(Config{Agents: singleAgent(agent.NewFake("half done")), Store: store, Workspace: ws, Model: "m", Persist: true})
 	ff, err := e1.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
 	}
 	say(t, ff, "start on it")
-	// the board died between the turn's end and its audit
+	// the workspace died between the turn's end and its audit
 	o := domain.Objective{Text: "finish it", State: domain.ObjectiveActive, SetAt: time.Now()}
 	if err := store.SetObjective(ctx, f.ID, &o); err != nil {
 		t.Fatal(err)
@@ -268,6 +268,6 @@ func TestARestoredObjectiveIsAuditedOnce(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(roles) != 1 || roles[0] != agent.RoleAuditor {
-		t.Fatalf("the restored board sent %v, want one audit and no turn", roles)
+		t.Fatalf("the restored workspace sent %v, want one audit and no turn", roles)
 	}
 }

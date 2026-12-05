@@ -40,7 +40,7 @@ const opencodeModelsTimeout = 30 * time.Second
 // spawns a transient `opencode serve` (default environment, no session
 // config, a throwaway directory), asks its providers endpoint, and kills
 // the server as soon as it answers — so a picker can offer opencode's
-// catalog on a board that runs none of it. Callers that repeat the ask
+// catalog on a workspace that runs none of it. Callers that repeat the ask
 // are expected to cache (engine.SessionModelCatalog does), which keeps
 // this at one transient serve per cache miss.
 //

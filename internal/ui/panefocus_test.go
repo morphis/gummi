@@ -34,24 +34,24 @@ func bandedRows(view, bg string) []string {
 // TestSelectedCardWearsFocusedBand: the selection is a full-width bar, not
 // a lone ▸ — the complaint that started this was that the marker alone is
 // too small to track with the arrow keys.
-func TestSelectedCardWearsFocusedBand(t *testing.T) {
+func TestSelectedSessionWearsFocusedBand(t *testing.T) {
 	m := populatedShell(120, 34)
 	s := m.styles
 	view := m.backlogView(36, 34)
 
 	rows := bandedRows(view, bandBG(t, s, true))
 	if len(rows) != 1 {
-		t.Fatalf("want exactly one banded row on the board, got %d", len(rows))
+		t.Fatalf("want exactly one banded row on the workspace, got %d", len(rows))
 	}
 	if !strings.Contains(ansi.Strip(rows[0]), "dark mode") {
-		t.Fatalf("banded row is not the selected card: %q", ansi.Strip(rows[0]))
+		t.Fatalf("banded row is not the selected session: %q", ansi.Strip(rows[0]))
 	}
 	if w := ansi.StringWidth(rows[0]); w != 36 {
 		t.Fatalf("banded row width = %d, want the full column (36)", w)
 	}
-	// the unselected cards carry no band at all.
+	// the unselected sessions carry no band at all.
 	if got := len(bandedRows(view, bandBG(t, s, false))); got != 0 {
-		t.Fatalf("focused board painted %d unfocused bands, want 0", got)
+		t.Fatalf("focused workspace painted %d unfocused bands, want 0", got)
 	}
 }
 
@@ -60,9 +60,9 @@ func TestSelectedCardWearsFocusedBand(t *testing.T) {
 func TestActionListBandFollowsFocus(t *testing.T) {
 	m := populatedShell(120, 34)
 	s := m.styles
-	l := m.cardActions()
+	l := m.sessionActions()
 	if l.Len() == 0 {
-		t.Fatal("fixture card offers no actions")
+		t.Fatal("fixture session offers no actions")
 	}
 
 	focused := l.View(s, 60, 0, true)

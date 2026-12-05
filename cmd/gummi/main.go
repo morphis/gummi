@@ -71,7 +71,7 @@ func (e *exitError) Error() string { return fmt.Sprintf("exit status %d", e.code
 // run executes the CLI for args, delegating dispatch to the cobra command
 // tree (root.go). It stays a standalone function taking explicit args so the
 // tests and any embedder can drive the CLI without touching os.Args. `gummi`
-// with no arguments launches the board, creating the .gummi workspace lazily
+// with no arguments launches the workspace, creating the .gummi workspace lazily
 // on first run.
 func run(args []string) error {
 	// everything this process starts — an agent backend and its shell
@@ -88,7 +88,7 @@ func run(args []string) error {
 const spawnedMarker = "GUMMI_SPAWNED"
 
 // wireHooks loads the layered hooks config and installs the dispatcher on
-// the store (committed card events).
+// the store (committed session events).
 // It returns the dispatcher for the caller to Close — nil-safe — and nil
 // itself when no hooks are configured. Loading here, at each command's
 // store-construction site, is what keeps the TUI, the headless driver and
@@ -110,9 +110,9 @@ func wireHooks(st *state.Store, ws state.Workspace) *hooks.Dispatcher {
 	return d
 }
 
-// runBoard is `gummi` with no arguments: the board in this terminal.
-func runBoard() error {
-	h, err := openBoard(boardOpts{
+// runBoard is `gummi` with no arguments: the workspace in this terminal.
+func runWorkspace() error {
+	h, err := openWorkspace(workspaceOpts{
 		holder: state.InstanceHolder{Host: state.HostTUI},
 		// bell when GUMMI_NOTIFY is unset. Escapes go to stderr so they
 		// reach the terminal without disturbing the render surface.
@@ -132,7 +132,7 @@ func runBoard() error {
 }
 
 // quitOnHangup makes SIGHUP — the terminal closed, the tmux pane killed —
-// quit the board the way SIGTERM does (Bubble Tea handles that one), so
+// quit the workspace the way SIGTERM does (Bubble Tea handles that one), so
 // Run returns and openBoard's host is closed: the instance record removed
 // and the lock released. Left to the default, SIGHUP kills the process
 // where it stands and the record outlives it. A program that cannot quit
@@ -162,7 +162,7 @@ func quitOnHangup(p *tea.Program) func() {
 }
 
 // buildEngine constructs the agent orchestrator from environment
-// config. Returns (nil, nil) when no agent can be started, so the board
+// config. Returns (nil, nil) when no agent can be started, so the workspace
 // degrades to static rather than failing to launch.
 //
 // Env config (M1 stand-in for profiles):
@@ -175,10 +175,10 @@ func quitOnHangup(p *tea.Program) func() {
 //	                        local endpoint (llama.cpp) that the engine
 //	                        still needs to meter against a credit budget
 //
-// With no engine, why says what stopped it, for the board to repeat when
-// a card is asked to run: the line on stderr is gone by then, and on a
+// With no engine, why says what stopped it, for the workspace to repeat when
+// a session is asked to run: the line on stderr is gone by then, and on a
 // web host was never in front of the person asking.
-func buildEngine(store *state.Store, ws state.Workspace, locks *state.CardLocks) (_ *engine.Engine, cleanup func(), why string) {
+func buildEngine(store *state.Store, ws state.Workspace, locks *state.SessionLocks) (_ *engine.Engine, cleanup func(), why string) {
 	eng, agents, why, err := engineFromEnv(store, ws)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
@@ -187,11 +187,11 @@ func buildEngine(store *state.Store, ws state.Workspace, locks *state.CardLocks)
 	if eng == nil {
 		return nil, nil, why
 	}
-	// The board drives cards for as long as it is open, so it takes each
-	// card's lock before the first session, so a second board (or
-	// `gummi web`) on the same card is refused rather than racing it.
-	eng.UseCardLocks(locks)
-	// reload any sessions from a previous run so the board shows where
+	// The workspace drives sessions for as long as it is open, so it takes each
+	// session's lock before the first session, so a second workspace (or
+	// `gummi web`) on the same session is refused rather than racing it.
+	eng.UseSessionLocks(locks)
+	// reload any sessions from a previous run so the workspace shows where
 	// each feature left off.
 	if err := eng.Restore(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "gummi: restoring sessions:", err)
@@ -204,10 +204,10 @@ func buildEngine(store *state.Store, ws state.Workspace, locks *state.CardLocks)
 
 // engineFromEnv constructs the orchestrator and its agents from the
 // environment, without restoring prior sessions; buildEngine wraps it for
-// the board (adding Restore + a combined cleanup). On a nil engine with a
+// the workspace (adding Restore + a combined cleanup). On a nil engine with a
 // nil error, why says what kept every agent from starting: a string rather
-// than a second error because it is not one to its callers — a board with
-// no agent is a static board, which is allowed.
+// than a second error because it is not one to its callers — a workspace with
+// no agent is a static workspace, which is allowed.
 // The error is non-nil only when permissions: guarded is paired with a
 // backend that can't honor it (agent.GuardedSupport); every other
 // nil-engine path keeps returning a nil error.
@@ -274,7 +274,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		Permission: perm, Sandbox: sandboxMode, Instructions: instructions,
 		Curator: curator, Triage: triage,
 		// A session may run on any installed agent, not only the default
-		// (DESIGN §19.8); this is how the board starts one it did not launch.
+		// (DESIGN §19.8); this is how the workspace starts one it did not launch.
 		StartAgent: startSessionAdapter,
 	})
 	return eng, agents, "", nil
@@ -345,7 +345,7 @@ func startAdapter(name string) (agent.Agent, error) {
 	return nil, fmt.Errorf("unknown backend %q", name)
 }
 
-// startSessionAdapter starts a backend a session asked for that the board
+// startSessionAdapter starts a backend a session asked for that the workspace
 // did not launch. It refuses an agent CLI that is not on PATH by name,
 // before the adapter's own lookup fails with a less direct message, and
 // headless without the command line that is its whole definition.
@@ -455,7 +455,7 @@ func customGummiRoot(dir string) (string, bool) {
 
 // resolveRoot resolves the workspace from cwd: the nearest ancestor of
 // cwd (cwd included) that already has a .gummi directory, falling back to
-// cwd itself when none exists yet — the state the first board and doctor,
+// cwd itself when none exists yet — the state the first workspace and doctor,
 // which tolerate an absent workspace, rely on. Any directory will do: a
 // git checkout or not (DESIGN §30).
 func resolveRoot(cwd string) string {

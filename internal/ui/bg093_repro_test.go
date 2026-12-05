@@ -29,7 +29,7 @@ import (
 // went to change the wrong configuration.
 //
 // It only showed after a restart: while the refused session is still in
-// memory the card page renders a live block for it instead, so the
+// memory the session page renders a live block for it instead, so the
 // attribution looked right until the process ended and the page fell
 // back to the event log. The DB was never wrong — card_events records
 // the receipt at review — which is why this asserts against the rendered
@@ -43,10 +43,10 @@ func TestBG093AStageThatNeverStartedKeepsItsOwnHeading(t *testing.T) {
 	ws, store := uiRepo(t)
 	m.Attach(store, ws)
 
-	f := mkFeature(t, store, 5, "quota accounting", domain.StageVerify)
-	m.rows = []featureRow{{F: f}}
+	f := mkSession(t, store, 5, "quota accounting", domain.StageVerify)
+	m.rows = []sessionRow{{F: f}}
 	m.sel = 0
-	m.cardOpen = true
+	m.sessionOpen = true
 
 	enter, _ := json.Marshal(map[string]string{"role": "architect", "model": "demo-architect", "flavor": "stage"})
 	says, _ := json.Marshal(map[string]string{"author": string(engine.AuthorAssistant), "content": "SHAPED-IT"})
@@ -58,19 +58,19 @@ func TestBG093AStageThatNeverStartedKeepsItsOwnHeading(t *testing.T) {
 	// crossing (stamped with the stage it left), and the refused review's
 	// park — with no stage_enter for review, because no session was ever
 	// created for it.
-	if err := store.AppendEvents(ctx, []state.CardEvent{
-		{Feature: f.ID, Stage: domain.StagePlan, Kind: state.EventStageEnter, At: at, Payload: string(enter), Dedupe: "shape:enter"},
-		{Feature: f.ID, Stage: domain.StagePlan, Kind: state.EventMessage, At: at.Add(time.Minute), Payload: string(says), Dedupe: "said"},
-		{Feature: f.ID, Stage: domain.StagePlan, Kind: state.EventGate, At: at.Add(2 * time.Minute), Payload: string(gate), Dedupe: "gate:1"},
-		{Feature: f.ID, Stage: domain.StageVerify, Kind: state.EventPark, At: at.Add(3 * time.Minute), Payload: string(park), Dedupe: "park:1"},
+	if err := store.AppendEvents(ctx, []state.SessionEvent{
+		{Session: f.ID, Stage: domain.StagePlan, Kind: state.EventStageEnter, At: at, Payload: string(enter), Dedupe: "shape:enter"},
+		{Session: f.ID, Stage: domain.StagePlan, Kind: state.EventMessage, At: at.Add(time.Minute), Payload: string(says), Dedupe: "said"},
+		{Session: f.ID, Stage: domain.StagePlan, Kind: state.EventGate, At: at.Add(2 * time.Minute), Payload: string(gate), Dedupe: "gate:1"},
+		{Session: f.ID, Stage: domain.StageVerify, Kind: state.EventPark, At: at.Add(3 * time.Minute), Payload: string(park), Dedupe: "park:1"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	m = pump(t, m, m.loadCardEvents(f.ID))
+	m = pump(t, m, m.loadSessionEvents(f.ID))
 
 	// the reconstruction: the receipt belongs to a review segment, not to
 	// the shape session that happened to be the last one open.
-	segs := threadfold.Segments(m.cardEvents[f.ID])
+	segs := threadfold.Segments(m.sessionEvents[f.ID])
 	var found bool
 	for _, seg := range segs {
 		for _, ev := range seg.Events {
@@ -139,7 +139,7 @@ func TestBG093SameStageEventsStayInOneBlock(t *testing.T) {
 	gate, _ := json.Marshal(state.GatePayload{
 		From: string(domain.StagePlan), To: string(domain.StagePlan), Actor: state.ActorUser,
 	})
-	segs := threadfold.Segments([]state.CardEvent{
+	segs := threadfold.Segments([]state.SessionEvent{
 		{Stage: domain.StagePlan, Kind: state.EventStageEnter, At: at, Payload: string(enter)},
 		{Stage: domain.StagePlan, Kind: state.EventMessage, At: at.Add(time.Minute), Payload: string(says)},
 		{Stage: domain.StagePlan, Kind: state.EventGate, At: at.Add(2 * time.Minute), Payload: string(gate)},
@@ -161,7 +161,7 @@ func TestBG093EventsBeforeAnyStageAreStillDropped(t *testing.T) {
 	gate, _ := json.Marshal(state.GatePayload{
 		From: string(domain.StageTodo), To: string(domain.StagePlan), Actor: "caller",
 	})
-	segs := threadfold.Segments([]state.CardEvent{
+	segs := threadfold.Segments([]state.SessionEvent{
 		{Stage: domain.StageTodo, Kind: state.EventGate, At: at, Payload: string(gate)},
 	})
 	if len(segs) != 0 {

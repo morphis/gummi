@@ -54,7 +54,7 @@ func TestMCPHelpDescribesLeaf(t *testing.T) {
 			t.Fatalf("Execute(__mcp --help): %v", err)
 		}
 	})
-	if !strings.Contains(out, "--feature") {
+	if !strings.Contains(out, "--session") {
 		t.Fatalf("__mcp --help missing --feature flag:\n%s", out)
 	}
 }
@@ -97,10 +97,10 @@ func TestMCPDialFailure(t *testing.T) {
 func TestMCPInitializeInstructionsEndToEnd(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		featureID string
+		sessionID string
 		wantSub   string
 	}{
-		{"feature", "FD-042", "FD-042"},
+		{"session", "FD-042", "FD-042"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sockPath := filepath.Join(t.TempDir(), "engine.sock")
@@ -129,7 +129,7 @@ func TestMCPInitializeInstructionsEndToEnd(t *testing.T) {
 
 			t.Setenv("GUMMI_MCP_SOCK", sockPath)
 			c := freshMCPCmd(t)
-			if err := c.Flags().Set("feature", tc.featureID); err != nil {
+			if err := c.Flags().Set("session", tc.sessionID); err != nil {
 				t.Fatal(err)
 			}
 
@@ -191,7 +191,7 @@ func freshMCPCmd(t *testing.T) *cobra.Command {
 	t.Helper()
 	c := &cobra.Command{}
 	c.Flags().AddFlagSet(mcpCmd.Flags())
-	if err := c.Flags().Set("feature", "FD-001"); err != nil {
+	if err := c.Flags().Set("session", "FD-001"); err != nil {
 		t.Fatal(err)
 	}
 	return c

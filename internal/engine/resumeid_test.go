@@ -13,7 +13,7 @@ import (
 // and spends its first turns re-reading the files the one before it had
 // open — which is the whole cost a restored ask pays today.
 func TestReattachCarriesTheBackendConversationID(t *testing.T) {
-	f := freeformCard(1, "carry the conversation")
+	f := freeformSession(1, "carry the conversation")
 
 	var mu sync.Mutex
 	var seen []string

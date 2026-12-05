@@ -9,16 +9,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/morphis/gummi/internal/cardrun"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/sessionrun"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// The stats tab: where a card's credits and hours went.
+// The stats tab: where a session's credits and hours went.
 //
-// The board already answers the card's other questions. The inbox says
+// The workspace already answers the session's other questions. The inbox says
 // what needs you; the thread says what happened; the week view says what
-// a run produced. None of them said how a card ran — which pass burned
+// a run produced. None of them said how a session ran — which pass burned
 // the money, how long it sat waiting on you, what it did with its hands.
 // The nearest thing was the thread's folded receipt, one line per
 // finished session, which is the right idea at the wrong scale: per
@@ -28,9 +28,9 @@ import (
 // artifact and the diff are tabs (cardtabs.go): reading is what you do
 // before answering, and a reading surface offered among the answers is a
 // row the reader has to rule out every visit. And it is a tab rather than
-// part of the card's closing block because the most useful thing it says
-// — that this card has already spent 43% of its credits doing something
-// twice — is only worth knowing while the card is still running.
+// part of the session's closing block because the most useful thing it says
+// — that this session has already spent 43% of its credits doing something
+// twice — is only worth knowing while the session is still running.
 //
 // Two rules govern what it draws. The redo gets a block of its own rather
 // than a column in a table of eleven passes, because a report that makes
@@ -41,42 +41,42 @@ import (
 
 // statsView is the mounted run tab.
 type statsView struct {
-	f      domain.Feature
-	report cardrun.Run
+	f      domain.Session
+	report sessionrun.Run
 	scroll int
 }
 
 type statsLoadedMsg struct {
-	f      domain.Feature
-	report cardrun.Run
+	f      domain.Session
+	report sessionrun.Run
 	err    error
 }
 
-// openStats reads the card's record and mounts its run tab. Every read
+// openStats reads the session's record and mounts its run tab. Every read
 // degrades to its zero value rather than failing the surface: a reader
-// asking how a card ran must still get the part of the answer that is
+// asking how a session ran must still get the part of the answer that is
 // readable.
-func (m *Shell) openStats(f domain.Feature) tea.Cmd {
+func (m *Shell) openStats(f domain.Session) tea.Cmd {
 	store := m.store
 	return func() tea.Msg {
 		if store == nil {
 			return statsLoadedMsg{f: f, err: fmt.Errorf("no store to read the run from")}
 		}
 		ctx := context.Background()
-		// The card is re-read rather than taken from the board row: the
-		// row is a snapshot from the last board refresh, while everything
+		// The session is re-read rather than taken from the workspace row: the
+		// row is a snapshot from the last workspace refresh, while everything
 		// below is read now, and a one-shot that spent two credits in
 		// between would leave the totals disagreeing with the breakdown
 		// they are supposed to be the sum of. A ledger whose columns do
 		// not add up is worse than no ledger.
-		if fresh, err := store.GetFeature(ctx, f.ID); err == nil {
+		if fresh, err := store.GetSession(ctx, f.ID); err == nil {
 			f = fresh
 		}
-		in, err := cardrun.Gather(ctx, store, f)
+		in, err := sessionrun.Gather(ctx, store, f)
 		if err != nil {
 			return statsLoadedMsg{f: f, err: err}
 		}
-		return statsLoadedMsg{f: f, report: cardrun.Report(in)}
+		return statsLoadedMsg{f: f, report: sessionrun.Report(in)}
 	}
 }
 
@@ -131,29 +131,29 @@ func (m *Shell) statsViewRender(w, h int) string {
 const statsBarWidth = 24
 
 // statsHeading is a section rule: a blank row and the section's name, the
-// same shape every other pane in the board uses for its headers.
+// same shape every other pane in the workspace uses for its headers.
 func statsHeading(s *theme.Styles, title string) []string {
 	return []string{"", " " + s.PaneTitleActive.Render(strings.ToUpper(title))}
 }
 
 // statsLines renders the whole surface, top to bottom.
-func statsLines(s *theme.Styles, r cardrun.Run, w int) []string {
+func statsLines(s *theme.Styles, r sessionrun.Run, w int) []string {
 	var out []string
 	add := func(line string) { out = append(out, line) }
 	clip := func(text string) string { return ansi.Truncate(text, max(w-1, 10), "…") }
 
-	add(" " + s.CardTitle.Render(clip(r.ID.Ref()+"  "+r.Title)))
+	add(" " + s.SessionTitle.Render(clip(r.ID.Ref()+"  "+r.Title)))
 	head := string(r.Stage)
-	if len(r.Sessions) > 0 {
-		head += fmt.Sprintf(" · %d session%s", len(r.Sessions), plural(len(r.Sessions)))
+	if len(r.Passes) > 0 {
+		head += fmt.Sprintf(" · %d session%s", len(r.Passes), plural(len(r.Passes)))
 	}
 	add(" " + s.Muted.Render(clip(head)))
-	if len(r.Sessions) == 0 {
-		// A card with no passes usually has not run. A freeform card is the
+	if len(r.Passes) == 0 {
+		// A session with no passes usually has not run. A freeform session is the
 		// exception: nothing mirrors a stage enter for it because it enters
 		// none, and it can still have a real bill — the pty drive found this
-		// surface saying "nothing has run on this card yet" in front of a
-		// card that had spent nine thousand credits, which is the one answer
+		// surface saying "nothing has run on this session yet" in front of a
+		// session that had spent nine thousand credits, which is the one answer
 		// it must not give.
 		//
 		// What is known without passes is the money (the rollup rows are
@@ -162,7 +162,7 @@ func statsLines(s *theme.Styles, r cardrun.Run, w int) []string {
 		// so they are left out rather than printed as zeroes.
 		if r.Money.Credits == 0 && r.Money.Estimated == 0 {
 			add("")
-			add(" " + s.Subtle.Render("nothing has run on this card yet"))
+			add(" " + s.Subtle.Render("nothing has run on this session yet"))
 			return out
 		}
 		out = append(out, statsMoneyLines(s, r, clip)...)
@@ -178,7 +178,7 @@ func statsLines(s *theme.Styles, r cardrun.Run, w int) []string {
 	return out
 }
 
-func statsMoneyLines(s *theme.Styles, r cardrun.Run, clip func(string) string) []string {
+func statsMoneyLines(s *theme.Styles, r sessionrun.Run, clip func(string) string) []string {
 	out := statsHeading(s, "where it went")
 	add := func(line string) { out = append(out, line) }
 	for _, b := range r.Money.ByStage {
@@ -215,11 +215,11 @@ func statsMoneyLines(s *theme.Styles, r cardrun.Run, clip func(string) string) [
 
 // statsRedoLines is the headline, and it earns its own block: a run report
 // that makes you count rows to find the expensive mistake has buried its
-// own point. It is absent entirely on a card that never did anything
+// own point. It is absent entirely on a session that never did anything
 // twice, which is most of them.
-func statsRedoLines(s *theme.Styles, r cardrun.Run, clip func(string) string) []string {
-	var redone []cardrun.Session
-	for _, p := range r.Sessions {
+func statsRedoLines(s *theme.Styles, r sessionrun.Run, clip func(string) string) []string {
+	var redone []sessionrun.Pass
+	for _, p := range r.Passes {
 		if p.Redo {
 			redone = append(redone, p)
 		}
@@ -230,8 +230,8 @@ func statsRedoLines(s *theme.Styles, r cardrun.Run, clip func(string) string) []
 	out := statsHeading(s, "the redo")
 	// The first pass of each redone piece of work, so the comparison the
 	// block exists to make is on the page rather than in the reader's head.
-	first := map[string]cardrun.Session{}
-	for _, p := range r.Sessions {
+	first := map[string]sessionrun.Pass{}
+	for _, p := range r.Passes {
 		k := string(p.Stage) + "\x00" + p.Role + "\x00" + p.Flavor
 		if _, seen := first[k]; !seen {
 			first[k] = p
@@ -258,7 +258,7 @@ func statsRedoLines(s *theme.Styles, r cardrun.Run, clip func(string) string) []
 	return out
 }
 
-func statsClockLines(s *theme.Styles, r cardrun.Run) []string {
+func statsClockLines(s *theme.Styles, r sessionrun.Run) []string {
 	if r.Clock.Elapsed <= 0 {
 		return nil
 	}
@@ -267,7 +267,7 @@ func statsClockLines(s *theme.Styles, r cardrun.Run) []string {
 		fmt.Sprintf("  %-15s %10s  %s", "waiting on you", shortDur(r.Clock.OnYou),
 			s.Muted.Render(fmt.Sprintf("(%.0f%%)", r.Clock.OnYouShare()*100))),
 	)
-	// Only a card with unexplained time has to account for it; the rest
+	// Only a session with unexplained time has to account for it; the rest
 	// say nothing rather than a zero.
 	if r.Clock.Idle > 0 {
 		out = append(out, fmt.Sprintf("  %-15s %10s  %s", "nothing running", shortDur(r.Clock.Idle),
@@ -280,7 +280,7 @@ func statsClockLines(s *theme.Styles, r cardrun.Run) []string {
 	return out
 }
 
-func statsHandsLines(s *theme.Styles, r cardrun.Run, clip func(string) string) []string {
+func statsHandsLines(s *theme.Styles, r sessionrun.Run, clip func(string) string) []string {
 	out := statsHeading(s, "its hands")
 	add := func(line string) { out = append(out, clip(line)) }
 
@@ -288,7 +288,7 @@ func statsHandsLines(s *theme.Styles, r cardrun.Run, clip func(string) string) [
 	// The honest shape of a missing record: where a backend cannot report
 	// something, say so in the sentence the number would have taken. Three
 	// of gummi's six backends report no tool outcomes, and a zero here
-	// would be a claim about the card that only holds about the backend.
+	// would be a claim about the session that only holds about the backend.
 	if r.Hands.Tools == nil {
 		add("  " + fmt.Sprintf("%-15s ", "tools") +
 			s.Faint.Render("none recorded — this backend reports no tool calls"))
@@ -340,7 +340,7 @@ func statsHandsLines(s *theme.Styles, r cardrun.Run, clip func(string) string) [
 	return out
 }
 
-func statsEnvelopeLines(s *theme.Styles, r cardrun.Run) []string {
+func statsEnvelopeLines(s *theme.Styles, r sessionrun.Run) []string {
 	if r.Envelope.Granted <= 0 {
 		return nil
 	}
@@ -380,11 +380,11 @@ func share(v, total float64) float64 {
 }
 
 // reconMark flags a figure read off a pass's stage_exit rather than
-// measured per usage sample — the only figure a card that ran before the
+// measured per usage sample — the only figure a session that ran before the
 // session key has. It is printed rather than hidden because a
 // reconstruction that looks like a measurement is the one thing a ledger
 // must never be.
-func reconMark(p cardrun.Session) string {
+func reconMark(p sessionrun.Pass) string {
 	if p.Reconstructed {
 		return " ~"
 	}
@@ -412,9 +412,9 @@ func shortDur(d time.Duration) string {
 	}
 }
 
-// statsHasRecord reports whether a card has anything to show on the tab —
+// statsHasRecord reports whether a session has anything to show on the tab —
 // used by the tab bar, so it never offers a surface that would open on
 // an empty page.
-func statsHasRecord(r featureRow) bool {
+func statsHasRecord(r sessionRow) bool {
 	return r.F.Stage != domain.StageTodo || r.F.Spend.Credits > 0
 }

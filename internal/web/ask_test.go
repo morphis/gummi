@@ -57,19 +57,19 @@ func askingAgentWith(call string) *agent.Fake {
 
 // askSession starts a session whose agent asks on its first turn, and
 // waits for the question.
-func (h *cardBoard) askSession(title string) webapi.Card {
+func (h *sessionWorkspace) askSession(title string) webapi.Session {
 	h.t.Helper()
-	c := h.create(webapi.CreateCardRequest{Kind: "freeform", Title: title, Description: "ask me where"})
-	return h.waitCard(c.ID, "the question", func(c webapi.Card) bool {
+	c := h.create(webapi.CreateSessionRequest{Kind: "freeform", Title: title, Description: "ask me where"})
+	return h.waitSession(c.ID, "the question", func(c webapi.Session) bool {
 		return c.Decision != nil && c.Decision.Kind == webapi.DecisionAsk
 	})
 }
 
-// The agent's question is the card's decision, with the picker's options
+// The agent's question is the session's decision, with the picker's options
 // and the chat row; picking one answers it as the person who picked, and
-// the card is no longer waiting.
+// the session is no longer waiting.
 func TestAnswerAnAsk(t *testing.T) {
-	h := newCardBoard(t, askingAgent())
+	h := newSessionWorkspace(t, askingAgent())
 	c := h.askSession("Dark mode")
 	d := c.Decision
 	if d.Question != "Persist where?" || len(d.Options) != 3 || d.Options[0].Label != "per-device" ||
@@ -77,13 +77,13 @@ func TestAnswerAnAsk(t *testing.T) {
 		t.Fatalf("ask decision = %+v", d)
 	}
 	if c.Needs == nil || c.Needs.Kind != webapi.NeedsQuestion {
-		t.Errorf("the card is not waiting on a question: %+v", c.Row)
+		t.Errorf("the session is not waiting on a question: %+v", c.Row)
 	}
 	st, raw := h.answer(c.ID, webapi.AnswerRequest{Ref: d.Ref, Option: "0", Against: d.Against.Token})
 	if st != http.StatusOK {
 		t.Fatalf("answer: %d %s", st, raw)
 	}
-	h.waitCard(c.ID, "the question to close", func(c webapi.Card) bool {
+	h.waitSession(c.ID, "the question to close", func(c webapi.Session) bool {
 		return c.Decision == nil || c.Decision.Kind != webapi.DecisionAsk
 	})
 	p := lastAsk(t, h, c.ID)
@@ -94,7 +94,7 @@ func TestAnswerAnAsk(t *testing.T) {
 
 // "Chat about this" answers with the person's own words.
 func TestAnswerAnAskWithWords(t *testing.T) {
-	h := newCardBoard(t, askingAgent())
+	h := newSessionWorkspace(t, askingAgent())
 	c := h.askSession("Dark mode")
 	d := c.Decision
 	// the chat row with no words has nothing to say
@@ -105,7 +105,7 @@ func TestAnswerAnAskWithWords(t *testing.T) {
 	if st != http.StatusOK {
 		t.Fatalf("answer: %d %s", st, raw)
 	}
-	h.waitCard(c.ID, "the question to close", func(c webapi.Card) bool {
+	h.waitSession(c.ID, "the question to close", func(c webapi.Session) bool {
 		return c.Decision == nil || c.Decision.Kind != webapi.DecisionAsk
 	})
 	if p := lastAsk(t, h, c.ID); p.Answer != "in the URL, so links share it" || !state.IsPersonActor(p.By) {
@@ -116,8 +116,8 @@ func TestAnswerAnAskWithWords(t *testing.T) {
 // A question that takes several answers says so, and is answered with
 // the picked options' ids, comma-separated.
 func TestAnswerAMultiPickAsk(t *testing.T) {
-	h := newCardBoard(t, askingAgentWith(`{"changes_section":"Problem","question":"Which surfaces?","multi_select":true,`+
-		`"options":[{"label":"board"},{"label":"card"},{"label":"stats"}]}`))
+	h := newSessionWorkspace(t, askingAgentWith(`{"changes_section":"Problem","question":"Which surfaces?","multi_select":true,`+
+		`"options":[{"label":"workspace"},{"label":"session"},{"label":"stats"}]}`))
 	c := h.askSession("Dark mode")
 	d := c.Decision
 	if !d.Multi || len(d.Options) != 4 {
@@ -127,16 +127,16 @@ func TestAnswerAMultiPickAsk(t *testing.T) {
 	if st != http.StatusOK {
 		t.Fatalf("answer: %d %s", st, raw)
 	}
-	if p := lastAsk(t, h, c.ID); p.Answer != "board, stats" {
+	if p := lastAsk(t, h, c.ID); p.Answer != "workspace, stats" {
 		t.Errorf("answer recorded as %+v", p)
 	}
 }
 
-func lastAsk(t *testing.T, h *cardBoard, id string) state.AskPayload {
+func lastAsk(t *testing.T, h *sessionWorkspace, id string) state.AskPayload {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		evs, err := h.store.Events(context.Background(), domain.FeatureID(id))
+		evs, err := h.store.Events(context.Background(), domain.SessionID(id))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,9 +153,9 @@ func lastAsk(t *testing.T, h *cardBoard, id string) state.AskPayload {
 	}
 }
 
-// A device that subscribed hears the card that starts needing someone:
+// A device that subscribed hears the session that starts needing someone:
 // the push service gets an encrypted message the browser opens to the
-// card's title, its question and a link to its page.
+// session's title, its question and a link to its page.
 func TestANeedsYouTransitionIsPushed(t *testing.T) {
 	type delivery struct {
 		hdr  http.Header
@@ -170,7 +170,7 @@ func TestANeedsYouTransitionIsPushed(t *testing.T) {
 	defer svc.Close()
 
 	var pusher *Push
-	h := newCardBoard(t, askingAgent(), func(s *ui.Shell) func(*Options) {
+	h := newSessionWorkspace(t, askingAgent(), func(s *ui.Shell) func(*Options) {
 		p, err := OpenPush(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -277,14 +277,14 @@ func openPush(ua *ecdh.PrivateKey, auth, body []byte) ([]byte, error) {
 	return pt[:i], nil
 }
 
-// A freeform card's agent that asks is blocked inside its ask_user call, so
+// A freeform session's agent that asks is blocked inside its ask_user call, so
 // a line sent as a turn is refused. The composer routes prose at the open
 // question to its answer, and "Chat about this" with the person's words
 // closes it as the answer.
 func TestAFreeformQuestionIsAnsweredInYourWords(t *testing.T) {
-	h := newCardBoard(t, askingAgent())
-	c := h.create(webapi.CreateCardRequest{Kind: "freeform", Title: "Poke at the persistence", Description: "ask me where"})
-	c = h.waitCard(c.ID, "the question", func(c webapi.Card) bool {
+	h := newSessionWorkspace(t, askingAgent())
+	c := h.create(webapi.CreateSessionRequest{Kind: "freeform", Title: "Poke at the persistence", Description: "ask me where"})
+	c = h.waitSession(c.ID, "the question", func(c webapi.Session) bool {
 		return c.Decision != nil && c.Decision.Kind == webapi.DecisionAsk
 	})
 	if got := h.composer(c.ID, "Go up the middle"); got.Route != webapi.RouteAnswer {
@@ -294,7 +294,7 @@ func TestAFreeformQuestionIsAnsweredInYourWords(t *testing.T) {
 	if st != http.StatusOK {
 		t.Fatalf("answer: %d %s", st, raw)
 	}
-	h.waitCard(c.ID, "the question to close", func(c webapi.Card) bool {
+	h.waitSession(c.ID, "the question to close", func(c webapi.Session) bool {
 		return c.Decision == nil || c.Decision.Kind != webapi.DecisionAsk
 	})
 	if p := lastAsk(t, h, c.ID); p.Answer != "Go up the middle" || !state.IsPersonActor(p.By) {
@@ -302,20 +302,20 @@ func TestAFreeformQuestionIsAnsweredInYourWords(t *testing.T) {
 	}
 }
 
-// Enter on a prose line at a freeform card's open question is the answer
+// Enter on a prose line at a freeform session's open question is the answer
 // without "Chat about this" clicked first: the send path is the one the TUI's
 // enter takes, so the words resolve the ask rather than being refused as a
 // second turn.
 func TestAFreeformQuestionTakesASendAsItsAnswer(t *testing.T) {
-	h := newCardBoard(t, askingAgent())
-	c := h.create(webapi.CreateCardRequest{Kind: "freeform", Title: "Poke at the persistence", Description: "ask me where"})
-	c = h.waitCard(c.ID, "the question", func(c webapi.Card) bool {
+	h := newSessionWorkspace(t, askingAgent())
+	c := h.create(webapi.CreateSessionRequest{Kind: "freeform", Title: "Poke at the persistence", Description: "ask me where"})
+	c = h.waitSession(c.ID, "the question", func(c webapi.Session) bool {
 		return c.Decision != nil && c.Decision.Kind == webapi.DecisionAsk
 	})
 	if st, raw := h.send(c.ID, "Go up the middle"); st != http.StatusOK {
 		t.Fatalf("send at the open question: %d %s", st, raw)
 	}
-	h.waitCard(c.ID, "the question to close", func(c webapi.Card) bool {
+	h.waitSession(c.ID, "the question to close", func(c webapi.Session) bool {
 		return c.Decision == nil || c.Decision.Kind != webapi.DecisionAsk
 	})
 	if p := lastAsk(t, h, c.ID); p.Answer != "Go up the middle" || !state.IsPersonActor(p.By) {

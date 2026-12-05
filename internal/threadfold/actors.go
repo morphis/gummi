@@ -1,7 +1,7 @@
 package threadfold
 
-// Who did what, in the words a thread uses for the actors of a card's
-// log, and the order of the stages a legacy workflow card walked.
+// Who did what, in the words a thread uses for the actors of a session's
+// log, and the order of the stages a legacy workflow session walked.
 
 import (
 	"github.com/morphis/gummi/internal/domain"
@@ -31,7 +31,7 @@ func HumanGateActor(actor string) bool {
 
 // AskedBy names who answered an ask. By is what the caller stated
 // outright and is what this trusts; Actor is the older field, inferred
-// from the card's stored mode, and stands in only for rows written
+// from the session's stored mode, and stands in only for rows written
 // before By existed (AskPayload's own doc comment).
 func AskedBy(p state.AskPayload) string {
 	if p.By != "" {
@@ -40,7 +40,7 @@ func AskedBy(p state.AskPayload) string {
 	return p.Actor
 }
 
-// StageSequence is the ordered stage list a legacy workflow card walked
+// StageSequence is the ordered stage list a legacy workflow session walked
 // (domain.Stages): its thread is still drawn by stage, in that order.
 func StageSequence() []domain.Stage {
 	return append([]domain.Stage(nil), domain.Stages...)

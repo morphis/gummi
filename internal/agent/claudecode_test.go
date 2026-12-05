@@ -554,7 +554,7 @@ func TestClaudeCodeRejectsDottedModel(t *testing.T) {
 }
 
 // Every session runs with attribution off, or the CLI has the model sign
-// the card's commits with its own Co-Authored-By trailer.
+// the session's commits with its own Co-Authored-By trailer.
 func TestClaudeCodeTurnsCommitAttributionOff(t *testing.T) {
 	msg := claudeRosterArgv(t, claudeArgvEchoScript, SessionOpts{})
 	if !strings.Contains(msg, "--settings "+claudeSessionSettings) {
@@ -716,11 +716,11 @@ func TestClaudeCodeRealCLI(t *testing.T) {
 	}
 	defer ag.Close()
 	sess, err := ag.NewSession(context.Background(), SessionOpts{
-		WorkDir:     wt,
-		MCPSockPath: filepath.Join(t.TempDir(), "FD-012.sock"),
-		FeatureID:   "FD-012",
-		Model:       "haiku",
-		Permission:  PermissionAllowAll,
+		WorkDir:        wt,
+		MCPSockPath:    filepath.Join(t.TempDir(), "FD-012.sock"),
+		GummiSessionID: "FD-012",
+		Model:          "haiku",
+		Permission:     PermissionAllowAll,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -771,9 +771,9 @@ func TestClaudeCodeArgsMCPWiring(t *testing.T) {
 	}
 	defer ag.Close()
 	sess, err := ag.NewSession(context.Background(), SessionOpts{
-		WorkDir:     t.TempDir(),
-		FeatureID:   "FD-012",
-		MCPSockPath: "/tmp/mcp/FD-012.sock",
+		WorkDir:        t.TempDir(),
+		GummiSessionID: "FD-012",
+		MCPSockPath:    "/tmp/mcp/FD-012.sock",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -830,7 +830,7 @@ func TestClaudeCodeArgsMCPWiring(t *testing.T) {
 	if g.Command != "/opt/gummi-stub" {
 		t.Errorf("mcp.gummi.command = %q, want /opt/gummi-stub", g.Command)
 	}
-	if !reflect.DeepEqual(g.Args, []string{"__mcp", "--feature", "FD-012"}) {
+	if !reflect.DeepEqual(g.Args, []string{"__mcp", "--session", "FD-012"}) {
 		t.Errorf("mcp.gummi.args = %v, want [__mcp --feature FD-012]", g.Args)
 	}
 	if g.Env["GUMMI_MCP_SOCK"] != "/tmp/mcp/FD-012.sock" {
@@ -932,7 +932,7 @@ func TestClaudeCodeReadOnlyArgs(t *testing.T) {
 	}
 }
 
-func TestClaudeCodeArgsNoMCPWithoutFeature(t *testing.T) {
+func TestClaudeCodeArgsNoMCPWithoutGummiSession(t *testing.T) {
 	prev := claudeExecPath
 	claudeExecPath = func() (string, error) { return "/opt/gummi-stub", nil }
 	t.Cleanup(func() { claudeExecPath = prev })
@@ -948,7 +948,7 @@ func TestClaudeCodeArgsNoMCPWithoutFeature(t *testing.T) {
 			}
 			defer ag.Close()
 			sess, err := ag.NewSession(context.Background(), SessionOpts{
-				WorkDir: t.TempDir(), FeatureID: args[0], MCPSockPath: args[1],
+				WorkDir: t.TempDir(), GummiSessionID: args[0], MCPSockPath: args[1],
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -1073,7 +1073,7 @@ func TestClaudeCodeReadOnlyShadowsPersonsMCPServers(t *testing.T) {
 	claudeExecPath = func() (string, error) { return "/opt/gummi-stub", nil }
 	t.Cleanup(func() { claudeExecPath = prev })
 	msg := claudeRosterArgv(t, claudeRosterHelpScript, SessionOpts{
-		ReadOnly: true, FeatureID: "RS-001", MCPSockPath: "/tmp/mcp/RS-001.sock",
+		ReadOnly: true, GummiSessionID: "RS-001", MCPSockPath: "/tmp/mcp/RS-001.sock",
 	})
 	if !strings.Contains(msg, "--strict-mcp-config --mcp-config") {
 		t.Errorf("a read-only session must take --strict-mcp-config: %s", msg)

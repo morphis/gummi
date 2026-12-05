@@ -4,26 +4,26 @@ let id = '';
 let asking = '';
 test.use({ seed: { run: async (ws) => { id = await ws.seedReady('Add a wave helper'); asking = (await ws.seedAsk('Pick where the wave goes')).id; } } });
 
-// A slash line in the composer is a command, not prose: the card's own
+// A slash line in the composer is a command, not prose: the session's own
 // vocabulary completes while the word is typed, and enter runs it — the
-// verb itself when the card answers it, the menu (focused on the match,
+// verb itself when the session answers it, the menu (focused on the match,
 // one enter from firing) when it is menu-only.
 test('a slash command completes and runs', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(120_000);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
 
   const input = page.getByTestId('composer-input');
   const offer = page.getByTestId('composer-complete');
 
-  // the bare slash offers the card's own words; a partly typed word narrows
+  // the bare slash offers the session's own words; a partly typed word narrows
   await input.click();
   await input.fill('/');
   await expect(offer).toBeVisible();
   await expect(offer.getByRole('option').first()).toContainText('/');
   await input.fill('/env');
-  await expect(offer.getByRole('option')).toHaveText([/\/envelope\s*set the card's budget/]);
+  await expect(offer.getByRole('option')).toHaveText([/\/envelope\s*set the session's budget/]);
   // a slash draft never reads as a turn for the session — not while the
   // server is still classifying it, and not after
   await expect(page.getByTestId('composer-says')).not.toContainText('turn');
@@ -39,7 +39,7 @@ test('a slash command completes and runs', async ({ pairedPage: page, server, ap
   // a menu-only command hands the line to the menu: the composer lets it
   // go, the menu opens on the entry the line named, and enter runs it
   await page.keyboard.press('Enter');
-  const menu = page.getByTestId('card-actions-menu');
+  const menu = page.getByTestId('session-actions-menu');
   await expect(menu).toBeVisible();
   await expect(input).toHaveValue('');
   await expect(menu.locator('button').first()).toContainText('budget');
@@ -51,14 +51,14 @@ test('a slash command completes and runs', async ({ pairedPage: page, server, ap
   await page.getByTestId('action-cancel').click();
   await expect(page.getByTestId('action-dialog')).toBeHidden();
 
-  // a verb the card answers runs from the composer alone: /close hands
-  // the session off, after the board's own yes
+  // a verb the session answers runs from the composer alone: /close hands
+  // the session off, after the workspace's own yes
   await input.click();
   await input.fill('/close');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('decision-confirm')).toBeVisible();
   await page.getByTestId('decision-confirm-yes').click();
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.stage, { timeout: 30_000 }).toBe('done');
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.stage, { timeout: 30_000 }).toBe('done');
 });
 
 // A word naming nothing still opens the menu — and never strands the line
@@ -67,7 +67,7 @@ test('a slash command completes and runs', async ({ pairedPage: page, server, ap
 test('a slash word naming nothing hands the line to the menu', async ({ pairedPage: page, server }, info) => {
   test.setTimeout(120_000);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
 
   const input = page.getByTestId('composer-input');
@@ -75,7 +75,7 @@ test('a slash word naming nothing hands the line to the menu', async ({ pairedPa
   await input.fill('/nosuch');
   await expect(page.getByTestId('composer-complete')).toBeHidden();
   await page.keyboard.press('Enter');
-  await expect(page.getByTestId('card-actions-menu')).toBeVisible();
+  await expect(page.getByTestId('session-actions-menu')).toBeVisible();
   await expect(input).toHaveValue('');
   await expect(page.getByTestId('composer-note')).toContainText('/nosuch is not a command');
 });
@@ -88,7 +88,7 @@ test('typing a slash command under a pinned decision raises no error', async ({ 
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) });
   await page.goto(`${server.url}/#${asking}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', asking);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', asking);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('decision')).toBeVisible();
   const input = page.getByTestId('composer-input');

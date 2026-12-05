@@ -54,11 +54,11 @@ func helpRows(bs []binding) [][2]string {
 
 // activeSurface names the surface that owns the main pane and returns
 // its key table — the same precedence mainView paints by, including the
-// board-tab scope (boardSurfacesLive), so the status bar's hint row and
+// workspace-tab scope (boardSurfacesLive), so the status bar's hint row and
 // the ? overlay describe the surface actually on screen rather than one
 // parked on a tab you left.
 func (m *Shell) activeSurface() (string, []binding) {
-	live := m.boardSurfacesLive()
+	live := m.workspaceSurfacesLive()
 	switch {
 	case live && m.draft != nil:
 		return "new session", m.draftBindings()
@@ -68,12 +68,12 @@ func (m *Shell) activeSurface() (string, []binding) {
 		return "stats", m.wsStatsBindings()
 	case m.tab == TabInbox:
 		return "inbox", m.inboxBindings()
-	case m.tab == TabBoard && len(m.rows) > 0 && m.cardOpen:
-		return "card", m.cardPageBindings()
-	case m.tab == TabBoard && len(m.rows) > 0:
-		return "board", m.backlogBindings()
+	case m.tab == TabWorkspace && len(m.rows) > 0 && m.sessionOpen:
+		return "session", m.sessionPageBindings()
+	case m.tab == TabWorkspace && len(m.rows) > 0:
+		return "workspace", m.backlogBindings()
 	default:
-		return "board", m.splashBindings()
+		return "workspace", m.splashBindings()
 	}
 }
 
@@ -85,7 +85,7 @@ func (m *Shell) activeSurface() (string, []binding) {
 // surfaces whose key rules are least guessable, so leaving them with no
 // route to their own table was the worst place to leave one.
 // bar: true, so the row reaches the STATUS BAR and not only the table it
-// describes. Without it the card page offered no route to help anywhere on
+// describes. Without it the session page offered no route to help anywhere on
 // screen: ? types into the composer, the bar never named an alternative,
 // and the space menu's "Show the keys for this surface" row advertised ? —
 // so alt+/ was documented in exactly one place, the last row of the table
@@ -107,7 +107,7 @@ func withHelpKey(bs []binding) []binding {
 	// way out, and the status bar sheds hints from the second-to-last
 	// backwards precisely so that row outlives the rest. Appending help
 	// made IT last and pushed esc into the first slot to be dropped: the
-	// card page's bar went from "… · esc board" to "… · alt+/ help" with
+	// session page's bar went from "… · esc workspace" to "… · alt+/ help" with
 	// no way out named at all. Second-to-last is the right place for help
 	// anyway — it is the first thing a tight bar should give up.
 	out := make([]binding, 0, len(bs)+1)
@@ -118,29 +118,29 @@ func withHelpKey(bs []binding) []binding {
 
 // helpOverlay builds the ? dialog for whichever surface is active.
 //
-// The board's own table (boardBindings, reached here through backlog.go's
+// The workspace's own table (boardBindings, reached here through backlog.go's
 // backlogBindings — the list level's own minor relabeling of it) used to
 // render through
 // helpRows as one flat, roughly-alphabetical list of ~30 keys, with
-// nothing to tell a first-time reader "how do I start this card" from
+// nothing to tell a first-time reader "how do I start this session" from
 // "z collapses the branch in place" (round 2 UX drive §7). boardHelpRows
 // below is that same slice grouped by what the key is FOR, so the two
-// or three keys that actually move a card lead the table instead of
+// or three keys that actually move a session lead the table instead of
 // hiding in it alphabetically.
 func (m *Shell) helpOverlay() *helpDialog {
 	name, bs := m.activeSurface()
 	rows := helpRows(bs)
-	if name == "board" {
-		rows = boardHelpRows(bs)
+	if name == "workspace" {
+		rows = workspaceHelpRows(bs)
 	}
 	return &helpDialog{title: "keys · " + name, rows: rows}
 }
 
-// boardHelpKeyGroup buckets a board-table key by what pressing it is
+// boardHelpKeyGroup buckets a workspace-table key by what pressing it is
 // for — the grouping boardHelpRows renders as headed sections. Anything
 // not named here (there should be nothing: every boardBindings() key is
 // covered) reads as the last group rather than silently vanishing.
-var boardHelpKeyGroup = map[string]int{
+var workspaceHelpKeyGroup = map[string]int{
 	// works the selected session: open it, read it, stop it, fund it, end it
 	"enter": 0, "t": 0, "s": 0, "d": 0, "p": 0, "u": 0, "a": 0, "h": 0,
 	// its branch: land it, keep it current, tidy it
@@ -151,26 +151,26 @@ var boardHelpKeyGroup = map[string]int{
 
 // boardHelpGroupCount is len(the distinct groups boardHelpKeyGroup
 // assigns) plus the unnamed catch-all every other key falls into.
-const boardHelpGroupCount = 4
+const workspaceHelpGroupCount = 4
 
 // boardHelpGroupTitles names the sections in boardHelpRows' render
 // order; index boardHelpGroupCount-1 (last) is the catch-all — moving
-// round the board, its tabs and the windows it opens, help and quit.
-var boardHelpGroupTitles = [boardHelpGroupCount]string{
+// round the workspace, its tabs and the windows it opens, help and quit.
+var workspaceHelpGroupTitles = [workspaceHelpGroupCount]string{
 	"this session",
 	"its branch",
 	"new and gone",
-	"around the board",
+	"around the workspace",
 }
 
 // boardHelpRows renders bs (boardBindings, or backlogBindings' minor
 // relabeling of it) as headed sections instead of one flat list —
 // boardHelpKeyGroup decides which, each section keeping bs' own key
-// order — followed by the board's glyph legend (boardGlyphLegend,
-// board.go), which that file's own owner built for exactly this pass
+// order — followed by the workspace's glyph legend (boardGlyphLegend,
+// workspace.go), which that file's own owner built for exactly this pass
 // (its doc comment: "keymap.go ... outside this package's write scope
 // for this pass, so the wiring itself is left to their owner") because
-// the ? overlay explained keys only and never the marks a board row can
+// the ? overlay explained keys only and never the marks a workspace row can
 // carry (§7's other finding). helpDialog (dialogs.go) renders a flat
 // [2]string list with no header styling of its own, so a section title
 // is a row with an empty key column — the same shape a plain binding
@@ -180,18 +180,18 @@ var boardHelpGroupTitles = [boardHelpGroupCount]string{
 // touching it.
 //
 // ⟲ (the corrective-round counter) and ~ (the estimated-spend prefix)
-// are board.go's own two gaps in boardGlyphLegend — thread.go and
-// spendformat.go own their meaning, not board.go, so it left them out
+// are workspace.go's own two gaps in boardGlyphLegend — thread.go and
+// spendformat.go own their meaning, not workspace.go, so it left them out
 // rather than guess. Both are spelled out here anyway: the pass that
 // owns those two files can fold them into boardGlyphLegend itself later
 // and these two rows become redundant, but until then "? never explains
 // ⟲" is exactly the gap this section exists to close.
-func boardHelpRows(bs []binding) [][2]string {
-	groups := make([][]binding, boardHelpGroupCount)
+func workspaceHelpRows(bs []binding) [][2]string {
+	groups := make([][]binding, workspaceHelpGroupCount)
 	for _, b := range bs {
-		g, ok := boardHelpKeyGroup[b.key]
+		g, ok := workspaceHelpKeyGroup[b.key]
 		if !ok {
-			g = boardHelpGroupCount - 1
+			g = workspaceHelpGroupCount - 1
 		}
 		groups[g] = append(groups[g], b)
 	}
@@ -202,7 +202,7 @@ func boardHelpRows(bs []binding) [][2]string {
 		}
 		rows = append(rows, [2]string{"", "— " + strings.ToUpper(title) + " —"})
 	}
-	for i, title := range boardHelpGroupTitles {
+	for i, title := range workspaceHelpGroupTitles {
 		if len(groups[i]) == 0 {
 			continue
 		}
@@ -210,47 +210,47 @@ func boardHelpRows(bs []binding) [][2]string {
 		rows = append(rows, helpRows(groups[i])...)
 	}
 	heading("glyphs")
-	rows = append(rows, boardGlyphLegend()...)
+	rows = append(rows, workspaceGlyphLegend()...)
 	rows = append(rows,
 		[2]string{"~", "estimated — not yet the metered spend"},
 	)
 	return rows
 }
 
-// boardBindings is the board's key table. The bar subset adapts to the
-// selected card: a card another process drives reads "watch" on enter.
-func (m *Shell) boardBindings() []binding {
-	enter := binding{key: "enter", label: "open", help: "open the card's page — its thread and decisions", bar: true}
+// boardBindings is the workspace's key table. The bar subset adapts to the
+// selected session: a session another process drives reads "watch" on enter.
+func (m *Shell) workspaceBindings() []binding {
+	enter := binding{key: "enter", label: "open", help: "open the session's page — its thread and decisions", bar: true}
 	pause := binding{key: "p", label: "stop", help: "stop the session's turn in flight"}
 	peek := binding{key: "t", label: "open", help: "open its thread without starting or attaching anything"}
 	bs := []binding{
-		{key: "j/k ↓↑", label: "select", help: "select card"},
-		{key: "space", label: "commands", help: "open the command menu — everything that belongs to no card", bar: true},
-		{key: "pgup/pgdn", label: "ends", help: "jump to the first/last card"},
-		{key: "1..9", label: "jump", help: "jump to card"},
+		{key: "j/k ↓↑", label: "select", help: "select session"},
+		{key: "space", label: "commands", help: "open the command menu — everything that belongs to no session", bar: true},
+		{key: "pgup/pgdn", label: "ends", help: "jump to the first/last session"},
+		{key: "1..9", label: "jump", help: "jump to session"},
 		enter,
 		pause,
 		peek,
 		{key: "h", label: "close", help: closeHelp},
 		{key: "u", label: "budget", help: "set its budget (dollars; 0 = uncapped)"},
 		{key: "a", label: "attach", help: "open a terminal agent in the workspace"},
-		{key: "tab", label: "next tab", help: "cycle the tabs (board, stats, inbox, agent)"},
-		{key: tabChords, label: "tab", help: "jump straight to board / stats / inbox / agent"},
+		{key: "tab", label: "next tab", help: "cycle the tabs (workspace, stats, inbox, agent)"},
+		{key: tabChords, label: "tab", help: "jump straight to workspace / stats / inbox / agent"},
 		{key: "i", label: "inbox", help: "open the needs-you inbox"},
 		{key: "W", label: "this week", help: "what the last seven days produced: endings, cost, rework"},
 		{key: "L", label: "schedules", help: "schedules and heartbeats — what comes back on a clock without a person typing"},
 		{key: "E", label: "skills", help: "the skill pack and its curator — pin, revert, run now"},
 		{key: "n", label: "new", help: "new session — say what you want done, or paste an issue link to import one", bar: true},
-		{key: "f", label: "fold archive", help: "fold or unfold the archive of cards that settled a while ago"},
+		{key: "f", label: "fold archive", help: "fold or unfold the archive of sessions that settled a while ago"},
 		{key: "D", label: "delete", help: "delete it (uppercase: it destroys work)"},
 		{key: "?", label: "help", bar: true},
 		{key: "q", label: "quit"},
 	}
 	if r, ok := m.selected(); ok && r.watchOnly() {
-		// another gummi process is driving this card: every verb that would write to it is
+		// another gummi process is driving this session: every verb that would write to it is
 		// refused (shell.go's boardVerb), so the bar and the ? help
 		// overlay must stop offering them — the same reasoning as the
-		// research-card filter below. enter still works, as the way to
+		// research-session filter below. enter still works, as the way to
 		// watch the run.
 		filtered := bs[:0:0]
 		for _, b := range bs {
@@ -259,14 +259,14 @@ func (m *Shell) boardBindings() []binding {
 			}
 			if b.key == "enter" {
 				b.label = "watch"
-				b.help = "follow the live agent stream of " + r.watchDriver() + ", which drives this card"
+				b.help = "follow the live agent stream of " + r.watchDriver() + ", which drives this session"
 			}
 			filtered = append(filtered, b)
 		}
 		return filtered
 	}
 	if r, ok := m.selected(); ok && r.F.Kind == domain.KindResearch {
-		// research cards carry no branch and never get a worktree: every
+		// research sessions carry no branch and never get a worktree: every
 		// key below refuses with a notice (shell.go), so surfacing them
 		// here — in both the status bar and the ? help overlay, the
 		// single slice both render from — would mislead. "a" belongs in
@@ -285,8 +285,8 @@ func (m *Shell) boardBindings() []binding {
 	return bs
 }
 
-// splashBindings is the empty-board table: only creation and global
-// keys apply before the first card exists (fewer still when detached).
+// splashBindings is the empty-workspace table: only creation and global
+// keys apply before the first session exists (fewer still when detached).
 func (m *Shell) splashBindings() []binding {
 	if !m.attached() {
 		return []binding{
@@ -295,7 +295,7 @@ func (m *Shell) splashBindings() []binding {
 		}
 	}
 	return []binding{
-		{key: "space", label: "commands", help: "open the command menu — everything that belongs to no card", bar: true},
+		{key: "space", label: "commands", help: "open the command menu — everything that belongs to no session", bar: true},
 		{key: "n", label: "new", help: "new session — say what you want done, or paste an issue link to import one", bar: true},
 		{key: "?", label: "help", bar: true},
 		{key: "q", label: "quit", bar: true},

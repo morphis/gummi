@@ -17,15 +17,15 @@ import (
 // TestThreadfoldItemsSayWhatTheThreadSays holds the web face's item list
 // to the TUI's own rendering of the same rows: every receipt threadfold
 // hands a page carries the sentence this thread prints for that event.
-// Two faces of one card
+// Two faces of one session
 // that word the same stop differently would be two things to learn.
 func TestThreadfoldItemsSayWhatTheThreadSays(t *testing.T) {
 	at := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
-	var evs []state.CardEvent
+	var evs []state.SessionEvent
 	add := func(stage domain.Stage, kind string, payload any) {
 		raw, _ := json.Marshal(payload)
 		at = at.Add(time.Minute)
-		evs = append(evs, state.CardEvent{Seq: int64(len(evs) + 1), Feature: "FD-001", Stage: stage, Kind: kind, At: at, Payload: string(raw)})
+		evs = append(evs, state.SessionEvent{Seq: int64(len(evs) + 1), Session: "FD-001", Stage: stage, Kind: kind, At: at, Payload: string(raw)})
 	}
 	plan, impl := domain.StagePlan, domain.StageImplement
 	add(plan, state.EventStageEnter, threadfold.StageEnterPayload{Role: "architect", Model: "m"})

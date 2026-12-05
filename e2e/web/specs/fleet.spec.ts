@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 import { shot } from '../fixtures/shots';
 
-// Fleet stats: the board's run over a window, fleetrun's fold. Seeded with
+// Fleet stats: the workspace's run over a window, fleetrun's fold. Seeded with
 // a closed session (its closing mark), one with its work committed, and
 // one whose agent asked a question (an open wait on you).
 
@@ -35,7 +35,7 @@ test('the headline, the clock, the breakdowns and the timeline, to scale', async
   const rep = (await api('GET', `/api/fleet?from=${encodeURIComponent(new Date(Date.now() - 7 * 864e5).toISOString())}`)).json;
   expect(rep.credits).toBeGreaterThan(0);
   await expect(page.getByTestId('fleet-spent')).toContainText(`$${(rep.credits / 100).toFixed(2)}`);
-  await expect(page.getByTestId('fleet-alltime')).toContainText(`${rep.allTimeCards} card`);
+  await expect(page.getByTestId('fleet-alltime')).toContainText(`${rep.allTimeSessions} session`);
   await expect(page.getByTestId('fleet-rework')).toContainText('corrected');
   await expect(page.getByTestId('fleet-clock-agent')).toBeVisible();
   await expect(page.getByTestId('fleet-clock-you')).toBeVisible();
@@ -45,7 +45,7 @@ test('the headline, the clock, the breakdowns and the timeline, to scale', async
   await expect(page.getByTestId('fleet-by-stage')).toHaveCount(0);
   await expect(page.getByTestId('fleet-model-bars')).toContainText('e2e-implementer');
 
-  // one lane per card; the landed one shows its landing, the asking one
+  // one lane per session; the landed one shows its landing, the asking one
   // its open wait on you
   const landed = page.getByTestId(`fleet-lane-${ids.landed}`);
   const gate = page.getByTestId(`fleet-lane-${ids.ask}`);
@@ -90,10 +90,10 @@ test('the headline, the clock, the breakdowns and the timeline, to scale', async
   await expect(page.getByTestId('fleet-window-24h')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId(`fleet-lane-${ids.gate}`)).toBeVisible();
 
-  // a lane's id opens the card
+  // a lane's id opens the session
   await page.getByTestId(`fleet-lane-${ids.gate}`).locator('.id').click();
   await expect(page.getByTestId('view-fleet')).toHaveCount(0);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', ids.gate);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', ids.gate);
   expect(errors).toEqual([]);
 });
 
@@ -120,7 +120,7 @@ test('closing marks follow the ending, and short activity is drawn to scale', as
     tokens: {}, blocks: [{ from: at(50), to: at(30), stage: id.startsWith('FF') ? 'open' : 'implement' }], ...extra,
   });
   const report = {
-    from: at(7 * 24 * 60), to, credits: 3, allTimeCredits: 3, allTimeCards: 3,
+    from: at(7 * 24 * 60), to, credits: 3, allTimeCredits: 3, allTimeSessions: 3,
     rework: 0, corrected: 0, reproved: 0, agentMs: 60e3, onYouMs: 60e3, idleMs: 0, elapsedMs: 120e3,
     byStage: [], byModel: [], peakLanes: 1,
     lanes: [

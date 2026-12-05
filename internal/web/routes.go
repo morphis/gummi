@@ -6,16 +6,16 @@ package web
 //
 //	routes_session.go  session, pairing, the event stream
 //	routes_board.go    the rail
-//	routes_card.go     a card: head, thread, live, answer, send, actions
-//	routes_docs.go     a card's spec, diff, pull request and stats
-//	routes_files.go    a card's worktree files, opened in the browser
-//	routes_term.go     a shell in a card's worktree (--terminal)
-//	routes_create.go   the new-card form
+//	routes_card.go     a session: head, thread, live, answer, send, actions
+//	routes_docs.go     a session's spec, diff, pull request and stats
+//	routes_files.go    a session's worktree files, opened in the browser
+//	routes_term.go     a shell in a session's worktree (--terminal)
+//	routes_create.go   the new-session form
 //	routes_stacks.go   stacks
 //	routes_repos.go    repositories and their branches
 //	routes_schedules.go  schedules and heartbeats
 //	routes_curator.go  the skill pack and its curator
-//	routes_profiles.go the board's profiles
+//	routes_profiles.go the workspace's profiles
 //	routes_system.go   doctor and the fleet's stats
 //	routes_push.go     Web Push subscriptions
 //	routes_attachments.go  image upload and serve
@@ -25,9 +25,9 @@ package web
 // Handler whichever it uses. A route not built yet answers notYet (501).
 func (s *Server) routes() {
 	s.assetRoutes()
+	s.identityRoutes()
+	s.workspaceRoutes()
 	s.sessionRoutes()
-	s.boardRoutes()
-	s.cardRoutes()
 	s.docsRoutes()
 	s.fileRoutes()
 	s.termRoutes()

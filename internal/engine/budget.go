@@ -12,7 +12,7 @@ import (
 // exceeding the budget (DESIGN §5.1 layer 1).
 const capHeadroom = 0.90
 
-// sessionBudget returns the credit budget for a card's current session:
+// sessionBudget returns the credit budget for a session's current session:
 // what's left of its envelope (layer 3), or the flat config value for a
 // feature without one (layer 1/2 behavior). Every stage draws from the
 // same envelope — there are no per-stage allocations. Review and verify
@@ -25,9 +25,9 @@ const capHeadroom = 0.90
 // smaller cap cannot be held anyway — the turn overshoots it either way.
 // Exhaustion semantics are unchanged: an envelope with nothing left
 // still returns 0 and gates.
-func (e *Engine) sessionBudget(f domain.Feature, creditRate float64) float64 {
+func (e *Engine) sessionBudget(f domain.Session, creditRate float64) float64 {
 	if f.Budget.Envelope > 0 {
-		cur := e.currentFeature(f)
+		cur := e.currentSession(f)
 		spent := cur.Spend.CreditEquivalentAt(creditRate)
 		// the sessions it started hold their envelopes out of its own
 		spent += e.childrenHeld(context.Background(), cur.ID)
@@ -53,45 +53,45 @@ func (e *Engine) turnReserve() float64 {
 // current envelope (a top-up may have raised it) — so the budget math
 // sees spend from prior stages. Falls back to the caller's copy without
 // a store.
-func (e *Engine) currentFeature(f domain.Feature) domain.Feature {
+func (e *Engine) currentSession(f domain.Session) domain.Session {
 	if e.cfg.Store != nil {
-		if cur, err := e.cfg.Store.GetFeature(context.Background(), f.ID); err == nil {
+		if cur, err := e.cfg.Store.GetSession(context.Background(), f.ID); err == nil {
 			return cur
 		}
 	}
 	return f
 }
 
-// seedCardSpend stamps a spawning session with the card's spend as the
+// seedCardSpend stamps a spawning session with the session's spend as the
 // store holds it right now, priced at the session's own adapter rate —
 // the same figure sessionBudget just subtracted from the envelope. From
 // here recordUsage moves it by each booked sample, so a render path has
 // the store's running total without a read of its own (Session.cardSpent).
-func (e *Engine) seedCardSpend(s *Conversation) {
-	s.seedCardSpent(e.currentFeature(s.Feature).Spend.CreditEquivalentAt(s.rate()))
+func (e *Engine) seedSessionSpend(s *Conversation) {
+	s.seedSessionSpent(e.currentSession(s.Session).Spend.CreditEquivalentAt(s.rate()))
 }
 
-// backendCap is the credit cap a freeform card's backend enforces itself:
-// a stop the backend makes ends the turn where it stands. A step's card
+// backendCap is the credit cap a freeform session's backend enforces itself:
+// a stop the backend makes ends the turn where it stands. A step's session
 // gets none — its session's pool is held across the run's steps by
 // checkRunPool, which pauses the run and carries the step on after a
 // top-up, where a backend's stop would end the step on a cut-off reply.
-func backendCap(f domain.Feature, budget float64) float64 {
+func backendCap(f domain.Session, budget float64) float64 {
 	if f.IsChild() {
 		return 0
 	}
 	return budget * capHeadroom
 }
 
-// budgetHintFreeform is the budget instruction for a freeform card's
+// budgetHintFreeform is the budget instruction for a freeform session's
 // session. It is a third variant beside budgetHint and
 // budgetHintReadMostly for one concrete reason: both of those tell the
 // model to write a checkpoint "into the spec's progress section", and a
-// freeform card has no spec. It also has no nudges — gummi stops the turn
+// freeform session has no spec. It also has no nudges — gummi stops the turn
 // itself when the envelope runs out (exhaustFreeform) and the person tops
 // it up — so the model is told the figure and that it is not its to judge.
 func budgetHintFreeform(budget float64) string {
-	return fmt.Sprintf(`This card has %s of budget left. gummi meters what you
+	return fmt.Sprintf(`This session has %s of budget left. gummi meters what you
 spend and stops the turn itself if it runs out; the person then decides
 whether to top it up. You cannot see your own spend, so do not estimate it,
 ration your work against it, or stop early on a guess about it. Work

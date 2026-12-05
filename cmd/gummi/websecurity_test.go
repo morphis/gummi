@@ -35,7 +35,7 @@ import (
 // lock, naming the holder and where it serves — not by the kernel's
 // "address already in use".
 func TestASecondWebOnTheSameAddressNamesTheHolder(t *testing.T) {
-	root := boardRepo(t)
+	root := workspaceRepo(t)
 	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestASecondWebOnTheSameAddressNamesTheHolder(t *testing.T) {
 // SIGHUP — the terminal closed, the tmux pane killed — unwinds `gummi web`
 // like Ctrl-C: the instance record and server.json go with it.
 func TestWebCleansUpOnHangup(t *testing.T) {
-	root := boardRepo(t)
+	root := workspaceRepo(t)
 	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestWebCleansUpOnHangup(t *testing.T) {
 
 // The TUI's half: SIGHUP quits the program, so runBoard's deferred Close
 // runs.
-func TestTheBoardQuitsOnHangup(t *testing.T) {
+func TestTheWorkspaceQuitsOnHangup(t *testing.T) {
 	p := tea.NewProgram(idleModel{}, tea.WithInput(nil), tea.WithOutput(io.Discard))
 	stop := quitOnHangup(p)
 	defer stop()
@@ -148,7 +148,7 @@ func TestAdminTarget(t *testing.T) {
 
 // `gummi web pair` reaches a --tls-cert server over HTTPS.
 func TestWebPairSpeaksTLS(t *testing.T) {
-	root := boardRepo(t)
+	root := workspaceRepo(t)
 	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
@@ -184,12 +184,12 @@ func TestWebPairSpeaksTLS(t *testing.T) {
 // --allow-host's.
 func TestWebHosts(t *testing.T) {
 	dir := t.TempDir()
-	cert, key := selfSigned(t, dir, []string{"board.example", "board"}, []net.IP{net.ParseIP("192.168.1.5")})
+	cert, key := selfSigned(t, dir, []string{"workspace.example", "workspace"}, []net.IP{net.ParseIP("192.168.1.5")})
 	hosts, err := webHosts("mybox.lan:7878", cert, key, "gummi.tail1234.ts.net, proxy.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"mybox.lan", "board.example", "board", "192.168.1.5", "gummi.tail1234.ts.net", "proxy.example"} {
+	for _, want := range []string{"mybox.lan", "workspace.example", "workspace", "192.168.1.5", "gummi.tail1234.ts.net", "proxy.example"} {
 		if !slices.Contains(hosts, want) {
 			t.Errorf("hosts %v lack %s", hosts, want)
 		}
@@ -239,7 +239,7 @@ func TestTailnetAuthKeyFromTheEnvironment(t *testing.T) {
 
 // Unpairing from the CLI drops the device's notification subscription.
 func TestWebUnpairDropsNotifications(t *testing.T) {
-	root := boardRepo(t)
+	root := workspaceRepo(t)
 	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)

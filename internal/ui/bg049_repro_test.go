@@ -24,7 +24,7 @@ func TestBG049ReproMastheadDropsBudgetBeforeTitle(t *testing.T) {
 // of the width-axis repro above. composeThread trims the head to a
 // prefix when a frame is too short for all of it (thread.go's own
 // comment on head ordering), so whatever the masthead puts on its
-// first row is what survives a short terminal. A card with an open
+// first row is what survives a short terminal. A session with an open
 // decision on a frame just short enough to leave room for exactly one
 // head row must still show the budget on it — a masthead split
 // across a title row and a separate badge row loses the badge row

@@ -9,11 +9,11 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-func (l *cardLog) pause(stage domain.Stage, by string) *cardLog {
+func (l *sessionLog) pause(stage domain.Stage, by string) *sessionLog {
 	return l.add(stage, state.EventPause, "", state.PausePayload{By: by}, "")
 }
 
-func (l *cardLog) rebase(stage domain.Stage, p state.RebasePayload) *cardLog {
+func (l *sessionLog) rebase(stage domain.Stage, p state.RebasePayload) *sessionLog {
 	return l.add(stage, state.EventRebase, "", p, "")
 }
 
@@ -54,7 +54,7 @@ func TestPauseAndRebaseAreReceiptsNamingWhoDidIt(t *testing.T) {
 	}
 }
 
-// A headless run's --until stop and the board's own gate decision can
+// A headless run's --until stop and the workspace's own gate decision can
 // both sit at one stage; the crossing carries one id and passes both.
 // Neither renders as the stop still waiting, and the crossing's receipt
 // names both decisions as the items it takes the place of, so a page
@@ -64,8 +64,8 @@ func TestACrossingPassesEveryStopAtItsStage(t *testing.T) {
 		say(domain.StagePlan, string(engine.AuthorAssistant), "converged").
 		park(domain.StagePlan, state.ParkReasonNeedsYou, "stopped early at plan").
 		decision(domain.StagePlan, "gate:driver", state.DecisionKindGate, "stopped early at plan").
-		decision(domain.StagePlan, "gate:board", state.DecisionKindGate, "plan is ready").
-		gate(domain.StagePlan, domain.StagePlan, domain.StageImplement, state.PersonActor("Simon"), "gate:board")
+		decision(domain.StagePlan, "gate:workspace", state.DecisionKindGate, "plan is ready").
+		gate(domain.StagePlan, domain.StagePlan, domain.StageImplement, state.PersonActor("Simon"), "gate:workspace")
 	items := Items(l.evs, Options{})
 	for _, it := range items {
 		if it.T == ItemDecision {
@@ -82,12 +82,12 @@ func TestACrossingPassesEveryStopAtItsStage(t *testing.T) {
 	if want := []string{"ev:4", "ev:5"}; !slices.Equal(gate.Supersedes, want) {
 		t.Errorf("crossing supersedes %q, want %q", gate.Supersedes, want)
 	}
-	if ans := AnsweredDecisions(l.evs); !ans["gate:driver"] || !ans["gate:board"] {
+	if ans := AnsweredDecisions(l.evs); !ans["gate:driver"] || !ans["gate:workspace"] {
 		t.Errorf("answered = %v, want both stops", ans)
 	}
 }
 
-// The stop drawn as the card's current decision, once a later stop
+// The stop drawn as the session's current decision, once a later stop
 // replaces it, comes back with a newer Seq: a page paging by Seq would
 // otherwise go on drawing it as the decision waiting.
 func TestASupersededStopIsDeliveredAgain(t *testing.T) {

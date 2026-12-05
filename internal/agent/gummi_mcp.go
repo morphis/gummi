@@ -34,7 +34,7 @@ const mcpCallTimeout = 7 * 24 * time.Hour
 // subcommand parses positionally), and the socket path travels in env so
 // the __mcp child can reach the server without the parent process scraping
 // its own environment.
-func buildGummiMCPServerConfig(execPath, featureID, sockPath string) []byte {
+func buildGummiMCPServerConfig(execPath, gummiSessionID, sockPath string) []byte {
 	// Claude Code aborts a call that has sent no response or progress
 	// for its idle bound, and tells the server nothing; a server's own
 	// timeout is what lifts it.
@@ -42,7 +42,7 @@ func buildGummiMCPServerConfig(execPath, featureID, sockPath string) []byte {
 		"mcpServers": map[string]any{
 			"gummi": map[string]any{
 				"command": execPath,
-				"args":    []string{"__mcp", "--feature", featureID},
+				"args":    []string{"__mcp", "--session", gummiSessionID},
 				"env":     map[string]string{"GUMMI_MCP_SOCK": sockPath},
 				"timeout": mcpCallTimeout.Milliseconds(),
 			},

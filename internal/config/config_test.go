@@ -468,7 +468,7 @@ func TestLoadHooksRejectsEmptyRun(t *testing.T) {
 }
 
 func TestLoadHooksRejectsUnknownEvent(t *testing.T) {
-	for _, ev := range []string{"card", "gate-waiting", "Card.Created", "stage.exit"} {
+	for _, ev := range []string{"session", "gate-waiting", "Session.Created", "stage.exit"} {
 		dir := t.TempDir()
 		p := filepath.Join(dir, "config.yaml")
 		body := fmt.Sprintf("hooks:\n  - run: x.sh\n    events: [%q]\n", ev)

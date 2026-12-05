@@ -24,7 +24,7 @@ var testPNG = []byte{
 
 // putRaw uploads body as POST /api/attachments with the given headers,
 // returning the status and decoded JSON body.
-func (h *cardBoard) putRaw(c *http.Client, body []byte, hdr map[string]string) (int, map[string]any) {
+func (h *sessionWorkspace) putRaw(c *http.Client, body []byte, hdr map[string]string) (int, map[string]any) {
 	h.t.Helper()
 	req, err := http.NewRequest(http.MethodPost, h.http.URL+"/api/attachments", bytes.NewReader(body))
 	if err != nil {
@@ -48,7 +48,7 @@ func (h *cardBoard) putRaw(c *http.Client, body []byte, hdr map[string]string) (
 }
 
 func TestAttachmentUpload(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ack"))
+	h := newSessionWorkspace(t, agent.NewFake("ack"))
 	status, body := h.putRaw(h.c, testPNG, map[string]string{"X-Filename": "shot.png"})
 	if status != http.StatusCreated {
 		t.Fatalf("upload = %d %v", status, body)
@@ -87,7 +87,7 @@ func TestAttachmentUpload(t *testing.T) {
 }
 
 func TestAttachmentUploadRefusesNonImage(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ack"))
+	h := newSessionWorkspace(t, agent.NewFake("ack"))
 	status, body := h.putRaw(h.c, []byte("just some text, not an image"), map[string]string{"X-Filename": "notes.txt"})
 	if status != http.StatusUnsupportedMediaType {
 		t.Fatalf("upload = %d %v, want 415", status, body)
@@ -95,7 +95,7 @@ func TestAttachmentUploadRefusesNonImage(t *testing.T) {
 }
 
 func TestAttachmentUploadTooLarge(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ack"))
+	h := newSessionWorkspace(t, agent.NewFake("ack"))
 	big := make([]byte, 5<<20+2)
 	copy(big, testPNG)
 	status, body := h.putRaw(h.c, big, map[string]string{"X-Filename": "big.png"})
@@ -105,7 +105,7 @@ func TestAttachmentUploadTooLarge(t *testing.T) {
 }
 
 func TestAttachmentServeRequiresDevice(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ack"))
+	h := newSessionWorkspace(t, agent.NewFake("ack"))
 	status, body := h.putRaw(h.c, testPNG, map[string]string{"X-Filename": "shot.png"})
 	if status != http.StatusCreated {
 		t.Fatalf("upload = %d %v", status, body)
@@ -129,17 +129,17 @@ func TestAttachmentServeRequiresDevice(t *testing.T) {
 
 // TestAttachmentNotInWorktree asserts that an uploaded image lands only
 // under the workspace's gitignored .gummi/attachments — never inside any
-// card's worktree, since a card never gets one just by an image being
-// uploaded, and the store is by design independent of any card.
+// session's worktree, since a session never gets one just by an image being
+// uploaded, and the store is by design independent of any session.
 func TestAttachmentNotInWorktree(t *testing.T) {
-	h := newCardBoard(t, agent.NewFake("ack"))
+	h := newSessionWorkspace(t, agent.NewFake("ack"))
 	status, body := h.putRaw(h.c, testPNG, map[string]string{"X-Filename": "shot.png"})
 	if status != http.StatusCreated {
 		t.Fatalf("upload = %d %v", status, body)
 	}
 	id := body["id"].(string)
 	wantDir := filepath.Join(h.ws.AttachmentsDir())
-	path, _, err := h.board.AttachmentPath(id)
+	path, _, err := h.workspace.AttachmentPath(id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +147,6 @@ func TestAttachmentNotInWorktree(t *testing.T) {
 		t.Errorf("stored at %q, want it under %q", path, wantDir)
 	}
 	if strings.Contains(path, string(filepath.Separator)+"worktrees"+string(filepath.Separator)) {
-		t.Errorf("stored path %q looks like it landed inside a card's worktree", path)
+		t.Errorf("stored path %q looks like it landed inside a session's worktree", path)
 	}
 }

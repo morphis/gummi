@@ -4,8 +4,8 @@ import type { Page } from '@playwright/test';
 import { pixelPNG } from '../fixtures/paths';
 import { shot } from '../fixtures/shots';
 
-// Image attachments, against a real `gummi web`: the new-card form attaches
-// by reference (the opening turn shows the image once the card exists), and
+// Image attachments, against a real `gummi web`: the new-session form attaches
+// by reference (the opening turn shows the image once the session exists), and
 // the composer's own upload + thread rendering (the only surfaces this e2e
 // workspace can actually exercise, since its agent is the
 // headless backend — out of scope for image delivery, so its composer and
@@ -14,20 +14,20 @@ import { shot } from '../fixtures/shots';
 async function openForm(page: Page) {
   await page.getByTestId('rail-new-menu').click();
   await page.getByTestId('rail-new').click();
-  await expect(page.getByTestId('view-newcard')).toBeVisible();
+  await expect(page.getByTestId('view-newsession')).toBeVisible();
 }
 
 const phone = (info: { project: { name: string } }) => info.project.name === 'phone';
 
 test('a new session attaches an image and its opening turn shows it', async ({ pairedPage: page }, info) => {
   await openForm(page);
-  await page.getByTestId('newcard-title').fill('Fix the broken header layout');
-  await page.getByTestId('newcard-desc').fill('See the attached screenshot.');
-  await page.getByTestId('newcard-file').setInputFiles(pixelPNG);
-  await expect(page.getByTestId('newcard-chips')).toContainText('pixel.png');
-  await page.getByTestId('newcard-create').click();
-  await expect(page.getByTestId('view-newcard')).toHaveCount(0);
-  await expect(page.getByTestId('card-title')).toHaveText('Fix the broken header layout');
+  await page.getByTestId('newsession-title').fill('Fix the broken header layout');
+  await page.getByTestId('newsession-desc').fill('See the attached screenshot.');
+  await page.getByTestId('newsession-file').setInputFiles(pixelPNG);
+  await expect(page.getByTestId('newsession-chips')).toContainText('pixel.png');
+  await page.getByTestId('newsession-create').click();
+  await expect(page.getByTestId('view-newsession')).toHaveCount(0);
+  await expect(page.getByTestId('session-title')).toHaveText('Fix the broken header layout');
 
   if (phone(info)) await page.getByTestId('tab-thread').click();
   const img = page.getByTestId('thread').locator('.thumb img').first();
@@ -42,24 +42,24 @@ test('a session draft hides its attach control on the headless backend', async (
   await page.getByTestId('rail-new-session').click();
   await expect(page.getByTestId('draft-hero')).toBeVisible();
 
-  // the draft has no card yet, so its paperclip answers for the agent the
+  // the draft has no session yet, so its paperclip answers for the agent the
   // draft's pair names — this harness's default agent is the headless
   // backend, which never reports the image capability
   await expect(page.getByTestId('composer-attach')).toBeHidden();
 });
 
 test('the composer hides its attach control on the headless backend, and a thread thumbnail loads the real bytes behind it', async ({ pairedPage: page, server, api }, info) => {
-  const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the attachments' });
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Poke at the attachments' });
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
-  await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   if (phone(info)) await page.getByTestId('tab-thread').click();
 
   // this harness's default agent is the headless backend, which never
   // reports the image capability, so the control stays hidden
   await expect(page.getByTestId('composer-attach')).toBeHidden();
 
-  // the upload endpoint itself doesn't gate on the card's backend — upload
+  // the upload endpoint itself doesn't gate on the session's backend — upload
   // through the page's own helper, for real, against the real server
   const bytes = await fs.promises.readFile(pixelPNG);
   const ref = await page.evaluate(async (b64) => {

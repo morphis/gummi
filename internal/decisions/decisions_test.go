@@ -7,7 +7,7 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-func TestRankPicksWhatStopsTheCardFirst(t *testing.T) {
+func TestRankPicksWhatStopsTheSessionFirst(t *testing.T) {
 	d := func(id, kind string) state.OpenDecision { return state.OpenDecision{ID: id, Kind: kind} }
 	tests := []struct {
 		name string

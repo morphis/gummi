@@ -32,11 +32,11 @@ var mcpCmd = &cobra.Command{
 }
 
 func init() {
-	mcpCmd.Flags().String("feature", "", "feature id whose stage tools to serve")
+	mcpCmd.Flags().String("session", "", "id of the session whose tools to serve")
 }
 
 func runMCP(cmd *cobra.Command, _ []string) error {
-	featureID, _ := cmd.Flags().GetString("feature")
+	sessionID, _ := cmd.Flags().GetString("session")
 	path := os.Getenv("GUMMI_MCP_SOCK")
 	if path == "" {
 		fmt.Fprintf(cmd.ErrOrStderr(),
@@ -44,7 +44,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 				"child spawned by gummi (there is no other way to reach a session)\n")
 		return &exitError{code: 2}
 	}
-	if featureID == "" {
+	if sessionID == "" {
 		fmt.Fprintf(cmd.ErrOrStderr(), "gummi __mcp: --feature is required\n")
 		return &exitError{code: 2}
 	}
@@ -54,12 +54,12 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		return &exitError{code: 2}
 	}
 	client := newSocketClient(conn)
-	if err := client.hello(featureID); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "gummi __mcp: engine refused feature %s: %v\n", featureID, err)
+	if err := client.hello(sessionID); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "gummi __mcp: engine refused feature %s: %v\n", sessionID, err)
 		return &exitError{code: 2}
 	}
 
-	instructions := mcp.FeatureInstructions(featureID)
+	instructions := mcp.SessionInstructions(sessionID)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -165,8 +165,8 @@ func (c *socketClient) request(ctx context.Context, method string, params any) (
 
 // hello completes the handshake against the engine's endpoint, which
 // rejects a feature it is not serving.
-func (c *socketClient) hello(feature string) error {
-	_, err := c.request(context.Background(), "hello", map[string]any{"feature": feature})
+func (c *socketClient) hello(session string) error {
+	_, err := c.request(context.Background(), "hello", map[string]any{"session": session})
 	return err
 }
 

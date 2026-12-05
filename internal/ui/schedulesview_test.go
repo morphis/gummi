@@ -24,7 +24,7 @@ func TestSchedulesView(t *testing.T) {
 		Target: "FF-007", Cron: "0 * * * *", Prompt: "check CI, keep going",
 		Enabled: true, NextRun: fixedTime.Add(45 * time.Minute),
 		LastRun: fixedTime.Add(-30 * time.Minute), LastStatus: domain.ScheduleOK,
-		LastCard: "FF-007",
+		LastSession: "FF-007",
 	}
 	off := domain.Schedule{
 		ID: "nightly", Name: "nightly triage", Kind: domain.ScheduleMint,
@@ -35,7 +35,7 @@ func TestSchedulesView(t *testing.T) {
 	golden.RequireEqual(t, []byte(m.View().Content))
 }
 
-// TestSchedulesViewEmpty: a board with no schedules says where one is
+// TestSchedulesViewEmpty: a workspace with no schedules says where one is
 // defined instead of drawing an empty frame.
 func TestSchedulesViewEmpty(t *testing.T) {
 	m := populatedShell(120, 34)
@@ -91,7 +91,7 @@ func TestScheduleNextWords(t *testing.T) {
 }
 
 // TestScheduleLastWordsTruncatesByRune: a long detail is cut at a rune
-// boundary, never mid-rune — a detail can name a card or a repo path
+// boundary, never mid-rune — a detail can name a session or a repo path
 // with non-ASCII text, and a byte slice would leave invalid UTF-8 in
 // the row tail.
 func TestScheduleLastWordsTruncatesByRune(t *testing.T) {
@@ -111,7 +111,7 @@ func TestScheduleLastWordsTruncatesByRune(t *testing.T) {
 // schedules list, and enter opens the same dialog prefilled on the
 // selected row.
 func TestTheScheduleViewOpensTheDialog(t *testing.T) {
-	m := scheduleFormBoard(t)
+	m := scheduleFormWorkspace(t)
 	seed := &domain.Schedule{
 		ID: "hourly", Name: "hourly", Kind: domain.ScheduleHeartbeat,
 		Target: "FF-003", Cron: "0 * * * *", Prompt: "keep going",

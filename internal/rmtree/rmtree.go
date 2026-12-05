@@ -4,8 +4,8 @@
 // os.RemoveAll cannot unlink a file inside a directory the caller has no
 // write permission on, and some tools leave exactly that behind on
 // purpose: Go's module cache is 0555 directories over 0444 files, so a
-// per-card home an agent ran `go build` under refuses to go away. The
-// card is gone, the tree stays, and the cleanup reports a failure (or, on
+// per-session home an agent ran `go build` under refuses to go away. The
+// session is gone, the tree stays, and the cleanup reports a failure (or, on
 // a best-effort path, silently leaks a tree that may still hold a
 // credential copy).
 package rmtree

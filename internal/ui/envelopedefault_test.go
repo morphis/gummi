@@ -10,7 +10,7 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// TestEnvelopePrefillWithoutGummiEnvelope: a board started without
+// TestEnvelopePrefillWithoutGummiEnvelope: a workspace started without
 // GUMMI_ENVELOPE opens its dialogs on a real budget. Before, the zero
 // value made every dialog open at 0 (uncapped) unless the operator
 // remembered the env var.
@@ -44,7 +44,7 @@ func TestPrefillLeavesEstimationModeIntact(t *testing.T) {
 // unit, in the draft's strip.
 func TestCreationDialogsPrefillDefaultEnvelope(t *testing.T) {
 	want := domain.DollarsInput(DefaultEnvelopeCredits)
-	if got := newCardForm(DefaultEnvelopeCredits, nil).env.Value(); got != want {
+	if got := newSessionForm(DefaultEnvelopeCredits, nil).env.Value(); got != want {
 		t.Errorf("the budget prefills %q, want %q", got, want)
 	}
 	m := populatedShell(100, 30)

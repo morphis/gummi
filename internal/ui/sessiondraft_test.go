@@ -63,7 +63,7 @@ func TestSessionDraftStartsOnItsFirstMessage(t *testing.T) {
 		t.Fatalf("draft=%v rows=%d notice=%q", m.draft != nil, len(m.rows), m.notice.text)
 	}
 	want, _ := domain.ParseDollars("7")
-	f, err := m.store.GetFeature(context.Background(), m.rows[0].F.ID)
+	f, err := m.store.GetSession(context.Background(), m.rows[0].F.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestSessionDraftCommandsRefuseInWords(t *testing.T) {
 		m = typeString(t, m, line)
 		m = press(t, m, keyEnter)
 		if m.draft == nil || len(m.rows) != 0 {
-			t.Fatalf("%s created a card", line)
+			t.Fatalf("%s created a session", line)
 		}
 		if m.draft.form.errText == "" {
 			t.Errorf("%s was not refused", line)
@@ -106,7 +106,7 @@ func TestSessionDraftSendsAPathAsProse(t *testing.T) {
 // back to the composer and types there.
 func TestSessionDraftStripTakesTheArrows(t *testing.T) {
 	m := draftWorkspace(t)
-	m.draft.models = true // the model chip, as a board with an engine offers it
+	m.draft.models = true // the model chip, as a workspace with an engine offers it
 	m = press(t, m, shiftTab())
 	if !m.draft.chips {
 		t.Fatal("shift+tab did not move into the settings")

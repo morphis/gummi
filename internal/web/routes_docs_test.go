@@ -23,14 +23,14 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// docsBoard is a server over a real board: a workspace, a store and an
-// engine on the fake agent, with one card at implement.
-type docsBoard struct {
+// docsBoard is a server over a real workspace: a workspace, a store and an
+// engine on the fake agent, with one session at implement.
+type docsWorkspace struct {
 	*harness
 	c     *http.Client
 	root  string
-	wt    string // the directory the card works in: the workspace
-	f     domain.Feature
+	wt    string // the directory the session works in: the workspace
+	f     domain.Session
 	store *state.Store
 	eng   *engine.Engine
 }
@@ -45,24 +45,24 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-// docsShellSetup, when a test sets it, configures the docs board's Shell
+// docsShellSetup, when a test sets it, configures the docs workspace's Shell
 // before its loop starts.
 var docsShellSetup func(*ui.Shell)
 
-// docsSeedSession, when a test sets it, makes the docs board's card a
-// session (FF-001) rather than a retired workflow card (FD-001).
+// docsSeedSession, when a test sets it, makes the docs workspace's session a
+// session (FF-001) rather than a retired workflow session (FD-001).
 var docsSeedSession bool
 
-// newSessionDocsBoard is newDocsBoard with its card a session (FF-001),
-// the one kind of card that works in the workspace.
-func newSessionDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsBoard {
+// newSessionDocsBoard is newDocsBoard with its session a session (FF-001),
+// the one kind of session that works in the workspace.
+func newSessionDocsWorkspace(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsWorkspace {
 	t.Helper()
 	docsSeedSession = true
 	defer func() { docsSeedSession = false }()
-	return newDocsBoard(t, ag, mutate...)
+	return newDocsWorkspace(t, ag, mutate...)
 }
 
-func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsBoard {
+func newDocsWorkspace(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsWorkspace {
 	t.Helper()
 	ctx := context.Background()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -84,16 +84,16 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 	})
 	t.Cleanup(func() { eng.Close() })
 
-	f := domain.Feature{ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StageImplement}
+	f := domain.Session{ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StageImplement}
 	if docsSeedSession {
-		f = domain.Feature{ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StageOpen}
+		f = domain.Session{ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode", Stage: domain.StageOpen}
 	}
-	if err := store.CreateFeature(ctx, &f); err != nil {
+	if err := store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
-	// a second card nobody has started: no document
-	later := domain.Feature{ID: "FD-002", Num: 2, Title: "Later", Slug: "later", Stage: domain.StageTodo}
-	if err := store.CreateFeature(ctx, &later); err != nil {
+	// a second session nobody has started: no document
+	later := domain.Session{ID: "FD-002", Num: 2, Title: "Later", Slug: "later", Stage: domain.StageTodo}
+	if err := store.CreateSession(ctx, &later); err != nil {
 		t.Fatal(err)
 	}
 	wt := root
@@ -118,21 +118,21 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 	go func() { _ = bridge.Run() }()
 	t.Cleanup(bridge.Stop)
 
-	h := newHarness(t, append([]func(*Options){func(o *Options) { o.Board = bridge }}, mutate...)...)
+	h := newHarness(t, append([]func(*Options){func(o *Options) { o.Workspace = bridge }}, mutate...)...)
 	pub := h.srv.Publish
 	publish.Store(&pub)
-	b := &docsBoard{harness: h, c: h.client(), root: root, wt: wt, f: f, store: store, eng: eng}
+	b := &docsWorkspace{harness: h, c: h.client(), root: root, wt: wt, f: f, store: store, eng: eng}
 	h.pair(b.c, "Simon")
 
-	// wait for the board's first row load
+	// wait for the workspace's first row load
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		res, _ := h.do(b.c, http.MethodGet, "/api/cards/"+string(f.ID), "")
+		res, _ := h.do(b.c, http.MethodGet, "/api/sessions/"+string(f.ID), "")
 		if res.StatusCode == http.StatusOK {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the board never loaded %s", f.ID)
+			t.Fatalf("the workspace never loaded %s", f.ID)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -140,12 +140,12 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 }
 
 // get decodes a GET's JSON body into v and returns the status.
-func (b *docsBoard) get(path string, v any) int {
+func (b *docsWorkspace) get(path string, v any) int {
 	b.t.Helper()
 	return b.send(http.MethodGet, path, "", v)
 }
 
-func (b *docsBoard) send(method, path, body string, v any) int {
+func (b *docsWorkspace) send(method, path, body string, v any) int {
 	b.t.Helper()
 	var rd io.Reader
 	if body != "" {
@@ -177,14 +177,14 @@ func pl(v any) string { raw, _ := json.Marshal(v); return string(raw) }
 // The thread pages by seq, and an item that grew after it was delivered
 // comes back under the same key.
 func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
+	b := newDocsWorkspace(t, agent.NewFake("ok"))
 	ctx := context.Background()
 	at := time.Date(2026, 9, 27, 9, 0, 0, 0, time.UTC)
 	impl, verify := domain.StageImplement, domain.StageVerify
-	add := func(evs ...state.CardEvent) {
+	add := func(evs ...state.SessionEvent) {
 		t.Helper()
 		for i := range evs {
-			evs[i].Feature = b.f.ID
+			evs[i].Session = b.f.ID
 			at = at.Add(time.Minute)
 			evs[i].At = at
 		}
@@ -193,12 +193,12 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 		}
 	}
 	add(
-		state.CardEvent{Stage: impl, Kind: state.EventStageEnter, Payload: pl(threadfold.StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
-		state.CardEvent{Stage: impl, Kind: state.EventMessage, Payload: pl(threadfold.MessagePayload{Author: "assistant", Content: "Starting **now**."})},
-		state.CardEvent{Stage: impl, Kind: state.EventTool, Status: state.StatusOK, Payload: pl(state.ToolPayload{Label: "Bash  go build", Tool: "Bash", Detail: "go build"})},
+		state.SessionEvent{Stage: impl, Kind: state.EventStageEnter, Payload: pl(threadfold.StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
+		state.SessionEvent{Stage: impl, Kind: state.EventMessage, Payload: pl(threadfold.MessagePayload{Author: "assistant", Content: "Starting **now**."})},
+		state.SessionEvent{Stage: impl, Kind: state.EventTool, Status: state.StatusOK, Payload: pl(state.ToolPayload{Label: "Bash  go build", Tool: "Bash", Detail: "go build"})},
 	)
 	var first webapi.Thread
-	if st := b.get("/api/cards/FD-001/thread", &first); st != http.StatusOK {
+	if st := b.get("/api/sessions/FD-001/thread", &first); st != http.StatusOK {
 		t.Fatalf("thread = %d", st)
 	}
 	if len(first.Items) != 3 || first.Items[0].T != webapi.ItemStage || first.Items[1].T != webapi.ItemMessage || first.Items[2].T != webapi.ItemActivity {
@@ -214,14 +214,14 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 
 	// the tool group grows, the stage exits, and verify runs its checks
 	add(
-		state.CardEvent{Stage: impl, Kind: state.EventTool, Status: state.StatusFail, Output: "boom", Payload: pl(state.ToolPayload{Label: "Bash  go test", Tool: "Bash", Detail: "go test"})},
-		state.CardEvent{Stage: impl, Kind: state.EventStageExit, Payload: pl(threadfold.StageExitPayload{Verdict: "done", Credits: 1.5})},
-		state.CardEvent{Stage: verify, Kind: state.EventStageEnter, Payload: pl(threadfold.StageEnterPayload{Role: "gummi", Flavor: "stage"})},
-		state.CardEvent{Stage: verify, Kind: state.EventTool, Status: state.StatusOK, Payload: pl(state.ToolPayload{Label: "check build: pass", MS: 900})},
-		state.CardEvent{Stage: verify, Kind: state.EventTool, Status: state.StatusFail, Output: "FAIL x", Payload: pl(state.ToolPayload{Label: "check test: FAIL (exit 1)"})},
+		state.SessionEvent{Stage: impl, Kind: state.EventTool, Status: state.StatusFail, Output: "boom", Payload: pl(state.ToolPayload{Label: "Bash  go test", Tool: "Bash", Detail: "go test"})},
+		state.SessionEvent{Stage: impl, Kind: state.EventStageExit, Payload: pl(threadfold.StageExitPayload{Verdict: "done", Credits: 1.5})},
+		state.SessionEvent{Stage: verify, Kind: state.EventStageEnter, Payload: pl(threadfold.StageEnterPayload{Role: "gummi", Flavor: "stage"})},
+		state.SessionEvent{Stage: verify, Kind: state.EventTool, Status: state.StatusOK, Payload: pl(state.ToolPayload{Label: "check build: pass", MS: 900})},
+		state.SessionEvent{Stage: verify, Kind: state.EventTool, Status: state.StatusFail, Output: "FAIL x", Payload: pl(state.ToolPayload{Label: "check test: FAIL (exit 1)"})},
 	)
 	var next webapi.Thread
-	b.get(fmt.Sprintf("/api/cards/FD-001/thread?after=%d", first.LastSeq), &next)
+	b.get(fmt.Sprintf("/api/sessions/FD-001/thread?after=%d", first.LastSeq), &next)
 	byKey := map[string]webapi.Item{}
 	for _, it := range next.Items {
 		if it.Seq <= first.LastSeq {
@@ -252,11 +252,11 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 		t.Errorf("lastSeq did not move: %d → %d", first.LastSeq, next.LastSeq)
 	}
 	var none webapi.Thread
-	b.get(fmt.Sprintf("/api/cards/FD-001/thread?after=%d", next.LastSeq), &none)
+	b.get(fmt.Sprintf("/api/sessions/FD-001/thread?after=%d", next.LastSeq), &none)
 	if len(none.Items) != 0 {
 		t.Errorf("paging past the end returned %+v", none.Items)
 	}
-	if st := b.get("/api/cards/FD-001/thread?after=x", nil); st != http.StatusBadRequest {
+	if st := b.get("/api/sessions/FD-001/thread?after=x", nil); st != http.StatusBadRequest {
 		t.Errorf("a bad after = %d", st)
 	}
 }
@@ -276,16 +276,16 @@ func TestDocsLiveDuringARunningSession(t *testing.T) {
 			{Kind: agent.EventTextDelta, Text: "Running the te"},
 		}
 	}
-	b := newDocsBoard(t, fake)
+	b := newDocsWorkspace(t, fake)
 	ctx := context.Background()
 	stream := b.events(b.c, "")
 	id, _ := domain.NewID(domain.KindFreeform, 3)
 	now := time.Now()
-	f := domain.Feature{
+	f := domain.Session{
 		ID: id, Num: 3, Kind: domain.KindFreeform, Title: "Tidy up", Slug: "tidy-up", Stage: domain.StageOpen,
 		CreatedAt: now, UpdatedAt: now,
 	}
-	if err := b.store.CreateFeature(ctx, &f); err != nil {
+	if err := b.store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 	ff, err := b.eng.OpenFreeform(ctx, f)
@@ -299,7 +299,7 @@ func TestDocsLiveDuringARunningSession(t *testing.T) {
 	if err := ff.Send(ctx, "go on"); err != nil {
 		t.Fatal(err)
 	}
-	path := "/api/cards/" + string(id)
+	path := "/api/sessions/" + string(id)
 	var live webapi.Live
 	waitFor(t, "the live stream", func() bool {
 		live = webapi.Live{}
@@ -330,16 +330,16 @@ func TestDocsLiveDuringARunningSession(t *testing.T) {
 }
 
 // The earlier turns of a live conversation are asked for by number, and
-// only of a conversation the card is having.
+// only of a conversation the session is having.
 func TestDocsLiveEarlierRefusals(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
-	if st := b.get("/api/cards/FD-001/live/earlier?conv=freeform&before=x", nil); st != http.StatusBadRequest {
+	b := newDocsWorkspace(t, agent.NewFake("ok"))
+	if st := b.get("/api/sessions/FD-001/live/earlier?conv=freeform&before=x", nil); st != http.StatusBadRequest {
 		t.Errorf("a bad before = %d", st)
 	}
-	if st := b.get("/api/cards/FD-001/live/earlier?conv=freeform&before=0", nil); st != http.StatusNotFound {
-		t.Errorf("a feature card's freeform conversation = %d", st)
+	if st := b.get("/api/sessions/FD-001/live/earlier?conv=freeform&before=0", nil); st != http.StatusNotFound {
+		t.Errorf("a feature session's freeform conversation = %d", st)
 	}
-	if st := b.get("/api/cards/FD-001/live/earlier?conv=stage&before=0", nil); st != http.StatusNotFound {
+	if st := b.get("/api/sessions/FD-001/live/earlier?conv=stage&before=0", nil); st != http.StatusNotFound {
 		t.Errorf("a stage run that is not running = %d", st)
 	}
 }
@@ -356,22 +356,22 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 }
 
 func TestDocsStatsAndFleet(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
+	b := newDocsWorkspace(t, agent.NewFake("ok"))
 	ctx := context.Background()
 	now := time.Now().UTC()
 	impl := domain.StageImplement
-	if err := b.store.AppendEvents(ctx, []state.CardEvent{
-		{Feature: b.f.ID, Stage: impl, Kind: state.EventStageEnter, At: now.Add(-time.Hour), Payload: pl(threadfold.StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
-		{Feature: b.f.ID, Stage: impl, Kind: state.EventMessage, At: now.Add(-50 * time.Minute), Payload: pl(threadfold.MessagePayload{Author: "assistant", Content: "done"})},
-		{Feature: b.f.ID, Stage: impl, Kind: state.EventStageExit, At: now.Add(-30 * time.Minute), Payload: pl(threadfold.StageExitPayload{Verdict: "done", Credits: 2})},
+	if err := b.store.AppendEvents(ctx, []state.SessionEvent{
+		{Session: b.f.ID, Stage: impl, Kind: state.EventStageEnter, At: now.Add(-time.Hour), Payload: pl(threadfold.StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
+		{Session: b.f.ID, Stage: impl, Kind: state.EventMessage, At: now.Add(-50 * time.Minute), Payload: pl(threadfold.MessagePayload{Author: "assistant", Content: "done"})},
+		{Session: b.f.ID, Stage: impl, Kind: state.EventStageExit, At: now.Add(-30 * time.Minute), Payload: pl(threadfold.StageExitPayload{Verdict: "done", Credits: 2})},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	var st webapi.CardStats
-	if code := b.get("/api/cards/FD-001/stats", &st); code != http.StatusOK {
+	var st webapi.SessionStats
+	if code := b.get("/api/sessions/FD-001/stats", &st); code != http.StatusOK {
 		t.Fatalf("stats = %d", code)
 	}
-	if st.ID != "FD-001" || st.Stage != "implement" || len(st.Sessions) != 1 || st.Sessions[0].Role != "implementer" || st.Sessions[0].Ended.IsZero() {
+	if st.ID != "FD-001" || st.Stage != "implement" || len(st.Passes) != 1 || st.Passes[0].Role != "implementer" || st.Passes[0].Ended.IsZero() {
 		t.Errorf("stats = %+v", st)
 	}
 	var fl webapi.Fleet
@@ -389,7 +389,7 @@ func TestDocsStatsAndFleet(t *testing.T) {
 	var all webapi.Fleet
 	// the whole history starts where the history does, never at the zero time
 	if code := b.get("/api/fleet?from=all", &all); code != http.StatusOK || len(all.Lanes) != 1 ||
-		!all.From.Equal(all.Lanes[0].Blocks[0].From) || all.AllTimeCards != 2 {
+		!all.From.Equal(all.Lanes[0].Blocks[0].From) || all.AllTimeSessions != 2 {
 		t.Errorf("all time = %d %+v", code, all)
 	}
 	if code := b.get("/api/fleet?from=yesterday", nil); code != http.StatusBadRequest {

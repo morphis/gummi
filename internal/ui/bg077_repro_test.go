@@ -21,44 +21,44 @@ import (
 // masthead and the stage rail come from, not the history. So a crossing
 // made with nothing running moved the rail and left the thread behind:
 // the newest receipt still named the previous transition, and the page
-// disagreed with itself until the reader left the card and came back.
+// disagreed with itself until the reader left the session and came back.
 //
 // BG-069's refresh covers the other half of this — a crossing that
 // follows a live stage stops that session, and the resulting Stopped
-// event reloads the log — which is exactly why the same card could show
+// event reloads the log — which is exactly why the same session could show
 // a receipt for one crossing and not the next.
 //
 // Both outcomes a successful crossing can return are driven here: the
 // plain notice, and the one an approval that enters a worktree returns
-// instead. The drive found it on a bug card at the diagnose gate; the
+// instead. The drive found it on a bug session at the diagnose gate; the
 // path is shared by every kind.
 func TestBG077GateCrossingRefreshesOpenThreadHistory(t *testing.T) {
 	at := time.Date(2026, 9, 3, 16, 18, 0, 0, time.UTC)
 
-	// open renders a card page whose log holds a stage that has run and
+	// open renders a session page whose log holds a stage that has run and
 	// said something, then appends the crossing that ends it — the one
 	// made with nothing running — without telling the page.
-	open := func(t *testing.T) (*Shell, domain.Feature, func() string) {
+	open := func(t *testing.T) (*Shell, domain.Session, func() string) {
 		t.Helper()
 		ctx := context.Background()
 		m := populatedShell(120, 34)
 		ws, store := uiRepo(t)
 		m.Attach(store, ws)
 
-		f := mkFeature(t, store, 4, "file pull truncation", domain.StagePlan)
-		m.rows = []featureRow{{F: f}}
+		f := mkSession(t, store, 4, "file pull truncation", domain.StagePlan)
+		m.rows = []sessionRow{{F: f}}
 		m.sel = 0
-		m.cardOpen = true
+		m.sessionOpen = true
 
 		enter, _ := json.Marshal(map[string]string{"role": "architect", "model": "demo", "flavor": "stage"})
 		says, _ := json.Marshal(map[string]string{"author": string(engine.AuthorAssistant), "content": "SHAPED-THE-WORK"})
-		if err := store.AppendEvents(ctx, []state.CardEvent{
-			{Feature: f.ID, Stage: domain.StagePlan, Kind: state.EventStageEnter, At: at, Payload: string(enter), Dedupe: "plan:enter"},
-			{Feature: f.ID, Stage: domain.StagePlan, Kind: state.EventMessage, At: at.Add(time.Minute), Payload: string(says), Dedupe: "said"},
+		if err := store.AppendEvents(ctx, []state.SessionEvent{
+			{Session: f.ID, Stage: domain.StagePlan, Kind: state.EventStageEnter, At: at, Payload: string(enter), Dedupe: "plan:enter"},
+			{Session: f.ID, Stage: domain.StagePlan, Kind: state.EventMessage, At: at.Add(time.Minute), Payload: string(says), Dedupe: "said"},
 		}); err != nil {
 			t.Fatal(err)
 		}
-		m = pump(t, m, m.loadCardEvents(f.ID))
+		m = pump(t, m, m.loadSessionEvents(f.ID))
 
 		body := func() string {
 			w, h := m.threadSize()
@@ -69,11 +69,11 @@ func TestBG077GateCrossingRefreshesOpenThreadHistory(t *testing.T) {
 		}
 
 		// the crossing under test: the engine has written it to the log and
-		// moved the card, exactly as engine.Advance does, and the page has
+		// moved the session, exactly as engine.Advance does, and the page has
 		// not been told.
 		crossing, _ := json.Marshal(state.GatePayload{From: string(domain.StagePlan), To: string(domain.StageImplement), Actor: state.ActorUser})
-		if err := store.AppendEvents(ctx, []state.CardEvent{
-			{Feature: f.ID, Stage: domain.StagePlan, Kind: state.EventGate, At: at.Add(3 * time.Minute), Payload: string(crossing), Dedupe: "gate:1"},
+		if err := store.AppendEvents(ctx, []state.SessionEvent{
+			{Session: f.ID, Stage: domain.StagePlan, Kind: state.EventGate, At: at.Add(3 * time.Minute), Payload: string(crossing), Dedupe: "gate:1"},
 		}); err != nil {
 			t.Fatal(err)
 		}

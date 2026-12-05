@@ -31,7 +31,7 @@ func (h *harness) pairWith(c *http.Client, name, code string) (int, map[string]a
 }
 
 // waiter pairs a second browser with `gummi web pair`'s code while
-// "Simon" already has the board, and returns both.
+// "Simon" already has the workspace, and returns both.
 func (h *harness) waiter() (at, waiting *http.Client, id string) {
 	h.t.Helper()
 	at, waiting = h.client(), h.client()
@@ -52,7 +52,7 @@ func TestTheFirstDeviceIsLetInWhateverItsCode(t *testing.T) {
 	if status != http.StatusOK || body["pending"] != nil {
 		t.Fatalf("first pairing = %d %v, want it let in", status, body)
 	}
-	if _, sess := h.do(c, http.MethodGet, "/api/session", ""); sess["authed"] != true {
+	if _, sess := h.do(c, http.MethodGet, "/api/identity", ""); sess["authed"] != true {
 		t.Errorf("first device's session = %v", sess)
 	}
 }
@@ -64,7 +64,7 @@ func TestADeviceWaitingToBeLetInReachesNothing(t *testing.T) {
 	h := newHarness(t)
 	_, waiting, id := h.waiter()
 
-	_, sess := h.do(waiting, http.MethodGet, "/api/session", "")
+	_, sess := h.do(waiting, http.MethodGet, "/api/identity", "")
 	if sess["authed"] != false || sess["approval"] != webapi.ApprovalPending || sess["deviceId"] != id || sess["person"] != "Ana" {
 		t.Errorf("waiting session = %v", sess)
 	}
@@ -77,8 +77,8 @@ func TestADeviceWaitingToBeLetInReachesNothing(t *testing.T) {
 		}
 	}
 	for _, r := range []struct{ method, path, body string }{
-		{http.MethodGet, "/api/board", ""},
-		{http.MethodPost, "/api/cards", `{"kind":"freeform","title":"x"}`},
+		{http.MethodGet, "/api/workspace", ""},
+		{http.MethodPost, "/api/sessions", `{"kind":"freeform","title":"x"}`},
 		{http.MethodGet, "/api/devices/pending", ""},
 		{http.MethodPost, "/api/devices/" + id + "/approve", ""},
 		{http.MethodGet, "/api/push/key", ""},
@@ -93,14 +93,14 @@ func TestADeviceWaitingToBeLetInReachesNothing(t *testing.T) {
 	}
 }
 
-// Every page at the board sees the request, with what the person
+// Every page at the workspace sees the request, with what the person
 // deciding needs; letting it in takes effect at once — the waiting page's
-// stream says so and ends, and the device has the board.
+// stream says so and ends, and the device has the workspace.
 func TestApprovingLetsTheDeviceIn(t *testing.T) {
 	h := newHarness(t)
 	at, waiting, id := h.waiter()
-	board := h.events(at, "")
-	board.until(string(webapi.ChangeViewers))
+	workspace := h.events(at, "")
+	workspace.until(string(webapi.ChangeViewers))
 	stream := h.events(waiting, "")
 
 	res, body := h.do(at, http.MethodGet, "/api/devices/pending", "")
@@ -111,11 +111,11 @@ func TestApprovingLetsTheDeviceIn(t *testing.T) {
 	var list []webapi.PendingDevice
 	_ = json.Unmarshal(b, &list)
 	if len(list) != 1 || list[0].ID != id || list[0].Person != "Ana" || list[0].Code != string(OriginCLI) ||
-		!strings.Contains(list[0].Via, "minted on the machine hosting the board") || list[0].Source == "" || !strings.Contains(list[0].UserAgent, "iPhone") ||
+		!strings.Contains(list[0].Via, "minted on the machine hosting the workspace") || list[0].Source == "" || !strings.Contains(list[0].UserAgent, "iPhone") ||
 		list[0].Device != "iPhone · Safari" || list[0].RequestedAt.IsZero() || list[0].ExpiresInSecs <= 0 {
 		t.Fatalf("pending devices = %+v", list)
 	}
-	// the waiting device is not a viewer of the board
+	// the waiting device is not a viewer of the workspace
 	if v := h.srv.hub.viewers(); len(v) != 1 || v[0].Person != "Simon" {
 		t.Errorf("viewers = %+v, want only Simon", v)
 	}
@@ -129,12 +129,12 @@ func TestApprovingLetsTheDeviceIn(t *testing.T) {
 	if !stream.ends(3 * time.Second) {
 		t.Error("the waiting stream outlived the wait")
 	}
-	board.until(string(webapi.ChangePairing))
-	if _, sess := h.do(waiting, http.MethodGet, "/api/session", ""); sess["authed"] != true || sess["approval"] != nil {
+	workspace.until(string(webapi.ChangePairing))
+	if _, sess := h.do(waiting, http.MethodGet, "/api/identity", ""); sess["authed"] != true || sess["approval"] != nil {
 		t.Errorf("session once let in = %v", sess)
 	}
-	if res, _ := h.do(waiting, http.MethodGet, "/api/board", ""); res.StatusCode != http.StatusOK {
-		t.Errorf("board once let in = %d", res.StatusCode)
+	if res, _ := h.do(waiting, http.MethodGet, "/api/workspace", ""); res.StatusCode != http.StatusOK {
+		t.Errorf("workspace once let in = %d", res.StatusCode)
 	}
 	if !h.logged("approved Ana") {
 		t.Errorf("the approval was not logged: %v", h.log)
@@ -160,12 +160,12 @@ func TestRejectingTurnsTheDeviceAway(t *testing.T) {
 	if m := stream.until(string(webapi.ChangePairing)); !strings.Contains(m.data, id) {
 		t.Errorf("the waiting page was told %s", m.data)
 	}
-	_, sess := h.do(waiting, http.MethodGet, "/api/session", "")
+	_, sess := h.do(waiting, http.MethodGet, "/api/identity", "")
 	if sess["authed"] != false || sess["approval"] != webapi.ApprovalRejected || sess["person"] != nil {
 		t.Errorf("session once turned away = %v", sess)
 	}
-	if res, _ := h.do(waiting, http.MethodGet, "/api/board", ""); res.StatusCode != http.StatusUnauthorized {
-		t.Errorf("board once turned away = %d, want 401", res.StatusCode)
+	if res, _ := h.do(waiting, http.MethodGet, "/api/workspace", ""); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("workspace once turned away = %d, want 401", res.StatusCode)
 	}
 	if res, _ := h.do(waiting, http.MethodGet, "/api/events", ""); res.StatusCode != http.StatusUnauthorized {
 		t.Errorf("events once turned away = %d, want 401", res.StatusCode)
@@ -180,7 +180,7 @@ func TestRejectingTurnsTheDeviceAway(t *testing.T) {
 }
 
 // The code printed when the server started never crosses a file, so a
-// device paired with it is let in even when others have the board; a
+// device paired with it is let in even when others have the workspace; a
 // code a browser asked for is printed in that same terminal, which an
 // agent may be able to read, and waits.
 func TestWhichCodesWait(t *testing.T) {
@@ -204,11 +204,11 @@ func TestWhichCodesWait(t *testing.T) {
 func TestAWaitingDeviceCanWithdraw(t *testing.T) {
 	h := newHarness(t)
 	at, waiting, id := h.waiter()
-	board := h.events(at, "")
+	workspace := h.events(at, "")
 	if res, body := h.do(waiting, http.MethodPost, "/api/unpair", ""); res.StatusCode != http.StatusOK {
 		t.Fatalf("withdraw = %d %v", res.StatusCode, body)
 	}
-	if m := board.until(string(webapi.ChangePairing)); !strings.Contains(m.data, id) {
+	if m := workspace.until(string(webapi.ChangePairing)); !strings.Contains(m.data, id) {
 		t.Errorf("pairing event = %s", m.data)
 	}
 	if got := h.devices.Pending(); len(got) != 0 {
@@ -292,7 +292,7 @@ func TestTheServerHonoursOnlyDevicesItKnows(t *testing.T) {
 
 	c := h.client()
 	u := h.http.URL
-	req, _ := http.NewRequest(http.MethodGet, u+"/api/board", nil)
+	req, _ := http.NewRequest(http.MethodGet, u+"/api/workspace", nil)
 	req.AddCookie(&http.Cookie{Name: cookieName, Value: forged})
 	res, err := c.Do(req)
 	if err != nil {
@@ -305,13 +305,13 @@ func TestTheServerHonoursOnlyDevicesItKnows(t *testing.T) {
 	if !h.logged("which this server did not pair") {
 		t.Errorf("the forged row was not reported: %v", h.log)
 	}
-	if res, _ := h.do(waiting, http.MethodGet, "/api/board", ""); res.StatusCode != http.StatusForbidden {
+	if res, _ := h.do(waiting, http.MethodGet, "/api/workspace", ""); res.StatusCode != http.StatusForbidden {
 		t.Errorf("a waiting device let in by the file = %d, want 403", res.StatusCode)
 	}
 	if _, err := other.Forget(id); err != nil {
 		t.Fatal(err)
 	}
-	if _, sess := h.do(waiting, http.MethodGet, "/api/session", ""); sess["approval"] != nil || sess["authed"] != false {
+	if _, sess := h.do(waiting, http.MethodGet, "/api/identity", ""); sess["approval"] != nil || sess["authed"] != false {
 		t.Errorf("session after unpairing from the file = %v", sess)
 	}
 }
@@ -390,9 +390,9 @@ func TestOpenAccessHasNothingToApprove(t *testing.T) {
 	c := h.client()
 	_, body := h.do(c, http.MethodGet, "/api/devices/pending", "")
 	if list, ok := body["devices"].([]any); !ok || len(list) != 0 {
-		t.Errorf("pending on an open board = %v", body)
+		t.Errorf("pending on an open workspace = %v", body)
 	}
 	if res, _ := h.do(c, http.MethodPost, "/api/devices/abc/approve", ""); res.StatusCode != http.StatusConflict {
-		t.Errorf("approve on an open board = %d, want 409", res.StatusCode)
+		t.Errorf("approve on an open workspace = %d, want 409", res.StatusCode)
 	}
 }

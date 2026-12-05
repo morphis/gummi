@@ -35,7 +35,7 @@ func TestSendRefusesWithoutFailingTheRun(t *testing.T) {
 
 	t.Run("blocked on a question", func(t *testing.T) {
 		ctx := context.Background()
-		f := freeformCard(2, "Dark mode")
+		f := freeformSession(2, "Dark mode")
 		e := newEngine(t, agent.NewFake("ack"))
 		s := attach(t, e, f)
 		args := json.RawMessage(`{"changes_section":"Problem","question":"Which?","options":[{"label":"a"},{"label":"b"}]}`)

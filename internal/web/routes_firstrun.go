@@ -14,7 +14,7 @@ func (s *Server) firstRunRoutes() {
 }
 
 func (s *Server) handleFirstRun(w http.ResponseWriter, r *http.Request) {
-	out, err := s.opt.Board.FirstRun(r.Context())
+	out, err := s.opt.Workspace.FirstRun(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -28,7 +28,7 @@ func (s *Server) handleFirstRunAnswer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
 		return
 	}
-	out, err := s.opt.Board.AnswerFirstRun(r.Context(), req)
+	out, err := s.opt.Workspace.AnswerFirstRun(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return

@@ -9,8 +9,8 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// The routes a page at the board answers a waiting device with
-// (approval.go). They are s.api routes: only a device that has the board
+// The routes a page at the workspace answers a waiting device with
+// (approval.go). They are s.api routes: only a device that has the workspace
 // may let another in, and no route or command answers one otherwise.
 func (s *Server) approvalRoutes() {
 	s.api("GET /api/devices/pending", s.handlePendingDevices)
@@ -53,8 +53,8 @@ func (s *Server) handlePendingDevices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleApprove is POST /api/devices/{id}/approve: a person at the board
-// lets a waiting device in. It has the board from its next request; its
+// handleApprove is POST /api/devices/{id}/approve: a person at the workspace
+// lets a waiting device in. It has the workspace from its next request; its
 // page, told over its event stream, reloads into it.
 func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	dev, who, ok := s.decide(w, r, s.opt.Devices.Approve)
@@ -66,13 +66,13 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		who.Person, who.Device, who.DeviceID, dev.Person, dev.Name, dev.ID, dev.Source, CodeOrigin(dev.Via).Via())
 	s.hub.publish(webapi.Change{
 		Kind: webapi.ChangeToast, Except: dev.ID,
-		Text: line + ". If that was a mistake, unpair it on the machine hosting the board: gummi web unpair " + dev.ID,
+		Text: line + ". If that was a mistake, unpair it on the machine hosting the workspace: gummi web unpair " + dev.ID,
 	})
 	s.notifyDecision("New device approved", line, dev.ID)
 	writeJSON(w, http.StatusOK, webapi.OK{OK: true})
 }
 
-// handleReject is POST /api/devices/{id}/reject: a person at the board
+// handleReject is POST /api/devices/{id}/reject: a person at the workspace
 // turns a waiting device away. Its token is honoured by nothing from
 // then on; its page, told over its event stream, says so.
 func (s *Server) handleReject(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +92,7 @@ func (s *Server) handleReject(w http.ResponseWriter, r *http.Request) {
 // the banners go, and the waiting page learns where it stands.
 func (s *Server) decide(w http.ResponseWriter, r *http.Request, answer func(id, by string) (Device, error)) (Device, Who, bool) {
 	if s.opt.OpenAccess {
-		writeError(w, http.StatusConflict, "this board is served without pairing")
+		writeError(w, http.StatusConflict, "this workspace is served without pairing")
 		return Device{}, Who{}, false
 	}
 	who, _ := WhoFrom(r.Context())
@@ -116,7 +116,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request, answer func(id, 
 	return dev, who, true
 }
 
-// announceRequest tells everyone at the board that a device asks to be
+// announceRequest tells everyone at the workspace that a device asks to be
 // let in: a line in the terminal, the request on every open page (the
 // page shows it until someone answers it or it lapses), and a
 // notification on every subscribed device, since the person who must
@@ -129,7 +129,7 @@ func (s *Server) announceRequest(dev Device) {
 	if s.opt.Push != nil && !s.opt.OpenAccess {
 		s.opt.Push.Notifier.Post(push.Message{
 			Title: "Approve a new device?",
-			Body:  dev.Person + " on " + dev.Name + " from " + dev.Source + " paired " + CodeOrigin(dev.Via).ViaPage() + ". Open the board to approve or reject it.",
+			Body:  dev.Person + " on " + dev.Name + " from " + dev.Source + " paired " + CodeOrigin(dev.Via).ViaPage() + ". Open the workspace to approve or reject it.",
 			URL:   "/",
 			Tag:   "pairing-" + dev.ID,
 		})

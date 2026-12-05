@@ -10,13 +10,13 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// The board used to keep every card it had ever finished, with the jump
+// The workspace used to keep every session it had ever finished, with the jump
 // numbers and alt+j/alt+k walking through all of it.
 
-// settledRow builds a done card that closed `ago` before now.
-func settledRow(id domain.FeatureID, ago time.Duration, landed bool) featureRow {
-	return featureRow{
-		F: domain.Feature{ID: id, Stage: domain.StageDone, LandedSHA: "abc123"},
+// settledRow builds a done session that closed `ago` before now.
+func settledRow(id domain.SessionID, ago time.Duration, landed bool) sessionRow {
+	return sessionRow{
+		F: domain.Session{ID: id, Stage: domain.StageDone, LandedSHA: "abc123"},
 		History: []state.TransitionRecord{{
 			From: domain.StageVerify, To: domain.StageDone, At: time.Now().Add(-ago),
 		}},
@@ -25,8 +25,8 @@ func settledRow(id domain.FeatureID, ago time.Duration, landed bool) featureRow 
 
 func TestArchiveFoldsWhatSettledEarlier(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []featureRow{
-		{F: domain.Feature{ID: "FD-001", Stage: domain.StageImplement}},
+	m.rows = []sessionRow{
+		{F: domain.Session{ID: "FD-001", Stage: domain.StageImplement}},
 		settledRow("FD-002", time.Hour, false),
 		settledRow("FD-003", 72*time.Hour, false),
 		settledRow("FD-004", 96*time.Hour, true),
@@ -39,7 +39,7 @@ func TestArchiveFoldsWhatSettledEarlier(t *testing.T) {
 	// keeps the jump numbers contiguous
 	order := m.displayOrder()
 	if len(order) != 2 {
-		t.Fatalf("folded order = %v, want the live card and today's", order)
+		t.Fatalf("folded order = %v, want the live session and today's", order)
 	}
 	// and opening it brings them back
 	m.toggleArchive()
@@ -51,13 +51,13 @@ func TestArchiveFoldsWhatSettledEarlier(t *testing.T) {
 // The fold's header says what it holds and how to open it.
 func TestArchiveHeaderCarriesTheCleanupAsk(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []featureRow{
+	m.rows = []sessionRow{
 		settledRow("FD-003", 72*time.Hour, true),
 		settledRow("FD-004", 96*time.Hour, true),
 		settledRow("FD-005", 96*time.Hour, false),
 	}
 	line := m.archiveLine()
-	for _, want := range []string{"EARLIER", "3 cards", "f opens"} {
+	for _, want := range []string{"EARLIER", "3 sessions", "f opens"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("archive line %q is missing %q", line, want)
 		}
@@ -68,11 +68,11 @@ func TestArchiveHeaderCarriesTheCleanupAsk(t *testing.T) {
 	}
 }
 
-// A board with nothing archived is the board it has always been: the
+// A workspace with nothing archived is the workspace it has always been: the
 // qualifier only earns its place once something is folded behind it.
 func TestDoneHeadingStaysPlainWithoutAnArchive(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []featureRow{settledRow("FD-002", time.Hour, false)}
+	m.rows = []sessionRow{settledRow("FD-002", time.Hour, false)}
 	if got := m.groupOf(m.rows[0], m.archiveCount() > 0); got != "DONE" {
 		t.Fatalf("group = %q, want DONE", got)
 	}
@@ -86,12 +86,12 @@ func TestDoneHeadingStaysPlainWithoutAnArchive(t *testing.T) {
 	}
 }
 
-// A done card the archive cannot date must never be swallowed.
-func TestUndatableCardStaysVisible(t *testing.T) {
+// A done session the archive cannot date must never be swallowed.
+func TestUndatableSessionStaysVisible(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []featureRow{{F: domain.Feature{ID: "FD-009", Stage: domain.StageDone}}}
+	m.rows = []sessionRow{{F: domain.Session{ID: "FD-009", Stage: domain.StageDone}}}
 	if m.archived(m.rows[0]) {
-		t.Fatal("a done card with no closing edge on record was folded away")
+		t.Fatal("a done session with no closing edge on record was folded away")
 	}
 }
 
@@ -99,8 +99,8 @@ func TestUndatableCardStaysVisible(t *testing.T) {
 // cursor on a line nothing draws.
 func TestClosingTheArchiveMovesTheCursorOut(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []featureRow{
-		{F: domain.Feature{ID: "FD-001", Stage: domain.StageImplement}},
+	m.rows = []sessionRow{
+		{F: domain.Session{ID: "FD-001", Stage: domain.StageImplement}},
 		settledRow("FD-003", 96*time.Hour, false),
 	}
 	m.toggleArchive() // open

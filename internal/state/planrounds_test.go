@@ -7,13 +7,13 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// A legacy card's plan-round count reads back through Rounds.
+// A legacy session's plan-round count reads back through Rounds.
 func TestPlanRoundsRoundtrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 
 	f := feat(1, "Add a healthz endpoint")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	seedRounds(t, s, f.ID, domain.RoundKindPlan, 2)
@@ -31,7 +31,7 @@ func TestPlanRoundsDefaultsZero(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(2, "Another feature")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Rounds(ctx, f.ID, domain.RoundKindPlan); err != nil || got != 0 {
@@ -55,7 +55,7 @@ func TestPlanRoundsMigrationIdempotent(t *testing.T) {
 	}
 	ctx := context.Background()
 	f := feat(6, "Migrate")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	seedRounds(t, s, f.ID, domain.RoundKindPlan, 2)
@@ -74,13 +74,13 @@ func TestPlanRoundsMigrationIdempotent(t *testing.T) {
 	}
 }
 
-// seedRounds writes a legacy card's round count the way the retired
+// seedRounds writes a legacy session's round count the way the retired
 // stage loop left it in the rounds table.
-func seedRounds(t *testing.T, s *Store, id domain.FeatureID, kind domain.RoundKind, n int) {
+func seedRounds(t *testing.T, s *Store, id domain.SessionID, kind domain.RoundKind, n int) {
 	t.Helper()
 	if _, err := s.db.ExecContext(context.Background(), `
-		INSERT INTO rounds (feature_id, round_kind, count) VALUES (?, ?, ?)
-		ON CONFLICT (feature_id, round_kind) DO UPDATE SET count = ?`,
+		INSERT INTO rounds (session_id, round_kind, count) VALUES (?, ?, ?)
+		ON CONFLICT (session_id, round_kind) DO UPDATE SET count = ?`,
 		string(id), string(kind), n, n); err != nil {
 		t.Fatal(err)
 	}

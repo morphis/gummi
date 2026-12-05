@@ -1,7 +1,7 @@
 package ui
 
 // The schedules view (DESIGN §19.9): what comes back on a clock without
-// a person typing — a schedule that mints a freeform card on a cron
+// a person typing — a schedule that mints a freeform session on a cron
 // cadence, and a heartbeat that sends a recurring turn into one session.
 // The list carries the whole of the verbs: define (`n`, the dialog),
 // edit (enter, the same dialog prefilled), enable and disable (enabling
@@ -49,7 +49,7 @@ func (m *Shell) loadSchedules() tea.Cmd {
 	store := m.store
 	return func() tea.Msg {
 		if store == nil {
-			return schedulesLoadedMsg{err: fmt.Errorf("this board has no store to keep schedules in")}
+			return schedulesLoadedMsg{err: fmt.Errorf("this workspace has no store to keep schedules in")}
 		}
 		rows, err := store.ListSchedules(context.Background())
 		return schedulesLoadedMsg{rows: rows, err: err}
@@ -142,12 +142,12 @@ func (m *Shell) confirmScheduleRun(sc domain.Schedule) {
 }
 
 // confirmScheduleDelete asks before deleting: the row goes, and the
-// cards it minted stay on the board like any freeform card.
+// sessions it minted stay on the workspace like any freeform session.
 func (m *Shell) confirmScheduleDelete(sc domain.Schedule) {
 	m.Overlay.Push(&confirmDialog{
 		id:           "confirm-schedule-delete",
 		question:     fmt.Sprintf("delete %s?", sc.ID),
-		detail:       sc.Name + " — the cards it minted stay on the board",
+		detail:       sc.Name + " — the sessions it minted stay on the workspace",
 		confirmLabel: "Delete",
 		onConfirm:    func() tea.Cmd { return m.scheduleDelete(sc.ID) },
 	})
@@ -217,7 +217,7 @@ func (d *schedulesDialog) View(s *theme.Styles, w, _ int) string {
 	}
 	if len(d.rows) == 0 {
 		return closeOutFrame(s, "schedules", s.Base.Render(
-			"no schedules. `n` defines one — cron mints a freeform card on\n"+
+			"no schedules. `n` defines one — cron mints a freeform session on\n"+
 				"a cadence, or sends a recurring turn into a session. Off until\n"+
 				"enabled."))
 	}
@@ -236,9 +236,9 @@ func (d *schedulesDialog) View(s *theme.Styles, w, _ int) string {
 		}
 		state := s.Faint.Render("off")
 		if r.Enabled {
-			state = s.CardTitle.Render("on")
+			state = s.SessionTitle.Render("on")
 		}
-		line := mark + s.CardID.Render(string(r.ID)) + "  " + style.Render(name) + "  " +
+		line := mark + s.SessionID.Render(string(r.ID)) + "  " + style.Render(name) + "  " +
 			s.Faint.Render(scheduleKindWord(r.Kind)) + "  " + s.Base.Render(r.Cron) + "  " + state
 		if r.Kind == domain.ScheduleRun {
 			line += "  " + s.Faint.Render(fmt.Sprintf("%s · S%d", r.Target, r.Spec))
@@ -298,7 +298,7 @@ func scheduleNextWords(current, planned, now time.Time) string {
 // scheduleLastWords is the last outcome as a row's tail: the status, and
 // the detail only when there is one worth reading. Truncation is
 // rune-aware (ansi.Truncate), not a byte slice — a detail can name a
-// card or a repo path with non-ASCII text.
+// session or a repo path with non-ASCII text.
 func scheduleLastWords(r domain.Schedule) string {
 	if r.LastStatus == "" {
 		return ""

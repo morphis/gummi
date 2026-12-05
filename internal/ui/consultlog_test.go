@@ -17,7 +17,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// After a restart there is no consult session, but the card's log keeps
+// After a restart there is no consult session, but the session's log keeps
 // what was asked and answered: the TUI thread draws the exchange from it,
 // in the slot the live one used, instead of forgetting it.
 func TestTheTUIDrawsARecordedConsultAfterARestart(t *testing.T) {
@@ -27,11 +27,11 @@ func TestTheTUIDrawsARecordedConsultAfterARestart(t *testing.T) {
 		b, _ := json.Marshal(map[string]string{"author": author, "content": content})
 		return string(b)
 	}
-	m.cardEvents[id] = []state.CardEvent{
-		{Seq: 1, Feature: id, Stage: domain.StageTodo, Kind: state.EventConsult, At: fixedTime, Payload: payload("user", "is this already done?")},
-		{Seq: 2, Feature: id, Stage: domain.StageTodo, Kind: state.EventConsult, At: fixedTime, Payload: payload("assistant", "Not yet — nothing touches it.")},
+	m.sessionEvents[id] = []state.SessionEvent{
+		{Seq: 1, Session: id, Stage: domain.StageTodo, Kind: state.EventConsult, At: fixedTime, Payload: payload("user", "is this already done?")},
+		{Seq: 2, Session: id, Stage: domain.StageTodo, Kind: state.EventConsult, At: fixedTime, Payload: payload("assistant", "Not yet — nothing touches it.")},
 	}
-	m.sel, m.cardOpen = 0, true
+	m.sel, m.sessionOpen = 0, true
 	view := ansi.Strip(m.threadView(157, 46))
 	// The caption makes no read-only claim here: the log does not record
 	// which backend answered, so it cannot know whether that one was
@@ -51,8 +51,8 @@ func TestTheTUIDrawsARecordedConsultAfterARestart(t *testing.T) {
 // a settled exchange is never drawn twice — once in place, once at the
 // bottom.
 func TestTheWebLiveConsultHoldsOnlyWhatIsInFlight(t *testing.T) {
-	b, _, eng, f, _ := headlessBoard(t, agent.NewFake("Not yet."))
-	waitBoard(t, b, func(bd webapi.Board) bool { return len(bd.Rows) == 1 })
+	b, _, eng, f, _ := headlessWorkspace(t, agent.NewFake("Not yet."))
+	waitWorkspace(t, b, func(bd webapi.Workspace) bool { return len(bd.Rows) == 1 })
 	ctx := context.Background()
 	c, err := eng.OpenConsult(ctx, f)
 	if err != nil {
@@ -75,7 +75,7 @@ func TestTheWebLiveConsultHoldsOnlyWhatIsInFlight(t *testing.T) {
 	if live.Consult != nil {
 		t.Errorf("a settled consult is still in the live block: %+v", live.Consult)
 	}
-	evs, err := func() ([]state.CardEvent, error) {
+	evs, err := func() ([]state.SessionEvent, error) {
 		var s *state.Store
 		_ = b.Do(ctx, func(m *Shell) tea.Cmd { s = m.store; return nil })
 		return s.Events(ctx, f.ID)
@@ -109,8 +109,8 @@ func TestTheWebLiveConsultCarriesTheConfinementNotice(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ag := agent.NewFake("Not yet.")
 			ag.Caps.ReadOnlyEnforce = tc.enforce
-			b, _, eng, f, _ := headlessBoard(t, ag)
-			waitBoard(t, b, func(bd webapi.Board) bool { return len(bd.Rows) == 1 })
+			b, _, eng, f, _ := headlessWorkspace(t, ag)
+			waitWorkspace(t, b, func(bd webapi.Workspace) bool { return len(bd.Rows) == 1 })
 			ctx := context.Background()
 			if _, err := eng.OpenConsult(ctx, f); err != nil {
 				t.Fatal(err)

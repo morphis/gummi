@@ -17,7 +17,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// A shell in a card's worktree, for the page's Terminal tab. It exists
+// A shell in a session's worktree, for the page's Terminal tab. It exists
 // only on a server started with --terminal (Options.Terminal): everything
 // else here is what a person at the TUI can do, and this is whatever the
 // person running the server can do.
@@ -30,7 +30,7 @@ import (
 // the same GET without the upgrade answers what the upgrade would have
 // been refused with, and starts nothing.
 //
-// The shell is the card's, not the socket's: it keeps running when the
+// The shell is the session's, not the socket's: it keeps running when the
 // page goes away, and the next socket is replayed the tail of its output
 // (internal/term). It ends when the person exits it, when its worktree
 // goes, after an hour with no page attached, and with the server.
@@ -63,10 +63,10 @@ func (s *Server) termRoutes() {
 	if s.terms == nil {
 		return
 	}
-	s.api("GET /api/cards/{id}/term", s.handleTerm)
+	s.api("GET /api/sessions/{id}/term", s.handleTerm)
 }
 
-// termDir is where card id's shell opens (ui.WebDocs.TermDir), made now
+// termDir is where session id's shell opens (ui.WebDocs.TermDir), made now
 // when create is set; ok is false once it has answered.
 func (s *Server) termDir(w http.ResponseWriter, r *http.Request, id string, create bool) (string, bool) {
 	var (
@@ -88,8 +88,8 @@ func (s *Server) termDir(w http.ResponseWriter, r *http.Request, id string, crea
 	return dir, true
 }
 
-// handleTerm is GET /api/cards/{id}/term, upgraded to a WebSocket: the
-// card's shell, started if it has none.
+// handleTerm is GET /api/sessions/{id}/term, upgraded to a WebSocket: the
+// session's shell, started if it has none.
 func (s *Server) handleTerm(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	upgrade := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
@@ -219,7 +219,7 @@ func (s *Server) handleTerm(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 			// a device unpaired since the socket opened keeps no shell
 			if who, ok := s.who(r); !ok || who.Pending {
-				_ = conn.Close(websocket.StatusPolicyViolation, "this browser is not paired with the board")
+				_ = conn.Close(websocket.StatusPolicyViolation, "this browser is not paired with the workspace")
 				return
 			}
 			pctx, done := context.WithTimeout(ctx, termWriteTimeout)

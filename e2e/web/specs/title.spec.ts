@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures/test';
 
 // The browser tab's title. A tab strip shows only a title's first few
 // characters, so a named instance has to put its name ahead of the word
-// every board shares.
+// every workspace shares.
 
 test.use({ seed: { run: async (ws) => { await ws.seedAsk('Add a wave helper'); } } });
 

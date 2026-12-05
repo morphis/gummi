@@ -36,14 +36,14 @@ func (e *Engine) DefaultChoice() (backend, model string) {
 
 // SetDefaultChoice changes what a new session runs on when nobody picked
 // anything, from the next session on: what the person wrote as the
-// workspace's agent block (config.SetAgent) while the board runs.
+// workspace's agent block (config.SetAgent) while the workspace runs.
 func (e *Engine) SetDefaultChoice(backend, model string) {
 	defaultMu.Lock()
 	defer defaultMu.Unlock()
 	e.cfg.Backend, e.cfg.Model = backend, model
 }
 
-// agentFor returns the Agent for the given backend name: one the board
+// agentFor returns the Agent for the given backend name: one the workspace
 // launched, or one started since for a session. An empty name, or a
 // backend never started, resolves to the engine's default agent (the entry
 // stored under the "" key in cfg.Agents). Returns nil when the engine has

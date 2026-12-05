@@ -7,7 +7,7 @@ import type { Workspace } from '../fixtures/workspace';
 // The skills view against a real `gummi web`: a pack seeded the way a
 // curator run leaves it — one curator skill written in a commit of its
 // own, published, and the ledger row naming the pack's tip before and
-// after, and a card session's staged changes beside it. A person pins
+// after, and a session's staged changes beside it. A person pins
 // and unpins the skill and reverts the run; with no curator configured,
 // Run now is off. A person sets the curator up from the
 // view, changes it, and turns it off again.
@@ -36,7 +36,7 @@ async function seedCuratorRun(ws: Workspace) {
   };
   await fs.promises.mkdir(path.join(ws.repo, '.gummi', 'state'), { recursive: true });
   await fs.promises.writeFile(path.join(ws.repo, '.gummi', 'state', 'curator.jsonl'), JSON.stringify(row) + '\n');
-  // a card session's staged changes, as skill_manage leaves them: one
+  // a session's staged changes, as skill_manage leaves them: one
   // waiting for the curator and one it rejected with its reason
   const stage = path.join(ws.repo, '.gummi', 'state', 'skillstage', 'FF-900');
   await fs.promises.mkdir(stage, { recursive: true });
@@ -44,7 +44,7 @@ async function seedCuratorRun(ws: Workspace) {
     { name: 'scoped-tests', op: 'archive', base: after, at: now.toISOString(), why: 'the Makefile counts them now', status: 'pending' },
     { name: 'always-sleep', op: 'write', base: after, at: now.toISOString(), status: 'rejected', verdict: 'a sleep hides the race' },
   ]));
-  // another card's staged rewrite of the curator's skill, for review
+  // another session's staged rewrite of the curator's skill, for review
   const rewrite = path.join(ws.repo, '.gummi', 'state', 'skillstage', 'FF-901');
   await fs.promises.mkdir(path.join(rewrite, 'skills', 'scoped-tests'), { recursive: true });
   await fs.promises.writeFile(path.join(rewrite, 'skills', 'scoped-tests', 'SKILL.md'),
@@ -126,7 +126,7 @@ test('a person sets the curator up, changes it and turns it off', async ({ paire
   await openSkills(page);
   await expect(page.getByTestId('skills-config')).toContainText('Curator off');
 
-  // a monthly cap below one run is the board's refusal, shown in the form
+  // a monthly cap below one run is the workspace's refusal, shown in the form
   await page.getByTestId('skills-configure').click();
   // the agent and model come from the composer's own picker
   await page.getByTestId('skills-form-pair').click();

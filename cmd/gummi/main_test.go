@@ -112,7 +112,7 @@ func TestEnsureWorkspaceLazyInit(t *testing.T) {
 }
 
 func TestRunVersion(t *testing.T) {
-	// (no-arg `run` launches the board, which needs a repo + TTY, so it
+	// (no-arg `run` launches the workspace, which needs a repo + TTY, so it
 	// isn't exercised here.)
 	for _, args := range [][]string{{"version"}, {"--version"}, {"-v"}} {
 		rootCmd.SetArgs(args)

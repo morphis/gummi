@@ -7,13 +7,13 @@ package state
 // The store is the cron-validity enforcement point. Every other writer —
 // the CLI, the web face, a test — reaches this table only through these
 // methods, and each definition write runs the cron package's Check, so
-// no face can store an expression the board would silently never fire.
+// no face can store an expression the workspace would silently never fire.
 // The same writes are the off-by-default rule: a definition is inserted
 // disabled, and any later change to it forces it off until an explicit
 // enable.
 //
 // A fire is claimed by compare-and-set on next_run, in one transaction,
-// so one due instant produces at most one fire even with the board's
+// so one due instant produces at most one fire even with the workspace's
 // poll and a CLI write landing at the same moment.
 
 import (
@@ -31,7 +31,7 @@ import (
 // column cannot be written by one method and read back by none.
 const scheduleCols = `id, name, kind, target, repo, cron, timezone, prompt,
 	backend, model, envelope, enabled, run_requested,
-	last_run, next_run, last_status, last_detail, last_card, orphan_card,
+	last_run, next_run, last_status, last_detail, last_session, orphan_session,
 	created_at, spec_n`
 
 // checkSchedule is the two checks every definition write runs before a
@@ -62,7 +62,7 @@ func (s *Store) CreateSchedule(ctx context.Context, sc *domain.Schedule) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO schedules (
 		id, name, kind, target, repo, cron, timezone, prompt, backend, model,
 		envelope, enabled, run_requested, last_run, next_run, last_status,
-		last_detail, last_card, orphan_card, created_at, spec_n
+		last_detail, last_session, orphan_session, created_at, spec_n
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		0, 0, '', '', '', '', '', '', ?, ?)`,
 		string(sc.ID), sc.Name, string(sc.Kind), string(sc.Target), "", // repo is vestigial
@@ -131,9 +131,9 @@ func (s *Store) SetScheduleEnabled(ctx context.Context, id domain.ScheduleID, on
 	return nil
 }
 
-// RequestScheduleRun marks a schedule for the board's next tick — what
+// RequestScheduleRun marks a schedule for the workspace's next tick — what
 // the CLI's run-now is: this process cannot fire a freeform session, so
-// it asks the running board to. A disabled schedule is refused here, at
+// it asks the running workspace to. A disabled schedule is refused here, at
 // the write, with the instruction the face shows: enable it first.
 func (s *Store) RequestScheduleRun(ctx context.Context, id domain.ScheduleID) error {
 	sc, err := s.Schedule(ctx, id)
@@ -153,13 +153,13 @@ func (s *Store) RequestScheduleRun(ctx context.Context, id domain.ScheduleID) er
 // ClaimScheduleFire claims one due instant by compare-and-set: the
 // update lands only while next_run still equals expectNext (the value
 // the claimer read), so a second claimer — the CLI writing concurrently,
-// another board, a second tick — finds the row already moved on and gets
+// another workspace, a second tick — finds the row already moved on and gets
 // false. The claim writes the advanced next run and clears
 // run_requested in the same write, so a fire is never double-claimed by
 // the cadence and a run-now together.
 //
 // Without force the row must be enabled; with force (RunSchedule, a
-// person's run-now from the TUI or web board) only the next_run match is
+// person's run-now from the TUI or web workspace) only the next_run match is
 // required, and a disabled row — whose next run is empty — keeps it
 // empty: the claim's newNext for such a fire is the zero time. An enabled
 // row refusing a zero newNext is the defensive half of the same rule:
@@ -206,15 +206,15 @@ func (s *Store) ClaimScheduleFire(ctx context.Context, id domain.ScheduleID, exp
 }
 
 // RecordScheduleOutcome writes one fire's result: when it ran, what
-// happened, which card it minted or retried. It is one UPDATE, and its
+// happened, which session it minted or retried. It is one UPDATE, and its
 // rules are the ones that keep the row's state legible afterwards:
 //
-//   - last_card moves only when this fire named a card; a fire that
+//   - last_card moves only when this fire named a session; a fire that
 //     minted nothing leaves the previous one on display.
 //   - orphan_card is overwritten unconditionally, so every outcome that
 //     is not "minted (or retried), then its kickoff failed" clears the
 //     pointer — including a failure before the mint, which would
-//     otherwise leave a stale pointer pointing at a card whose fire
+//     otherwise leave a stale pointer pointing at a session whose fire
 //     never happened.
 //   - every outcome that turns the schedule off (the two pause statuses
 //     and the engine's defensive disable) clears run_requested in the
@@ -226,14 +226,14 @@ func (s *Store) RecordScheduleOutcome(ctx context.Context, id domain.ScheduleID,
 	disable := o.Disable || o.Status.Disables()
 	res, err := s.db.ExecContext(ctx, `UPDATE schedules SET
 		last_run = ?, last_status = ?, last_detail = ?,
-		last_card = CASE WHEN ? <> '' THEN ? ELSE last_card END,
-		orphan_card = ?,
+		last_session = CASE WHEN ? <> '' THEN ? ELSE last_session END,
+		orphan_session = ?,
 		enabled = CASE WHEN ? THEN 0 ELSE enabled END,
 		next_run = CASE WHEN ? THEN '' ELSE next_run END,
 		run_requested = CASE WHEN ? THEN 0 ELSE run_requested END
 	WHERE id = ?`,
 		formatOptTime(o.At), string(o.Status), o.Detail,
-		string(o.Card), string(o.Card), string(o.Orphan),
+		string(o.Session), string(o.Session), string(o.Orphan),
 		boolInt(disable), boolInt(disable), boolInt(disable), string(id))
 	if err != nil {
 		return fmt.Errorf("recording schedule %s outcome: %w", id, err)
@@ -295,8 +295,8 @@ func (s *Store) Schedule(ctx context.Context, id domain.ScheduleID) (domain.Sche
 	return sc, nil
 }
 
-// DeleteSchedule removes a schedule row. It says nothing about any card
-// the schedule minted: those are freeform cards, closed by a person like
+// DeleteSchedule removes a schedule row. It says nothing about any session
+// the schedule minted: those are freeform sessions, closed by a person like
 // any other.
 func (s *Store) DeleteSchedule(ctx context.Context, id domain.ScheduleID) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM schedules WHERE id = ?`, string(id))
@@ -318,14 +318,14 @@ func scanSchedule(row interface{ Scan(...any) error }) (domain.Schedule, error) 
 	err := row.Scan(&sid, &sc.Name, &kind, &target, &repo, &sc.Cron, &sc.Timezone,
 		&sc.Prompt, &sc.Backend, &sc.Model, &envelope,
 		&enabled, &requested,
-		&lastRun, &nextRun, &status, &sc.LastDetail, &sc.LastCard, &sc.OrphanCard,
+		&lastRun, &nextRun, &status, &sc.LastDetail, &sc.LastSession, &sc.OrphanSession,
 		&createdAt, &sc.Spec)
 	if err != nil {
 		return sc, err
 	}
 	sc.ID = domain.ScheduleID(sid)
 	sc.Kind = domain.ScheduleKind(kind)
-	sc.Target = domain.FeatureID(target)
+	sc.Target = domain.SessionID(target)
 	sc.Enabled = enabled == 1
 	sc.RunRequested = requested == 1
 	sc.Envelope = envelope

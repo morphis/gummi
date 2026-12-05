@@ -11,12 +11,12 @@ import (
 
 // tailBytes is how much of a live file's end Stat reads to find the last
 // record. Records are small; a few KB always spans several of them, and
-// reading a fixed tail keeps Stat cheap enough to call per board row.
+// reading a fixed tail keeps Stat cheap enough to call per workspace row.
 const tailBytes = 8 << 10
 
-// Status is a cheap summary of a card's live file: who is driving it,
+// Status is a cheap summary of a session's live file: who is driving it,
 // what they are driving, and whether the session already ended. It is
-// what a board row or a `watch` header needs, without following the
+// what a workspace row or a `watch` header needs, without following the
 // stream.
 type Status struct {
 	// PID owns the session — the process that opened the file. Combine it
@@ -24,7 +24,7 @@ type Status struct {
 	// the file a finished one left behind.
 	PID int
 	// Feature/Stage/Role/Agent/Model come from the header record.
-	Feature string
+	Session string
 	Stage   string
 	Role    string
 	Agent   string
@@ -34,7 +34,7 @@ type Status struct {
 	Started time.Time
 	Updated time.Time
 	// Stopped is true once the session wrote its terminal record. A
-	// stopped file is history: its owner may still be alive (a board that
+	// stopped file is history: its owner may still be alive (a workspace that
 	// finished a stage), but nothing further will arrive.
 	Stopped bool
 	// Busy is true iff the last busy signal seen in the scanned tail was
@@ -46,7 +46,7 @@ type Status struct {
 }
 
 // Stat summarizes the live file at path without following it. It returns
-// ErrNoLiveFile when nothing has driven the card in a process that writes
+// ErrNoLiveFile when nothing has driven the session in a process that writes
 // one, so a caller can fail loud rather than wait on a stream that may
 // never start.
 func Stat(path string) (Status, error) {
@@ -75,7 +75,7 @@ func Stat(path string) (Status, error) {
 	if err := json.Unmarshal(bytes.TrimSpace(line), &hdr); err != nil {
 		return Status{}, ErrNoLiveFile // not a live file we can read
 	}
-	st.PID, st.Feature, st.Stage = hdr.PID, hdr.Feature, hdr.Stage
+	st.PID, st.Session, st.Stage = hdr.PID, hdr.Session, hdr.Stage
 	st.Role, st.Agent, st.Model, st.Started = hdr.Role, hdr.Agent, hdr.Model, hdr.Time
 
 	if last, busy, ok := lastRecord(f, fi.Size()); ok {

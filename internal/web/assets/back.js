@@ -1,7 +1,7 @@
 // back.js — the browser's back button, and a phone's back gesture, step
-// back inside the board before they leave it. Everything that sits on top
+// back inside the workspace before they leave it. Everything that sits on top
 // of the page — a dialog or view, the palette, a menu, and on a phone the
-// thread or documents over the cards — is a layer with one history entry:
+// thread or documents over the sessions — is a layer with one history entry:
 // back closes the top layer, and a layer closed any other way (its ×, esc,
 // a tap outside) takes its entry back out, so the history always matches
 // what is on screen. With no layer open, back leaves the page as usual.
@@ -9,7 +9,7 @@
 // Every entry the page stands on carries a sequence number in its state, a
 // layer's and the plain entries under them alike. Arriving at an entry that
 // has one is a step back (or forward): the layers opened after it close. An
-// entry without one is new — a link to a card, a notification's URL — and
+// entry without one is new — a link to a session, a notification's URL — and
 // is a navigation, not a step.
 
 const stack = [] // open layers, oldest first: [{ seq, close, dead, pushed }]
@@ -77,7 +77,7 @@ export function pushLayer (close) {
 }
 
 // stepping reports whether a hash change is the tail of a step back through
-// the page's own entries: the entry under a layer may still name the card
+// the page's own entries: the entry under a layer may still name the session
 // that was open before it, and following it would be a navigation nobody
 // asked for.
 export function stepping () {
@@ -94,7 +94,7 @@ export function initBack () {
     // new entry (a hash typed or linked while that step was still under
     // way) has no number, and is a navigation to follow, not ours to
     // swallow — swallowed, its hash would read as the tail of a step and
-    // the card it names would never open
+    // the session it names would never open
     if (ours && e.state?.gummiSeq != null) {
       ours--
       stamp() // our own step back arrived: its hash is not a navigation

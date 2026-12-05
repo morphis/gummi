@@ -15,7 +15,7 @@ import (
 )
 
 // settingsDialog is the settings overlay: the workspace's own knobs — the
-// name this instance goes by, so boards running side by side can be told
+// name this instance goes by, so workspaces running side by side can be told
 // apart in a status bar and a browser tab, and the co-authors named on
 // every commit, and the agent and model a new session runs on when nobody
 // picks one. The web face's counterpart is views/settings.js, and both

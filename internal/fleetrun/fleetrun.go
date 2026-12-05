@@ -5,15 +5,15 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/morphis/gummi/internal/cardrun"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/sessionrun"
 	"github.com/morphis/gummi/internal/state"
 )
 
 // Span re-uses cardrun's interval type: the timeline draws the same
-// spans the per-card clock sums, and giving them a second shape would
+// spans the per-session clock sums, and giving them a second shape would
 // be one more thing to translate without gaining a word.
-type Span = cardrun.Span
+type Span = sessionrun.Span
 
 // Window is the half-open interval a report covers: [From, To). A zero
 // From is the workspace's whole history.
@@ -26,21 +26,21 @@ func (w Window) Contains(t time.Time) bool {
 	return !t.Before(w.From) && t.Before(w.To)
 }
 
-// Card is one card's record as the fold reads it: the feature (whose
+// Session is one session's record as the fold reads it: the feature (whose
 // own counters are the authoritative totals), whether the branch has
-// reached the base branch, when the card settled, and the whole-life
+// reached the base branch, when the session settled, and the whole-life
 // run and log the timeline draws from. The fold does its own
 // windowing, so a caller passes whole records, never clipped ones —
 // the same rule cardrun.Input states for its own reads.
-type Card struct {
-	Feature  domain.Feature
+type Session struct {
+	Session  domain.Session
 	Landed   bool
 	LandedAt time.Time
-	Run      cardrun.Run
-	Events   []state.CardEvent
+	Run      sessionrun.Run
+	Events   []state.SessionEvent
 	// Spend is the same session-grained rollup Run was built from. The
 	// fold reads it raw for one thing cardrun deliberately does not give
-	// back: a freeform card logs no stage_enter/stage_exit (DESIGN
+	// back: a freeform session logs no stage_enter/stage_exit (DESIGN
 	// §19.3a), so it never gets a cardrun.Session — the spend lands as
 	// Money.Charges, which have a moment but no span. Its rows still
 	// each name a span, though: Session is the backend's own start (the
@@ -49,12 +49,12 @@ type Card struct {
 	Spend []state.StageSpend
 }
 
-// AllTimeRow is one board row's contribution to the all-time ledger:
-// counters only, no log. All-time is read off the rollups the board
-// already carries, and no surface should pay a query per card to draw
+// AllTimeRow is one workspace row's contribution to the all-time ledger:
+// counters only, no log. All-time is read off the rollups the workspace
+// already carries, and no surface should pay a query per session to draw
 // a column of totals.
 type AllTimeRow struct {
-	Feature    domain.Feature
+	Session    domain.Session
 	Landed     bool
 	StageSpend []state.StageSpend
 }
@@ -67,20 +67,20 @@ type Input struct {
 	Now time.Time
 	// Window is the interval the window figures cover.
 	Window Window
-	// Cards is every card that may have activity inside the window. The
+	// Sessions is every session that may have activity inside the window. The
 	// fold skips those whose spans miss it entirely.
-	Cards []Card
-	// Rows is every card on the board, for the all-time ledger.
+	Sessions []Session
+	// Rows is every session on the workspace, for the all-time ledger.
 	Rows []AllTimeRow
-	// Busy is the board's own reading of which cards are running at Now:
+	// Busy is the workspace's own reading of which sessions are running at Now:
 	// the set its header counts, which is what a person reads as
-	// running. A card's record cannot say it — a session left open by a
+	// running. A session's record cannot say it — a session left open by a
 	// process that died looks exactly like one working, and one blocked
-	// on its own question is open on the record while the board says it
-	// needs you. Nil when the reader has no live board (a cold CLI, a
+	// on its own question is open on the record while the workspace says it
+	// needs you. Nil when the reader has no live workspace (a cold CLI, a
 	// test); the fold then reads it off the record as best the record
-	// can: an open pass on a card with no decision standing open.
-	Busy map[domain.FeatureID]bool
+	// can: an open pass on a session with no decision standing open.
+	Busy map[domain.SessionID]bool
 	// Curator is the workspace's skill curator's ledger (DESIGN §23.4),
 	// every run, oldest first or not: the fold does its own windowing.
 	// Nil where there is no curator, or no reader of its ledger.
@@ -89,7 +89,7 @@ type Input struct {
 
 // CuratorRun is one run of the workspace's skill curator as the fold
 // reads it: when it ran and what it spent. The curator is a background
-// job and not a card (DESIGN §23.4), so it carries no feature, no stage
+// job and not a session (DESIGN §23.4), so it carries no feature, no stage
 // and no events — and a run is plain data here, not the engine's ledger
 // row, so this package stays a fold with nothing to import. A zero End
 // is a run still going: it is drawn to now, like an open pass.
@@ -99,9 +99,9 @@ type CuratorRun struct {
 }
 
 // Curator is the curator's own lane and ledger. It sits beside the
-// cards rather than among them, because a curator's spend is never a
-// card's: it is in no bucket, no top-cards list and no card count, and
-// Report.Credits — what the window's cards spent — leaves it out.
+// sessions rather than among them, because a curator's spend is never a
+// session's: it is in no bucket, no top-sessions list and no session count, and
+// Report.Credits — what the window's sessions spent — leaves it out.
 // Report.Spent is the two together, what the workspace spent.
 type Curator struct {
 	// Blocks are the window's runs, clipped to it, oldest first; Open
@@ -137,12 +137,12 @@ type Block struct {
 	Open     bool
 }
 
-// Lane is one card's track on the timeline: what ran, when it waited on
+// Lane is one session's track on the timeline: what ran, when it waited on
 // a person, and the marks it left. Every time in here is clipped to the
-// report's window; the card's window clock is not on the lane — it is
+// report's window; the session's window clock is not on the lane — it is
 // summed into the report, where the headline reads it.
 type Lane struct {
-	ID      domain.FeatureID
+	ID      domain.SessionID
 	Title   string
 	Kind    domain.Kind
 	Ending  domain.Ending
@@ -161,13 +161,13 @@ type Lane struct {
 	// on you since 14:02"). Zero when nothing is.
 	OpenWaitFrom time.Time
 
-	// Credits is what this card spent in the window — the passes it
+	// Credits is what this session spent in the window — the passes it
 	// started there, and the spend no pass holds whose moment
 	// (cardrun.Charge.At) fell there — Estimated the subset a provider
 	// may still settle differently, and Redo the subset spent doing
-	// work the card had already done. All are window figures; over a
-	// window holding the card's whole life, Credits is the card's own
-	// total (cardrun.Money.Credits), the figure its board row prints.
+	// work the session had already done. All are window figures; over a
+	// window holding the session's whole life, Credits is the session's own
+	// total (cardrun.Money.Credits), the figure its workspace row prints.
 	Credits, Estimated, Redo float64
 
 	// Tokens is what those same passes spent in tokens. It is charged by
@@ -175,8 +175,8 @@ type Lane struct {
 	// never come to cover different passes.
 	Tokens Tokens
 
-	// Running is whether the card is running at the right edge, by the
-	// board's reading when the fold was given one (Input.Busy).
+	// Running is whether the session is running at the right edge, by the
+	// workspace's reading when the fold was given one (Input.Busy).
 	Running bool
 
 	// working is the stretches of Blocks an agent was actually working —
@@ -190,7 +190,7 @@ type Lane struct {
 	// drops instead of ordering.
 	Last time.Time
 
-	// Note is the one-line diagnosis the top-cards list carries — why
+	// Note is the one-line diagnosis the top-sessions list carries — why
 	// this lane is on that list. Empty on a lane that is merely costly.
 	Note string
 }
@@ -233,19 +233,19 @@ func (t *Tokens) add(o Tokens) {
 }
 
 // AllTime is the ledger the window sits beside: the workspace's own
-// counters, folded over every card the board holds. Unlike the window
+// counters, folded over every session the workspace holds. Unlike the window
 // figures it needs no attribution rule — the counters are already
-// totals — and a window that holds every card's whole life comes to the
-// same figure, because the window charges every credit a card's counter
+// totals — and a window that holds every session's whole life comes to the
+// same figure, because the window charges every credit a session's counter
 // holds somewhere (the package doc owns the rule).
 type AllTime struct {
-	Cards, Settled, Landed int
-	ByEnding               map[domain.Ending]int
-	Credits, Estimated     float64
-	ByStage, ByModel       []cardrun.Bucket
+	Sessions, Settled, Landed int
+	ByEnding                  map[domain.Ending]int
+	Credits, Estimated        float64
+	ByStage, ByModel          []sessionrun.Bucket
 
-	// Tokens is every token the board's rollup rows hold, which is the
-	// token side of the same counters Credits comes from: whole-card
+	// Tokens is every token the workspace's rollup rows hold, which is the
+	// token side of the same counters Credits comes from: whole-session
 	// totals, no attribution rule, non-pass turns included.
 	Tokens Tokens
 }
@@ -259,32 +259,32 @@ type Report struct {
 	// a rate is never divided by a span nothing ran in.
 	RateSpan time.Duration
 
-	// Credits is what the window's cards spent in it, summed off the
+	// Credits is what the window's sessions spent in it, summed off the
 	// lanes — passes by where they started, other spend by its one
 	// moment (the package doc owns the rule). Estimated is the subset a
 	// provider may still settle differently, and Rework the subset spent
-	// doing work the card had already done — Corrected after a verdict,
+	// doing work the session had already done — Corrected after a verdict,
 	// Reproved over a new base.
 	Credits, Estimated          float64
 	Rework, Corrected, Reproved float64
-	ByStage, ByModel            []cardrun.Bucket
+	ByStage, ByModel            []sessionrun.Bucket
 
 	// Tokens is what the window's spend came to in tokens, summed off the
 	// lanes. It covers exactly the spend Credits covers.
 	Tokens Tokens
 
-	// The window clock, summed across the window's cards: agent working,
+	// The window clock, summed across the window's sessions: agent working,
 	// waiting on a person, nothing running and nobody asked, and the
-	// summed card lives the two shares are read against.
+	// summed session lives the two shares are read against.
 	Agent, OnYou, Idle, Elapsed time.Duration
 
 	// Running is how many lanes are running at the right edge — the
-	// headline's "3 running", by the board's reading (Input.Busy). A field of the fold rather than
+	// headline's "3 running", by the workspace's reading (Input.Busy). A field of the fold rather than
 	// something the caller counts, so a surface reading the report
 	// cannot disagree with the lanes it was drawn from.
 	Running int
 
-	// PeakLanes is how many cards had an agent working at once at the
+	// PeakLanes is how many sessions had an agent working at once at the
 	// busiest moment, and Busiest the start of the stretch with the most
 	// agent time — an hour on a window short enough to read in hours, a
 	// day on a longer one. Both are read off the lanes' working time,
@@ -304,21 +304,21 @@ type Report struct {
 
 	AllTime AllTime
 
-	// Curator is the skill curator's lane and spend, beside the cards
+	// Curator is the skill curator's lane and spend, beside the sessions
 	// and never among them.
 	Curator Curator
 }
 
-// Spent is what the workspace spent in the window: its cards and its
-// curator together. Credits alone is the cards' share, the figure their
+// Spent is what the workspace spent in the window: its sessions and its
+// curator together. Credits alone is the sessions' share, the figure their
 // buckets and lanes sum to.
 func (r Report) Spent() float64 { return r.Credits + r.Curator.Credits }
 
 // Empty reports a report with nothing to draw: no lanes, no window
-// spend, a board the all-time ledger cannot count either, and a curator
+// spend, a workspace the all-time ledger cannot count either, and a curator
 // that never ran.
 func (r Report) Empty() bool {
-	return len(r.Lanes) == 0 && r.Credits == 0 && r.AllTime.Cards == 0 && r.Curator.AllTimeRuns == 0
+	return len(r.Lanes) == 0 && r.Credits == 0 && r.AllTime.Sessions == 0 && r.Curator.AllTimeRuns == 0
 }
 
 // Fold is the workspace's fold, and it is a pure function: no store, no
@@ -327,7 +327,7 @@ func (r Report) Empty() bool {
 func Fold(in Input) Report {
 	rep := Report{Window: in.Window, AllTime: AllTime{ByEnding: map[domain.Ending]int{}}}
 	rep.RateSpan = rateSpan(in)
-	for _, c := range in.Cards {
+	for _, c := range in.Sessions {
 		if lane, ok := buildLane(c, in.Window, in.Now, in.Busy); ok {
 			rep.Lanes = append(rep.Lanes, lane)
 		}
@@ -351,12 +351,12 @@ func Fold(in Input) Report {
 	// The rework split, by why the work was done twice. The lane fold
 	// has already charged it; this walk names the reasons, over the same
 	// passes the lanes charged, so the two can never disagree.
-	for _, c := range in.Cards {
-		for _, s := range c.Run.Sessions {
+	for _, c := range in.Sessions {
+		for _, s := range c.Run.Passes {
 			if !in.Window.Contains(s.Started) || !s.Redo {
 				continue
 			}
-			if s.RedoReason == cardrun.Reproved {
+			if s.RedoReason == sessionrun.Reproved {
 				rep.Reproved += s.Credits
 			} else {
 				rep.Corrected += s.Credits
@@ -364,7 +364,7 @@ func Fold(in Input) Report {
 		}
 	}
 	rep.PeakLanes, rep.Busiest, rep.BusiestLen, rep.BusiestAgent = concurrency(rep.Lanes, in.Window, rep.RateSpan, busiestLen(in.Window))
-	rep.Top = topCards(rep.Lanes, 3)
+	rep.Top = topSessions(rep.Lanes, 3)
 	rep.AllTime = allTime(in.Rows)
 	rep.Curator = curatorLane(in.Curator, in.Window, in.Now)
 	return rep
@@ -372,10 +372,10 @@ func Fold(in Input) Report {
 
 // curatorLane folds the curator's ledger into its lane. Its spend is
 // charged to the window a run started in, as a pass's is. It stays out
-// of the window clock and the concurrency figures: those measure cards'
-// lives and cards working at once, and a background job is neither — it
+// of the window clock and the concurrency figures: those measure sessions'
+// lives and sessions working at once, and a background job is neither — it
 // never waits on a person, so it has no share of "on you" to give, and
-// counting it as a lane at once would make "peak 2 lanes" mean a card
+// counting it as a lane at once would make "peak 2 lanes" mean a session
 // and the curator.
 func curatorLane(runs []CuratorRun, w Window, now time.Time) Curator {
 	var c Curator
@@ -415,7 +415,7 @@ func curatorLane(runs []CuratorRun, w Window, now time.Time) Curator {
 // rateSpan resolves the horizon a burn rate is read over. A window with
 // a fixed start is its own horizon; an all-history window runs from the
 // earliest activity on record, because credits-per-hour divided by a
-// span that predates the first card would understate the rate by
+// span that predates the first session would understate the rate by
 // whatever the workspace sat idle.
 func rateSpan(in Input) time.Duration {
 	w := in.Window
@@ -428,8 +428,8 @@ func rateSpan(in Input) time.Duration {
 			earliest = t
 		}
 	}
-	for _, c := range in.Cards {
-		for _, s := range c.Run.Sessions {
+	for _, c := range in.Sessions {
+		for _, s := range c.Run.Passes {
 			note(s.Started)
 		}
 		for _, ch := range c.Run.Money.Charges {
@@ -447,23 +447,23 @@ func rateSpan(in Input) time.Duration {
 	return w.To.Sub(earliest)
 }
 
-// buildLane builds one card's timeline lane. The bool reports whether
-// the card has anything in the window at all — a card whose whole life
+// buildLane builds one session's timeline lane. The bool reports whether
+// the session has anything in the window at all — a session whose whole life
 // falls outside it contributes nothing, not even an empty row.
-func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) (Lane, bool) {
+func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]bool) (Lane, bool) {
 	l := Lane{
-		ID:      c.Feature.ID,
-		Title:   c.Feature.Title,
-		Kind:    c.Feature.Kind,
-		Ending:  c.Feature.Ending(c.Landed),
-		Settled: c.Feature.Stage == domain.StageDone,
+		ID:      c.Session.ID,
+		Title:   c.Session.Title,
+		Kind:    c.Session.Kind,
+		Ending:  c.Session.Ending(c.Landed),
+		Settled: c.Session.Stage == domain.StageDone,
 	}
 
 	// Blocks: every pass, clipped to the window; an open pass runs to
 	// now and then to the right edge.
-	asks := cardrun.AskSpans(c.Events)
+	asks := sessionrun.AskSpans(c.Events)
 	open := false
-	for _, s := range c.Run.Sessions {
+	for _, s := range c.Run.Passes {
 		if s.Started.IsZero() {
 			continue
 		}
@@ -479,7 +479,7 @@ func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) 
 		}
 		if to.After(from) {
 			l.Blocks = append(l.Blocks, Block{From: from, To: to, Stage: s.Stage, Open: isOpen})
-			l.working = append(l.working, cardrun.WorkingSpans(from, to, asks)...)
+			l.working = append(l.working, sessionrun.WorkingSpans(from, to, asks)...)
 			l.Last = later(l.Last, to)
 		}
 		if isOpen {
@@ -496,16 +496,16 @@ func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) 
 			}
 		}
 	}
-	// A freeform card has no passes above — c.Run.Sessions is always
+	// A freeform session has no passes above — c.Run.Sessions is always
 	// empty for one — so its blocks come straight off its own spend
 	// rows instead. Its credits are already counted below, in the
 	// Charges loop; this only draws the span.
-	for _, b := range freeformBlocks(c.Spend, w, now, busy != nil && busy[c.Feature.ID]) {
+	for _, b := range freeformBlocks(c.Spend, w, now, busy != nil && busy[c.Session.ID]) {
 		l.Blocks = append(l.Blocks, b)
 		l.Last = later(l.Last, b.To)
 	}
 	// ...and the spend no pass holds to the window its one moment fell in
-	// (cardrun.Charge), so the lane adds up to the card.
+	// (cardrun.Charge), so the lane adds up to the session.
 	for _, ch := range c.Run.Money.Charges {
 		if !w.Contains(ch.At) {
 			continue
@@ -516,16 +516,16 @@ func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) 
 		l.Last = later(l.Last, ch.At)
 	}
 
-	// Waits: the same spans the card's own clock sums, clipped to the
+	// Waits: the same spans the session's own clock sums, clipped to the
 	// window. A decision nobody has answered still runs to the right
 	// edge — that is the wait the reader is standing in, and the lane
 	// names it by its start rather than hiding it in a filled column.
-	l.Waits = cardrun.WaitSpans(c.Events, w.From, w.To)
+	l.Waits = sessionrun.WaitSpans(c.Events, w.From, w.To)
 	for _, sp := range l.Waits {
 		l.Last = later(l.Last, sp.To)
 	}
 	waiting := false
-	for _, sp := range cardrun.DecisionSpans(c.Events) {
+	for _, sp := range sessionrun.DecisionSpans(c.Events) {
 		if !sp.To.IsZero() {
 			continue
 		}
@@ -539,7 +539,7 @@ func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) 
 		}
 	}
 
-	// Marks: gate crossings, and the landing where the card settled.
+	// Marks: gate crossings, and the landing where the session settled.
 	for _, ev := range c.Events {
 		if ev.Kind == state.EventGate && w.Contains(ev.At) {
 			l.Gates = append(l.Gates, ev.At)
@@ -551,11 +551,11 @@ func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) 
 		l.Last = later(l.Last, c.LandedAt)
 	}
 
-	// Running is the board's word where there is a board. Without one,
-	// it is an open pass on a card nobody is being asked about — the
-	// board's own precedence, where needing you outranks being busy.
+	// Running is the workspace's word where there is a workspace. Without one,
+	// it is an open pass on a session nobody is being asked about — the
+	// workspace's own precedence, where needing you outranks being busy.
 	if busy != nil {
-		l.Running = busy[c.Feature.ID]
+		l.Running = busy[c.Session.ID]
 	} else {
 		l.Running = open && !waiting
 	}
@@ -568,19 +568,19 @@ func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) 
 	return l, true
 }
 
-// freeformBlocks reads a freeform card's blocks straight out of its own
-// spend rows, clipped to the window — the one span a freeform card's
+// freeformBlocks reads a freeform session's blocks straight out of its own
+// spend rows, clipped to the window — the one span a freeform session's
 // record still carries, since it has no stage_enter/stage_exit to carry
 // one more legibly (DESIGN §19.3a).
 //
 // Each row's Session is the generation stamp engine.Conversation.generation
 // writes for every rollup row, stage pass or not: the backend's own
-// start, as Unix nanoseconds. Grouped by it, a freeform card's rows come
+// start, as Unix nanoseconds. Grouped by it, a freeform session's rows come
 // back exactly as its backends did — one group per spawn, from the
 // stamp its session key already is to its last metered sample — without
 // guessing at a boundary the record never drew.
 //
-// running is the board's own word (fleetrun.Input.Busy, the same one
+// running is the workspace's own word (fleetrun.Input.Busy, the same one
 // buildLane reads everywhere else): only the most recently spawned
 // backend can still be running, and only then does its block reach to
 // now rather than stopping at its last sample.
@@ -589,19 +589,19 @@ func freeformBlocks(spend []state.StageSpend, w Window, now time.Time, running b
 	groups := map[string]*span{}
 	var keys []string
 	for _, r := range spend {
-		if r.Stage != domain.StageOpen || r.Session == "" {
+		if r.Stage != domain.StageOpen || r.Pass == "" {
 			continue
 		}
-		ns, err := strconv.ParseInt(r.Session, 10, 64)
+		ns, err := strconv.ParseInt(r.Pass, 10, 64)
 		if err != nil {
 			continue
 		}
 		start := time.Unix(0, ns).UTC()
-		g, ok := groups[r.Session]
+		g, ok := groups[r.Pass]
 		if !ok {
 			g = &span{from: start, to: start}
-			groups[r.Session] = g
-			keys = append(keys, r.Session)
+			groups[r.Pass] = g
+			keys = append(keys, r.Pass)
 		}
 		if r.UpdatedAt.After(g.to) {
 			g.to = r.UpdatedAt
@@ -632,23 +632,23 @@ func freeformBlocks(spend []state.StageSpend, w Window, now time.Time, running b
 }
 
 // laneNote is the one-line diagnosis a costly lane carries, read off
-// the passes it started in the window — the same comparison the card's
+// the passes it started in the window — the same comparison the session's
 // run tab makes (a redo costing more than its first pass), at fleet
 // grain. The first comparison wins; the rest are the fallbacks, and a
 // lane that is merely costly gets no clause rather than a filler.
-func laneNote(c Card, w Window) string {
+func laneNote(c Session, w Window) string {
 	type work struct{ stage, role, flavor string }
 	first := map[work]float64{}
 	var reproofs, corrections, redone int
 	var note string
-	for _, s := range c.Run.Sessions {
+	for _, s := range c.Run.Passes {
 		if !w.Contains(s.Started) {
 			continue
 		}
 		key := work{string(s.Stage), s.Role, s.Flavor}
 		if prev, seen := first[key]; seen {
 			redone++
-			if s.RedoReason == cardrun.Reproved {
+			if s.RedoReason == sessionrun.Reproved {
 				reproofs++
 			} else {
 				corrections++
@@ -671,25 +671,25 @@ func laneNote(c Card, w Window) string {
 	case corrections == 1:
 		note = "sent back once after a verdict"
 	case redone > 0:
-		note = "rework — work this card had already done"
+		note = "rework — work this session had already done"
 	}
 	return note
 }
 
-// cardWindow is one card's clock over the window: the four sums the
+// cardWindow is one session's clock over the window: the four sums the
 // report's headline reads. See the package doc for why the window clock
-// counts an open session to the right edge where the per-card clock
-// stops a card's life at its last closed session.
-type cardWindow struct {
+// counts an open session to the right edge where the per-session clock
+// stops a session's life at its last closed session.
+type sessionWindow struct {
 	Agent, OnYou, Idle, Elapsed time.Duration
 }
 
-func windowClock(c Card, w Window, now time.Time) cardWindow {
-	var cl cardWindow
+func windowClock(c Session, w Window, now time.Time) sessionWindow {
+	var cl sessionWindow
 	var first, lifeEnd time.Time
 	type interval struct{ from, to time.Time }
 	var agent []interval
-	for _, s := range c.Run.Sessions {
+	for _, s := range c.Run.Passes {
 		if s.Started.IsZero() {
 			continue
 		}
@@ -705,10 +705,10 @@ func windowClock(c Card, w Window, now time.Time) cardWindow {
 		}
 		agent = append(agent, interval{s.Started, to})
 	}
-	// A card parked on an unanswered decision is alive, whatever the
+	// A session parked on an unanswered decision is alive, whatever the
 	// sessions say: its life reaches now, and the wait it is standing in
 	// belongs to the window.
-	for _, sp := range cardrun.DecisionSpans(c.Events) {
+	for _, sp := range sessionrun.DecisionSpans(c.Events) {
 		if sp.To.IsZero() {
 			lifeEnd = now
 			break
@@ -727,22 +727,22 @@ func windowClock(c Card, w Window, now time.Time) cardWindow {
 	}
 	// an open session blocked on its own question is not working: that
 	// stretch is the reader's, and the wait below charges it to them
-	asks := cardrun.AskSpans(c.Events)
+	asks := sessionrun.AskSpans(c.Events)
 	for _, a := range agent {
 		from := later(a.from, w.From)
 		to := a.to
 		if to.IsZero() || to.After(w.To) {
 			to = w.To
 		}
-		cl.Agent += cardrun.WorkingTime(from, to, asks)
+		cl.Agent += sessionrun.WorkingTime(from, to, asks)
 	}
 	if cl.Agent > cl.Elapsed {
 		cl.Agent = cl.Elapsed
 	}
 	// The residual is the ceiling on what can be charged to a person,
-	// exactly as the per-card clock caps it: a decision can stand open
+	// exactly as the per-session clock caps it: a decision can stand open
 	// while a session runs, and that time is the agent's.
-	cl.OnYou = cardrun.WaitTime(c.Events, w.From, w.To)
+	cl.OnYou = sessionrun.WaitTime(c.Events, w.From, w.To)
 	if cl.OnYou > cl.Elapsed-cl.Agent {
 		cl.OnYou = cl.Elapsed - cl.Agent
 	}
@@ -757,10 +757,10 @@ func windowClock(c Card, w Window, now time.Time) cardWindow {
 // by-model shares the money column prints. The attribution is the same
 // rule the totals follow — a pass counts where it started — so the
 // buckets sum back to the credits they sit beside.
-func windowBuckets(in Input) (stage, model []cardrun.Bucket) {
+func windowBuckets(in Input) (stage, model []sessionrun.Bucket) {
 	bs, bm := map[string]float64{}, map[string]float64{}
-	for _, c := range in.Cards {
-		for _, s := range c.Run.Sessions {
+	for _, c := range in.Sessions {
+		for _, s := range c.Run.Passes {
 			if !in.Window.Contains(s.Started) {
 				continue
 			}
@@ -783,7 +783,7 @@ func windowBuckets(in Input) (stage, model []cardrun.Bucket) {
 			bm[m] += ch.Credits
 		}
 	}
-	return cardrun.Buckets(bs), cardrun.Buckets(bm)
+	return sessionrun.Buckets(bs), sessionrun.Buckets(bm)
 }
 
 // concurrency reads the two figures nothing sums to: how many lanes ran
@@ -885,7 +885,7 @@ func later(a, b time.Time) time.Time {
 // busiestLen picks the stretch a window's busiest-hour figure is read
 // in: an hour while the window is short enough to read in hours, a day
 // once it is not. Reporting a workspace's busiest 15 minutes of a
-// month would be a fact about rounding, not about the board.
+// month would be a fact about rounding, not about the workspace.
 func busiestLen(w Window) time.Duration {
 	if w.From.IsZero() || w.To.Sub(w.From) > 48*time.Hour {
 		return 24 * time.Hour
@@ -896,8 +896,8 @@ func busiestLen(w Window) time.Duration {
 // topCards is the window's costliest lanes, costliest first, the
 // diagnosis each one earned riding beside it. A lane that spent nothing
 // is not "cheap" — it did not run — and is left out, the way the week
-// view refuses to crown a card that never ran the week's bargain.
-func topCards(lanes []Lane, n int) []Lane {
+// view refuses to crown a session that never ran the week's bargain.
+func topSessions(lanes []Lane, n int) []Lane {
 	var out []Lane
 	for _, l := range lanes {
 		if l.Credits > 0 {
@@ -911,25 +911,25 @@ func topCards(lanes []Lane, n int) []Lane {
 	return out
 }
 
-// allTime folds every board row into the all-time ledger. Endings are
-// counted only where the record names one — a card that has not ended
-// is not a fourth ending, it is an open card.
+// allTime folds every workspace row into the all-time ledger. Endings are
+// counted only where the record names one — a session that has not ended
+// is not a fourth ending, it is an open session.
 func allTime(rows []AllTimeRow) AllTime {
 	a := AllTime{ByEnding: map[domain.Ending]int{}}
 	bs, bm := map[string]float64{}, map[string]float64{}
 	for _, r := range rows {
-		a.Cards++
-		if r.Feature.Stage == domain.StageDone {
+		a.Sessions++
+		if r.Session.Stage == domain.StageDone {
 			a.Settled++
 		}
-		if end := r.Feature.Ending(r.Landed); end != domain.EndingNone {
+		if end := r.Session.Ending(r.Landed); end != domain.EndingNone {
 			a.ByEnding[end]++
 		}
-		if r.Feature.LandedSHA != "" {
+		if r.Session.LandedSHA != "" {
 			a.Landed++
 		}
-		a.Credits += r.Feature.Spend.Credits
-		a.Estimated += r.Feature.Spend.EstimatedCredits
+		a.Credits += r.Session.Spend.Credits
+		a.Estimated += r.Session.Spend.EstimatedCredits
 		// Tokens come off the rollup rows rather than the feature's own
 		// counters, which carry no cached figure: one source for all
 		// three numbers beats a total and a cache share that were
@@ -943,13 +943,13 @@ func allTime(rows []AllTimeRow) AllTime {
 			a.Tokens.add(Tokens{Input: s.InputTokens, Cached: s.CachedTokens, Output: s.OutputTokens})
 		}
 		// What the counter holds and no row does is named, not dropped,
-		// by the same derivation the card's own report uses — so the
+		// by the same derivation the session's own report uses — so the
 		// buckets add up to the total they sit under.
-		for _, ch := range cardrun.Unrecorded(r.Feature, rows) {
+		for _, ch := range sessionrun.Unrecorded(r.Session, rows) {
 			bs[ch.Bucket()] += ch.Credits
 			bm[ch.Model] += ch.Credits
 		}
 	}
-	a.ByStage, a.ByModel = cardrun.Buckets(bs), cardrun.Buckets(bm)
+	a.ByStage, a.ByModel = sessionrun.Buckets(bs), sessionrun.Buckets(bm)
 	return a
 }

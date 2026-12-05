@@ -10,10 +10,10 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// A consult's question and answer are written to the card's log, where
+// A consult's question and answer are written to the session's log, where
 // they were asked: the conversation used to live in its session alone,
 // drawn below everything else on the page and gone after a restart.
-func TestConsultTurnsAreRecordedOnTheCard(t *testing.T) {
+func TestConsultTurnsAreRecordedOnTheSession(t *testing.T) {
 	ag := &agent.Fake{Responder: func(_ agent.SessionOpts, msg string) []agent.Event {
 		return []agent.Event{
 			{Kind: agent.EventTextDelta, Text: "Not yet — "},
@@ -26,8 +26,8 @@ func TestConsultTurnsAreRecordedOnTheCard(t *testing.T) {
 	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
-	f := feature(4, "asked at todo", domain.StageTodo)
-	createFeature(t, store, f)
+	f := session(4, "asked at todo", domain.StageTodo)
+	createSession(t, store, f)
 
 	c, err := e.OpenConsult(ctx, f)
 	if err != nil {
@@ -53,7 +53,7 @@ func TestConsultTurnsAreRecordedOnTheCard(t *testing.T) {
 			t.Fatal(err)
 		}
 		if ev.Stage != domain.StageTodo {
-			t.Errorf("consult turn recorded at %q, want the card's stage (todo)", ev.Stage)
+			t.Errorf("consult turn recorded at %q, want the session's stage (todo)", ev.Stage)
 		}
 		got = append(got, p)
 	}

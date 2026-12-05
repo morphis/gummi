@@ -11,9 +11,9 @@ import (
 // TestBouncedAskIsVisibleOnTheCard locks the rule that a question the
 // engine refuses must not vanish. Both bounce paths in handleAsk answer
 // the model with a tool error and let it carry on; without a trace on the
-// card, the reader sees a bare ask_user tool line, no question, and a run
+// session, the reader sees a bare ask_user tool line, no question, and a run
 // that looks hung for no stated reason.
-func TestBouncedAskIsVisibleOnTheCard(t *testing.T) {
+func TestBouncedAskIsVisibleOnTheSession(t *testing.T) {
 	activityHas := func(t *testing.T, s *Conversation, want string) {
 		t.Helper()
 		for _, m := range s.Snapshot().Transcript {
@@ -25,7 +25,7 @@ func TestBouncedAskIsVisibleOnTheCard(t *testing.T) {
 	}
 
 	t.Run("malformed payload", func(t *testing.T) {
-		f := freeformCard(1, "Dark mode")
+		f := freeformSession(1, "Dark mode")
 		e := newEngine(t, agent.NewFake("ack"))
 		s := attach(t, e, f)
 		// an option with no label: parseAsk rejects it at the boundary
@@ -40,7 +40,7 @@ func TestBouncedAskIsVisibleOnTheCard(t *testing.T) {
 	})
 
 	t.Run("second ask while one is pending", func(t *testing.T) {
-		f := freeformCard(2, "Dark mode")
+		f := freeformSession(2, "Dark mode")
 		e := newEngine(t, agent.NewFake("ack"))
 		s := attach(t, e, f)
 		first := json.RawMessage(`{"changes_section":"Problem","question":"First?","options":[{"label":"a"},{"label":"b"}]}`)

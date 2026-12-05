@@ -6,16 +6,16 @@ package domain
 type Stage string
 
 const (
-	// StageTodo is the backlog: the card exists but no work has started.
+	// StageTodo is the backlog: the session exists but no work has started.
 	StageTodo Stage = "todo"
 	// StagePlan is the design stage: explore the problem, converge on an
 	// approach, and write the plan. It replaces the five stages the three
 	// workflows used to spell this in — brainstorm/spec/plan for a
 	// feature, triage/diagnose for a bug, investigate/shape for research
 	// — which were one slot wearing three sets of names. Its artifact is
-	// the card's design document, and it ends at a human gate.
+	// the session's design document, and it ends at a human gate.
 	StagePlan Stage = "plan"
-	// StageImplement is the autonomous implementation in the card's
+	// StageImplement is the autonomous implementation in the session's
 	// worktree. It replaces implement and fix.
 	StageImplement Stage = "implement"
 	// StageVerify runs the repo checks plus the artifact's verification
@@ -23,8 +23,8 @@ const (
 	StageVerify Stage = "verify"
 	// StageDone is terminal: a verified branch handed to the user.
 	StageDone Stage = "done"
-	// StageOpen is the stage of a card that is NOT in the workflow: a
-	// freeform card (KindFreeform) holds it from mint until it closes at
+	// StageOpen is the stage of a session that is NOT in the workflow: a
+	// freeform session (KindFreeform) holds it from mint until it closes at
 	// StageDone. It is deliberately absent from Stages — that list is the
 	// graph, in order — so no transition in internal/workflow names it,
 	// and every graph reader already does the right thing with a stage
@@ -44,9 +44,9 @@ const (
 var Stages = []Stage{StageTodo, StagePlan, StageImplement, StageVerify, StageDone}
 
 // InGraph reports whether s is a stage of the workflow — that is, one the
-// transition table in internal/workflow can move a card out of. Only
+// transition table in internal/workflow can move a session out of. Only
 // StageOpen is not, and a caller that is about to reason about advancing,
-// gating or bouncing a card asks this rather than enumerating the stages
+// gating or bouncing a session asks this rather than enumerating the stages
 // it knows about.
 func (s Stage) InGraph() bool {
 	for _, st := range Stages {
@@ -57,9 +57,9 @@ func (s Stage) InGraph() bool {
 	return false
 }
 
-// Valid reports whether s is a stage a stored card may hold: one of the
+// Valid reports whether s is a stage a stored session may hold: one of the
 // workflow's own, or StageOpen, which is off the graph. Valid is wider
-// than InGraph on purpose — a freeform card is a legal stored card and an
+// than InGraph on purpose — a freeform session is a legal stored session and an
 // illegal argument to a transition, and those are two different
 // questions.
 func (s Stage) Valid() bool { return s == StageOpen || s.InGraph() }
@@ -75,9 +75,9 @@ const (
 )
 
 // SuperStates lists the kanban groups in display order.
-// SuperStates are the board's columns. There is no research column: a
-// research card occupies the same positions as any other now, and the
-// board already names its kind on the card itself (the RS- prefix). A
+// SuperStates are the workspace's columns. There is no research column: a
+// research session occupies the same positions as any other now, and the
+// workspace already names its kind on the session itself (the RS- prefix). A
 // column per kind would put back the per-kind concept the merge removes.
 var SuperStates = []SuperState{SuperTodo, SuperInProgress, SuperReviewVerify, SuperDone}
 
@@ -93,7 +93,7 @@ func (s Stage) SuperState() SuperState {
 	case StageDone:
 		return SuperDone
 	case StageOpen:
-		// A freeform card is being worked on for its whole life: it has no
+		// A freeform session is being worked on for its whole life: it has no
 		// backlog (minting one is starting it) and no review column (there
 		// is no gate to wait at). It sits in progress until it closes.
 		return SuperInProgress

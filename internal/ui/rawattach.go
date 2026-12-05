@@ -18,9 +18,9 @@ import (
 // GUMMI_ATTACH_CMD (defaulting to the selected backend's native CLI), split
 // on spaces — operator config, not untrusted input. An error string
 // (non-empty) means the attach can't proceed and should surface as a notice.
-func (m *Shell) resolveAttach(f domain.Feature) (argv []string, dir string, problem string) {
+func (m *Shell) resolveAttach(f domain.Session) (argv []string, dir string, problem string) {
 	if _, ok := filesDir(m.ws, f); !ok {
-		return nil, "", f.Name() + " is a retired card and works in no directory"
+		return nil, "", f.Name() + " is a retired session and works in no directory"
 	}
 	cmdline := strings.TrimSpace(os.Getenv("GUMMI_ATTACH_CMD"))
 	if cmdline == "" {
@@ -63,7 +63,7 @@ func envOr(key, fallback string) string {
 // runs the raw agent CLI attached to the real terminal, in the feature's
 // worktree, resuming (and reloading) when the process exits. For when the
 // native chat isn't enough and you want the agent's own interface.
-func (m *Shell) attachRaw(f domain.Feature) tea.Cmd {
+func (m *Shell) attachRaw(f domain.Session) tea.Cmd {
 	argv, dir, problem := m.resolveAttach(f)
 	if problem != "" {
 		m.notice = noticeMsg{text: sanitize(problem), isErr: true}

@@ -6,11 +6,11 @@ import (
 )
 
 // TestTheCuratorIsALaneOfItsOwn pins DESIGN §23.4's reading of the
-// curator on the stats tab: its runs are a lane beside the cards, a run
+// curator on the stats tab: its runs are a lane beside the sessions, a run
 // is charged to the window it started in, and its spend is never a
-// card's — it is in Spent, never in Credits, a bucket or the top cards.
+// session's — it is in Spent, never in Credits, a bucket or the top sessions.
 func TestTheCuratorIsALaneOfItsOwn(t *testing.T) {
-	c := wsCard(1, "a card")
+	c := wsSession(1, "a session")
 	runs := []CuratorRun{
 		// before the window entirely: all-time only
 		{Start: base.Add(-48 * time.Hour), End: base.Add(-47 * time.Hour), Credits: 4},
@@ -20,8 +20,8 @@ func TestTheCuratorIsALaneOfItsOwn(t *testing.T) {
 		{Start: base.Add(2 * time.Hour), End: base.Add(3 * time.Hour), Credits: 3},
 	}
 	rep := Fold(Input{
-		Now: wsWindow.To, Window: wsWindow, Cards: []Card{c},
-		Rows: []AllTimeRow{{Feature: c.Feature}}, Curator: runs,
+		Now: wsWindow.To, Window: wsWindow, Sessions: []Session{c},
+		Rows: []AllTimeRow{{Session: c.Session}}, Curator: runs,
 	})
 	cu := rep.Curator
 	if cu.Runs != 1 || cu.Credits != 3 {
@@ -43,19 +43,19 @@ func TestTheCuratorIsALaneOfItsOwn(t *testing.T) {
 		t.Fatal("a curator that ran in the window has no lane")
 	}
 	if rep.Credits != 0 || len(rep.ByStage) != 0 || len(rep.ByModel) != 0 || len(rep.Top) != 0 {
-		t.Fatalf("the curator's spend reached the cards: credits %v, stage %v, model %v, top %v",
+		t.Fatalf("the curator's spend reached the sessions: credits %v, stage %v, model %v, top %v",
 			rep.Credits, rep.ByStage, rep.ByModel, rep.Top)
 	}
 	if rep.Spent() != 3 {
-		t.Fatalf("Spent = %v, want the cards' 0 and the curator's 3", rep.Spent())
+		t.Fatalf("Spent = %v, want the sessions' 0 and the curator's 3", rep.Spent())
 	}
 	for _, l := range rep.Lanes {
 		if l.ID == "" {
-			t.Fatalf("the curator leaked into the card lanes: %+v", l)
+			t.Fatalf("the curator leaked into the session lanes: %+v", l)
 		}
 	}
 	if rep.Agent != 0 || rep.Elapsed != 0 || rep.PeakLanes != 0 || rep.Running != 0 {
-		t.Fatalf("the curator reached the cards' clock: agent %v elapsed %v peak %d running %d",
+		t.Fatalf("the curator reached the sessions' clock: agent %v elapsed %v peak %d running %d",
 			rep.Agent, rep.Elapsed, rep.PeakLanes, rep.Running)
 	}
 	if rep.Empty() {
@@ -98,7 +98,7 @@ func TestACuratorOnlyHistoryHasARate(t *testing.T) {
 }
 
 // TestNoCuratorNoLane pins the absence: a workspace with no curator
-// draws none and its report is the cards' alone.
+// draws none and its report is the sessions' alone.
 func TestNoCuratorNoLane(t *testing.T) {
 	rep := fold(nil)
 	if rep.Curator.Drawn() || rep.Curator.AllTimeRuns != 0 || !rep.Empty() {

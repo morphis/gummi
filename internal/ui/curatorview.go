@@ -9,7 +9,7 @@ package ui
 // nothing more — run the curator now, pin a curator skill so the curator
 // leaves it alone, and revert a run that changed the pack (which asks
 // first). Every read and write runs off the update loop and reports back
-// as a board notice, the way the schedules view does. What card sessions
+// as a workspace notice, the way the schedules view does. What session sessions
 // staged for the curator to review (§23.5) is shown too, read-only: the
 // curator decides it, not the person.
 
@@ -174,7 +174,7 @@ func (d *curatorDialog) confirmRevert() {
 	})
 }
 
-// curatorRunNow asks the board to run the curator at its next tick. The
+// curatorRunNow asks the workspace to run the curator at its next tick. The
 // run's own outcome arrives later, as the poll's notice.
 func (m *Shell) curatorRunNow() tea.Cmd {
 	eng := m.engine
@@ -186,7 +186,7 @@ func (m *Shell) curatorRunNow() tea.Cmd {
 		if err := eng.RequestCuratorRun(); err != nil {
 			return curatorActedMsg{noticeMsg{text: sanitize(err.Error()), isErr: true}}
 		}
-		return curatorActedMsg{noticeMsg{text: "skill curator asked to run — it starts at the board's next tick"}}
+		return curatorActedMsg{noticeMsg{text: "skill curator asked to run — it starts at the workspace's next tick"}}
 	}
 }
 
@@ -251,7 +251,7 @@ func (d *curatorDialog) View(s *theme.Styles, w, _ int) string {
 
 	line(&b, s.Subtle.Render("staged by sessions"))
 	if len(d.view.Staged) == 0 {
-		line(&b, "  "+s.Faint.Render("none — a session stages what it learned, and only its card sees it until the curator reviews it"))
+		line(&b, "  "+s.Faint.Render("none — a session stages what it learned, and only its session sees it until the curator reviews it"))
 	}
 	for _, c := range curatorStagedOrder(d.view.Staged) {
 		line(&b, "  "+curatorStagedLine(s, c))
@@ -365,14 +365,14 @@ func curatorStagedOrder(all []engine.StagedChange) []engine.StagedChange {
 }
 
 // curatorStagedLine is one staged change: what it does to which skill,
-// the card whose session staged it, and where it stands — waiting with
+// the session whose session staged it, and where it stands — waiting with
 // its reason, or rejected with the curator's.
 func curatorStagedLine(s *theme.Styles, c engine.StagedChange) string {
-	card := c.CardName
-	if card == "" {
-		card = c.Card
+	session := c.SessionName
+	if session == "" {
+		session = c.Session
 	}
-	out := s.Base.Render(sanitize(c.Op)+" ") + s.Subtle.Render(sanitize(c.Name)) + "  " + s.Faint.Render("from "+sanitize(card))
+	out := s.Base.Render(sanitize(c.Op)+" ") + s.Subtle.Render(sanitize(c.Name)) + "  " + s.Faint.Render("from "+sanitize(session))
 	if c.Pending() {
 		out += "  " + s.Warning.Render("waiting for the curator")
 		if c.Why != "" {
@@ -394,7 +394,7 @@ func curatorRunLine(s *theme.Styles, r engine.CuratorRun, sel bool) string {
 	if sel {
 		style = s.Subtle
 	}
-	out := s.CardID.Render(r.Start.Format("Jan 2 15:04")) + "  " + style.Render(sanitize(r.Summary()))
+	out := s.SessionID.Render(r.Start.Format("Jan 2 15:04")) + "  " + style.Render(sanitize(r.Summary()))
 	switch {
 	case r.Reverted:
 		out += "  " + s.Faint.Render("reverted")

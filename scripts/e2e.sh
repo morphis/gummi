@@ -21,7 +21,7 @@ fail() { echo "e2e FAIL: $*" >&2; exit 1; }
 
 [ -x "$bin" ] || fail "bin/gummi not built"
 "$root/scripts/demo.sh" "$dir" >/dev/null
-# a profiles.yaml already there keeps the first-run wizard off the board
+# a profiles.yaml already there keeps the first-run wizard off the workspace
 mkdir -p "$dir/.gummi"
 printf 'default: e2e\nprofiles:\n  e2e:\n    implementer: { model: demo-session }\n' > "$dir/.gummi/profiles.yaml"
 
@@ -41,7 +41,7 @@ await() {
 
 tmux -L "$sock" new-session -d -x 120 -y 34 \
     "cd '$dir' && GUMMI_AGENT=headless GUMMI_AGENT_CMD='$root/scripts/web-e2e-agent.py' '$bin'"
-await "no cards yet"
+await "no sessions yet"
 
 # create a session through the real form
 k n; k 'Demo session'; k Enter
@@ -53,12 +53,12 @@ tree="$dir/.gummi/worktrees/FF-001"
 for _ in $(seq 1 50); do [ -d "$tree" ] && break; sleep 0.2; done
 [ -d "$tree" ] || fail "the session's worktree was not created"
 
-# delete from the board (creating opened the session's thread): confirm
+# delete from the workspace (creating opened the session's thread): confirm
 # dialog -> record and worktree gone
 k Escape
 k D; await "delete “Demo session”"
 k y
-await "no cards yet"
+await "no sessions yet"
 [ ! -d "$tree" ] || fail "worktree survived delete"
 
 k q

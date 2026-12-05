@@ -5,7 +5,7 @@ package ui
 // output — as a plain list of lines. This is what the chat pane used to
 // render in its own viewport; the thread renders the same lines into its
 // scrollable body, which is what retires the pane: reading a run is a
-// requirement of the card, not of the pane that happened to hold it.
+// requirement of the session, not of the pane that happened to hold it.
 
 import (
 	"fmt"
@@ -119,7 +119,7 @@ func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bo
 			// session re-attribute the stage transcript OpenConsult seeds it
 			// with: the plan stage's kickoff and the reviewer's own "VERDICT:
 			// pass" rendered once under `reviewer` in the stage segment and
-			// again, fifteen lines down the same card page, under `consult`
+			// again, fifteen lines down the same session page, under `consult`
 			// inside a block captioned with the architect's model.
 			role := snap.Role
 			if msg.Role != "" {

@@ -1,11 +1,11 @@
 // terminal.js — the Terminal tab: a shell in the workspace, on the
-// machine hosting the board. It is offered only when the server was
-// started with --terminal (the card's head says so).
+// machine hosting the workspace. It is offered only when the server was
+// started with --terminal (the session's head says so).
 //
-// The shell is the card's, not this page's: it keeps running when the tab
+// The shell is the session's, not this page's: it keeps running when the tab
 // is left or the phone sleeps, and coming back replays the tail of what it
-// printed. So the page holds one terminal at a time, for the open card,
-// and drops it (the socket, not the shell) when the tab or the card
+// printed. So the page holds one terminal at a time, for the open session,
+// and drops it (the socket, not the shell) when the tab or the session
 // changes.
 //
 // xterm.js is vendored (assets/vendor, scripts/vendor-xterm.sh) and loaded
@@ -20,14 +20,14 @@
 
 import { h, isMobile } from './dom.js?v=__ASSET_V__'
 import { on, state } from './store.js?v=__ASSET_V__'
-import { get, cardPath } from './api.js?v=__ASSET_V__'
+import { get, sessionPath } from './api.js?v=__ASSET_V__'
 import { isDark } from './theme.js?v=__ASSET_V__'
 
 export const terminalTab = {
   name: 'terminal',
   label: 'Terminal',
   key: 'g t',
-  hidden: (card) => !card?.terminal,
+  hidden: (session) => !session?.terminal,
   // nothing to read: the shell is a socket the tab opens when it is drawn
   fetch: () => Promise.resolve({}),
   empty: () => false,
@@ -100,22 +100,22 @@ function drop () {
 }
 
 on(['sel', 'tab'], () => { if (cur && (state.tab !== 'terminal' || state.sel !== cur.id)) drop() })
-// drawn before the card's head arrived: draw again now that it says
-on(['card'], () => { if (state.tab === 'terminal' && !cur && state.card) rerender?.() })
+// drawn before the session's head arrived: draw again now that it says
+on(['session'], () => { if (state.tab === 'terminal' && !cur && state.session) rerender?.() })
 // the page's theme is the terminal's
 new MutationObserver(() => { if (cur?.term) cur.term.options.theme = theme() })
   .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (cur?.term) cur.term.options.theme = theme() })
-// the pane is redrawn whenever its card changes, which takes the terminal
+// the pane is redrawn whenever its session changes, which takes the terminal
 // out of the page and puts it back: the keyboard stays with it unless the
 // person put it somewhere else in between
 document.addEventListener('focusin', (e) => { if (cur) cur.focus = cur.root.contains(e.target) })
 
 function render (pane, entry, ctx) {
   rerender = ctx.rerender
-  if (!ctx.card?.terminal) {
+  if (!ctx.session?.terminal) {
     drop()
-    if (ctx.card) pane.append(h('div', { class: 'empty', testid: 'terminal-off' }, h('b', null, 'No terminal here'), 'This card has no directory on the machine hosting the board.'))
+    if (ctx.session) pane.append(h('div', { class: 'empty', testid: 'terminal-off' }, h('b', null, 'No terminal here'), 'This session has no directory on the machine hosting the workspace.'))
     else pane.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     return
   }
@@ -279,7 +279,7 @@ function send (t, bytes) {
 
 function connect (t) {
   if (t.gone) return
-  const u = new URL(`/api/cards/${encodeURIComponent(t.id)}/term`, location.href)
+  const u = new URL(`/api/sessions/${encodeURIComponent(t.id)}/term`, location.href)
   u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   u.searchParams.set('cols', t.term.cols)
   u.searchParams.set('rows', t.term.rows)
@@ -310,7 +310,7 @@ function connect (t) {
     } else if (!t.opened) {
       // a refused handshake says nothing a page may read, so the server
       // is asked in words: its refusal is final, its silence is not
-      get(cardPath(t.id, 'term')).then(() => null, (err) => err).then((err) => {
+      get(sessionPath(t.id, 'term')).then(() => null, (err) => err).then((err) => {
         if (t.gone || t.ws !== ws) return
         if (err?.status && err.status < 500) say(t, h('b', null, 'The terminal did not open'), err.message, again('Try again'))
         else retry()
@@ -318,7 +318,7 @@ function connect (t) {
     } else retry()
     function retry () {
       if (t.tries >= 6) {
-        say(t, h('b', null, 'The terminal did not open'), 'The board is out of reach.', again('Try again'))
+        say(t, h('b', null, 'The terminal did not open'), 'The workspace is out of reach.', again('Try again'))
         return
       }
       say(t, h('span', { class: 'spinner' }), 'Reconnecting…')

@@ -7,7 +7,7 @@ import (
 )
 
 // actorKey carries, on a send's context, who typed the line: the actor the
-// store records a person as (state.PersonActor). A board shared by several
+// store records a person as (state.PersonActor). A workspace shared by several
 // people (the web face, DESIGN §20.3) names each line's author from it; the
 // terminal sends none, and its lines stay the plain "you" they always were.
 type actorKey struct{}

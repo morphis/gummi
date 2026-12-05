@@ -16,15 +16,15 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// A freeform card is a coding agent that happens to be a card (DESIGN
+// A freeform session is a coding agent that happens to be a session (DESIGN
 // §19): no stages, no gates, no critique, no verify — and a worktree, a
 // branch, an envelope, a thread and the diff surface, which is every
-// structural thing a card has.
+// structural thing a session has.
 //
 // This file is its session, and it is deliberately assembled out of the
 // two sessions that already exist rather than out of a stage run:
 //
-//   - From ConsultSession: keyed per card, idempotent to open, and a
+//   - From ConsultSession: keyed per session, idempotent to open, and a
 //     backend that idles out after 20 minutes and respawns carrying its
 //     own transcript. A freeform conversation outlives any one backend.
 //   - From an engine.Conversation: folded so every surface renders it with
@@ -33,10 +33,10 @@ import (
 //     autonomous STAGES), no gate, no verdict, no advance.
 //
 // What it has that neither of them does is the reason it needed its own
-// file: it WRITES. So it takes the card's worktree as its cwd, the card's
-// per-card lock for as long as it lives, the card's envelope as a real
+// file: it WRITES. So it takes the session's worktree as its cwd, the session's
+// per-session lock for as long as it lives, the session's envelope as a real
 // cap. What it does NOT do is commit for the agent: every commit on a
-// freeform card's branch is one the agent made on purpose, so what a turn
+// freeform session's branch is one the agent made on purpose, so what a turn
 // leaves loose stays in the worktree until somebody means to keep it.
 //
 // What it deliberately does NOT have is a gate, a
@@ -44,7 +44,7 @@ import (
 // stop an unattended loop from spinning; here the human is the loop, and
 // the envelope is the only bound.
 
-// freeformIdleTimeout bounds how long a freeform card's backend stays
+// freeformIdleTimeout bounds how long a freeform session's backend stays
 // spawned with no turns sent. It is consultIdleTimeout's twin and for the
 // same reasons (long enough to read a diff and write comments before the
 // next turn, short enough that an abandoned conversation's subprocess
@@ -52,18 +52,18 @@ import (
 // from it so a test can shrink it.
 const freeformIdleTimeout = 20 * time.Minute
 
-// FreeformSession is one freeform card's whole working life: the agent
+// FreeformSession is one freeform session's whole working life: the agent
 // conversation, the worktree it writes in, the lock that keeps a second
 // gummi out of it, and the envelope it spends against.
 //
-// One exists per card for this engine's lifetime (OpenFreeform is
-// idempotent per card). The backend it holds is not as long-lived: the
+// One exists per session for this engine's lifetime (OpenFreeform is
+// idempotent per session). The backend it holds is not as long-lived: the
 // idle timeout closes it and the next turn respawns one carrying this
 // session's own transcript, so sess is swapped rather than fixed and mu
 // guards the swap.
 type FreeformSession struct {
 	engine *Engine
-	id     domain.FeatureID
+	id     domain.SessionID
 	// rc/backend are resolved at OpenFreeform and reused by every respawn.
 	// They change only through SwitchSessionModel, which swaps them under
 	// mu and stops the backend so the next turn respawns on the new pair.
@@ -72,7 +72,7 @@ type FreeformSession struct {
 
 	mu   sync.Mutex
 	sess *Conversation
-	// workDir is the card's worktree, known once a backend has spawned;
+	// workDir is the session's worktree, known once a backend has spawned;
 	// Commands reads the project's command files from it.
 	workDir string
 	// compacts is the spawned backend's Capabilities.Compact: whether
@@ -110,14 +110,14 @@ type FreeformSession struct {
 	// instead" is said — and until then each can be taken back.
 	queue []queuedTurn
 
-	// objective is the card's objective (objective.go), read from the
+	// objective is the session's objective (objective.go), read from the
 	// store once (objLoaded) and kept here so a render does not query it;
 	// auditing is set while its audit runs. Both guarded by mu.
 	objective *domain.Objective
 	objLoaded bool
 	auditing  bool
 
-	// writeMu serializes one card's memory writes (freeformmemory.go):
+	// writeMu serializes one session's memory writes (freeformmemory.go):
 	// an MCP backend may issue two memory_write calls in parallel —
 	// mcpsock dispatches each in its own goroutine — and a rename-based
 	// replace racing an append would drop the append onto the replaced
@@ -125,17 +125,17 @@ type FreeformSession struct {
 	// is for the ones that can.
 	writeMu sync.Mutex
 
-	// lockMu guards release, this engine's hold on the card's per-card
+	// lockMu guards release, this engine's hold on the session's per-session
 	// lock. The hold spans a BACKEND's life, not the conversation's: a
-	// backend is what drives the card, and while one exists the worktree
+	// backend is what drives the session, and while one exists the worktree
 	// may hold work that is not committed yet, which is what a `gummi
-	// merge` or a second board arriving must be excluded from.
+	// merge` or a second workspace arriving must be excluded from.
 	//
-	// It is deliberately not the conversation's life. A freeform card's
+	// It is deliberately not the conversation's life. A freeform session's
 	// session outlives its backend — across the idle timeout, and now
 	// across a restart (restoreFreeformLocked) — and a lock held for all of
-	// that would mean a board left open overnight blocks every CLI landing
-	// of every freeform card on it, including ones nobody has touched.
+	// that would mean a workspace left open overnight blocks every CLI landing
+	// of every freeform session on it, including ones nobody has touched.
 	// Between turns there is no backend; what the worktree still holds
 	// uncommitted is guarded by Remove's refusal of a dirty tree, not by
 	// this lock.
@@ -150,25 +150,25 @@ type FreeformSession struct {
 	limitTimer *time.Timer
 }
 
-// OpenFreeform starts (or reuses) a freeform card's session, taking the
-// card's per-card lock and ensuring its worktree on the way. Every later
+// OpenFreeform starts (or reuses) a session's conversation, taking the
+// session's per-session lock and ensuring its worktree on the way. Every later
 // call — another turn, the diff surface delivering comments, reopening
-// the card page — returns the identical *FreeformSession.
+// the session page — returns the identical *FreeformSession.
 //
-// It refuses a card that is not freeform: a card in the workflow is
+// It refuses a session that is not freeform: a session in the workflow is
 // driven by its stages, and handing one a session with no stage, no
 // verdict and no gate would be a second way to run it that skips all
 // three.
-func (e *Engine) OpenFreeform(ctx context.Context, f domain.Feature) (*FreeformSession, error) {
+func (e *Engine) OpenFreeform(ctx context.Context, f domain.Session) (*FreeformSession, error) {
 	if !f.IsFreeform() {
-		return nil, fmt.Errorf("%s is a %s card: it runs through its stages, not as a freeform session", f.ID, f.Kind)
+		return nil, fmt.Errorf("%s is a %s session: it runs through its stages, not as a freeform session", f.ID, f.Kind)
 	}
 	if f.Stage == domain.StageDone {
 		return nil, fmt.Errorf("%s is closed; reopen it before sending it a turn", f.ID)
 	}
 	// Serialized end to end for the reason consultMu exists: spawning a
 	// backend is too slow to hold e.mu across, so a check-then-act around
-	// a released lock would let two callers for the same card both see
+	// a released lock would let two callers for the same session both see
 	// "not open yet" and both spawn one — and here that would also mean
 	// two writers in one worktree.
 	e.freeformMu.Lock()
@@ -200,14 +200,14 @@ func (e *Engine) OpenFreeform(ctx context.Context, f domain.Feature) (*FreeformS
 	}
 	e.freeform[f.ID] = ff
 	e.mu.Unlock()
-	e.send(Event{Feature: f.ID, Stage: domain.StageOpen, Kind: EventStarted})
+	e.send(Event{Session: f.ID, Stage: domain.StageOpen, Kind: EventStarted})
 	return ff, nil
 }
 
-// FreeformHistory is the conversation of a freeform card whose session has
-// ended, for a reader that wants to show what was said on a closed card.
-// ok is false for a card with no ended session in this engine.
-func (e *Engine) FreeformHistory(id domain.FeatureID) (Snapshot, bool) {
+// FreeformHistory is the conversation of a freeform session whose session has
+// ended, for a reader that wants to show what was said on a closed session.
+// ok is false for a session with no ended session in this engine.
+func (e *Engine) FreeformHistory(id domain.SessionID) (Snapshot, bool) {
 	e.mu.Lock()
 	sess := e.freeformClosed[id]
 	e.mu.Unlock()
@@ -218,7 +218,7 @@ func (e *Engine) FreeformHistory(id domain.FeatureID) (Snapshot, bool) {
 }
 
 // Session returns ff's current backend session, or nil if none has ever
-// spawned — AnswerAs's and the UI's hook into a freeform card's own
+// spawned — AnswerAs's and the UI's hook into a freeform session's own
 // session, which e.live never holds (OpenFreeform's doc comment).
 func (ff *FreeformSession) Conversation() *Conversation {
 	ff.mu.Lock()
@@ -226,11 +226,11 @@ func (ff *FreeformSession) Conversation() *Conversation {
 	return ff.sess
 }
 
-// Freeform looks up a card's freeform session without ever spawning one —
+// Freeform looks up a session's freeform session without ever spawning one —
 // the read path a render or a delivery uses (the diff surface's request
 // changes) to reach whatever exists without opening a backend as a side
 // effect of asking.
-func (e *Engine) Freeform(id domain.FeatureID) *FreeformSession {
+func (e *Engine) Freeform(id domain.SessionID) *FreeformSession {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.freeform[id]
@@ -250,13 +250,13 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	if err != nil {
 		return fmt.Errorf("%s's session: %w", ff.id, err)
 	}
-	// The card lock, for as long as this backend exists. A second gummi
-	// driving the card is excluded from here until the backend stops, and
+	// The session lock, for as long as this backend exists. A second gummi
+	// driving the session is excluded from here until the backend stops, and
 	// the refusal names that rather than a git failure further in.
 	if err := ff.takeLock(); err != nil {
 		return fmt.Errorf("%s is being driven elsewhere: %w", ff.id, err)
 	}
-	f, err := e.feature(ctx, ff.id)
+	f, err := e.session(ctx, ff.id)
 	if err != nil {
 		ff.dropLock()
 		return err
@@ -275,7 +275,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 
 	sctx, cancel := context.WithCancel(context.Background())
 	sess := &Conversation{
-		Feature:     f,
+		Session:     f,
 		Role:        agent.RoleImplementer,
 		Interactive: true,
 		state:       StateInteractive,
@@ -291,12 +291,12 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	}
 
 	// The envelope, as a real cap: recomputed on every respawn from what
-	// the card has left, so a long conversation's later backends are
+	// the session has left, so a long conversation's later backends are
 	// capped by what is actually still there rather than by what was left
-	// when it opened. This is the one floor a freeform card keeps.
+	// when it opened. This is the one floor a freeform session keeps.
 	budget := e.sessionBudget(f, sess.rate())
 	sess.setBudget(budget)
-	e.seedCardSpend(sess)
+	e.seedSessionSpend(sess)
 
 	hints := e.freeformHints(ctx, f, workDir, budget, ag)
 	if h := coAuthorHint(); h != "" {
@@ -318,7 +318,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	}
 
 	// gummi's tools reach the model by whichever of the two routes the
-	// backend supports: natively, or over this card's own inbound MCP
+	// backend supports: natively, or over this session's own inbound MCP
 	// endpoint. A backend with neither falls back to the fenced-block
 	// convention for ask_user.
 	var tools []agent.ToolDef
@@ -345,7 +345,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		hints = append(hints, freeformMemoryHint, pastSearchHint)
 		// The pack's staging tools (skillstage.go), where the pack
 		// reaches this backend at all (§23.2).
-		if skill := e.cardSkillToolsFor(ag); len(skill) > 0 {
+		if skill := e.sessionSkillToolsFor(ag); len(skill) > 0 {
 			extra = append(extra, skill...)
 			tools = append(tools, skill...)
 			hints = append(hints, skillStageHint)
@@ -373,15 +373,15 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	}
 
 	agentSess, err := ag.NewSession(ctx, agent.SessionOpts{
-		WorkDir:     workDir,
-		Role:        agent.RoleImplementer,
-		Model:       rc.Model,
-		SystemHints: hints,
-		Permission:  e.cfg.Permission,
-		MaxCredits:  backendCap(f, budget),
-		Tools:       tools,
-		MCPSockPath: mcpPath,
-		FeatureID:   string(ff.id),
+		WorkDir:        workDir,
+		Role:           agent.RoleImplementer,
+		Model:          rc.Model,
+		SystemHints:    hints,
+		Permission:     e.cfg.Permission,
+		MaxCredits:     backendCap(f, budget),
+		Tools:          tools,
+		MCPSockPath:    mcpPath,
+		GummiSessionID: string(ff.id),
 		// The session lives past its turns, so the backend's own watch
 		// and backgrounded commands have somewhere to report back to.
 		Watch:      true,
@@ -396,14 +396,14 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 			return attachment.Link(ref)
 		},
 		// The workspace skill pack at its published revision (§23.2).
-		// One conversation for the card's life: a reopen or a switch of
+		// One conversation for the session's life: a reopen or a switch of
 		// backend carries it on, and keeps the revision it started with.
 		SkillDirs: e.skillDirsFor(ctx, ag, &f, string(ff.id), resumeID != "" || len(seed) > 0),
 		// No ArtifactPath: there is no document.
 		//
 		// ResumePath and ResumeID are how a freeform conversation survives
 		// a restart on a backend that keeps its own: the path is stable per
-		// card (one session, for the card's whole life, so there is no
+		// session (one session, for the session's whole life, so there is no
 		// flavor to distinguish), and the id is whatever the last backend
 		// reported, restored with the row. A backend that cannot resume
 		// ignores both and reads the replay hint instead.
@@ -441,13 +441,13 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	return nil
 }
 
-// freeformHints is the whole system-prompt stack a freeform card's
+// freeformHints is the whole system-prompt stack a freeform session's
 // session gets (DESIGN §19). It is deliberately short, and what is
 // missing from it is the design:
 //
 //   - No stage contract, because there is no stage. Nothing here tells
 //     the agent to converge on a plan, fill a section, or emit a verdict.
-//   - No artifact, because a freeform card has none. A stage session is
+//   - No artifact, because a freeform session has none. A stage session is
 //     told where its document is and to write its progress into it; this
 //     one is told the opposite — the thread is the record.
 //   - No gate. A stage session is told what its gate will demand; this
@@ -457,23 +457,23 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 // What it keeps is everything about the machine it is standing in: the
 // operator's environment, the workspace's own instructions, the shared
 // workspace, the budget, and how the person will steer it.
-func (e *Engine) freeformHints(_ context.Context, f domain.Feature, workDir string, budget float64, ag agent.Agent) []string {
+func (e *Engine) freeformHints(_ context.Context, f domain.Session, workDir string, budget float64, ag agent.Agent) []string {
 	var hints []string
-	if card := e.environmentCard(); card != "" {
-		hints = append(hints, card)
+	if session := e.environmentNote(); session != "" {
+		hints = append(hints, session)
 	}
 	if root := e.cfg.Workspace.Root; root != "" {
-		if card := e.repoInstructionsCard(root); card != "" {
-			hints = append(hints, card)
+		if session := e.repoInstructionsNote(root); session != "" {
+			hints = append(hints, session)
 		}
 	}
-	// Project memory — the workspace's global memory and this card's
+	// Project memory — the workspace's global memory and this session's
 	// session memory — is the read-at-the-start half; it rides only a
 	// backend that has a tool route, because its own text promises the
 	// tools that fill it.
 	if caps := ag.Capabilities(); caps.ClientTools || caps.MCPTools {
-		if card := e.memoryCard(f.ID); card != "" {
-			hints = append(hints, card)
+		if session := e.memorySession(f.ID); session != "" {
+			hints = append(hints, session)
 		}
 	}
 	hints = append(hints, repoInstructionsPrecedenceFreeform, freeformContractHint(f, workDir))
@@ -483,17 +483,17 @@ func (e *Engine) freeformHints(_ context.Context, f domain.Feature, workDir stri
 	return hints
 }
 
-// feature reads the card's authoritative row, so a respawn sees the
+// feature reads the session's authoritative row, so a respawn sees the
 // envelope a top-up raised and the branch state a landing changed rather
 // than the copy the session opened with. Without a store (tests, a
 // transient engine) there is nothing to read and the caller's copy is all
 // there is, which is why this returns an error rather than silently
 // handing back a zero Feature.
-func (e *Engine) feature(ctx context.Context, id domain.FeatureID) (domain.Feature, error) {
+func (e *Engine) session(ctx context.Context, id domain.SessionID) (domain.Session, error) {
 	if e.cfg.Store == nil {
-		return domain.Feature{}, fmt.Errorf("no store: cannot resolve %s", id)
+		return domain.Session{}, fmt.Errorf("no store: cannot resolve %s", id)
 	}
-	return e.cfg.Store.GetFeature(ctx, id)
+	return e.cfg.Store.GetSession(ctx, id)
 }
 
 // ensureBackend returns ff's current backend, respawning one — carrying
@@ -516,11 +516,11 @@ func (ff *FreeformSession) ensureBackend(ctx context.Context) (*Conversation, er
 	// An exhausted session is respawned rather than refused — but only once
 	// the envelope actually has room, since the respawn recomputes its cap
 	// from what is left. This is what makes "raise the envelope to carry
-	// on" true: the exhaustion latch is per backend, so a topped-up card
+	// on" true: the exhaustion latch is per backend, so a topped-up session
 	// gets a fresh one instead of a conversation that refuses every turn
-	// for the rest of the board's life.
+	// for the rest of the workspace's life.
 	if spent {
-		f, ferr := ff.engine.feature(ctx, ff.id)
+		f, ferr := ff.engine.session(ctx, ff.id)
 		if ferr != nil {
 			return nil, ferr
 		}
@@ -565,7 +565,7 @@ func (ff *FreeformSession) ensureBackend(ctx context.Context) (*Conversation, er
 	// An open question outlives its backend: a person may answer after the
 	// backend idled out. The respawned session did not ask it, so it
 	// carries the question cut from any call, as reattachForAnswer does;
-	// without it the answer finds "no open question", the card stops
+	// without it the answer finds "no open question", the session stops
 	// showing one, and a line typed instead goes in as an ordinary turn.
 	if open != nil {
 		carried := *open
@@ -575,10 +575,10 @@ func (ff *FreeformSession) ensureBackend(ctx context.Context) (*Conversation, er
 	return sess, nil
 }
 
-// Send delivers one turn to the card's freeform session, respawning its
+// Send delivers one turn to the session's freeform session, respawning its
 // backend first if the last one idled out.
 //
-// It is the single entry point for every kind of feedback a freeform card
+// It is the single entry point for every kind of feedback a freeform session
 // takes — a person's prose in the thread, and the diff surface's compiled
 // review comments — because they are the same thing to the agent: a turn.
 // That is the whole of what replaces a stage's kickoff, its verdict
@@ -615,7 +615,7 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 	// A line typed while a question is open is an answer waiting to be
 	// given, not a turn: the agent is blocked on the question, and a line
 	// delivered as a turn would reach it without closing the decision, so
-	// the card would keep asking for the answer it already has. Refused
+	// the session would keep asking for the answer it already has. Refused
 	// before anything is echoed or recorded, as Engine.SendTurn does; the
 	// answer goes through the question itself.
 	if sess.Snapshot().PendingAsk != nil {
@@ -635,7 +635,7 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 	ff.engine.persist(sess)
 	sess.setBusy(true)
 	ff.armIdleTimer()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	// the transcript keeps the line as typed; the agent hears what a
 	// "/name" in it stands for
 	wire := expandProjectCommands(cmds, ff.WorkDir(), msg)
@@ -731,11 +731,11 @@ func (ff *FreeformSession) settleSend(ctx context.Context, sess *Conversation, m
 				ff.enqueue(ctx, msg, images)
 				return nil
 			}
-			ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+			ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 			return sendErr
 		}
 		sess.setError(sendErr)
-		ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventError, Err: sendErr})
+		ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventError, Err: sendErr})
 		return sendErr
 	}
 	return nil
@@ -754,10 +754,10 @@ func (ff *FreeformSession) enqueue(ctx context.Context, msg string, images []Att
 	ff.mu.Lock()
 	ff.queue = append(ff.queue, queuedTurn{ctx: context.WithoutCancel(ctx), text: msg, images: images})
 	ff.mu.Unlock()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
-// Commands is the project's command files as the card's branch has them
+// Commands is the project's command files as the session's branch has them
 // now, read afresh each time so an edit to one is picked up by the next
 // turn, then the session's own commands (freeformbuiltins.go), offered on
 // every backend, a file of the same name winning over one. The files are
@@ -817,7 +817,7 @@ func (ff *FreeformSession) backendCommands() (string, []string) {
 	return name, ff.agentCommands
 }
 
-// WorkDir is the card's worktree, "" until a backend has spawned.
+// WorkDir is the session's worktree, "" until a backend has spawned.
 func (ff *FreeformSession) WorkDir() string {
 	ff.mu.Lock()
 	defer ff.mu.Unlock()
@@ -847,7 +847,7 @@ func (ff *FreeformSession) Unqueue(i int) (text string, ok bool) {
 	text = ff.queue[i].text
 	ff.queue = append(ff.queue[:i], ff.queue[i+1:]...)
 	ff.mu.Unlock()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	return text, true
 }
 
@@ -907,29 +907,29 @@ func (ff *FreeformSession) drainQueue(sess *Conversation) {
 	}()
 }
 
-// Kickoff sends the card's brief as the session's first turn, and does
+// Kickoff sends the session's brief as the session's first turn, and does
 // nothing at all if the conversation has already started.
 //
-// It exists because a freeform card's description is the task: the person
+// It exists because a freeform session's description is the task: the person
 // typed it into the creation dialog and expects work to begin, not to have
 // to retype it into the thread. The brief is also in the session's system
 // prompt (freeformContractHint), which is what orients a RESPAWNED backend
 // — this is the turn that actually starts the first one.
 //
 // Idempotent by the transcript rather than by a flag, so every path that
-// might start a card (creating it, opening its page, delivering the first
-// diff comments to a card nobody ever talked to) can call it without
+// might start a session (creating it, opening its page, delivering the first
+// diff comments to a session nobody ever talked to) can call it without
 // checking first, and only the first one costs anything.
 func (ff *FreeformSession) Kickoff(ctx context.Context) error {
 	return ff.KickoffWith(ctx, "")
 }
 
 // KickoffWith is Kickoff with the person's own opening message, verbatim:
-// the text a session was started with, which the card itself cannot hold
+// the text a session was started with, which the session itself cannot hold
 // (it keeps a line-sized title and one-liner, domain.SplitFreeform). A
 // session started from its first message wants every line of that message
 // as its first turn, not the title it was shortened to. Empty falls back
-// to the card's title and one-liner, which is all a card minted elsewhere
+// to the session's title and one-liner, which is all a session minted elsewhere
 // (the TUI's form, a restart before the first turn) has to go on.
 func (ff *FreeformSession) KickoffWith(ctx context.Context, opening string) error {
 	ff.mu.Lock()
@@ -938,7 +938,7 @@ func (ff *FreeformSession) KickoffWith(ctx context.Context, opening string) erro
 	if sess != nil && len(sess.Snapshot().Transcript) > 0 {
 		return nil
 	}
-	f, err := ff.engine.feature(ctx, ff.id)
+	f, err := ff.engine.session(ctx, ff.id)
 	if err != nil {
 		return err
 	}
@@ -961,12 +961,12 @@ func (ff *FreeformSession) KickoffWith(ctx context.Context, opening string) erro
 	return ff.SendTurn(ctx, text, images)
 }
 
-// InterruptFreeform stops a freeform card's turn in flight. It is
+// InterruptFreeform stops a freeform session's turn in flight. It is
 // Engine.Interrupt's counterpart for a session that is not in e.live, and
 // it keeps the backend: the conversation continues, this turn does not.
 // Whatever the turn wrote before it was stopped stays in the worktree,
 // uncommitted, for the next turn to carry on from.
-func (e *Engine) InterruptFreeform(ctx context.Context, id domain.FeatureID) error {
+func (e *Engine) InterruptFreeform(ctx context.Context, id domain.SessionID) error {
 	ff := e.Freeform(id)
 	if ff == nil {
 		return fmt.Errorf("%s has no freeform session to interrupt", id)
@@ -988,11 +988,11 @@ func (e *Engine) InterruptFreeform(ctx context.Context, id domain.FeatureID) err
 	sess.setBusy(false)
 	sess.appendActivity("stopped mid-turn by the reader")
 	e.persist(sess)
-	e.send(Event{Feature: id, Stage: domain.StageOpen, Kind: EventUpdated})
+	e.send(Event{Session: id, Stage: domain.StageOpen, Kind: EventUpdated})
 	return nil
 }
 
-// Busy reports whether the card's agent is mid-turn, without copying the
+// Busy reports whether the session's agent is mid-turn, without copying the
 // conversation the way Snapshot does.
 func (ff *FreeformSession) Busy() bool {
 	ff.mu.Lock()
@@ -1001,9 +1001,9 @@ func (ff *FreeformSession) Busy() bool {
 	return sess != nil && sess.Busy()
 }
 
-// Watching reports whether the card has a watch open, gummi's or the
+// Watching reports whether the session has a watch open, gummi's or the
 // backend's own, whether or not a turn is in flight. A watch is not work
-// in progress, so it is not Busy; it is what says the card will speak up
+// in progress, so it is not Busy; it is what says the session will speak up
 // on its own.
 func (ff *FreeformSession) Watching() bool {
 	if len(ff.Watches()) > 0 {
@@ -1015,16 +1015,16 @@ func (ff *FreeformSession) Watching() bool {
 	return sess != nil && sess.openWatch(time.Now().Add(-freeformWatchMax))
 }
 
-// CardSpent is the card's running spend as the session has booked it
+// CardSpent is the session's running spend as the session has booked it
 // (Session.CardSpent), or 0 with no backend up.
-func (ff *FreeformSession) CardSpent() float64 {
+func (ff *FreeformSession) SessionSpent() float64 {
 	ff.mu.Lock()
 	sess := ff.sess
 	ff.mu.Unlock()
 	if sess == nil {
 		return 0
 	}
-	return sess.CardSpent()
+	return sess.SessionSpent()
 }
 
 // Snapshot returns a render-safe copy of the session's current backend
@@ -1051,8 +1051,8 @@ func (ff *FreeformSession) Snapshot() Snapshot {
 	return snap
 }
 
-// Close ends the card's freeform session: it stops the current backend,
-// cancels the idle timer, drops the card lock, and clears the engine's
+// Close ends the session's freeform session: it stops the current backend,
+// cancels the idle timer, drops the session lock, and clears the engine's
 // reference so a later OpenFreeform starts fresh.
 //
 // It saves the conversation first. It commits nothing: what the last turn
@@ -1070,13 +1070,13 @@ func (ff *FreeformSession) Close() error {
 	if ff.engine.freeform[ff.id] == ff {
 		delete(ff.engine.freeform, ff.id)
 	}
-	// the conversation stays readable once the card has ended: it is the
+	// the conversation stays readable once the session has ended: it is the
 	// record of the work its branch holds (FreeformHistory)
 	if sess != nil && len(sess.Snapshot().Transcript) > 0 {
 		ff.engine.freeformClosed[ff.id] = sess
 	}
 	ff.engine.mu.Unlock()
-	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventStopped})
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventStopped})
 	return nil
 }
 
@@ -1097,7 +1097,7 @@ func (ff *FreeformSession) settle() {
 }
 
 // stopBackend stops ff's current backend and cancels its idle timer,
-// without touching e.freeform or the card lock — Engine.Close's
+// without touching e.freeform or the session lock — Engine.Close's
 // counterpart to Close, for the caller that has already cleared the map
 // itself.
 func (ff *FreeformSession) stopBackend() {
@@ -1118,13 +1118,13 @@ func (ff *FreeformSession) stopBackend() {
 		sess.stop()
 	}
 	// The lock goes with the backend: with none running, nothing here is
-	// driving the card.
+	// driving the session.
 	ff.dropLock()
 }
 
-// takeLock acquires this engine's hold on the card's per-card lock, or
+// takeLock acquires this engine's hold on the session's per-session lock, or
 // reports why it could not. Idempotent: a session that already holds it
-// (a respawn inside one board's life) keeps the one hold rather than
+// (a respawn inside one workspace's life) keeps the one hold rather than
 // nesting a second, so every acquire has exactly one release.
 func (ff *FreeformSession) takeLock() error {
 	ff.lockMu.Lock()
@@ -1132,7 +1132,7 @@ func (ff *FreeformSession) takeLock() error {
 	if ff.release != nil {
 		return nil
 	}
-	release, err := ff.engine.lockCard(ff.id)
+	release, err := ff.engine.lockSession(ff.id)
 	if err != nil {
 		return err
 	}
@@ -1174,8 +1174,8 @@ const freeformWatchMax = 6 * time.Hour
 
 // onIdleTimeout closes only the current backend, marking it StateDone
 // first so Session.Live() reads false and the next Send respawns. The
-// transcript is untouched, and the card lock is kept: the worktree and
-// branch are still this session's, and nothing else may drive the card
+// transcript is untouched, and the session lock is kept: the worktree and
+// branch are still this session's, and nothing else may drive the session
 // just because its backend went to sleep.
 //
 // A busy backend is not idle: the clock is armed when a turn is sent, and
@@ -1200,7 +1200,7 @@ func (ff *FreeformSession) onIdleTimeout() {
 	}
 	sess.setState(StateDone)
 	sess.stop()
-	// A card whose backend has idled out is not being driven, so it stops
+	// A session whose backend has idled out is not being driven, so it stops
 	// excluding the verbs that would drive it. The next turn respawns and
 	// takes the lock again.
 	ff.dropLock()
@@ -1229,7 +1229,7 @@ func (e *Engine) pumpFreeform(ff *FreeformSession, sess *Conversation, ag agent.
 					sess.clearResolversWaiting()
 					sess.setError(errConversationDied)
 					ff.settleObjective(domain.ObjectiveFailed, "the backend died: "+errConversationDied.Error())
-					e.send(Event{Feature: ff.id, Kind: EventError, Err: errConversationDied})
+					e.send(Event{Session: ff.id, Kind: EventError, Err: errConversationDied})
 					sess.stop()
 				}
 				return
@@ -1254,9 +1254,9 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		sess.appendThinking(ev.Text)
 	case agent.EventMessage:
 		sess.finishAssistant(ev.Text)
-		// Saved as it is said, not only at the end: a board that dies
+		// Saved as it is said, not only at the end: a workspace that dies
 		// mid-turn must not lose the reply it had already streamed, and this
-		// row is the only place a freeform card's conversation lives.
+		// row is the only place a freeform session's conversation lives.
 		e.persist(sess)
 	case agent.EventToolCall:
 		sess.appendToolCall(ev.CallID, ev.Parent, toolLine(ev), ev.Tool, ev.Detail)
@@ -1269,8 +1269,8 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		e.dispatchFreeformClientTool(ff, sess, ev.ToolCall)
 		return
 	case agent.EventPermission:
-		// A guarded board's tool call, held until answered — surfaced on
-		// the freeform card through the same decisions machinery its
+		// A guarded workspace's tool call, held until answered — surfaced on
+		// the freeform session through the same decisions machinery its
 		// ask_user questions ride.
 		e.handlePermissionEvent(sess, ev)
 		return
@@ -1299,11 +1299,11 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		if e.maybeConventionAsk(sess) {
 			e.persist(sess)
 			ff.armIdleTimer()
-			e.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventQuestion})
+			e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventQuestion})
 			return
 		}
 		// a turn that ended with its question still open has not finished:
-		// the card stays parked on the question, not on a reply that never
+		// the session stays parked on the question, not on a reply that never
 		// came (askOutlivedItsCall's own doc).
 		e.askOutlivedItsCall(sess)
 		e.persist(sess)
@@ -1336,7 +1336,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		e.childTurnEnded(ff, sess)
 	case agent.EventError:
 		sess.setError(ev.Err)
-		if ev.Err != nil && !sess.Feature.IsChild() && ff.resumeAfterLimit(sess, ev.Err) {
+		if ev.Err != nil && !sess.Session.IsChild() && ff.resumeAfterLimit(sess, ev.Err) {
 			break
 		}
 		if ev.Err != nil {
@@ -1352,22 +1352,22 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 	default:
 		return
 	}
-	e.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
 // sessionPoolSpentUnder reports whether a session's envelope is spent
 // though its backend's own cap is not: the cap was what the envelope had
 // left when the backend spawned, and the session's workflow runs have
-// spent from the same envelope since (§24.7a). A step's card is held by
+// spent from the same envelope since (§24.7a). A step's session is held by
 // checkRunPool instead.
 func (e *Engine) sessionPoolSpentUnder(sess *Conversation) bool {
-	if sess.Feature.IsChild() || sess.Feature.Budget.Envelope <= 0 || sess.Budget() <= 0 {
+	if sess.Session.IsChild() || sess.Session.Budget.Envelope <= 0 || sess.Budget() <= 0 {
 		return false
 	}
-	return e.sessionBudget(sess.Feature, sess.rate()) <= 0
+	return e.sessionBudget(sess.Session, sess.rate()) <= 0
 }
 
-// exhaustFreeform is the envelope running out on a freeform card. It
+// exhaustFreeform is the envelope running out on a freeform session. It
 // says what would unblock it — and that is
 // all it does, because there is nothing here to park: no stage to leave
 // mid-flight, no gate to raise, no lane slot to free. The conversation
@@ -1377,17 +1377,17 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
 	if !sess.markExhausted() {
 		return
 	}
-	sess.appendSystem("this card has spent its envelope — its work is left as it is in the workspace; " +
+	sess.appendSystem("this session has spent its envelope — its work is left as it is in the workspace; " +
 		"raise the envelope to carry on")
 	sess.setBusy(false)
-	ff.settleObjective(domain.ObjectiveExhausted, "the card's envelope ran out")
-	e.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventExhausted})
+	ff.settleObjective(domain.ObjectiveExhausted, "the session's envelope ran out")
+	e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventExhausted})
 }
 
 // dispatchFreeformClientTool answers a freeform session's client-tool
 // call by routing it through the same handleClientTool every stage
 // session uses — so resolve_annotation behaves identically here, which is
-// the point: the review loop on a freeform card is the one that already
+// the point: the review loop on a freeform session is the one that already
 // exists, not a second implementation of it.
 //
 // Inline on the pump goroutine, unlike dispatchConsultClientTool, which
@@ -1410,33 +1410,33 @@ func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Conversat
 		go func() {
 			defer e.wg.Done()
 			e.handleClientTool(sess, tc)
-			e.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+			e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 		}()
 		return
 	}
 	e.handleClientTool(sess, tc)
-	e.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+	e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
-// restoreFreeformLocked rebuilds a freeform card's session from its
+// restoreFreeformLocked rebuilds a session's conversation from its
 // persisted row, so the conversation a person left is the conversation
 // they come back to. The caller holds e.mu (Engine.Restore does).
 //
-// It deliberately starts NO backend and takes NO card lock. A board that
-// opens with eight freeform cards on it must not spawn eight agents and
-// hold eight locks for cards nobody has touched yet: the session carries
+// It deliberately starts NO backend and takes NO session lock. A workspace that
+// opens with eight freeform sessions on it must not spawn eight agents and
+// hold eight locks for sessions nobody has touched yet: the session carries
 // its transcript, and the next turn is what spawns a backend (ensureBackend
 // treats a session with no agent exactly as it treats one whose backend
-// idled out). Until then the card costs nothing and blocks nothing.
+// idled out). Until then the session costs nothing and blocks nothing.
 //
 // The backend's own conversation id comes back with the row, so a backend
 // that can continue its own conversation is asked to (SessionOpts.ResumeID);
 // one that cannot is handed the transcript instead (freeformReplayHint).
-func (e *Engine) restoreFreeformLocked(f domain.Feature, snap state.ConversationSnapshot) {
+func (e *Engine) restoreFreeformLocked(f domain.Session, snap state.ConversationSnapshot) {
 	rc, backend := e.sessionRole(f)
 	sess := restoredFreeformSession(f, snap)
 	e.stampSpawnInfo(sess)
-	// a question still open in the card's log is still the question: the
+	// a question still open in the session's log is still the question: the
 	// answer re-arms on a fresh backend (AnswerAs → ensureBackend), and a
 	// line typed meanwhile is refused as an answer waiting to be given
 	if ask := e.openAskFor(context.Background(), f.ID, domain.StageOpen); ask != nil {
@@ -1457,11 +1457,11 @@ func (e *Engine) restoreFreeformLocked(f domain.Feature, snap state.Conversation
 	}
 }
 
-// restoreClosedFreeformLocked keeps a closed freeform card's conversation
-// readable after a restart: its row outlives the card, and a session that
+// restoreClosedFreeformLocked keeps a closed freeform session's conversation
+// readable after a restart: its row outlives the session, and a session that
 // ended (landed, handed off, continued as a spec) is still the record of
 // what was said and done on that branch. Nothing about it can run again.
-func (e *Engine) restoreClosedFreeformLocked(f domain.Feature, snap state.ConversationSnapshot) {
+func (e *Engine) restoreClosedFreeformLocked(f domain.Session, snap state.ConversationSnapshot) {
 	sess := restoredFreeformSession(f, snap)
 	sess.cancel()
 	e.freeformClosed[f.ID] = sess
@@ -1470,10 +1470,10 @@ func (e *Engine) restoreClosedFreeformLocked(f domain.Feature, snap state.Conver
 // restoredFreeformSession rebuilds a freeform session from its row, with no
 // backend: the transcript, activity, spend and the backend's conversation
 // id, exactly as they were persisted.
-func restoredFreeformSession(f domain.Feature, snap state.ConversationSnapshot) *Conversation {
+func restoredFreeformSession(f domain.Session, snap state.ConversationSnapshot) *Conversation {
 	sctx, cancel := context.WithCancel(context.Background())
 	sess := &Conversation{
-		Feature:     f,
+		Session:     f,
 		Role:        agent.RoleImplementer,
 		Interactive: true,
 		state:       StateInteractive,
@@ -1510,9 +1510,9 @@ func restoredStart(stamp string) time.Time {
 // freeformReplayBudget bounds how much of a conversation is replayed into
 // a backend that cannot continue its own. It is a character budget rather
 // than a turn count because what matters is the prompt it becomes: a long
-// card can hold hundreds of turns, and a replay that grows without limit
+// session can hold hundreds of turns, and a replay that grows without limit
 // turns every turn after a restart into the most expensive one of the
-// card. The newest turns are the ones kept — the work in front of the
+// session. The newest turns are the ones kept — the work in front of the
 // person is what the next turn is about, and the branch's diff carries
 // everything older.
 const freeformReplayBudget = 8000
@@ -1547,7 +1547,7 @@ func freeformReplayHint(seed []Message, resuming bool) string {
 		return ""
 	}
 	slices.Reverse(kept)
-	return "This card's conversation so far, which you are continuing. It happened in an\n" +
+	return "This session's conversation so far, which you are continuing. It happened in an\n" +
 		"earlier session of yours — treat it as your own work, not as someone else's\n" +
 		"report of it, and do not redo what it already did:\n\n" +
 		strings.Join(kept, "\n\n")

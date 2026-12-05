@@ -70,7 +70,7 @@ const ICONS = {
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
-  cards: '<rect x="4" y="4" width="16" height="4" rx="1.5"/><rect x="4" y="10" width="16" height="4" rx="1.5"/><rect x="4" y="16" width="16" height="4" rx="1.5"/>',
+  sessions: '<rect x="4" y="4" width="16" height="4" rx="1.5"/><rect x="4" y="10" width="16" height="4" rx="1.5"/><rect x="4" y="16" width="16" height="4" rx="1.5"/>',
   thread: '<path d="M4 5h16v11H9l-5 4z"/>',
   doc: '<path d="M7 4h7l4 4v12H7z"/><path d="M14 4v4h4"/>',
   goal: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r=".5"/>',
@@ -108,36 +108,36 @@ export const STAGES = ['todo', 'plan', 'implement', 'verify', 'done']
 export const GLYPH = { todo: '○', plan: '●', implement: '●', verify: '◐', done: '✔', open: '◆' }
 export const ROLE = { plan: 'architect', implement: 'implementer', verify: 'verify', open: 'session' }
 
-// kindTag is a card's kind as a short key (FD, BG, RS, FF, GL): what the
+// kindTag is a session's kind as a short key (FD, BG, RS, FF, GL): what the
 // rail's kind filter and its test ids are keyed on. It is read from the
-// card's kind, never from its id. A person reads typeName instead.
+// session's kind, never from its id. A person reads typeName instead.
 const KIND_TAGS = { feature: 'FD', bug: 'BG', research: 'RS', goal: 'GL', freeform: 'FF' }
 export function kindTag (row) {
   return KIND_TAGS[row.kind] || (row.kind || '').slice(0, 2).toUpperCase()
 }
 
-// typeName is what kind of card a row is, in the server's word: Feature,
+// typeName is what kind of session a row is, in the server's word: Feature,
 // Bug, Research, Goal, Session or Agent (domain.Feature.TypeName).
 export function typeName (row) {
   return row?.type || ''
 }
 
-// ref is how the page names a card: its number alone ("#178"), the way
-// domain.FeatureID.Ref says it. Anything that is not a card id (a stack's
+// ref is how the page names a session: its number alone ("#178"), the way
+// domain.FeatureID.Ref says it. Anything that is not a session id (a stack's
 // name, an empty value) reads as itself.
 export function ref (id) {
   const m = /^(?:FD|BG|RS|GL|FF)-0*(\d+)$/.exec(id || '')
   return m ? `#${m[1]}` : (id || '')
 }
 
-// cardName is how a sentence on the page names a card: its title in
+// sessionName is how a sentence on the page names a session: its title in
 // quotes, cut short, the way domain.Feature.Name says it. A person knows a
-// card by what it is about; its number (ref) is for the card's own head and
-// for a card the board holds no row for.
+// session by what it is about; its number (ref) is for the session's own head and
+// for a session the workspace holds no row for.
 const NAME_WIDTH = 40
 let rowOf = () => null
 export function nameRows (fn) { rowOf = fn }
-export function cardName (id) {
+export function sessionName (id) {
   let t = (rowOf(id)?.title || '').trim().replace(/\s+/g, ' ')
   if (!t) return ref(id)
   const cs = [...t]
@@ -177,7 +177,7 @@ export function needsWord (needs, stage) {
 
 export function decisionWord (d, stage) {
   // the server says the word (a verify decision may be a pass or a
-  // failure, an idle card may be working); the kind is only a fallback
+  // failure, an idle session may be working); the kind is only a fallback
   if (d.word) return d.word
   switch (d.kind) {
     case 'gate': return stage === 'plan' ? 'design gate' : `${stage} gate`

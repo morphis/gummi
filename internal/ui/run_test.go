@@ -51,8 +51,8 @@ func TestWatchingASessionMidTurn(t *testing.T) {
 	}
 
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.cardOpen {
-		t.Fatal("esc did not leave the card page")
+	if m.sessionOpen {
+		t.Fatal("esc did not leave the session page")
 	}
 	if s := eng.Freeform(sessionID); s == nil || !s.Busy() {
 		t.Error("leaving the page stopped the turn")
@@ -92,8 +92,8 @@ func TestThreadActivityGolden(t *testing.T) {
 }
 
 // TestCardBusyStateSession: a session mid-turn shows the busy marker and
-// the busy word on its board row, without the queued marker.
-func TestCardBusyStateSession(t *testing.T) {
+// the busy word on its workspace row, without the queued marker.
+func TestSessionBusyStateSession(t *testing.T) {
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
 		return []agent.Event{
 			{Kind: agent.EventMessage, Text: "Wiring the toggle."},
@@ -107,26 +107,26 @@ func TestCardBusyStateSession(t *testing.T) {
 	if r.F.ID != sessionID {
 		t.Fatalf("setup: rows[0] = %+v, want the session", r.F)
 	}
-	if !m.cardBusy(r) {
+	if !m.sessionBusy(r) {
 		t.Fatal("cardBusy false for a session mid-turn")
 	}
-	if word := m.cardBusyWord(r); word != "working" {
+	if word := m.sessionBusyWord(r); word != "working" {
 		t.Errorf("cardBusyWord = %q, want \"working\"", word)
 	}
-	line := m.cardLine(r, 1, false, true, 100)
+	line := m.sessionLine(r, 1, false, true, 100)
 	if strings.Contains(line, "◔") {
 		t.Errorf("a busy session must not also show the queued marker: %q", line)
 	}
 	if !strings.Contains(line, "working") {
-		t.Errorf("busy card line missing the busy word: %q", line)
+		t.Errorf("busy session line missing the busy word: %q", line)
 	}
 }
 
-// TestCardLineGlyphSelectionGate proves only the selected card's glyph
+// TestCardLineGlyphSelectionGate proves only the selected session's glyph
 // tracks the shared clock: a busy non-selected row freezes to the
 // spinner's first frame regardless of m.frame, while the selected row's
 // glyph advances with it.
-func TestCardLineGlyphSelectionGate(t *testing.T) {
+func TestSessionLineGlyphSelectionGate(t *testing.T) {
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
 		return []agent.Event{
 			{Kind: agent.EventMessage, Text: "Wiring the toggle."},
@@ -137,21 +137,21 @@ func TestCardLineGlyphSelectionGate(t *testing.T) {
 	waitForActivity(t, eng)
 
 	r := m.rows[0]
-	if !m.cardBusy(r) {
-		t.Fatal("setup: want a busy card")
+	if !m.sessionBusy(r) {
+		t.Fatal("setup: want a busy session")
 	}
 	m.frame = 3 // a non-zero, non-first frame
 
-	notSelected := m.cardLine(r, 1, false, true, 100)
+	notSelected := m.sessionLine(r, 1, false, true, 100)
 	if !strings.Contains(notSelected, spinnerFrames[0]) {
-		t.Errorf("non-selected busy card line = %q, want the frozen first frame %q", notSelected, spinnerFrames[0])
+		t.Errorf("non-selected busy session line = %q, want the frozen first frame %q", notSelected, spinnerFrames[0])
 	}
 	if strings.Contains(notSelected, m.spinner()) && m.spinner() != spinnerFrames[0] {
-		t.Errorf("non-selected busy card line = %q, must not show the live frame %q", notSelected, m.spinner())
+		t.Errorf("non-selected busy session line = %q, must not show the live frame %q", notSelected, m.spinner())
 	}
 
-	selected := m.cardLine(r, 1, true, true, 100)
+	selected := m.sessionLine(r, 1, true, true, 100)
 	if !strings.Contains(selected, m.spinner()) {
-		t.Errorf("selected busy card line = %q, want the live frame %q", selected, m.spinner())
+		t.Errorf("selected busy session line = %q, want the live frame %q", selected, m.spinner())
 	}
 }

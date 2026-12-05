@@ -49,7 +49,7 @@ type Theme struct {
 	Info        color.Color
 	Destructive color.Color // irreversible actions (delete feature, force remove)
 
-	// StageAccents give every workflow stage its gummy hue; a card's
+	// StageAccents give every workflow stage its gummy hue; a session's
 	// stage must be readable by color alone (DESIGN §6.2).
 	StageAccents map[domain.Stage]color.Color
 }

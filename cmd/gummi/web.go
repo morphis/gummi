@@ -28,22 +28,22 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// `gummi web` serves the board to a browser (DESIGN §20). It is a board
-// host without a terminal: it builds the board exactly as the TUI does
+// `gummi web` serves the workspace to a browser (DESIGN §20). It is a workspace
+// host without a terminal: it builds the workspace exactly as the TUI does
 // (openBoard), runs the TUI's own model with no renderer, and serves the
 // page from the same process. It takes the workspace's instance lock like
-// the TUI, so one board has one interactive host at a time.
+// the TUI, so one workspace has one interactive host at a time.
 const (
-	// defaultWebAddr is loopback on purpose: a board on 0.0.0.0 is a
+	// defaultWebAddr is loopback on purpose: a workspace on 0.0.0.0 is a
 	// terminal on your repository, open to the network. --tailscale is how
 	// a phone reaches it (or `tailscale serve` in front of it).
 	defaultWebAddr = "127.0.0.1:7878"
-	// defaultTSHostname is the board's node name on the tailnet.
+	// defaultTSHostname is the workspace's node name on the tailnet.
 	defaultTSHostname = "gummi"
 	// tsnetDir holds the tailnet node's identity under the workspace's web
-	// state, so the board keeps its name and login between runs.
+	// state, so the workspace keeps its name and login between runs.
 	tsnetDir = "tsnet"
-	// webGrace is how long the server and the board get to unwind on
+	// webGrace is how long the server and the workspace get to unwind on
 	// Ctrl-C.
 	webGrace = 5 * time.Second
 	// webIdleTimeout closes a keep-alive connection nobody is using.
@@ -80,12 +80,12 @@ func runWeb(fl cliFlags, args []string) error {
 	}
 	noPairing := fl.Bool("no-pairing")
 	if noPairing && tailscale {
-		return errors.New("--no-pairing serves the board to anyone who can reach it, so it is only allowed " +
+		return errors.New("--no-pairing serves the workspace to anyone who can reach it, so it is only allowed " +
 			"when every listener is loopback — drop --tailscale, or pair the browser instead")
 	}
 	terminal := fl.Bool("terminal")
 	if terminal && noPairing {
-		return errors.New("--terminal gives every browser that reaches the board a shell on this machine, " +
+		return errors.New("--terminal gives every browser that reaches the workspace a shell on this machine, " +
 			"so it is only served to paired devices — drop --no-pairing")
 	}
 	logf := func(format string, args ...any) {
@@ -95,7 +95,7 @@ func runWeb(fl cliFlags, args []string) error {
 	if noPairing && !loopbackAddr(addr) {
 		return errNoPairingOffLoopback
 	}
-	// The names the board answers to besides its own address and loopback
+	// The names the workspace answers to besides its own address and loopback
 	// (DNS rebinding: internal/web's checkHost). Read before anything is
 	// held, so a certificate that will not load fails the start cleanly.
 	hosts, err := webHosts(addr, certFile, keyFile, fl.String("allow-host"))
@@ -103,9 +103,9 @@ func runWeb(fl cliFlags, args []string) error {
 		return err
 	}
 	if noPairing {
-		// a name the board answers to beyond loopback is a proxy in front
+		// a name the workspace answers to beyond loopback is a proxy in front
 		// of it (`tailscale serve`, a reverse proxy): through it, an
-		// unpaired board is open to whoever reaches the proxy
+		// unpaired workspace is open to whoever reaches the proxy
 		if err := noPairingHosts(fl.String("allow-host")); err != nil {
 			return err
 		}
@@ -120,11 +120,11 @@ func runWeb(fl cliFlags, args []string) error {
 	defer stop()
 	defer restartOnSignal(stop)()
 
-	// Take the board first, then listen: a second `gummi web` on the same
+	// Take the workspace first, then listen: a second `gummi web` on the same
 	// address must be refused by the lock, which names the holder and
 	// where it serves, not by the kernel's "address already in use". The
 	// record's URL is filled in once the listener has one.
-	h, err := openBoard(boardOpts{
+	h, err := openWorkspace(workspaceOpts{
 		holder: state.InstanceHolder{Host: state.HostWeb},
 		// No bell: this terminal is the server's log. A person away from it
 		// is told by the page (and, once paired for it, by Web Push).
@@ -172,7 +172,7 @@ func runWeb(fl cliFlags, args []string) error {
 	cwd, _ := os.Getwd()
 
 	// Web Push: the VAPID key and the subscriptions live beside the
-	// paired devices; a card that starts needing someone is a
+	// paired devices; a session that starts needing someone is a
 	// notification on every subscribed device.
 	pusher, err := web.OpenPush(h.ws.WebDir())
 	if err != nil {
@@ -189,12 +189,12 @@ func runWeb(fl cliFlags, args []string) error {
 	h.shell.AddAttentionNotifier(pusher)
 
 	bridge := ui.NewHeadless(h.shell)
-	// the new-card form and a session's picker list each agent's models,
+	// the new-session form and a session's picker list each agent's models,
 	// which can take a CLI start apiece: ask now, not on the first open
 	bridge.WarmModelCatalogs()
 	srv, err := web.New(web.Options{
 		Push:       pusher,
-		Board:      bridge,
+		Workspace:  bridge,
 		Devices:    devices,
 		Pairing:    pairing,
 		Log:        logf,
@@ -221,8 +221,8 @@ func runWeb(fl cliFlags, args []string) error {
 	// The model tells the server what changed; the server tells the pages.
 	h.shell.SetChangeHook(srv.Publish)
 
-	boardDone := make(chan error, 1)
-	go func() { boardDone <- bridge.Run() }()
+	workspaceDone := make(chan error, 1)
+	go func() { workspaceDone <- bridge.Run() }()
 
 	httpSrv := &http.Server{
 		Handler:           srv.Handler(),
@@ -283,7 +283,7 @@ wait:
 	for {
 		select {
 		case <-ctx.Done():
-			logf("web: closing the board…")
+			logf("web: closing the workspace…")
 			break wait
 		case r := <-tailnetUp:
 			tailnetUp = nil
@@ -291,8 +291,8 @@ wait:
 				if ctx.Err() != nil {
 					continue // Ctrl-C while waiting for the login; the case above says so
 				}
-				// --tailscale was asked for: a board that is not where it
-				// was promised is a failure, not a quieter loopback board.
+				// --tailscale was asked for: a workspace that is not where it
+				// was promised is a failure, not a quieter loopback workspace.
 				runErr = r.err
 				break wait
 			}
@@ -305,12 +305,12 @@ wait:
 			}
 			fmt.Printf("gummi web: serving %s\n", tsURL)
 			printQR(os.Stdout, tsURL)
-		case err := <-boardDone:
-			runErr = fmt.Errorf("the board stopped: %w", err)
+		case err := <-workspaceDone:
+			runErr = fmt.Errorf("the workspace stopped: %w", err)
 			break wait
 		case err := <-serveDone:
 			if !errors.Is(err, http.ErrServerClosed) {
-				runErr = fmt.Errorf("serving the board: %w", err)
+				runErr = fmt.Errorf("serving the workspace: %w", err)
 			}
 			break wait
 		}
@@ -345,7 +345,7 @@ type tailnetResult struct {
 	err error
 }
 
-// joinTailnet brings up the board's own tailnet node (DESIGN §20.4) and
+// joinTailnet brings up the workspace's own tailnet node (DESIGN §20.4) and
 // listens on it. A first run prints the login URL on stdout and waits,
 // without a timeout, for a person to open it; ctx ends the wait.
 func joinTailnet(ctx context.Context, fl cliFlags, ws state.Workspace, local net.Listener, logf func(string, ...any)) (*web.Tailnet, error) {
@@ -355,13 +355,13 @@ func joinTailnet(ctx context.Context, fl cliFlags, ws state.Workspace, local net
 	}
 	o.Logf = logf
 	o.OnLogin = func(url string) {
-		fmt.Printf("tailscale: open %s to add this board to your tailnet\n", url)
+		fmt.Printf("tailscale: open %s to add this workspace to your tailnet\n", url)
 	}
 	logf("web: joining your tailnet as %q…", o.Hostname)
 	return web.ListenTailnet(ctx, o)
 }
 
-// tailnetHosts are the names the board answers to on the tailnet: the
+// tailnetHosts are the names the workspace answers to on the tailnet: the
 // node's MagicDNS name, its first label (what a tailnet device's search
 // domain resolves), and its addresses.
 func tailnetHosts(t *web.Tailnet) []string {
@@ -418,7 +418,7 @@ func doctorForWeb(r doctorReport) webapi.Doctor {
 	return out
 }
 
-// announce prints what an operator needs: where the board is, and how to
+// announce prints what an operator needs: where the workspace is, and how to
 // get a browser onto it.
 //
 // The code printed here goes to this terminal and nowhere else — not to
@@ -431,7 +431,7 @@ func announce(logf func(string, ...any), url string, open bool, devices *web.Dev
 	fmt.Printf("gummi web: serving %s\n", url)
 	switch {
 	case open:
-		logf("web: pairing is off — anything that can reach this listener has the board")
+		logf("web: pairing is off — anything that can reach this listener has the workspace")
 	case devices.Count() == 0:
 		code, expires, err := pairing.Mint()
 		if err != nil {
@@ -541,7 +541,7 @@ func runWebPair(fl cliFlags) error {
 			// from this command pairs a browser that a paired one must
 			// then let in (DESIGN §20.3) — and there is deliberately no
 			// command that does that instead.
-			fmt.Println("the browser then waits until you approve it on a device already paired with this board")
+			fmt.Println("the browser then waits until you approve it on a device already paired with this workspace")
 		}
 		return nil
 	})
@@ -658,7 +658,7 @@ func runWebUnpair(fl cliFlags, args []string) error {
 }
 
 // dropPushSubscriptions removes unpaired devices' notification
-// subscriptions, so a revoked phone stops hearing about the board. Like the
+// subscriptions, so a revoked phone stops hearing about the workspace. Like the
 // devices file it is a file edit a running server re-reads; a failure is
 // reported, not fatal — the device is already unpaired, and the server
 // drops a subscription whose device it no longer knows before sending.
@@ -675,7 +675,7 @@ func dropPushSubscriptions(ws state.Workspace, ids ...string) {
 }
 
 // withWebWorkspace resolves the workspace without creating one: reading or
-// revoking pairings is not a reason to scaffold a board.
+// revoking pairings is not a reason to scaffold a workspace.
 func withWebWorkspace(fn func(state.Workspace) error) error {
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -744,8 +744,8 @@ func noPairingHosts(allow string) error {
 		}
 		host = strings.Trim(host, "[]")
 		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-			return fmt.Errorf("--no-pairing serves the board to anyone who reaches it, and --allow-host %s is a name something in front "+
-				"of this board forwards (a proxy, `tailscale serve`) — drop --no-pairing and pair the browser, or drop --allow-host", name)
+			return fmt.Errorf("--no-pairing serves the workspace to anyone who reaches it, and --allow-host %s is a name something in front "+
+				"of this workspace forwards (a proxy, `tailscale serve`) — drop --no-pairing and pair the browser, or drop --allow-host", name)
 		}
 	}
 	return nil
@@ -753,7 +753,7 @@ func noPairingHosts(allow string) error {
 
 // errNoPairingOffLoopback refuses --no-pairing on a listener other
 // machines can reach.
-var errNoPairingOffLoopback = errors.New("--no-pairing serves the board to anyone who can reach it, so it is only allowed " +
+var errNoPairingOffLoopback = errors.New("--no-pairing serves the workspace to anyone who can reach it, so it is only allowed " +
 	"on a loopback address — listen on 127.0.0.1, or pair the browser instead")
 
 // loopbackAddr reports whether addr cannot be anything but loopback: a

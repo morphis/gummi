@@ -39,7 +39,7 @@ import (
 // opencode's own `question` tool is denied outright, in both modes. It
 // holds the turn until someone answers through opencode's question API,
 // which gummi does not drive: a model that reached for it stalled its
-// card with nothing raised. gummi's ask_user is the question channel.
+// session with nothing raised. gummi's ask_user is the question channel.
 //
 // Note that opencode's shell (`bash`) tool is deliberately NOT caged here:
 // its policy is command-string based rather than path based, so a real cage
@@ -47,7 +47,7 @@ import (
 // (see FD-014 sandbox mode). opencode strips // comments from its JSON config,
 // so this note lives in the Go source only.
 // openDirs are the places outside the worktree a session is sent to
-// write: the card's scratch directory (SessionOpts.ScratchDir), which the
+// write: the session's scratch directory (SessionOpts.ScratchDir), which the
 // stage hints name, and a workflow step's run directory
 // (SessionOpts.WriteDirs), where its artifacts go. Each is opened to every
 // file tool here: external_directory and read for all sessions, edit and
@@ -59,7 +59,7 @@ import (
 // Every pattern map relies on opencode letting the LAST matching rule
 // win and on encoding/json writing keys sorted: "*" sorts before any
 // absolute path, so the catch-all deny lands first and each allow after.
-func buildOpencodeConfig(workdir, mcpSock, featureID, execPath string, extraReadAllows []string, readOnly bool, openDirs []string, permission Permission) ([]byte, error) {
+func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extraReadAllows []string, readOnly bool, openDirs []string, permission Permission) ([]byte, error) {
 	worktreeOnly := worktreeCage(workdir)
 	var external any = "deny"
 	var opened []string
@@ -109,11 +109,11 @@ func buildOpencodeConfig(workdir, mcpSock, featureID, execPath string, extraRead
 	perm["question"] = "deny"
 
 	out := map[string]any{"permission": perm}
-	if mcpSock != "" && featureID != "" {
+	if mcpSock != "" && gummiSessionID != "" {
 		out["mcp"] = map[string]any{
 			"gummi": map[string]any{
 				"type":        "local",
-				"command":     []string{execPath, "__mcp", "--feature", featureID},
+				"command":     []string{execPath, "__mcp", "--session", gummiSessionID},
 				"environment": map[string]string{"GUMMI_MCP_SOCK": mcpSock},
 				"timeout":     mcpCallTimeout.Milliseconds(),
 			},

@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
  * What a machine can read off one screen for a UX review: text a box cuts
  * off, controls too small to hit, controls with no name, the primary
  * actions on offer, what covers what, and the words the person reads in the
- * card's head, its dock and the open surface. None of it fails anything:
+ * session's head, its dock and the open surface. None of it fails anything:
  * the tour records it beside the screenshot for a reviewer to weigh.
  */
 export interface Probe {
@@ -146,15 +146,15 @@ export async function probe(page: Page, phone: boolean): Promise<Probe> {
       if (el?.innerText?.trim()) text[key] = el.innerText.trim().replace(/\n{2,}/g, '\n').slice(0, 800);
     };
     read('dialog', '[role="dialog"], dialog[open]');
-    read('head', '[data-testid="card-head"]');
-    read('mobileHead', '[data-testid="mobile-card"]');
+    read('head', '[data-testid="session-head"]');
+    read('mobileHead', '[data-testid="mobile-session"]');
     read('dock', '[data-testid="dock"]');
     read('mobileDecision', '[data-testid="mobile-decision"]');
     read('surface', '[data-testid="surface-head"]');
     read('pane', '[data-testid="panel-pane"]');
     read('toasts', '[data-testid="toasts"]');
     read('topbar', '[data-testid="topbar"]');
-    read('rail', '[data-testid="rail-cards"]');
+    read('rail', '[data-testid="rail-sessions"]');
     // the thread's newest words: what the person last read there
     const thread = document.querySelector('[data-testid="thread-items"]') as HTMLElement | null;
     if (thread && visible(thread) && thread.innerText.trim()) text.thread = thread.innerText.trim().replace(/\n{2,}/g, '\n').slice(-800);

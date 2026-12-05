@@ -34,7 +34,7 @@ const unixPathMax = 107
 // unix path limit: when the workspace-scoped path would be too long, it
 // falls back to a short, deterministic path under the system temp dir
 // (bind and teardown both use this same value, so they agree).
-func mcpSockPath(w state.Workspace, id domain.FeatureID) string {
+func mcpSockPath(w state.Workspace, id domain.SessionID) string {
 	path := filepath.Join(w.StateDir(), "mcp", string(id)+".sock")
 	if len(path) <= unixPathMax {
 		return path
@@ -44,7 +44,7 @@ func mcpSockPath(w state.Workspace, id domain.FeatureID) string {
 }
 
 // mcpEndpoint is one live feature session's inbound tool-call listener.
-// Each accepted connection must first complete a `hello{feature}`
+// Each accepted connection must first complete a `hello{session}`
 // handshake (validated against the endpoint's captured feature); every
 // subsequent `list_tools` / `call_tool` request runs in its own
 // subgoroutine with responses serialized by a per-connection mutex, so a
@@ -55,7 +55,7 @@ func mcpSockPath(w state.Workspace, id domain.FeatureID) string {
 // socket file.
 type mcpEndpoint struct {
 	engine  *Engine
-	feature domain.Feature
+	session domain.Session
 	// extra is tools offered beyond the session's own (a freeform session's
 	// watch, for a backend without one)
 	extra []agent.ToolDef
@@ -79,7 +79,7 @@ type mcpEndpoint struct {
 // for the accept and per-connection goroutines, and removes the socket
 // file. It must be stashed on the Session (setMCPTeardown) so Session.stop
 // invokes it exactly once; an error here leaves nothing behind to release.
-func (e *Engine) startMCPEndpoint(ctx context.Context, f domain.Feature, extra ...agent.ToolDef) (string, func(), error) {
+func (e *Engine) startMCPEndpoint(ctx context.Context, f domain.Session, extra ...agent.ToolDef) (string, func(), error) {
 	path := mcpSockPath(e.cfg.Workspace, f.ID)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -102,7 +102,7 @@ func (e *Engine) startMCPEndpoint(ctx context.Context, f domain.Feature, extra .
 	epCtx, epCancel := context.WithCancel(context.Background())
 	ep := &mcpEndpoint{
 		engine:  e,
-		feature: f,
+		session: f,
 		extra:   extra,
 		ln:      ln,
 		ctx:     epCtx,
@@ -161,7 +161,7 @@ func (ep *mcpEndpoint) acceptLoop() {
 }
 
 // serveConn speaks the session-socket JSON-RPC 2.0 codec on one accepted
-// connection: a `hello{feature}` handshake first, then any number of
+// connection: a `hello{session}` handshake first, then any number of
 // list_tools / call_tool requests, each in its own subgoroutine with a
 // shared write mutex.
 func (ep *mcpEndpoint) serveConn(conn net.Conn) {
@@ -182,11 +182,11 @@ func (ep *mcpEndpoint) serveConn(conn net.Conn) {
 			var h helloParams
 			_ = json.Unmarshal(req.Params, &h)
 			first = false
-			if req.Method != "hello" || h.Feature != string(ep.feature.ID) {
+			if req.Method != "hello" || h.Session != string(ep.session.ID) {
 				if len(req.ID) > 0 {
 					ep.writeFrame(conn, &wmu, mcp.ErrorObject{
 						JSONRPC: mcp.JSONRPC, ID: req.ID,
-						Error: mcp.ErrorData{Code: mcp.FeatureMismatch, Message: "feature mismatch"},
+						Error: mcp.ErrorData{Code: mcp.SessionMismatch, Message: "feature mismatch"},
 					})
 				}
 				return
@@ -194,7 +194,7 @@ func (ep *mcpEndpoint) serveConn(conn net.Conn) {
 			if len(req.ID) > 0 {
 				ep.writeFrame(conn, &wmu, mcp.Response{
 					JSONRPC: mcp.JSONRPC, ID: req.ID,
-					Result: json.RawMessage(fmt.Sprintf(`{"feature":%q}`, h.Feature)),
+					Result: json.RawMessage(fmt.Sprintf(`{"session":%q}`, h.Session)),
 				})
 			}
 			continue
@@ -220,7 +220,7 @@ func (ep *mcpEndpoint) serveConn(conn net.Conn) {
 }
 
 type helloParams struct {
-	Feature string `json:"feature"`
+	Session string `json:"session"`
 }
 
 // writeFrame serializes one response onto conn under wmu.
@@ -242,7 +242,7 @@ func (ep *mcpEndpoint) dispatch(conn net.Conn, wmu *sync.Mutex, req *mcp.Request
 		result, err = ep.callTool(req)
 	}
 	if err != nil {
-		code, msg := mcp.FeatureMismatch, err.Error()
+		code, msg := mcp.SessionMismatch, err.Error()
 		ep.writeFrame(conn, wmu, mcp.ErrorObject{
 			JSONRPC: mcp.JSONRPC, ID: req.ID,
 			Error: mcp.ErrorData{Code: code, Message: msg},
@@ -275,11 +275,11 @@ func (ep *mcpEndpoint) callTool(req *mcp.Request) (json.RawMessage, error) {
 		return nil, fmt.Errorf("call_tool: %w", err)
 	}
 	var s *Conversation
-	if ff := ep.engine.Freeform(ep.feature.ID); ff != nil {
+	if ff := ep.engine.Freeform(ep.session.ID); ff != nil {
 		s = ff.Conversation()
 	}
 	if s == nil {
-		return nil, fmt.Errorf("feature %s has no live session", ep.feature.ID)
+		return nil, fmt.Errorf("feature %s has no live session", ep.session.ID)
 	}
 	result, err := ep.engine.DispatchClientTool(ep.ctx, s, p.Name, p.Args)
 	if err != nil {

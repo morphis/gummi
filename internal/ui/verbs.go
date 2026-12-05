@@ -38,8 +38,8 @@ type parsedInput struct {
 }
 
 // parseInput classifies one line typed into the thread's input. It is
-// pure — no side effects, no knowledge of the engine, the board, or a
-// card — which is what makes the whole vocabulary exhaustively
+// pure — no side effects, no knowledge of the engine, the workspace, or a
+// session — which is what makes the whole vocabulary exhaustively
 // table-tested (verbs_test.go) without a Shell, an engine, or a fake
 // agent anywhere in sight.
 //

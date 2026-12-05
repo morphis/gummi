@@ -14,17 +14,17 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// docsWorkspace is a board with one feature card at implement.
+// docsWorkspace is a workspace with one feature session at implement.
 func docsWorkspace(t *testing.T) (*WebDocs, *Shell, string) {
 	t.Helper()
 	m, root := newWorkspace(t)
 	ctx := context.Background()
-	f := domain.Feature{
+	f := domain.Session{
 		ID: "FD-001", Num: 1, Title: "Dark mode", Slug: "dark-mode",
 		Stage:     domain.StageImplement,
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
-	if err := m.store.CreateFeature(ctx, &f); err != nil {
+	if err := m.store.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
 	m = pump(t, m, m.loadRows)
@@ -35,17 +35,17 @@ func docsWorkspace(t *testing.T) (*WebDocs, *Shell, string) {
 	return d, m, root
 }
 
-func TestWebDocsRefusesWhatTheBoardLacks(t *testing.T) {
+func TestWebDocsRefusesWhatTheWorkspaceLacks(t *testing.T) {
 	m, _ := newWorkspace(t)
-	if _, err := m.WebDocs("FD-404"); !errors.Is(err, ErrNoCard) {
-		t.Fatalf("an unknown card: err = %v, want ErrNoCard", err)
+	if _, err := m.WebDocs("FD-404"); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("an unknown session: err = %v, want ErrNoCard", err)
 	}
-	if _, err := m.WebThreadDocs("FD-404"); !errors.Is(err, ErrNoCard) {
-		t.Fatalf("an unknown card's thread: err = %v, want ErrNoCard", err)
+	if _, err := m.WebThreadDocs("FD-404"); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("an unknown session's thread: err = %v, want ErrNoCard", err)
 	}
 	detached := NewShell(theme.GummiDark(), "v0-test")
-	if _, err := detached.WebDocs("FD-001"); !errors.Is(err, ErrNoCard) {
-		t.Fatalf("a board with no rows: err = %v, want ErrNoCard", err)
+	if _, err := detached.WebDocs("FD-001"); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("a workspace with no rows: err = %v, want ErrNoCard", err)
 	}
 }
 
@@ -55,10 +55,10 @@ func TestWebThreadFoldsTheLogAndServesOnlyWhatIsNew(t *testing.T) {
 	enter, _ := json.Marshal(map[string]string{"role": "implementer", "model": "m"})
 	msg, _ := json.Marshal(map[string]string{"author": string(engine.AuthorAssistant), "content": "did the thing"})
 	at := fixedTime
-	for _, ev := range []state.CardEvent{
-		{Feature: "FD-001", Stage: domain.StageImplement, Kind: state.EventStageEnter, At: at, Payload: string(enter)},
-		{Feature: "FD-001", Stage: domain.StageImplement, Kind: state.EventMessage, At: at, Payload: string(msg)},
-		{Feature: "FD-001", Stage: domain.StageImplement, Kind: state.EventTool, Status: state.StatusOK, At: at, Payload: `{"label":"edit work.txt"}`},
+	for _, ev := range []state.SessionEvent{
+		{Session: "FD-001", Stage: domain.StageImplement, Kind: state.EventStageEnter, At: at, Payload: string(enter)},
+		{Session: "FD-001", Stage: domain.StageImplement, Kind: state.EventMessage, At: at, Payload: string(msg)},
+		{Session: "FD-001", Stage: domain.StageImplement, Kind: state.EventTool, Status: state.StatusOK, At: at, Payload: `{"label":"edit work.txt"}`},
 	} {
 		if err := m.store.AppendEvent(ctx, ev); err != nil {
 			t.Fatal(err)

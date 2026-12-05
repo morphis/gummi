@@ -7,13 +7,13 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// A legacy card's review-round count reads back through Rounds.
+// A legacy session's review-round count reads back through Rounds.
 func TestReviewRoundsRoundtrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 
 	f := feat(1, "Add a healthz endpoint")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	seedRounds(t, s, f.ID, domain.RoundKindReview, 2)
@@ -31,7 +31,7 @@ func TestReviewRoundsDefaultsZero(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(2, "Another feature")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Rounds(ctx, f.ID, domain.RoundKindReview); err != nil || got != 0 {
@@ -55,7 +55,7 @@ func TestReviewRoundsMigrationIdempotent(t *testing.T) {
 	}
 	ctx := context.Background()
 	f := feat(6, "Migrate")
-	if err := s.CreateFeature(ctx, f); err != nil {
+	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 	seedRounds(t, s, f.ID, domain.RoundKindReview, 2)
