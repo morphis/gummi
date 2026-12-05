@@ -21,7 +21,7 @@ const GROUPS = [
 const DONE_SHOWN = 3
 const KINDS = { FD: 'Feature', BG: 'Bug', RS: 'Research', GL: 'Goal', FF: 'Session', AG: 'Agent' }
 // SHOWS is what a row's second line may add to its status word
-const SHOWS = [['stage', 'Stage'], ['stack', 'Stack position'], ['spend', 'Spend']]
+const SHOWS = [['stage', 'Stage'], ['spend', 'Spend']]
 // NEAR is how much of its budget a card has spent before the row says so
 const NEAR = 0.8
 
@@ -101,10 +101,10 @@ function word (r) {
   if (r.status === 'running') return r.running?.pausing ? 'pausing' : (r.running?.verb || 'working')
   if (r.status === 'watching') return 'watching'
   if (r.status === 'paused') return 'paused'
-  // an idle session says what it holds (the server's word: ready to land,
-  // open comments, nothing committed yet) rather than its type a second time
+  // an idle session says what it holds (the server's word) rather than its
+  // type a second time
   if (r.word) return r.word
-  if (r.status === 'done') return r.landed ? 'landed' : 'closed'
+  if (r.status === 'done') return 'closed'
   return r.home ? '' : (r.stage === 'open' || r.kind === 'freeform') ? '' : 'idle'
 }
 
@@ -119,7 +119,7 @@ function matches (r, repo) {
   if (repo !== 'all' && (r.home || (r.repo || '') !== repo)) return false
   if (!state.filter) return true
   const group = GROUPS.find(g => g[0] === r.status)?.[1] || ''
-  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${r.stage} ${word(r)} ${group} ${KINDS[kindTag(r)] || ''} ${r.repo || ''} ${r.pr || ''} ${r.stack?.name || ''}`.toLowerCase().includes(state.filter)
+  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${r.stage} ${word(r)} ${group} ${KINDS[kindTag(r)] || ''} ${r.repo || ''}`.toLowerCase().includes(state.filter)
 }
 
 // visibleIds is the rail's rows in on-screen order: what j and k walk.
@@ -329,7 +329,6 @@ function rowEl (r, wide, nested = false) {
     r.waits?.length ? h('span', { class: 'waits' }, `waits on ${r.waits.map(ref).join(', ')}`) : null,
     r.dispatchedBy && !nested ? h('span', { class: 'dispatched', title: `Dispatched by ${r.dispatchedByTitle || r.dispatchedBy}`, testid: `rail-row-dispatched-by-${r.id}` }, `from ${r.dispatchedByTitle || r.dispatchedBy}`) : null,
     r.dispatched ? h('span', { class: 'dispatched', title: 'Sessions this agent dispatched that are still open', testid: `rail-row-dispatched-${r.id}` }, `${r.dispatched} dispatched`) : null,
-    r.stack && show.includes('stack') ? h('span', { class: ['stackpos', r.stack.stale && 'stale'], title: r.stack.stale ? `${r.stack.name} — its base has moved` : r.stack.name }, `stack ${r.stack.pos + 1}/${r.stack.of}`) : null,
     r.elsewhere ? h('span', { class: 'else', title: 'Another gummi is driving this card' }, 'elsewhere') : null
   ].filter(Boolean)
   // the same figure as the card's head. The budget joins it only once
@@ -386,10 +385,7 @@ function showHover (id) {
       fact('Doing', r.running?.why),
       fact('Repository', r.repo),
       fact('Home', r.home),
-      fact('Stack', r.stack ? `${r.stack.name || 'stack'} · ${r.stack.pos + 1} of ${r.stack.of}${r.stack.stale ? ' · base moved' : ''}` : ''),
       fact('Waits on', r.waits?.map(ref).join(', ')),
-      fact('Pull request', r.pr),
-      fact('Profile', r.profile),
       fact('Budget', `${cr(r.spend)} of ${r.envelope ? cr(r.envelope) : 'no cap'}`)),
     r.envelope ? h('span', { class: ['bar', near(r) && 'near'] }, h('i', { style: { '--pct': pct + '%' } })) : null)
   document.body.append(card)
@@ -404,11 +400,8 @@ function renderFoot (unpair, newSession) {
   const more = h('button', { class: 'iconbtn', testid: 'rail-more', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('more'))
   more.addEventListener('click', () => {
     const items = [
-      item('stacks', 'Stacks', 'stack'),
-      item('repos', 'Repositories', 'repo'),
       item('schedules', 'Schedules', 'clock'),
       item('skills', 'Skills', 'skill'),
-      item('profiles', 'Profiles', 'settings'),
       'sep',
       item('doctor', 'Doctor', 'doctor'),
       item('settings', 'Settings', 'settings')
@@ -421,7 +414,7 @@ function renderFoot (unpair, newSession) {
   const other = h('button', { class: 'split-more', testid: 'rail-new-menu', title: 'New agent, or the full form', 'aria-label': 'New agent, or the full form', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('chevron'))
   other.addEventListener('click', () => openMenu(other, [
     { label: 'New agent', icon: 'home', testid: 'rail-new-agent', onClick: () => newSession?.({ home: true }) },
-    { label: 'New session…', icon: 'plus', testid: 'rail-new', hint: 'The full form: budget, profile, repository, base', onClick: () => openView('newcard') }
+    { label: 'New session…', icon: 'plus', testid: 'rail-new', hint: 'The full form: budget, agent, repository, base', onClick: () => openView('newcard') }
   ], { up: true, testid: 'rail-new-menu-list' }))
   foot.append(
     h('div', { class: 'split' },

@@ -12,7 +12,7 @@ test.describe.configure({ timeout: 180_000 });
 test.use({
   seed: {
     run: async (ws) => {
-      const landed = await ws.seedLanded('Add a wave helper');
+      const landed = await ws.seedClosed('Add a wave helper');
       const gate = await ws.seedReady('Add a nod helper');
       const ask = (await ws.seedAsk('Add a bow helper')).id;
       ids = { landed, gate, ask };

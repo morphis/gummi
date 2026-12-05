@@ -1,7 +1,7 @@
 // views.js — the page's overlays, and a registry other surfaces plug into.
 //
 //   registerView(name, { title, wide, css, mount(body, ctx), unmount() })
-//     adds a surface (new card, stacks, doctor, fleet)
+//     adds a surface (new card, doctor, fleet)
 //     that the rail foot, the palette and the keys can open by
 //     name. mount may return a cleanup function. ctx carries what a view
 //     needs from the page: { params, close, api, select, toast, state,
@@ -21,11 +21,8 @@ let current = null // { scrim, close }
 export const VIEW_LABELS = {
   newcard: 'New card',
   fleet: 'Fleet stats',
-  stacks: 'Stacks',
-  repos: 'Repositories',
   schedules: 'Schedules',
   skills: 'Skills',
-  profiles: 'Profiles',
   doctor: 'Doctor',
   settings: 'Settings'
 }

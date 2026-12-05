@@ -18,9 +18,8 @@
 
 import { set, state } from './store.js?v=__ASSET_V__'
 
-// a device asking to join is "pairing" (approvals.js); "work" is what the
-// board is waiting on GitHub for (work.js)
-const KINDS = ['hello', 'board', 'card', 'live', 'toast', 'viewers', 'pairing', 'work']
+// a device asking to join is "pairing" (approvals.js)
+const KINDS = ['hello', 'board', 'card', 'live', 'toast', 'viewers', 'pairing']
 const listeners = new Map()
 
 let es = null

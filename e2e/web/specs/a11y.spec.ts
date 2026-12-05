@@ -58,7 +58,7 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
       await expect(page.getByTestId('panel-loading')).toHaveCount(0);
       await audit(page, at(`tab ${tab}`), found);
     }
-    for (const id of [b.ready, b.ask, b.running!, b.freeform!, b.landed]) {
+    for (const id of [b.ready, b.ask, b.running!, b.freeform!, b.closed]) {
       await open(page, id);
       await audit(page, at(`card ${id}`), found);
     }

@@ -10,14 +10,13 @@ import type { Workspace } from './workspace';
  * live board).
  */
 export interface Board {
-  // a session whose work is committed, ready to land
+  // a session whose work is committed on its branch
   ready: string;
-  // another, carrying a diff comment once seedLive has run
+  // another
   commented: string;
   ask: string;
-  landed: string;
+  closed: string;
   sessions: string[];
-  stacked: string[];
   // filled by seedLive
   freeform?: string;
   running?: string;
@@ -27,23 +26,15 @@ export async function seedBoard(ws: Workspace): Promise<Board> {
   const ready = await ws.seedReady('Add a wave helper');
   const commented = await ws.seedReady('Add a shout helper');
   const ask = (await ws.seedAsk('Pick where the greeting lives')).id;
-  const landed = await ws.seedLanded('Add a farewell helper');
+  const closed = await ws.seedClosed('Add a farewell helper');
   const sessions = await ws.seedSessions(['Add a shrug helper', 'Add a nod helper']);
-  const bottom = await ws.seedReady('Add a bow helper');
-  await ws.stack('greetings', [bottom, ready]);
-  return { ready, commented, ask, landed, sessions, stacked: [bottom, ready] };
+  return { ready, commented, ask, closed, sessions };
 }
 
-/** The half that needs the running board: a session, a running one, a diff comment. */
+/** The half that needs the running board: a session and a running one. */
 export async function seedLive(request: APIRequestContext, server: GummiServer, b: Board, opts: { running?: boolean } = {}): Promise<Board> {
   const call = (method: string, path: string, body?: unknown) => api(request, server, method, path, body);
   b.freeform = await seedFreeform(request, server, 'Tidy the README');
-
-  // a comment on the commented card's first added line
-  const diff = (await call('GET', `/api/cards/${b.commented}/diff`)).json;
-  const line = diff.files.flatMap((f: any) => f.hunks.flatMap((hk: any) => hk.lines)).find((l: any) => l.t === '+');
-  const ann = await call('POST', `/api/cards/${b.commented}/diff/annotations`, { idx: line.idx, comment: 'Name the helper after what it returns.' });
-  expect(ann.status, ann.text).toBe(200);
 
   if (opts.running !== false) {
     // a session whose turn streams slowly (the workspace sets GUMMI_E2E_SLOW_SECONDS)

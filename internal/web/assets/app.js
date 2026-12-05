@@ -22,9 +22,7 @@ import { initThread, jumpToStage } from './thread.js?v=__ASSET_V__'
 import { initDecision } from './decision.js?v=__ASSET_V__'
 import { initComposer } from './composer.js?v=__ASSET_V__'
 import { initSession, newSession } from './session.js?v=__ASSET_V__'
-import { initPanel, setTab, togglePanel, refreshTab } from './panel.js?v=__ASSET_V__'
-import { initWorkflow, setOpenSpec } from './workflow.js?v=__ASSET_V__'
-import { chooseSpec } from './spec.js?v=__ASSET_V__'
+import { initPanel, setTab, togglePanel } from './panel.js?v=__ASSET_V__'
 import { initMobile } from './mobile.js?v=__ASSET_V__'
 import { initKeys } from './keys.js?v=__ASSET_V__'
 import { palette, keysHelp } from './palette.js?v=__ASSET_V__'
@@ -146,9 +144,6 @@ async function startBoard () {
   initComposer(ctx)
   initSession(ctx)
   initPanel(ctx)
-  initWorkflow(ctx)
-  // a run's report is written into its spec: its link shows that spec
-  setOpenSpec((n) => { chooseSpec(state.sel, n); setTab('spec'); refreshTab('spec') })
   initMobile()
   initSelection()
   initApprovals()
@@ -235,7 +230,7 @@ async function startBoard () {
 }
 
 // offerFirstRun shows the first-run setup when the board says it is still
-// pending (the start that seeded profiles.yaml). The page decides nothing:
+// pending (the start that seeded config.yaml). The page decides nothing:
 // it draws what GET /api/firstrun gives.
 async function offerFirstRun () {
   try {

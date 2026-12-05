@@ -1,6 +1,5 @@
 // panel.js — the right side: a rail of icons that opens one surface at a
-// time beside the conversation (never over it) — Memory, Spec, Changes
-// (the diff, the commits and the pull request, behind one switch), Run and
+// time beside the conversation (never over it) — Memory, Cost and
 // Terminal. It starts closed; an icon opens its surface, the open one's
 // icon or `]` closes it, and every surface shares one width, which the
 // resizer changes. On a phone the same row leads the card's screen as
@@ -14,36 +13,24 @@ import { on, set, state, shownTab } from './store.js?v=__ASSET_V__'
 import { write as writeHash } from './router.js?v=__ASSET_V__'
 import { rememberTab, same } from './selection.js?v=__ASSET_V__'
 import { memoryTab } from './memory.js?v=__ASSET_V__'
-import { specTab } from './spec.js?v=__ASSET_V__'
-import { diffTab } from './diff.js?v=__ASSET_V__'
-import { logTab } from './log.js?v=__ASSET_V__'
-import { treeTab } from './tree.js?v=__ASSET_V__'
-import { prTab } from './pr.js?v=__ASSET_V__'
 import { statsTab } from './stats.js?v=__ASSET_V__'
 import { terminalTab } from './terminal.js?v=__ASSET_V__'
-import { stepTab } from './workflow.js?v=__ASSET_V__'
 
-const TABS = [memoryTab, specTab, diffTab, logTab, treeTab, prTab, statsTab, terminalTab, stepTab]
+const TABS = [memoryTab, statsTab, terminalTab]
 const byName = Object.fromEntries(TABS.map(t => [t.name, t]))
 
 // SURFACES is what the icons open. One with several tabs shows a switch
 // between them in its header; `as` is what a tab is called there.
 const SURFACES = [
   { name: 'memory', label: 'Memory', icon: 'memory', tabs: [memoryTab] },
-  { name: 'spec', label: 'Specs', icon: 'doc', tabs: [specTab] },
-  { name: 'changes', label: 'Changes', icon: 'branch', tabs: [diffTab, logTab, treeTab, prTab], as: { diff: 'Files', log: 'Commits', tree: 'Working tree', pr: 'Pull request' } },
-  // what the card cost and how it ran — named for what a person opens it
-  // to read, not "Run", which a session's workflow runs mean already
+  // what the card cost and how it ran
   { name: 'run', label: 'Cost', icon: 'fleet', tabs: [statsTab] },
-  { name: 'terminal', label: 'Terminal', icon: 'terminal', tabs: [terminalTab] },
-  // a workflow step opened from its run's block (DESIGN §25.10): there only
-  // while one is open
-  { name: 'step', label: 'Step', icon: 'step', tabs: [stepTab] }
+  { name: 'terminal', label: 'Terminal', icon: 'terminal', tabs: [terminalTab] }
 ]
 const surfaceOf = (tab) => SURFACES.find(s => s.tabs.some(t => t.name === tab))
 
 // surfaces is what the open card has: a tab may hide itself for a kind of
-// card it has nothing for (the spec, on a session), and a surface with no
+// card it has nothing for (the terminal, on a closed card), and a surface with no
 // tab left has no icon
 const surfaces = () => SURFACES.map(s => ({ ...s, tabs: s.tabs.filter(t => !t.hidden?.(state.card)) })).filter(s => s.tabs.length)
 
@@ -65,7 +52,6 @@ export function initPanel (c) {
     // tabs are cleared here or they keep the last card's
     applyHidden()
     if (!state.sel) {
-      set({ diffPending: 0 })
       // nor does the address bar keep naming the card that was open: a
       // reload must not reopen it under the draft
       if (location.hash) try { history.replaceState(history.state, '', location.pathname + location.search) } catch {}
@@ -73,7 +59,6 @@ export function initPanel (c) {
       renderPane(false)
       return
     }
-    prefetch()
     load(state.tab)
   })
   on(['tab'], () => {
@@ -88,12 +73,11 @@ export function initPanel (c) {
     load(state.tab, true)
   })
   on(['card'], () => {
-    // the card has just said it has no such tab: move to its diff
+    // the card has just said it has no such tab: move to its cost
     // (without opening the panel the way a person's choice of a tab does).
     // No card yet is the next card's head still in flight, which says
     // nothing: a tab only a session has must survive the switch to one.
-    if (state.card && byName[state.tab]?.hidden?.(state.card)) { set({ tab: state.card.home ? 'stats' : 'diff' }); writeHash(state.sel, shownTab()) }
-    prefetch()
+    if (state.card && byName[state.tab]?.hidden?.(state.card)) { set({ tab: 'stats' }); writeHash(state.sel, shownTab()) }
     renderTabs()
     // the tab may have been drawn before the head arrived (its read can
     // answer first), or the head has moved what a tab draws from it (a
@@ -101,14 +85,6 @@ export function initPanel (c) {
     if (drawnClosed !== null && drawnKey !== paneKey(state.card)) renderPane(true)
   })
   on(['rightHidden'], applyHidden)
-  // another step opened (or the one open closed): its own read, not the
-  // last step's
-  on(['step'], () => {
-    delete cache.step
-    if (state.tab === 'step' && state.step) load('step')
-    renderTabs()
-    if (state.tab === 'step') renderPane(false)
-  })
   // on a phone the row holds the card's Thread too, and says which is shown
   on(['view'], renderTabs)
   // a window that crossed a phone's width shows a different thing beside
@@ -128,14 +104,6 @@ export function setTab (t) {
   set({ tab: t })
   writeHash(state.sel, t)
   rememberTab(state.sel, t)
-}
-
-// refreshTab reads a tab again, as a change to the card would: a page
-// that chose what the tab shows (a spec, from a run's report) asks for it.
-export function refreshTab (name) {
-  const e = cache[name]
-  if (e) e.stale = true
-  if (state.tab === name) load(name, true)
 }
 
 // openSurface is a press of a surface's icon: it opens the surface on the
@@ -180,13 +148,6 @@ function applyWidth () {
 // (initResizer sets it)
 let syncResizer = () => {}
 
-// prefetch loads the diff early when the pinned decision can carry its
-// comments, so the answer can say how many will go with it.
-function prefetch () {
-  const d = state.card?.decision
-  if (d?.options?.some(o => o.carriesComments) && !cache.diff) load('diff')
-}
-
 function entry (name) {
   if (cacheFor !== state.sel) { cache = {}; cacheFor = state.sel }
   return (cache[name] ||= { data: null, fresh: null, err: null, loading: false, stale: true })
@@ -214,7 +175,6 @@ function load (name, refresh = false) {
     if (refresh && e.data && tab.hold?.(e.data, data)) e.fresh = data
     else { e.data = data; e.fresh = null }
     e.err = null
-    if (name === 'diff') set({ diffPending: e.data?.pendingComments || 0 })
   }).catch((err) => {
     if (state.sel !== id) return
     e.err = err
@@ -321,8 +281,8 @@ function countOf (tabs) {
 }
 
 // renderSurfaceHead draws the open surface's one header line: its name,
-// the switch between its tabs when it has several, the branch the changes
-// are on, and the way to close it.
+// the switch between its tabs when it has several, and the way to close
+// it.
 function renderSurfaceHead (s, phone) {
   const box = $('#surface-head')
   const hadFocus = box.contains(document.activeElement) && document.activeElement.getAttribute('role') === 'tab'
@@ -361,14 +321,6 @@ function renderSurfaceHead (s, phone) {
     })
     box.append(sw)
   }
-  const c = state.card
-  if (s.name === 'changes' && c) {
-    box.append(h('span', { class: 'on' },
-      c.branch ? h('span', { class: 'mono', testid: 'card-branch', title: c.branch }, c.branch) : null,
-      c.base && c.branch ? h('span', null, ' onto ', h('span', { class: 'mono' }, c.base)) : null,
-      c.adopted ? h('span', null, ' · adopted') : null,
-      c.scratch ? h('span', { testid: 'card-scratch' }, 'scratch tree · no branch') : null))
-  }
   if (!phone) {
     box.append(h('button', {
       class: 'iconbtn close', type: 'button', testid: 'panel-close', title: 'Close (])', 'aria-label': `Close ${s.label}`,
@@ -393,29 +345,27 @@ function tabKeys (e) {
   $(`#tab-${s.tabs[0].name}`)?.focus()
 }
 
-// a landed (or otherwise finished) card takes no more review input: its
-// notes and comments have no one left to go to
-function isClosed () { return state.card?.stage === 'done' || !!state.card?.landed }
+// a closed card takes no more input
+function isClosed () { return state.card?.stage === 'done' }
 
 // drawnClosed is isClosed() as the pane last drew a tab, null when it drew
 // none
 let drawnClosed = null
 // paneKey is what the tabs read of the card's head besides their own
-// document — its stage, whether it landed, its title, its decision and its
-// actions (a tab's buttons are the card's own actions) — and drawnKey is
-// it as the pane was last drawn. A head that moved otherwise (what a run
-// spent, its busy word) leaves the pane as the reader has it.
+// document — its stage, its title and its actions (a tab's buttons are the
+// card's own actions) — and drawnKey is it as the pane was last drawn. A
+// head that moved otherwise (what it spent, its busy word) leaves the pane
+// as the reader has it.
 function paneKey (c) {
   if (!c) return ''
-  return JSON.stringify([c.id, c.stage, !!c.landed, c.title, c.kind, !!c.scratch, !!c.home, c.terminal ?? null,
-    c.decision ? (c.decision.options || []).map(o => !!o.carriesComments) : null, c.actions || []])
+  return JSON.stringify([c.id, c.stage, c.title, c.kind, !!c.home, c.terminal ?? null, c.actions || []])
 }
 let drawnKey = ''
 
 function renderPane (keepScroll) {
   const pane = $('#pane')
   const top = pane.scrollTop
-  // a box being written in (a spec note, a diff comment) is redrawn by
+  // a box being written in (a memory note) is redrawn by
   // its tab from the draft it keeps; the caret goes back where it was
   const a = document.activeElement
   const typing = pane.contains(a) && a.closest?.('[data-draft]') ? { key: a.closest('[data-draft]').dataset.draft, from: a.selectionStart, to: a.selectionEnd } : null
@@ -425,8 +375,6 @@ function renderPane (keepScroll) {
   pane.dataset.tab = state.tab
   const tab = byName[state.tab]
   const e = entry(state.tab)
-  // a diff's wrapped lines are the diff's alone (diff.js sets it again)
-  pane.classList.remove('wrap')
   // no card (a new session's draft): nothing exists yet to have documents
   if (!state.sel) return
   if (e.err) {
@@ -448,7 +396,7 @@ function renderPane (keepScroll) {
       rerender: () => renderPane(true),
       // swap shows new data (or refetches, given null) without the banner
       swap: (data) => {
-        if (data) { e.data = data; e.fresh = null; if (tab.name === 'diff') set({ diffPending: data.pendingComments || 0 }); renderTabs(); renderPane(true) } else { e.stale = true; e.fresh = null; load(tab.name) }
+        if (data) { e.data = data; e.fresh = null; renderTabs(); renderPane(true) } else { e.stale = true; e.fresh = null; load(tab.name) }
       }
     }
     try { tab.render(pane, e, tctx) } catch (err) {

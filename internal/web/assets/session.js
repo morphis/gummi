@@ -9,10 +9,10 @@
 //
 // The model picker beside Send, on a draft and on an open session: the
 // agents this host can run, the models each agent says it provides (the
-// server asked them live) merged with the ids the workspace's profiles
-// run, the pairs sessions on the board use, and any id typed in. On a
-// session that exists, a pick is the card's "model" action. A card in the
-// workflow shows no picker: its stages take their models from its profile.
+// server asked them live) merged with the ids the workspace already runs,
+// the pairs sessions on the board use, and any id typed in. On a session
+// that exists, a pick is the card's "model" action. A retired workflow
+// card shows no picker.
 
 import { $, h, clear, isMobile, cr, dollarsInput, parseDollars, cardName } from './dom.js?v=__ASSET_V__'
 import { get, post, cardPath } from './api.js?v=__ASSET_V__'
@@ -101,7 +101,6 @@ export async function newSession (opts) {
 function pickedOnly (d) {
   const out = {}
   for (const k of ['repo', 'base', 'backend', 'model', 'name']) if (d[k]) out[k] = d[k]
-  if (d.attach?.length) out.attach = d.attach
   if (d.envelope != null) out.envelope = d.envelope
   if (d.mainCheckout) out.mainCheckout = true
   if (d.home) out.home = true
@@ -131,11 +130,7 @@ export async function startSession (text, atts = []) {
   else {
     if (d.repo) req.repo = d.repo
     if (d.mainCheckout) req.mainCheckout = true
-    else {
-      if (d.base) req.base = d.base
-      const others = (d.attach || []).filter(n => n !== d.repo)
-      if (others.length) req.attach = others
-    }
+    else if (d.base) req.base = d.base
   }
   if (atts.length) req.attachments = atts
   const c = await post('/api/cards', req)
@@ -280,22 +275,6 @@ function render () {
         testid: 'draft-base', 'aria-label': 'Branch the session forks from',
         onchange: (e) => set({ sessionDraft: { ...state.sessionDraft, base: e.target.value } })
       }, h('option', { value: '', selected: !d.base }, 'the default branch'), branches.map(b => h('option', { value: b, selected: b === d.base }, b)))))
-    // repositories to attach beside the session's own: the same branch is
-    // cut in each (DESIGN §27). One chip, its list in a popover: a
-    // workspace of many repositories would otherwise flood the row
-    const others = (form?.repos || []).filter(r => r !== d.repo)
-    if (others.length) {
-      const picked = attachedOf(d)
-      row.append(h('button', {
-        class: 'dsel dbtn', type: 'button', testid: 'draft-attach', 'aria-haspopup': 'dialog',
-        title: picked.length ? `Also attached: ${picked.join(', ')}` : 'Attach other repositories: the session’s branch is cut there too',
-        // pinned to the row, not the chip: every tick redraws the row's
-        // chips, and a popover held to a replaced one would lose its place
-        onclick: () => (popKind() === 'attach' ? closePop() : openAttach(row))
-      }, h('span', { class: 'lbl' }, 'also'), picked.length
-        ? [h('b', { class: 'cut' }, picked[0]), picked.length > 1 ? h('span', { class: 'lbl' }, `+${picked.length - 1}`) : null]
-        : 'attach…'))
-    }
   }
   const bud = h('button', {
     class: 'dsel dbtn', type: 'button', testid: 'draft-budget', 'aria-haspopup': 'dialog',
@@ -305,46 +284,6 @@ function render () {
 }
 
 // ---- popovers ----
-
-// attachedOf is the draft's attached repositories, less its own: a repo
-// picked before the person switched the draft onto it is not "also".
-function attachedOf (d) {
-  return (d.attach || []).filter(r => r !== d.repo)
-}
-
-// openAttach lists the other repositories to cut the session's branch in.
-// A tick applies at once and the list stays open, so several are picked in
-// one go; the filter is there for a workspace of dozens.
-function openAttach (anchor) {
-  const others = (form?.repos || []).filter(r => r !== state.sessionDraft.repo)
-  const list = h('div', { class: 'alist', role: 'group', 'aria-label': 'Repositories to attach' })
-  const items = others.map(r => {
-    const box = h('input', {
-      type: 'checkbox', testid: `draft-attach-${r}`, checked: attachedOf(state.sessionDraft).includes(r),
-      onchange: () => {
-        const cur = attachedOf(state.sessionDraft)
-        set({ sessionDraft: { ...state.sessionDraft, attach: box.checked ? [...cur, r] : cur.filter(x => x !== r) } })
-      }
-    })
-    const el = h('label', { class: 'aitem' }, box, h('span', { class: 'mono' }, r))
-    list.append(el)
-    return { r, el }
-  })
-  const filter = h('input', {
-    class: 'inp', type: 'text', placeholder: 'Filter repositories', 'aria-label': 'Filter repositories', testid: 'draft-attach-filter',
-    oninput: () => {
-      const q = filter.value.trim().toLowerCase()
-      for (const it of items) it.el.hidden = !!q && !it.r.toLowerCase().includes(q)
-    }
-  })
-  const el = h('div', { class: 'spop apop', role: 'dialog', 'aria-label': 'Also attach repositories', testid: 'draft-attach-pop' },
-    h('div', { class: 'fl' }, 'Also attach'),
-    others.length > 6 ? filter : null,
-    list,
-    h('p', { class: 'fh' }, 'The session’s branch is cut in each, in a worktree beside its own.'))
-  openPop('attach', anchor, el, { alignLeft: true })
-  if (others.length > 6) filter.focus()
-}
 
 function openBudget (anchor) {
   const d = state.sessionDraft

@@ -1,8 +1,8 @@
 // views/doctor.js — the readiness checklist `gummi doctor` prints, from
 // the command's own builder: each check's status, what it found, and what
 // to do about it. The quick run never constructs a backend; deep checks
-// (POST ?deep=1, the CLI's --deep) probe every model the profiles name,
-// which contacts those backends and can take a while.
+// (POST ?deep=1, the CLI's --deep) probe the default agent's model, which
+// contacts that backend and can take a while.
 
 import { h, clear, plural } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
@@ -52,8 +52,8 @@ registerView('doctor', {
         h('button', { type: 'button', class: 'btn', testid: 'doctor-deep', disabled: v.loading, onclick: () => { v.asking = true; draw() } }, 'Run deep checks')))
       if (v.asking) {
         body.append(confirmStrip({
-          question: 'Probe every model backend?',
-          detail: 'Deep checks start a short session on each model the profiles name, so they contact those backends (and may spend a little). They can take a minute.',
+          question: 'Probe the default model?',
+          detail: 'Deep checks start a short session on the default agent and model, so they contact that backend (and may spend a little). They can take a minute.',
           yes: 'Run deep checks',
           testid: 'doctor-deep-confirm',
           onYes: () => run(true),

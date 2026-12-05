@@ -41,22 +41,18 @@ export function same (a, b) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-const HEAD_FIELDS = ['stage', 'status', 'envelope', 'landed', 'profile', 'repo', 'elsewhere']
+const HEAD_FIELDS = ['stage', 'status', 'envelope', 'repo', 'elsewhere']
 
 function rowMoved (r, c) {
   return HEAD_FIELDS.some(k => (r[k] ?? null) !== (c[k] ?? null)) ||
-    JSON.stringify(r.waits || []) !== JSON.stringify(c.waits || []) ||
-    JSON.stringify(r.stack || null) !== JSON.stringify(c.stack || null)
+    JSON.stringify(r.waits || []) !== JSON.stringify(c.waits || [])
 }
 
 // select opens a card. tab, when given, wins; then the tab a person last
-// picked on this card, on this page; otherwise the panel follows the
-// card's pinned decision (the spec for a design gate, the diff for a
-// failed verify), and stays where it was when there is none. Whichever
-// it lands on is written into the address, so a reload opens the same —
+// picked on this card, on this page; otherwise the panel stays where it
+// was. Whichever it lands on is written into the address, so a reload opens the same —
 // unless named is false: a card the page picked by itself on a phone's
 // cards list, which a reload must not read as a deep link.
-let picks = 0
 const picked = new Map() // card id -> the tab a person chose on it
 
 // rememberTab records a person's own choice of a tab on a card (the
@@ -65,7 +61,6 @@ export function rememberTab (id, tab) { if (id && tab) picked.set(id, tab) }
 
 export async function select (id, { tab = null, view = true, named = true } = {}) {
   if (!id) return
-  const mine = ++picks
   const changed = id !== state.sel
   if (changed) {
     // a card opened before draws its thread as this browser last saw it,
@@ -87,7 +82,6 @@ export async function select (id, { tab = null, view = true, named = true } = {}
   // not under a phone's thread, where naming one would open the document
   // nor with the surface closed, where a reload would open it
   if (named) writeHash(id, linked ? tab : shownTab())
-  const tabBefore = state.tab
   if (changed) focus()
   // the head, the thread and the live block are read side by side: none
   // needs another's answer, and on a slow link each wait is a round trip
@@ -96,14 +90,7 @@ export async function select (id, { tab = null, view = true, named = true } = {}
     loadThread(id, true)
     loadLive(id)
   }
-  const card = await head
-  // the panel follows the decision only when nothing chose a tab while the
-  // card loaded: a later select (a link naming its tab) or a person's own
-  // click wins over a guess made from a head that was still in flight
-  if (changed && !tab && mine === picks && state.tab === tabBefore && card?.decision && card.decision.anchor !== 'thread' && state.sel === id) {
-    set({ tab: card.decision.anchor })
-    if (named) writeHash(id, shownTab())
-  }
+  await head
 }
 
 export async function loadCard (id = state.sel) {

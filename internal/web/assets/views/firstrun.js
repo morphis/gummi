@@ -1,9 +1,9 @@
 // views/firstrun.js — the first-run setup: the start that seeded
-// .gummi/profiles.yaml offers one short wizard (an agent, two models, a
-// confirm) that rewrites the file to a single default profile. It decides
-// nothing: every agent, hint, preselection and role comes from
-// GET /api/firstrun, and the answer is posted back to be checked there.
-// Closing it any other way posts a skip, which keeps the starter file.
+// .gummi/config.yaml offers one short wizard (an agent, then its model)
+// that writes the workspace's default agent there. It decides nothing:
+// every agent, hint and preselection comes from GET /api/firstrun, and the
+// answer is posted back to be checked there. Closing it any other way
+// posts a skip, which leaves the default to the agent found on the host.
 
 import { h, clear } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
@@ -19,19 +19,18 @@ registerView('firstrun', {
     const v = {
       screen: wiz.askAgent ? 'agent' : 'models',
       agent: wiz.agent,
-      strong: null,
-      everyday: null,
+      model: null,
       err: null,
       busy: false,
       done: false
     }
     body.classList.add('frs')
     const cur = () => wiz.agents.find(a => a.name === v.agent)
-    function pick () { const a = cur(); v.strong = a?.strong || null; v.everyday = a?.everyday || null }
+    function pick () { v.model = cur()?.model || null }
     pick()
 
-    const steps = wiz.askAgent ? 3 : 2
-    const stepNo = () => ({ agent: 1, models: wiz.askAgent ? 2 : 1, confirm: steps }[v.screen])
+    const steps = wiz.askAgent ? 2 : 1
+    const stepNo = () => ({ agent: 1, models: steps }[v.screen])
 
     async function send (req, onDone) {
       v.busy = true
@@ -51,12 +50,12 @@ registerView('firstrun', {
       }
     }
     const skip = () => send({ skip: true })
-    const save = () => send({ agent: v.agent, strong: v.strong, everyday: v.everyday })
+    const save = () => send({ agent: v.agent, model: v.model || undefined })
 
     function agentScreen () {
       if (!usable.length) {
         return [
-          h('p', { class: 'frs-lede' }, 'No agent is usable yet, so gummi keeps its starter profiles.'),
+          h('p', { class: 'frs-lede' }, 'No agent is usable yet: sessions run on the one gummi finds on this host.'),
           agentList(),
           foot({ label: 'Continue', testid: 'firstrun-continue', onclick: skip })
         ]
@@ -82,24 +81,13 @@ registerView('firstrun', {
 
     function modelsScreen () {
       const a = cur()
-      const sel = (label, key, testid) => h('label', { class: 'field' }, h('span', null, label),
-        choose(a.models, { value: v[key], testid, label, onchange: (e) => { v[key] = e.target.value } }))
       return [
-        h('p', { class: 'frs-lede' }, `Which models should ${a.name} run?`),
-        sel('strong (architect, planner, reviewer)', 'strong', 'firstrun-strong'),
-        sel('everyday (implementer, tester, scribe, scout)', 'everyday', 'firstrun-everyday'),
-        foot({ label: 'Continue', testid: 'firstrun-continue', onclick: () => { v.screen = 'confirm'; draw() } },
+        h('p', { class: 'frs-lede' }, `Which model should ${a.name} run?`),
+        h('label', { class: 'field' }, h('span', null, 'model'),
+          choose(a.models, { value: v.model, testid: 'firstrun-model', label: 'model', onchange: (e) => { v.model = e.target.value } })),
+        h('p', { class: 'frs-note' }, 'Written to agent in .gummi/config.yaml. A session can still pick its own.'),
+        foot({ label: 'Save', testid: 'firstrun-save', onclick: save },
           wiz.askAgent ? () => { v.screen = 'agent'; draw() } : null)
-      ]
-    }
-
-    function confirmScreen () {
-      return [
-        h('p', { class: 'frs-lede' }, `Profile ${wiz.profile} will be written:`),
-        h('dl', { class: 'frs-roles', testid: 'firstrun-roles' },
-          wiz.roles.flatMap(r => [h('dt', null, r.role), h('dd', null, `${v.agent}/${r.tier === 'strong' ? v.strong : v.everyday}`)])),
-        h('p', { class: 'frs-note' }, 'profiles.yaml keeps only this profile.'),
-        foot({ label: 'Save', testid: 'firstrun-save', onclick: save }, () => { v.screen = 'models'; draw() })
       ]
     }
 
@@ -116,7 +104,7 @@ registerView('firstrun', {
       clear(body)
       body.append(
         h('div', { class: 'frs-step', testid: 'firstrun-step' }, `${stepNo()}/${steps}`),
-        ...{ agent: agentScreen, models: modelsScreen, confirm: confirmScreen }[v.screen](),
+        ...{ agent: agentScreen, models: modelsScreen }[v.screen](),
         ...(v.err ? [errorBox(v.err, 'firstrun-error')] : []))
       body.querySelector('.btn.pri')?.focus()
     }

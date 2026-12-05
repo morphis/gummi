@@ -357,12 +357,12 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
   if (row?.prompt) prompt.value = row.prompt
   const target = h('input', { type: 'text', testid: 'schedule-form-target', placeholder: 'FF-001', class: 'mono', value: row?.target || seed?.target || '' })
   const repo = h('input', { type: 'text', testid: 'schedule-form-repo', placeholder: 'workspace default', value: row?.repo || '' })
-  // the composer's own picker, with the profile's default as its first row
+  // the composer's own picker, with the workspace default as its first row
   const pair = pairField({
     catalog,
     value: { backend: row?.backend, model: row?.model },
     testid: 'schedule-form-pair',
-    blank: { label: 'profile default', sub: "the profile's implementer" },
+    blank: { label: 'workspace default', sub: 'the default agent in Settings' },
     note: 'Each session it starts runs on this agent and model.',
     onchange: () => askPreview()
   })
@@ -371,7 +371,7 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
 
   const targetField = field('Session to wake', target)
   const repoField = field('Repository', repo)
-  const pairFieldEl = field('Agent and model', pair.el, { testid: 'schedule-form-pair-field', hint: "optional — the profile's implementer by default" })
+  const pairFieldEl = field('Agent and model', pair.el, { testid: 'schedule-form-pair-field', hint: 'optional — the workspace default agent if empty' })
   const envelopeField = field('Budget per session (dollars)', envelope, { hint: 'the brake — what each session it starts may spend' })
 
   // ---- the cadence preview: the server answers what the store would

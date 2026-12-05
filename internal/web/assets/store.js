@@ -10,7 +10,7 @@ export const state = {
   session: null, // webapi.Session
   board: null, // webapi.Board
   sel: null, // selected card id
-  tab: 'spec', // the tab that shows, or waits, beside the thread
+  tab: 'stats', // the tab that shows, or waits, beside the thread
   card: null, // webapi.Card of sel
   cardErr: null,
   thread: null, // { items: Item[], lastSeq, unavailable?, err? }
@@ -31,11 +31,10 @@ export const state = {
   kinds: [], // the rail's kind filter: card id prefixes, none meaning all
   statuses: [], // and its status filter: the rail's groups, none meaning all
   railGroup: storage.get('railGroup', 'status'), // status | repo
-  railShow: storage.get('railShow', ['stack', 'spend']), // what a row's second line adds
+  railShow: storage.get('railShow', ['spend']), // what a row's second line adds
   repo: 'all', // the rail's repo filter: 'all', or a repo's name ('' is the default)
   doneAll: false,
-  draft: '', // composer text, so decision code can read it
-  step: null // a workflow step's card, open beside its session's thread (workflow.js)
+  draft: '' // composer text, so decision code can read it
 }
 
 const subs = new Map()

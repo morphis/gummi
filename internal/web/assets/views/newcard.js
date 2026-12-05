@@ -1,7 +1,7 @@
 // views/newcard.js — the new-card form: a session (the board's one
 // kind; an agent is a session's "where"), with the choices GET /api/form
-// offers — profiles, the default budget,
-// repositories and their branches, the cards a new one can stack on.
+// offers — the agents a session can run on, the default budget, and the
+// repositories and their branches.
 // Submitting is POST /api/cards, which fills in and submits the
 // TUI's own card form: its validation is the one that runs, and its
 // refusal comes back as a sentence, shown beside the field it is about.
@@ -20,9 +20,8 @@ const FIELD_OF = [
   [/title|first line/i, 'title'],
   [/description/i, 'desc'],
   [/budget|envelope|credits/i, 'envelope'],
-  [/profile/i, 'profile'],
+  [/agent|model/i, 'agent'],
   [/repositor/i, 'repo'],
-  [/stack/i, 'stack'],
   [/branch/i, 'base']
 ]
 
@@ -109,8 +108,16 @@ registerView('newcard', {
       ]
 
       const side = []
-      el.profile = h('select', { testid: 'newcard-profile' }, f.profiles.map(p => h('option', { value: p, selected: p === (st.profile || f.profiles[0]) }, p)))
-      side.push(field('profile', 'Profile', el.profile, 'Which models play each role.'))
+      // the agent and model the session runs on; the default is the
+      // workspace's own (Settings)
+      const def = f.sessions?.default || {}
+      const agents = (f.sessions?.agents || []).filter(a => a.installed)
+      el.agent = h('select', { testid: 'newcard-agent' },
+        h('option', { value: '' }, def.backend ? `default — ${def.backend}${def.model ? ' · ' + def.model : ''}` : 'the default agent'),
+        agents.map(a => h('option', { value: a.name, selected: a.name === st.agent }, a.name)))
+      el.model = h('input', { testid: 'newcard-model', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'its default model', value: st.model || '' })
+      side.push(field('agent', 'Agent', el.agent, 'Which coding agent runs the session.'))
+      side.push(field('model', 'Model', el.model, 'Empty runs the agent on its own default.'))
       el.envelope = h('input', { testid: 'newcard-envelope', type: 'text', inputmode: 'decimal', value: st.envelope ?? (f.envelope ? dollarsInput(f.envelope) : '') })
       side.push(field('envelope', 'Budget', el.envelope, 'Dollars this card may spend. 0 is uncapped.'))
       if (f.repos?.length) {
@@ -122,22 +129,7 @@ registerView('newcard', {
       el.base = h('select', { testid: 'newcard-base' }, h('option', { value: '' }, 'the default branch'), branches.map(b => h('option', { value: b, selected: b === st.base }, b)))
       const baseHint = h('span', { class: 'fh', testid: 'newcard-base-hint' })
       side.push(h('label', { class: 'field', data: { f: 'base' } }, h('span', { class: 'fl' }, 'Base branch'), el.base, baseHint, errEl('base')))
-      if (f.stackable?.length) {
-        el.stack = h('select', { testid: 'newcard-stack' }, h('option', { value: '' }, 'no stack'), f.stackable.map(c => h('option', { value: c.id, selected: c.id === st.stack }, `${c.title}`)))
-        side.push(field('stack', 'Stack onto', el.stack, 'Fork from that card’s branch. It never waits for it.'))
-      }
-      // a stacked card forks from the card below it, whatever base is
-      // picked (cardmint ignores it there): the base says so and steps
-      // aside rather than being dropped without a word
-      const syncBase = () => {
-        const stacked = !!el.stack?.value
-        el.base.disabled = stacked
-        baseHint.textContent = stacked
-          ? `Set by the stack: it forks from ${el.stack.value}’s branch and lands with it.`
-          : 'What the branch forks from and lands on.'
-      }
-      el.stack?.addEventListener('change', syncBase)
-      syncBase()
+      baseHint.textContent = 'What the branch forks from.'
 
       const err = h('p', { class: 'aerr', testid: 'newcard-error', role: 'alert', hidden: true })
       errs._ = err
@@ -168,10 +160,10 @@ registerView('newcard', {
       if (!el.title) return
       st.title = el.title.value
       st.desc = el.desc.value
-      st.profile = el.profile?.value
+      st.agent = el.agent?.value
+      st.model = el.model?.value
       st.envelope = el.envelope?.value
-      st.base = el.base?.disabled ? st.base : el.base?.value
-      st.stack = el.stack?.value
+      st.base = el.base?.value
     }
 
     const showErr = (msg) => {
@@ -209,11 +201,11 @@ registerView('newcard', {
         kind: st.kind,
         title: el.title.value.trim(),
         description: el.desc.value.trim() || undefined,
-        profile: el.profile.value || undefined,
+        backend: el.agent.value || undefined,
+        model: el.model.value.trim() || undefined,
         envelope: env ? env.credits : undefined,
         repo: st.repo || undefined,
-        base: (!el.base.disabled && el.base.value) || undefined,
-        stackOn: el.stack?.value || undefined,
+        base: el.base.value || undefined,
         attachments: st.attachments.length ? st.attachments.map((a) => a.id) : undefined
       }
       showErr('')

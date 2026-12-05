@@ -128,7 +128,7 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
     await L.snap('running-thread');
 
     // landed, sessions, a stack
-    await L.open(b.landed);
+    await L.open(b.closed);
     await L.snap('landed-thread');
     await L.tab('stats');
     await L.snap('landed-stats');

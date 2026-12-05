@@ -2,27 +2,25 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentScript, fakeGh, fakeGhData, fakeSsh, gummiBin } from './paths';
+import { agentScript, gummiBin } from './paths';
 
 /**
  * A throwaway gummi workspace: a git repository holding a tiny Go module,
- * with a .gummi of its own configured so every role runs on the
- * scripted agent (scripts/web-e2e-agent.py) and every `gh` call lands on
- * fixtures/fake-gh.
+ * with a .gummi of its own configured so every session runs on the
+ * scripted agent (scripts/web-e2e-agent.py).
  *
  * Layout under `root` (one temp dir, removed by dispose()):
  *
  *   repo/    the git repository and its .gummi workspace (cwd of every gummi)
  *   tmp/     TMPDIR for gummi and everything it runs
- *   gh/      this workspace's copy of fixtures/gh — fake-gh's answers
- *   bin/gh   a symlink to fake-gh, first on PATH (for anything that runs plain `gh`)
- *   logs/    agent.log (every protocol frame), gh.log (every gh argv),
- *            server logs
+ *   bin/     first on PATH
+ *   logs/    agent.log (every protocol frame), server logs
  *   config/  XDG_CONFIG_HOME, so the user's own gummi config never leaks in
  *
  * Seeding helpers drive a board of their own through the web API, as the
- * page does (POST /api/cards, an answer, the commit and merge actions), so a
- * seeded card is in exactly the state the product puts it in. That board is
+ * page does (POST /api/cards, an answer, the close action), so a seeded
+ * card is in exactly the state the product puts it in; a commit on a
+ * card's branch is made in its worktree, as its agent would make it. That board is
  * started on the first seed and stopped by closeSeeder(), which the
  * fixtures call before the test's own server starts: the board's instance
  * lock admits one, so a helper is never called while that server runs.
@@ -31,7 +29,6 @@ export class Workspace {
   readonly root: string;
   readonly repo: string;
   readonly logs: string;
-  readonly ghData: string;
   readonly env: NodeJS.ProcessEnv;
   private seeder: Promise<{ server: import('./server').GummiServer; call: Call }> | undefined;
   private seederConfig = '';
@@ -40,7 +37,6 @@ export class Workspace {
     this.root = root;
     this.repo = path.join(root, 'repo');
     this.logs = path.join(root, 'logs');
-    this.ghData = path.join(root, 'gh');
     const bin = path.join(root, 'bin');
     this.env = {
       ...process.env,
@@ -49,15 +45,10 @@ export class Workspace {
       XDG_CONFIG_HOME: path.join(root, 'config'),
       GUMMI_AGENT: 'headless',
       GUMMI_AGENT_CMD: agentScript,
+      // the environment's agent wins over config.yaml's: its model with it
+      GUMMI_MODEL: 'e2e-implementer',
       GUMMI_ENVELOPE: '20',
       GUMMI_NOTIFY: 'off',
-      GUMMI_GH_CMD: fakeGh,
-      FAKE_GH_DATA: path.join(root, 'gh'),
-      FAKE_GH_LOG: path.join(root, 'logs', 'gh.log'),
-      // publishing: git's ssh is fake-ssh, serving the bare repositories
-      // under remote/ as github.com (see addGitHubRemote)
-      FAKE_GH_REMOTE: path.join(root, 'remote'),
-      GIT_SSH_COMMAND: fakeSsh,
       GUMMI_E2E_FAST: '1',
       GUMMI_E2E_AGENT_LOG: path.join(root, 'logs', 'agent.log'),
       // a stray web address in the caller's shell must not leak into a test
@@ -86,8 +77,6 @@ export class Workspace {
     for (const dir of ['repo/cmd/tiny', 'tmp', 'bin', 'logs', 'config']) {
       await fs.promises.mkdir(path.join(this.root, dir), { recursive: true });
     }
-    await fs.promises.cp(fakeGhData, this.ghData, { recursive: true });
-    await fs.promises.symlink(fakeGh, path.join(this.root, 'bin', 'gh'));
 
     const files: Record<string, string> = {
       'go.mod': 'module example.com/tiny\n\ngo 1.22\n',
@@ -121,31 +110,16 @@ export class Workspace {
         '# gummi e2e workspace',
         'permissions: allow-all',
         'sandbox: off',
-        'workflows: on',
-        '',
-      ].join('\n'),
-    );
-    await this.writeGummiFile(
-      'profiles.yaml',
-      [
-        'default: e2e',
-        'profiles:',
-        '  e2e: # every role on the scripted agent (GUMMI_AGENT_CMD)',
-        '    architect: { backend: headless, model: e2e-architect }',
-        '    implementer: { backend: headless, model: e2e-implementer }',
-        '    reviewer: { backend: headless, model: e2e-reviewer }',
-        '    scribe: { backend: headless, model: e2e-scribe }',
-        '  e2e-alt: # a second profile, for the profile picker',
-        '    architect: { backend: headless, model: e2e-alt-architect }',
-        '    implementer: { backend: headless, model: e2e-alt-implementer }',
-        '    reviewer: { backend: headless, model: e2e-alt-reviewer }',
-        '    scribe: { backend: headless, model: e2e-alt-scribe }',
+        '# every session on the scripted agent (GUMMI_AGENT_CMD)',
+        'agent:',
+        '  backend: headless',
+        '  model: e2e-implementer',
         '',
       ].join('\n'),
     );
   }
 
-  /** Write a file under .gummi/ (config.yaml, profiles.yaml, …). */
+  /** Write a file under .gummi/ (config.yaml, …). */
   async writeGummiFile(name: string, body: string): Promise<void> {
     await fs.promises.writeFile(path.join(this.repo, '.gummi', name), body);
   }
@@ -203,29 +177,6 @@ export class Workspace {
     return readIfExists(path.join(this.logs, 'agent.log'));
   }
 
-  /** Every argv fake-gh was called with, oldest first. */
-  ghCalls(): string[][] {
-    return readIfExists(path.join(this.logs, 'gh.log'))
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => JSON.parse(l) as string[]);
-  }
-
-  /** Replace one of fake-gh's canned answers for this workspace (see fake-gh). */
-  async setGh(file: string, data: unknown): Promise<void> {
-    await fs.promises.writeFile(path.join(this.ghData, file), JSON.stringify(data, null, 2));
-  }
-
-  /**
-   * Make fake-gh slow to answer `gh <cmd> <sub>`: the call waits until the
-   * returned function is called (see fake-gh).
-   */
-  async holdGh(cmd: string, sub: string): Promise<() => Promise<void>> {
-    const file = path.join(this.ghData, `hold-${cmd}-${sub}`);
-    await fs.promises.writeFile(file, '');
-    return () => fs.promises.rm(file, { force: true });
-  }
-
   // ------------------------------------------------------------------
   // seeding — each returns the card id and leaves the card parked
   // ------------------------------------------------------------------
@@ -240,10 +191,16 @@ export class Workspace {
     return id;
   }
 
-  /** A session whose work is committed on its branch — ready to land. */
+  /**
+   * A session whose work is committed on its branch: the commit is made in
+   * its worktree, the way its agent would make it.
+   */
   async seedReady(title: string, opts: RunOpts = {}): Promise<string> {
     const id = await this.seedSession(title, opts);
-    await this.act(id, 'commit', { message: commitSubject(title) });
+    const wt = this.worktree(id);
+    await this.exec('git', ['-C', wt, 'add', '-A']);
+    const r = await this.exec('git', ['-C', wt, 'commit', '-q', '--allow-empty', '-m', commitSubject(title)]);
+    if (r.code !== 0) throw new Error(`committing on ${id}: ${r.stderr}`);
     return id;
   }
 
@@ -265,17 +222,12 @@ export class Workspace {
     }
   }
 
-  /** A ready session landed on main with the merge action (stage done). */
-  async seedLanded(title: string, message = commitSubject(title), opts: RunOpts = {}): Promise<string> {
+  /** A ready session closed with the close action (stage done). */
+  async seedClosed(title: string, opts: RunOpts = {}): Promise<string> {
     const id = await this.seedReady(title, opts);
-    await this.land(id, message, opts);
+    await this.act(id, 'close');
+    await this.until(id, (c) => c.stage === 'done', 'closed');
     return id;
-  }
-
-  /** Land id with the merge action and wait until it is done. */
-  async land(id: string, message: string, opts: { keepBranch?: boolean } = {}): Promise<void> {
-    await this.act(id, 'merge', { message, keepBranch: !!opts.keepBranch });
-    await this.until(id, (c) => c.stage === 'done', 'landed');
   }
 
   /**
@@ -294,11 +246,6 @@ export class Workspace {
     if (!d || !o) throw new Error(`${id} has no option "${label}" to answer: ${JSON.stringify(d)}`);
     await this.call('POST', `/api/cards/${id}/answer`, { ref: d.ref, option: o.id, against: d.against.token });
     await this.until(id, (c) => c.status !== 'running' && c.decision?.ref !== d.ref, 'settled after its answer');
-  }
-
-  /** A stack named name holding cards, bottom first. */
-  async stack(name: string, cards: string[]): Promise<void> {
-    await this.call('POST', '/api/stacks', { name, card: cards[0], cards: cards.slice(1) });
   }
 
   /** A schedule, as the schedules view defines one (POST /api/schedules). */
@@ -372,12 +319,6 @@ export class Workspace {
     throw new Error(`${action} on ${id} kept asking to confirm`);
   }
 
-  /** Link a card to fake-gh's PR (7 by default) with the card's "link PR…". */
-  async linkPR(id: string, number = 7): Promise<void> {
-    await this.act(id, 'prlink', { message: String(number) });
-    await this.until(id, (c) => !!c.pr || !!c.pullRequest || JSON.stringify(c).includes(`#${number}`), 'linked');
-  }
-
   /** Mint cards through POST /api/cards and wait for every opening turn to settle. */
   private async mint(cards: Array<Record<string, unknown>>): Promise<string[]> {
     const ids: string[] = [];
@@ -400,24 +341,7 @@ export class Workspace {
     }
   }
 
-  /**
-   * Give the repository a github.com remote that works: `origin` is
-   * git@github.com:e2e/tiny.git, and fake-ssh serves it from a bare
-   * repository under remote/ that starts with main pushed. With it (and
-   * fake-gh signed in) the board offers its publish acts.
-   */
-  async addGitHubRemote(repo = 'e2e/tiny'): Promise<void> {
-    const bare = this.remotePath(repo);
-    await fs.promises.mkdir(path.dirname(bare), { recursive: true });
-    await this.git('init', '-q', '--bare', '-b', 'main', bare);
-    await this.git('remote', 'add', 'origin', `git@github.com:${repo}.git`);
-    await this.git('push', '-q', 'origin', 'main');
-  }
 
-  /** The bare repository standing in for github.com/<repo>. */
-  remotePath(repo = 'e2e/tiny'): string {
-    return path.join(this.root, 'remote', `${repo}.git`);
-  }
 }
 
 // ----------------------------------------------------------------------
@@ -436,7 +360,6 @@ type Call = (method: string, pathname: string, body?: unknown) => Promise<{ stat
 export interface RunOpts {
   envelope?: number;
   repo?: string;
-  profile?: string;
   base?: string;
   keepBranch?: boolean;
 }
@@ -456,7 +379,6 @@ export interface SeedCard {
 function cardFields(o: RunOpts): Record<string, unknown> {
   const f: Record<string, unknown> = {};
   if (o.envelope !== undefined) f.envelope = o.envelope;
-  if (o.profile) f.profile = o.profile;
   if (o.base) f.base = o.base;
   if (o.repo) f.repo = o.repo;
   return f;

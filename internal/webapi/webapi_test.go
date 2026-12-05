@@ -131,8 +131,6 @@ func TestChangeShapes(t *testing.T) {
 		{Kind: ChangeLive, ID: "FD-012"},
 		{Kind: ChangeLive, ID: "FD-012", Live: &Live{Busy: true, Verb: "writing"}},
 		{Kind: ChangeToast, ID: "FD-012", Text: "FD-012: paused", Err: false},
-		{Kind: ChangeWork, ID: "FD-012", Step: "push", Text: "Push 4f1c2aa to morphis/gummi"},
-		{Kind: ChangeWork, ID: "FD-012", Step: "push", Err: true, Done: true},
 		{Kind: ChangeViewers, Viewers: []Viewer{{Person: "Simon", Device: "Mac · Firefox", DeviceID: "a1b2c3d4", Since: at}}},
 	}))
 }

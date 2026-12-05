@@ -1,14 +1,13 @@
 // head.js — the open card's head, in two lines: kind, id, title and its
 // buttons and menu; then the stage strip (a past stage jumps to that stage
 // in the thread), what it waits on or belongs to, and the spend bar
-// against its envelope. Its branch is said where its changes are (panel.js).
+// against its envelope, and the branch it works on.
 
 import { $, h, icon, clear, append, kindTag, typeName, STAGES, cr, ctxMeter, isMobile, ref, cardName } from './dom.js?v=__ASSET_V__'
 import { on, state, row } from './store.js?v=__ASSET_V__'
-import { openMenu, openView } from './views.js?v=__ASSET_V__'
+import { openMenu } from './views.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
 import { draftHead } from './session.js?v=__ASSET_V__'
-import { openPublish } from './publish.js?v=__ASSET_V__'
 
 let ctx = {}
 
@@ -62,98 +61,26 @@ function render () {
     ? h('button', { class: 'iconbtn', id: 'card-actions', testid: 'card-actions', title: 'Card actions', 'aria-label': 'Card actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('more'))
     : null
   menuBtn?.addEventListener('click', () => openActions())
-  // the session's next step is the head's one filled button: commit what
-  // is loose, then land it — or, while landing is held, the hold itself.
-  // None while something waits on the person (a decision, a run step's
-  // question: answering is the next step, with buttons of its own) or the
-  // card is working. The next step never folds into the menu and shows on
-  // a phone too; the title gives way first.
-  const commit = commitButton(c, actions)
-  const land = landButton(c, actions)
-  const waits = !!state.card?.decision || c.status === 'needs' || c.status === 'running'
-  const next = waits ? null : (commit || land)
-  if (next) {
-    next.classList.remove('hide-s')
-    if (!next.classList.contains('held')) next.classList.add('pri')
-  }
-  const fold = (rank, btn) => btn === next ? btn : foldAt(rank, btn)
   append(el, [
     h('div', { class: 'head-row' },
       h('span', { class: ['kind', c.home && 'ag'], testid: 'card-kind', data: { kind: kindTag(c) } }, typeName(c) || kindTag(c)),
       h('span', { class: 'cid', testid: 'card-id', title: c.id, data: { id: c.id } }, ref(c.id)),
       h('h1', { testid: 'card-title', title: c.title }, c.title),
       h('div', { class: 'head-actions' },
-        fold(1, commit),
-        fold(2, publishButton(c, actions)),
-        fold(3, land),
         prominent ? h('button', { class: ['btn', c.running?.pausing && 'on'], testid: `action-btn-${prominent.id}`, type: 'button', title: prominent.detail || prominent.label, data: { fold: '2' }, onclick: () => runAction(state.card, prominent) }, prominent.label) : null,
         menuBtn)),
     h('div', { class: 'subline' },
       stages(c),
       c.home ? h('span', { class: 'home', testid: 'card-home' }, h('i', { 'aria-hidden': 'true' }, '⌂'), h('span', { class: 'mono' }, c.home)) : null,
       c.home ? h('span', null, 'no repository') : null,
-      state.card?.repos?.length > 1 ? h('span', { class: 'repos', testid: 'card-repos', title: 'The repositories this session spans' },
-        state.card.repos.map((r, i) => [i ? ' · ' : '', h('span', { class: ['mono', r.landed && 'landed'], title: `${r.branch}${r.landed ? ' · landed' : r.ahead ? ' · has commits' : ''}` }, r.label + (r.landed ? ' ✓' : ''))])) : null,
+      c.branch ? h('span', { class: 'mono', testid: 'card-branch', title: c.base ? `${c.branch} from ${c.base}` : c.branch }, c.branch) : null,
       h('span', { class: 'sp' }),
-      c.pr ? h('span', { class: 'mono', testid: 'card-pr' }, c.pr) : null,
       c.elsewhere ? h('span', null, 'driven by another gummi') : null,
       c.waits?.length ? h('span', null, 'waits on ', c.waits.map((w, i) => [i ? ', ' : '', h('button', { class: 'link', type: 'button', onclick: () => ctx.select(w) }, cardName(w))])) : null,
-      c.stack ? h('button', { class: ['badge stack', c.stack.stale && 'stale'], type: 'button', testid: 'card-stack', title: `Open the stack ${c.stack.name || c.stack.id}`, onclick: () => openView('stacks', { id: c.stack.id }) }, `stack ${c.stack.pos + 1} of ${c.stack.of}`) : null,
       spend(c),
       ctxMeter(c.context, 'card-context')),
     state.cardErr && !state.card ? h('div', { class: 'subline badc', testid: 'card-error' }, state.cardErr.message) : null])
   fit()
-}
-
-// foldAt ranks a head button for fit: the lower, the sooner it folds.
-function foldAt (rank, btn) {
-  if (btn) btn.dataset.fold = String(rank)
-  return btn
-}
-
-// landButton is an open session's landing, in its head: a session pins no
-// decision while it is idle (DESIGN §19.8), so its way onto the base is
-// here, as its merge action — which shows the drafted message first.
-//
-// A landing something holds (open diff comments, a run, the card below in
-// its stack) is not offered — the board would refuse it — but it does not
-// vanish either: the head says what holds it and goes there.
-function landButton (c, actions) {
-  if (!c.session || c.stage !== 'open') return null
-  const merge = actions.find(a => a.id === 'merge')
-  if (merge) return h('button', { class: 'btn hide-s', type: 'button', testid: 'session-land', title: merge.detail || 'Land this session’s branch', onclick: () => runAction(state.card, merge) }, 'Land…')
-  const why = state.card?.landHeld
-  if (!why) return null
-  const by = state.card.landHeldBy
-  const go = {
-    comments: ['open the diff to resolve them', () => ctx.setTab?.('diff')],
-    run: ['go to the run', () => document.getElementById('run-above')?.click()],
-    stack: ['open the stack', () => openView('stacks', { id: c.stack?.id })]
-  }[by] || ['', () => {}]
-  return h('button', {
-    class: 'btn held hide-s', type: 'button', testid: 'session-land-held',
-    title: `Land is held: ${why}${go[0] ? ' — ' + go[0] : ''}`, onclick: go[1]
-  }, 'Land', h('small', null, why))
-}
-
-// publishButton opens the card's pull request (DESIGN §22): shown where
-// the board offers the act, which is only where a person could confirm it.
-function publishButton (c, actions) {
-  const create = actions.find(a => a.id === 'prcreate')
-  if (!create) return null
-  return h('button', { class: 'btn hide-s', type: 'button', testid: 'card-publish', title: create.detail || 'Open a pull request', onclick: () => openPublish(state.card, 'create', { returnTo: '[data-testid="card-publish"]' }) }, 'Open PR…')
-}
-
-// commitButton commits an open session's worktree with the person's own
-// message. Between turns gummi leaves a session's work uncommitted (only
-// Land sweeps what is left into a final checkpoint), so this is shown
-// whenever the worktree holds something to commit (the server lists the
-// action only then).
-function commitButton (c, actions) {
-  if (!c.session || c.stage !== 'open') return null
-  const commit = actions.find(a => a.id === 'commit')
-  if (!commit) return null
-  return h('button', { class: 'btn hide-s', type: 'button', testid: 'session-commit', title: commit.detail || 'Commit the worktree', onclick: () => runAction(state.card, commit) }, 'Commit…')
 }
 
 // openActions drops the card's menu from the head's "⋯". With a line (a
@@ -180,12 +107,12 @@ export function openActions (line = '') {
 function stages (c) {
   // an open session has no stages at all: ticking the workflow's would
   // claim a plan, an implement and a verify it never had. Its type is on
-  // the line above, so this says what it holds (the rail's word: ready to
-  // land, open comments, nothing committed yet), or nothing. Once closed it says
+  // the line above, so this says what it holds (the rail's word), or
+  // nothing. Once closed it says
   // how it ended.
   if (c.stage === 'open') return c.word ? h('span', { class: 'stages' }, h('span', { class: 'cur st-open', testid: 'card-state' }, c.word)) : null
   if (c.kind === 'freeform') {
-    return h('span', { class: 'stages', testid: 'card-stages' }, h('button', { class: 'cur st-open', type: 'button' }, c.landed ? 'landed' : 'closed'))
+    return h('span', { class: 'stages', testid: 'card-stages' }, h('button', { class: 'cur st-open', type: 'button' }, 'closed'))
   }
   const idx = STAGES.indexOf(c.stage)
   return h('span', { class: 'stages', testid: 'card-stages' }, STAGES.map((s, i) => [

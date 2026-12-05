@@ -65,7 +65,7 @@ test('triage a busy board', async ({ pairedPage: page, server }, info) => {
   await t.shot('stacked-card', 'The top of a stack: can it land, and if not, why not and what to do?');
   await openCard(t, b.running!);
   await t.shot('running-card', 'A session working right now: what is it doing, and how do you steer or stop it?');
-  await openCard(t, b.landed);
+  await openCard(t, b.closed);
   await t.shot('landed-card', 'A landed session: is it clear it is finished and where the work went?');
   t.finish();
 });

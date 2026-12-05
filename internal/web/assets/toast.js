@@ -156,8 +156,7 @@ function show (text, opts, ack) {
   // an overflow evicts the oldest notice that will go on its own first;
   // one waiting for its command to be copied goes only when all are
   while (box.children.length > max()) {
-    // a wait still out (work.js) is not a notice that has been read
-    const drop = [...box.children].find(c => !c.classList.contains('sticky') && !c.classList.contains('work')) || box.firstChild
+    const drop = [...box.children].find(c => !c.classList.contains('sticky')) || box.firstChild
     drop.remove()
   }
   if (!sticky) { setTimeout(() => el.remove(), opts.ms || (opts.err ? 5000 : multi ? 8000 : 2600)); return }

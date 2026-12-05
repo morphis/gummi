@@ -1,11 +1,11 @@
-// router.js — the address bar. `#FD-012` opens a card, `#FD-012/diff` opens
+// router.js — the address bar. `#FD-012` opens a card, `#FD-012/stats` opens
 // it with a panel tab showing; a push notification links to `/#<id>`. The
 // hash is written with replaceState, so walking the rail does not fill the
 // back button with every card passed on the way.
 
 import { stepping } from './back.js?v=__ASSET_V__'
 
-export const TABS = ['memory', 'spec', 'diff', 'log', 'pr', 'stats', 'terminal']
+export const TABS = ['memory', 'stats', 'terminal']
 
 export function parse (hash = location.hash) {
   const raw = decodeURIComponent(String(hash || '').replace(/^#/, ''))

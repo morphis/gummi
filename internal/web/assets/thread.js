@@ -20,9 +20,7 @@ import { draftHero, newSession } from './session.js?v=__ASSET_V__'
 import { attachmentURL, get, post, cardPath } from './api.js?v=__ASSET_V__'
 import { restoreComposer } from './composer.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
-import { runBlock, runSig, markStep, setTranscriptDrawer } from './workflow.js?v=__ASSET_V__'
-import { dispatchBlock, dispatchSig } from './dispatch.js?v=__ASSET_V__'
-import { select, shows } from './selection.js?v=__ASSET_V__'
+import { shows } from './selection.js?v=__ASSET_V__'
 
 const nodes = new Map() // item key -> { sig, el }
 const groups = new Map() // group key -> { el, body, summary }
@@ -37,25 +35,11 @@ let shownFor = null
 let following = true
 
 export function initThread () {
-  on(['thread', 'sel', 'card', 'sessionDraft', 'runFold'], render)
+  on(['thread', 'sel', 'card', 'sessionDraft'], render)
   // a board opened with nothing selected changes none of those: draw the
   // empty column once now
   queueMicrotask(render)
-  // a run the live conversation places among its turns leaves the settled
-  // items, and one it no longer places comes back to them
-  let placed = ''
-  on(['live'], () => {
-    const now = liveRunKeys().join(',')
-    if (state.thread && (now !== placed || !threadItems(state.thread).length)) render()
-    placed = now
-  })
-  // a session's workflow runs are drawn among its turns (runsAt), so the
-  // live block is drawn again when the thread brings a run that moved
-  on(['live', 'card', 'board', 'thread', 'runFold', 'outgoing'], renderLive)
-  on(['step'], () => markStep($('#thread')))
-  // a step opened beside the thread is drawn the way a session's
-  // conversation is (DESIGN §25.10)
-  setTranscriptDrawer(stepTranscript, reconcile)
+  on(['live', 'card', 'board', 'thread', 'outgoing'], renderLive)
   const sc = $('#thread')
   const follow = () => { following = atEnd(sc) }
   // a row the person opened or unclamped near the bottom grew under them:
@@ -136,7 +120,7 @@ function render () {
     setTimeout(() => { if (shownFor === filled && state.thread) box.setAttribute('aria-live', 'polite') }, 300)
   }
   const t = state.thread
-  const items = threadItems(t)
+  const items = t?.items || []
   // with nothing open and no draft, there is nobody to write to: the
   // composer is put away (app.css) and the column offers the first step
   document.getElementById('app')?.toggleAttribute('data-nothing-open', !state.sel && !state.sessionDraft)
@@ -221,40 +205,7 @@ function render () {
   while (box.children.length > gs.length) box.lastChild.remove()
   for (const k of [...groups.keys()]) if (!keepGroups.has(k)) groups.delete(k)
   for (const k of [...nodes.keys()]) if (!keepItems.has(k)) nodes.delete(k)
-  markStep(box)
   stickToEnd(sc)
-}
-
-// threadItems is what the thread's own list draws: every item but a
-// workflow run's block the live conversation places among its turns
-// (renderLive). A run proposed before the turns it carries stands here,
-// where the server's fold put it among the settled items.
-function threadItems (t) {
-  const live = new Set(liveRunKeys())
-  return (t?.items || []).filter(it => it.t !== 'run' || !live.has(it.key))
-}
-
-// liveRunKeys are the runs the live conversation places among its turns,
-// by their items' keys.
-function liveRunKeys () {
-  return (state.live?.freeform?.runs || []).map(p => `run:${p.n}`)
-}
-
-// runsAt is where the server placed each of the session's runs among the
-// live conversation's turns (webapi.Conversation.Runs, threadfold's
-// RunPlace): a map of turn index to the blocks that go before it, the
-// ones after every turn under the last index. The page places nothing
-// itself.
-function runsAt (places) {
-  const items = new Map((state.thread?.items || []).filter(it => it.t === 'run').map(it => [it.run.n, it]))
-  const at = new Map()
-  for (const p of places || []) {
-    const it = items.get(p.n)
-    if (!it) continue
-    if (!at.has(p.before)) at.set(p.before, [])
-    at.get(p.before).push(cached(`run:${p.n}`, runSig(it), () => runBlock(it)))
-  }
-  return at
 }
 
 function talking (l) {
@@ -325,8 +276,7 @@ function groupNode (grp, last) {
 
 function itemNode (it, live = false) {
   live = live && it.t === 'activity'
-  // a run's block moves without an event, and with the page's own fold of it
-  const sig = it.t === 'run' ? `run|${runSig(it)}` : it.t === 'dispatch' ? `dispatch|${dispatchSig(it)}` : `${it.seq}|${it.t}|${it.decision?.answer || ''}|${state.card?.files?.url || ''}|${live}`
+  const sig = `${it.seq}|${it.t}|${it.decision?.answer || ''}|${state.card?.files?.url || ''}|${live}`
   const have = nodes.get(it.key)
   if (have && have.sig === sig) return have.el
   const el = itemEl(it, live)
@@ -348,8 +298,6 @@ export function itemEl (it, live = false) {
     case 'verify': return verify(it)
     case 'decision': return decision(it)
     case 'note': return h('div', { class: 'note-ev' }, h('span', null, it.text), h('span', { class: 'when' }, clock(it.time)))
-    case 'run': return runBlock(it)
-    case 'dispatch': return dispatchBlock(it, (card) => select(card))
     default: return h('div', { class: 'note-ev' }, it.text || it.t)
   }
 }
@@ -668,9 +616,6 @@ function renderLive () {
   const l = state.live
   if (turnsFor !== state.sel) { turnNodes.clear(); earlier.clear(); turnsFor = state.sel }
   const parts = []
-  // the session's runs the server placed among its turns; the rest stand
-  // among the settled items (threadItems)
-  let runs = null
   if (r) {
     const pausing = r.running?.pausing
     const role = l?.role || ROLE[l?.stage || r.stage] || 'agent'
@@ -703,11 +648,9 @@ function renderLive () {
         parts.push(cached(`${k}:head`, `${label}|${role}`, () => h('div', { class: ['ev-stage', k === 'freeform' ? 'st-open' : 'st-todo'], testid: `live-${k}-head` }, h('b', null, label),
           k === 'freeform' ? h('span', { class: 'sum' }, role) : null)))
         if (c.notice) parts.push(cached(`${k}:notice`, c.notice, () => h('div', { class: 'live warnc', testid: `live-${k}-notice` }, c.notice)))
-        if (k === 'freeform') runs = runsAt(c.runs)
         parts.push(...talk(k, c, {
           role: c.role || (k === 'freeform' ? 'implementer' : 'consult'),
           stage: k === 'freeform' ? 'open' : null,
-          runs: k === 'freeform' ? runs : null,
           busy: `live-${k}`,
           own: k === 'freeform'
         }))
@@ -725,18 +668,17 @@ function renderLive () {
   }
   const sc = $('#thread')
   reconcile(box, parts)
-  markStep(box)
   stickToEnd(sc)
 }
 
 // talk is a conversation as the thread draws it under its head: its
-// turns (runs placed among them), the line on its way to it,
+// turns, the line on its way to it,
 // the working line while it works — what it is doing, the call in flight,
 // what it has cost and how full it is — and its error. own marks the
 // card's own session, whose watches, objective and queued lines are the
 // card's to act on.
-function talk (key, c, { role, stage, runs = null, busy, own = false }) {
-  const parts = conversation(key, c, role, stage, runs)
+function talk (key, c, { role, stage, busy, own = false }) {
+  const parts = conversation(key, c, role, stage)
   if (c.sending) parts.push(cached(`${key}:sending`, c.sending, () => you({ text: c.sending, via: 'sending' })))
   if (own && c.watches?.length) parts.push(cached(`${key}:watches`, JSON.stringify(c.watches), () => watches(c.watches)))
   if (own && c.objective) parts.push(cached(`${key}:objective`, JSON.stringify(c.objective), () => objectiveStrip(state.sel, c.objective)))
@@ -748,15 +690,6 @@ function talk (key, c, { role, stage, runs = null, busy, own = false }) {
   }
   if (c.err) parts.push(cached(`${key}:err`, c.err, () => h('div', { class: 'live badc' }, c.err)))
   return parts
-}
-
-// stepTranscript is a workflow step's own conversation as the step panel
-// draws it: the session's conversation drawn by the same hand (talk), so
-// the two read the same (DESIGN §25.10).
-function stepTranscript (card, l) {
-  const c = l?.freeform
-  if (!c) return []
-  return talk(`step:${card}`, c, { role: c.role || 'step', stage: 'open', busy: 'step-busy' })
 }
 
 // reconcile makes parent's children els, in order, moving or taking out
@@ -915,7 +848,7 @@ async function loadEarlier (kind, before, asked = false) {
   if (grew && !following) sc.scrollTop = sc.scrollHeight - below
 }
 
-function conversation (kind, c, role, stage, inserts = null) {
+function conversation (kind, c, role, stage) {
   const out = []
   const head = earlierFor(kind, c)
   const turns = head ? head.turns.concat(c.turns || []) : (c.turns || [])
@@ -923,9 +856,6 @@ function conversation (kind, c, role, stage, inserts = null) {
   // its nodes: a key that moved with the block's window redrew every turn
   // on every one it slid
   const first = head ? head.from : (c.omitted || 0)
-  // inserts are keyed by a turn's place in the live window (c.turns): the
-  // earlier turns a person loaded sit in front of it
-  const off = head ? head.turns.length : 0
   if (first > 0) {
     const busy = fetching.has(kind)
     out.push(cached(`${kind}:earlier`, `${first}|${busy}`, () => h('div', { class: 'earlier-turns' }, h('button', {
@@ -947,7 +877,6 @@ function conversation (kind, c, role, stage, inserts = null) {
     run = []
   }
   turns.forEach((t, i) => {
-    if (inserts?.has(i - off)) { flush(); out.push(...inserts.get(i - off)) }
     if (t.tool || t.author === 'thinking') {
       if (!run.length) start = i
       run.push(t)

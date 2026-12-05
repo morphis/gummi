@@ -3,7 +3,7 @@
 // button beside Send (session.js), and the curator's and a schedule's form
 // (pairField). The catalog is webapi.SessionModels: the agents this host
 // can run, the models each says it provides merged with the ids the
-// workspace's profiles run, and the pairs sessions on the board use.
+// workspace already runs, and the pairs sessions on the board use.
 
 import { h, clear, append, setVars } from './dom.js?v=__ASSET_V__'
 
@@ -93,7 +93,7 @@ const modelShownMax = 30
 
 // openModelPicker opens the picker against anchor. current is the pair
 // shown as picked; onPick gets the pair chosen. blank, when given, is a
-// first row for "no pair at all" ({ label, sub }: the profile's default,
+// first row for "no pair at all" ({ label, sub }: the workspace's default,
 // say), picked as backend and model both ''. note is the footer's words.
 export function openModelPicker (anchor, { catalog, current = {}, onPick, blank, note = '' }) {
   const cat = catalog || { agents: [], recent: [] }

@@ -198,7 +198,7 @@ test.describe('the compact rail', () => {
   let landed: string[];
   test.use({ seed: { run: async (ws) => {
     landed = [];
-    for (const t of ['Add a one helper', 'Add a two helper', 'Add a three helper', 'Add a four helper']) landed.push(await ws.seedLanded(t));
+    for (const t of ['Add a one helper', 'Add a two helper', 'Add a three helper', 'Add a four helper']) landed.push(await ws.seedClosed(t));
   } } });
 
   test('keeps the landed overflow, a folded open card and a filter in reach', async ({ pairedPage: page }, info) => {
