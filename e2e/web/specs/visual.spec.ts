@@ -175,7 +175,6 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
     await L.snap('toasts');
 
     // the workspace's other surfaces
-    await L.view('newsession', async () => { await L.rail(); await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); });
     await L.view('schedules', () => L.more('schedules'));
     await L.view('doctor', () => L.more('doctor'));
     await L.view('fleet', async () => { await L.rail(); await page.getByTestId('rail-fleet').click(); });

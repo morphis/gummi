@@ -270,7 +270,7 @@ const (
 	// sent again with that token (AnswerRequest.Confirm).
 	ConflictConfirm = "confirm"
 	// ConflictNewCard (a question): the line reads as separate work. Text
-	// is the line; the page opens the new-session form seeded with it.
+	// is the line; the page opens a new session's draft with it in the composer.
 	ConflictNewSession = "newsession"
 )
 

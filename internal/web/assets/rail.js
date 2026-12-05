@@ -1,7 +1,7 @@
 // rail.js — the session rail: the workspace's rows grouped by status (in the
 // server's order within a group), a filter box and one menu for the rest
 // (kind, status, what a row shows), a compact form below 1280px or on `[`, and the foot that opens
-// the workspace's other surfaces (new session, the new-session form, fleet stats, More).
+// the workspace's other surfaces (new session, fleet stats, More).
 
 import { $, h, icon, clear, kindTag, typeName, needsWord, cr, isMobile, storage, ref } from './dom.js?v=__ASSET_V__'
 import { on, set, state, rows } from './store.js?v=__ASSET_V__'
@@ -358,15 +358,9 @@ function renderFoot (unpair, newSession) {
     if (!state.identity?.openAccess) items.push('sep', { label: 'Unpair this browser', icon: 'unpair', danger: true, testid: 'menu-unpair', onClick: unpair })
     openMenu(more, items, { up: true, testid: 'rail-more-menu' })
   })
-  // what else can be started, behind the one button's arrow
-  const other = h('button', { class: 'split-more', testid: 'rail-new-menu', title: 'The full form', 'aria-label': 'The full form', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('chevron'))
-  other.addEventListener('click', () => openMenu(other, [
-    { label: 'New session…', icon: 'plus', testid: 'rail-new', hint: 'The full form: name, budget, agent', onClick: () => openView('newsession') }
-  ], { up: true, testid: 'rail-new-menu-list' }))
   foot.append(
     h('div', { class: 'split' },
-      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'New session: one agent in this workspace', type: 'button', onclick: () => newSession?.() }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '◆'), h('span', { class: 'lbl' }, 'New session')),
-      other),
+      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'New session: one agent in this workspace', type: 'button', onclick: () => newSession?.() }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '◆'), h('span', { class: 'lbl' }, 'New session'))),
     h('button', { class: 'iconbtn', testid: 'rail-fleet', title: 'Fleet stats (last 7 days)', 'aria-label': 'Fleet stats', type: 'button', onclick: () => openView('fleet') }, icon('fleet')),
     more)
 }

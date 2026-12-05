@@ -132,7 +132,8 @@ func (d *envelopeDialog) webAnswer(_ *Shell, in *webInput) webAnswer {
 }
 
 // The new-session form a flow opens seeded with a line (the re-entry's "not
-// this session's work") goes back to the page, which has its own form.
+// this session's work") goes back to the page, which opens a session draft
+// with the line in its composer.
 func (d *sessionForm) webAnswer(_ *Shell, _ *webInput) webAnswer {
 	text := strings.TrimSpace(d.Text())
 	if text == "" {

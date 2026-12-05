@@ -4,7 +4,6 @@
 import './doctor.js?v=__ASSET_V__'
 import './settings.js?v=__ASSET_V__'
 import './fleet.js?v=__ASSET_V__'
-import './newsession.js?v=__ASSET_V__'
 import './schedules.js?v=__ASSET_V__'
 import './skills.js?v=__ASSET_V__'
 import './firstrun.js?v=__ASSET_V__'

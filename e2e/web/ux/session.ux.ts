@@ -14,15 +14,12 @@ test('a session from nothing to closed', async ({ pairedPage: page, server }, in
   await live(t);
   await t.shot('empty-workspace', 'A workspace with nothing on it: is it clear what gummi is and how to start?');
 
-  await t.click('open the new-session menu', page.getByTestId('rail-new-menu'));
-  await t.shot('new-menu', 'The ways to start something: are they told apart clearly?');
-  await t.click('pick New session…', page.getByTestId('rail-new'));
-  await t.wait('the form opens', () => expect(page.getByTestId('newsession-title')).toBeVisible());
-  await t.shot('new-form', 'The new-session form: which fields matter, and are the defaults right?');
-  await t.fill('give it a title', page.getByTestId('newsession-title'), 'Add a farewell helper');
-  await t.fill('say what to do', page.getByTestId('newsession-desc'), 'Greet has no goodbye. Add Farewell(name) beside it.');
-  await t.click('create it', page.getByTestId('newsession-create'));
-  await t.wait('the session opens', () => expect(page.getByTestId('session-title')).toHaveText('Add a farewell helper'));
+  await t.click('start a new session', page.getByTestId('rail-new-session'));
+  await t.wait('the draft opens', () => expect(page.getByTestId('draft-hero')).toBeVisible());
+  await t.shot('new-draft', 'A new session before its first message: is it clear you just type what you want done?');
+  await t.fill('say what to do', page.getByTestId('composer-input'), 'Add a farewell helper\n\nGreet has no goodbye. Add Farewell(name) beside it.');
+  await t.act('send it', () => page.getByTestId('composer-input').press('Enter'));
+  await t.wait('the session opens', () => expect(page.getByTestId('session-id')).toHaveAttribute('data-id', /^FF-/, { timeout: 20_000 }));
   await toThread(t);
   await t.shot('first-turn', 'The session just started: is it clear the agent is working, and on what?');
   await t.wait('the first turn ends', () => expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 45_000 }));

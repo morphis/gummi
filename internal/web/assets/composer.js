@@ -9,7 +9,7 @@
 //
 // A sent line can come back: "busy" (the agent is mid-turn) puts it back in
 // the field with a note, "menu" opens the session's actions, "newsession" opens
-// the new-session form seeded with it.
+// a new session's draft with the line in its composer.
 //
 // With a session draft open (session.js) there is no session yet: the line is
 // the session's first message, and sending it creates the session.
@@ -20,8 +20,7 @@ import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { answer, openDecision, wordsOption, highlight, enterSays, sentence, togglePick, NONE } from './decision.js?v=__ASSET_V__'
 import { openActions } from './head.js?v=__ASSET_V__'
-import { openView } from './views.js?v=__ASSET_V__'
-import { startSession, draftTakesImages } from './session.js?v=__ASSET_V__'
+import { newSession, startSession, draftTakesImages } from './session.js?v=__ASSET_V__'
 import { sendOut, sendTaken, sendFailed } from './selection.js?v=__ASSET_V__'
 
 let classify = true // POST …/composer is answered by this server
@@ -445,8 +444,8 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
       if (!state.draft.trim() || state.draft.trim() === text) restore(e.text || text)
       setNote('The agent is mid-turn — your line is back here. Send it again when this turn ends.')
     } else if (err.status === 409 && e.error === 'newsession') {
-      setNote('That reads as separate work — it is in the new-session form.', 'info')
-      openView('newsession', { text: e.text || text })
+      newSession(e.text || text)
+      setNote('That reads as separate work — it is the first message of a new session now. Send it to start one.', 'info')
     } else if (err.status === 409 && e.error === 'moved') {
       setNote(`${sessionName(id)} moved since you read it — your line is still here. Read it again, then send it if it still holds.`)
       ctxRef.refresh?.(id)

@@ -4382,6 +4382,13 @@ it a setting. The draft has no rules of its own: its model is
 drives the same model, so both faces validate and create through one
 path. The new-card dialog that came before the draft is gone.
 
+A person never names or describes a session before it starts, on either
+face. The web page has no new-session form at all: no name field on the
+draft, no "full form" behind the New session button. A line that reads as
+separate work (`ConflictNewSession`) opens a draft with that line in its
+composer, ready to send. The title is the first message's first line until
+gummi names the session from it; `/rename` retitles it later.
+
 **Writing a spec continues the work on a branch of the spec's own.** The
 session is handed off: its branch kept, and the one floor it has (open
 diff comments) checked first. It is refused while the worktree holds

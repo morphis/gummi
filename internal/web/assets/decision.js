@@ -15,7 +15,8 @@
 //             the token the question came with
 //   needs     the answer needs words it did not carry: say what, and put
 //             the reader in the composer
-//   newsession   the words read as separate work: open the new-session form
+//   newsession   the words read as separate work: open a new session's draft
+//                with them in its composer
 //   busy      the agent is mid-turn: the words go back in the composer
 //
 // Also here: the "also needs you" chip shown after an answer, and the
@@ -25,7 +26,7 @@ import { $, h, clear, decisionWord, decisionColor, needsColor, isMobile, plural,
 import { post, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state, rows, row } from './store.js?v=__ASSET_V__'
 import { toast, hush } from './toast.js?v=__ASSET_V__'
-import { openView } from './views.js?v=__ASSET_V__'
+import { newSession } from './session.js?v=__ASSET_V__'
 
 let ctx = {}
 let answering = false
@@ -545,8 +546,8 @@ function refused (id, err, body, label, tookWords, danger) {
       note(sentence(e.text) || 'This answer needs more from you.', { tone: 'info', testid: 'decision-needs' })
       return
     case 'newsession':
-      note('That reads as separate work — start it as its own session.', { testid: 'decision-newsession' })
-      openView('newsession', { text: e.text })
+      newSession(e.text || '')
+      note('That reads as separate work — it is the first message of a new session now. Send it to start one.', { testid: 'decision-newsession' })
       return
     case 'busy':
       if (e.text) ctx.restoreComposer?.(e.text)

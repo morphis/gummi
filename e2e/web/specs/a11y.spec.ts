@@ -74,7 +74,6 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
     await page.keyboard.press('Escape');
 
     const views: Array<[string, () => Promise<void>]> = [
-      ['newsession', async () => { await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); }],
       ['fleet', () => page.getByTestId('rail-fleet').click()],
     ];
     for (const name of ['schedules', 'skills', 'doctor', 'settings']) {

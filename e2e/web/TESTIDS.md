@@ -53,7 +53,7 @@ request once).
 | `rail-row-word-<ID>` | the row's status in a word (`closed`, `retired`, what it needs or is doing; empty on an open idle session) |
 | `rail-more-done`, `rail-more-retired`, `rail-empty` | "Show all N" closed / retired ("+N" on the compact rail); no sessions / no match |
 | `rail-filtered` | compact rail only: a filter still applies; opens the full rail |
-| `rail-foot`, `rail-new-session`, `rail-new`, `rail-fleet`, `rail-more` | foot buttons (`rail-new-session` opens a session draft, `rail-new`, behind the button's arrow, the new-session form) |
+| `rail-foot`, `rail-new-session`, `rail-fleet`, `rail-more` | foot buttons (`rail-new-session` opens a session draft) |
 | `rail-group-agents` | the agents' own group, above the status groups |
 | `rail-more-menu`, `menu-schedules`, `menu-skills`, `menu-doctor`, `menu-push`, `menu-unpair` | the More menu |
 
@@ -153,11 +153,11 @@ first answer as one button, while the bar is folded),
 | id | what |
 |---|---|
 | `scrim` | any overlay's backdrop |
-| `palette`, `palette-input`, `palette-results`, `palette-row-<ID>`, `palette-view-<name>` (a view such as `newsession`, the form; or `draft`, a new session in the conversation column; or `push`) | ⌘K |
+| `palette`, `palette-input`, `palette-results`, `palette-row-<ID>`, `palette-view-<name>` (a view such as `fleet`; or `draft`, a new session in the conversation column; or `push`) | ⌘K |
 | `keys-help` | the `?` sheet |
 | `menu` | a popup menu opened with `openMenu` (its `testid` option overrides `menu`, e.g. `rail-more-menu`, `session-actions-menu`) |
 | `modal`, `modal-close` | a dialog opened with `openModal` (its `testid` option overrides `modal`) |
-| `view-<name>`, `view-<name>-body` | a registered view (`newsession`, `fleet`, `schedules`, `doctor`) |
+| `view-<name>`, `view-<name>-body` | a registered view (`fleet`, `schedules`, `doctor`) |
 | `not-available` | body of a view nobody registered yet |
 | `unpair-dialog`, `unpair-confirm` | unpairing |
 
@@ -223,9 +223,3 @@ Fleet stats (`fleet`): `fleet`, `fleet-window` (the window switch),
 on you; `.closed` where the session was closed), `fleet-lane-curator` (the skill curator's
 lane, above the sessions'; `.blk.cur` a run), `fleet-curator-spent`,
 `fleet-tip`, `fleet-empty`, `fleet-error`.
-New session (`view-newsession`): `newsession-loading`, `newsession-form`,
-`newsession-about`, `newsession-title`, `newsession-desc`,
-`newsession-agent`, `newsession-model`, `newsession-envelope`,
-`newsession-error` (a refusal no field owns), `newsession-error-<field>` (beside
-its field: `title`, `desc`, `envelope`, `agent`), `newsession-create`,
-`newsession-cancel`.

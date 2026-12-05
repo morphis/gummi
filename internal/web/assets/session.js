@@ -64,10 +64,14 @@ function budgetWord (env) {
   return env ? cr(env) : 'uncapped'
 }
 
-// newSession opens an empty draft in the conversation column. cameFrom
-// is the session open before it, which Cancel goes back to.
+// newSession opens a draft in the conversation column: no title, no
+// description, just the composer — the first message sent starts the
+// session, and gummi names it from that message. seed, when given, is a line
+// already typed elsewhere (one that read as separate work), put back in
+// the composer. cameFrom is the session open before it, which Cancel goes
+// back to.
 let cameFrom = null
-export async function newSession () {
+export async function newSession (seed = '') {
   closePop()
   if (state.sel) cameFrom = state.sel
   // the draft opens at once, on what the page already knows; the form's
@@ -90,6 +94,7 @@ export async function newSession () {
   })
   if (isMobile()) set({ view: 'thread' })
   ctx.clearComposer?.()
+  if (seed) ctx.restoreComposer?.(seed)
   $('#composer-input')?.focus()
   const f = await loadForm()
   if (!known && f && state.sessionDraft) set({ sessionDraft: { ...draftOf(f), ...pickedOnly(state.sessionDraft) } })
@@ -98,7 +103,7 @@ export async function newSession () {
 // pickedOnly is what a person changed in a draft before its defaults came.
 function pickedOnly (d) {
   const out = {}
-  for (const k of ['backend', 'model', 'name']) if (d[k]) out[k] = d[k]
+  for (const k of ['backend', 'model']) if (d[k]) out[k] = d[k]
   if (d.envelope != null) out.envelope = d.envelope
   return out
 }
@@ -120,7 +125,6 @@ export async function startSession (text, atts = []) {
     if (d.envelope == null) throw new Error('The workspace’s default budget did not load. Set a budget beside the composer, then send again.')
   }
   const req = { kind: 'freeform', description: text, backend: d.backend, model: d.model, envelope: d.envelope }
-  if (d.name?.trim()) req.name = d.name.trim()
   if (atts.length) req.attachments = atts
   const c = await post('/api/sessions', req)
   set({ sessionDraft: null })
@@ -145,25 +149,9 @@ export function draftHead () {
       h('div', { class: 'head-actions' },
         h('button', { class: 'btn', type: 'button', testid: 'draft-cancel', onclick: cancelDraft }, 'Cancel'))),
     h('div', { class: 'subline' },
-      draftName(d),
       h('span', null, `in ${state.workspace?.repo || 'the workspace'}`),
       h('span', null, `budget ${budgetWord(d.envelope)}`))
   ]
-}
-
-// draftName is the draft's name field: the session's title, when the
-// person gives it one before it starts; left empty, the first message's
-// first line is the title. What is typed goes onto the draft in place,
-// without a redraw that would take the field's focus from under it.
-function draftName (d) {
-  const what = 'session'
-  return h('input', {
-    class: 'inp draft-name', type: 'text', maxlength: '200', value: d.name || '', testid: 'draft-name',
-    placeholder: `Name the ${what} (optional)`, 'aria-label': `Name of the new ${what}`,
-    title: 'Left empty, the first line of your first message is its title',
-    oninput: (e) => { if (state.sessionDraft) state.sessionDraft.name = e.target.value },
-    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#composer-input')?.focus() } }
-  })
 }
 
 // draftHero is the empty conversation a draft shows.

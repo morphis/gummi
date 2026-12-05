@@ -1,33 +1,33 @@
 import fs from 'node:fs';
 import { expect, test } from '../fixtures/test';
-import type { Page } from '@playwright/test';
 import { pixelPNG } from '../fixtures/paths';
 import { shot } from '../fixtures/shots';
 
-// Image attachments, against a real `gummi web`: the new-session form attaches
-// by reference (the opening turn shows the image once the session exists), and
+// Image attachments, against a real `gummi web`: a new session's first message
+// attaches by reference (the opening turn shows the image once the session
+// exists), and
 // the composer's own upload + thread rendering (the only surfaces this e2e
 // workspace can actually exercise, since its agent is the
 // headless backend — out of scope for image delivery, so its composer and
 // a session draft's attach control are never offered at all).
 
-async function openForm(page: Page) {
-  await page.getByTestId('rail-new-menu').click();
-  await page.getByTestId('rail-new').click();
-  await expect(page.getByTestId('view-newsession')).toBeVisible();
-}
-
 const phone = (info: { project: { name: string } }) => info.project.name === 'phone';
 
-test('a new session attaches an image and its opening turn shows it', async ({ pairedPage: page }, info) => {
-  await openForm(page);
-  await page.getByTestId('newsession-title').fill('Fix the broken header layout');
-  await page.getByTestId('newsession-desc').fill('See the attached screenshot.');
-  await page.getByTestId('newsession-file').setInputFiles(pixelPNG);
-  await expect(page.getByTestId('newsession-chips')).toContainText('pixel.png');
-  await page.getByTestId('newsession-create').click();
-  await expect(page.getByTestId('view-newsession')).toHaveCount(0);
-  await expect(page.getByTestId('session-title')).toHaveText('Fix the broken header layout');
+// The headless backend never offers the draft's paperclip, so the upload
+// goes through the page's own helper and the session is started the way a
+// draft's first message starts it: POST /api/sessions with the ids.
+test('a new session attaches an image and its opening turn shows it', async ({ pairedPage: page, server, api }, info) => {
+  await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
+  const bytes = await fs.promises.readFile(pixelPNG);
+  const ref = await page.evaluate(async (b64) => {
+    const { uploadAttachment } = await import('/assets/api.js');
+    const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    return uploadAttachment(new File([data], 'pixel.png', { type: 'image/png' }));
+  }, bytes.toString('base64'));
+  const made = await api('POST', '/api/sessions', { kind: 'freeform', description: 'Fix the broken header layout\n\nSee the attached screenshot.', attachments: [ref.id] });
+  const id = String(made.json?.id);
+  await page.goto(`${server.url}/#${id}`);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
 
   if (phone(info)) await page.getByTestId('tab-thread').click();
   const img = page.getByTestId('thread').locator('.thumb img').first();
