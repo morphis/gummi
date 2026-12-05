@@ -18,28 +18,17 @@ func freeformSession(t *testing.T) Session {
 	}
 }
 
-// TestAFreeformCardIsOffTheGraph: StageOpen is a legal stored stage and
-// not a workflow stage, and those are two different questions. A session may
-// hold it; a transition may not name it.
-func TestAFreeformSessionIsOffTheGraph(t *testing.T) {
-	if !StageOpen.Valid() {
-		t.Error("StageOpen is not storable — a freeform session could not be persisted")
-	}
-	if StageOpen.InGraph() {
-		t.Error("StageOpen reports itself in the graph; nothing must be able to advance it")
-	}
-	for _, st := range Stages {
-		if st == StageOpen {
-			t.Fatal("StageOpen is listed in Stages — that list is the workflow, in order")
-		}
-		if !st.InGraph() {
-			t.Errorf("%s is in Stages but not InGraph", st)
+// TestEveryStoredStageParses: a session holds StageOpen or StageDone, and
+// an old row of a retired kind may still hold a stage of the retired
+// workflow; all of them load, and nothing else does.
+func TestEveryStoredStageParses(t *testing.T) {
+	for _, st := range []Stage{StageOpen, StageDone, StageTodo, StagePlan, StageImplement, StageVerify} {
+		if !st.Valid() {
+			t.Errorf("%s is not storable — a row holding it could not load", st)
 		}
 	}
-	// It groups with work in progress: a freeform session has no backlog
-	// (minting one is starting it) and no gate to wait at.
-	if got := StageOpen.SuperState(); got != SuperInProgress {
-		t.Errorf("StageOpen.SuperState() = %q, want %q", got, SuperInProgress)
+	if Stage("bogus").Valid() {
+		t.Error(`Stage("bogus").Valid() = true, want false`)
 	}
 }
 

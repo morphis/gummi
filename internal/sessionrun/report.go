@@ -26,7 +26,6 @@ type Input struct {
 	// from: it is written per usage sample, so it is complete even for a
 	// pass that was interrupted, exhausted, or is still running.
 	Spend    []state.StageSpend
-	Rounds   map[domain.RoundKind]int
 	Baseline []state.CheckResult
 }
 
@@ -56,7 +55,6 @@ func Report(in Input) Run {
 		ID:    in.Session.ID,
 		Title: in.Session.Title,
 		Kind:  in.Session.Kind,
-		Stage: in.Session.Stage,
 		Envelope: Envelope{
 			Granted: in.Session.Budget.Envelope,
 			Spent:   in.Session.Spend.Credits,
@@ -65,9 +63,9 @@ func Report(in Input) Run {
 	var claimed []bool
 	run.Passes, claimed = sessions(evs, in.Spend)
 	run.Money = money(run.Passes, in.Spend, claimed, in.Session)
-	run.Clock = clock(run.Passes, evs, in.Session)
+	run.Clock = clock(run.Passes, evs)
 	run.Hands = hands(evs, in.Baseline)
-	run.Judgment = judgment(evs, in.Rounds)
+	run.Judgment = judgment(evs)
 	return run
 }
 
@@ -98,8 +96,7 @@ type exitPayload struct {
 	CtxLimit int64   `json:"ctx_limit"`
 }
 
-// sessions walks the log's stage boundaries into one entry per pass, then
-// marks the passes that were the session doing something over again.
+// sessions walks the log's stage boundaries into one entry per pass.
 //
 // Not every pass closes. A session that was interrupted, or that ended
 // without reaching the state the mirror writes a stage_exit from, leaves
@@ -161,9 +158,7 @@ func sessions(evs []state.SessionEvent, spend []state.StageSpend) ([]Pass, []boo
 			}
 		}
 	}
-	claimed := attachSpend(out, spend)
-	markRedone(out)
-	return out, claimed
+	return out, attachSpend(out, spend)
 }
 
 // attachSpend files each rollup row on the pass that spent it, and
@@ -280,53 +275,22 @@ func attachSpend(sess []Pass, spend []state.StageSpend) []bool {
 	return claimed
 }
 
-// markRedone flags every pass the session had already done once.
+// money splits the session's realized spend by where it went.
 //
-// The identity of a piece of work is (stage, role, flavour): a second
-// implement by the implementer is the implementation again, and a second
-// critique of it is the critique again. A rebase pass is its own flavour,
-// so it is never itself a redo — but a stage that rebased and then
-// re-proved its work is repeating that work for a different reason than a
-// stage sent back by a verdict, and the two are labelled apart.
-func markRedone(sess []Pass) {
-	type work struct{ stage, role, flavor string }
-	seen := map[work]bool{}
-	rebased := map[string]bool{} // stages that have had a rebase pass
-	for i := range sess {
-		w := work{string(sess[i].Stage), sess[i].Role, sess[i].Flavor}
-		if seen[w] {
-			sess[i].Redo = true
-			sess[i].RedoReason = Corrected
-			if rebased[w.stage] {
-				sess[i].RedoReason = Reproved
-			}
-		}
-		seen[w] = true
-		if sess[i].Flavor == "rebase" {
-			rebased[w.stage] = true
-		}
-	}
-}
-
-// money splits the session's realized spend by where it went and by whether
-// the session had been there before.
-//
-// The total is the feature's own counter — the figure the workspace prints
+// The total is the session's own counter — the figure the workspace prints
 // on the session and the envelope is drawn against — and every split sums
 // back to it. The passes take what they spent; whatever of the counter
 // no pass accounts for is itemized as Charges (see Charge) and totalled
-// as Elsewhere, so FirstPass + Rework + Elsewhere is Credits on every
+// as Elsewhere, so the passes' credits plus Elsewhere is Credits on every
 // session whose two meters agree.
 func money(sess []Pass, spend []state.StageSpend, claimed []bool, f domain.Session) Money {
 	m := Money{
 		Credits:   f.Spend.Credits,
 		Estimated: f.Spend.EstimatedCredits,
 	}
-	byStage, byRole, byModel := map[string]float64{}, map[string]float64{}, map[string]float64{}
+	byModel := map[string]float64{}
 	var rowsTotal float64
 	for _, r := range spend {
-		byStage[string(r.Stage)] += r.Credits
-		byRole[r.Role] += r.Credits
 		byModel[r.Model] += r.Credits
 		rowsTotal += r.Credits
 		m.InputTokens += r.InputTokens
@@ -342,16 +306,6 @@ func money(sess []Pass, spend []state.StageSpend, claimed []bool, f domain.Sessi
 	for _, s := range sess {
 		if s.Reconstructed {
 			recon[slot{string(s.Stage), s.Role}] += s.Credits
-		}
-		switch {
-		case !s.Redo:
-			m.FirstPass += s.Credits
-		case s.RedoReason == Reproved:
-			m.Rework += s.Credits
-			m.Reproved += s.Credits
-		default:
-			m.Rework += s.Credits
-			m.Corrected += s.Credits
 		}
 	}
 	for i, r := range spend {
@@ -374,20 +328,11 @@ func money(sess []Pass, spend []state.StageSpend, claimed []bool, f domain.Sessi
 	}
 	for _, c := range Unrecorded(f, rowsTotal) {
 		m.Charges = append(m.Charges, c)
-		byStage[c.Bucket()] += c.Credits
-		byRole[c.Role] += c.Credits
 		byModel[unknownModel] += c.Credits
 	}
-	elsewhere := map[string]float64{}
 	for _, c := range m.Charges {
 		m.Elsewhere += c.Credits
-		if c.Credits > 0 {
-			elsewhere[c.Role] += c.Credits
-		}
 	}
-	m.ElsewhereBy = buckets(elsewhere)
-	m.ByStage = buckets(byStage)
-	m.ByRole = buckets(byRole)
 	m.ByModel = buckets(byModel)
 	return m
 }
@@ -459,7 +404,7 @@ func buckets(m map[string]float64) []Bucket {
 
 // clock measures the session's two times — the one an agent was working and
 // the one the session merely existed — and the distance between them.
-func clock(sess []Pass, evs []state.SessionEvent, f domain.Session) Clock {
+func clock(sess []Pass, evs []state.SessionEvent) Clock {
 	var c Clock
 	var first, last time.Time
 	asks := AskSpans(evs)
@@ -508,16 +453,6 @@ func clock(sess []Pass, evs []state.SessionEvent, f domain.Session) Clock {
 		c.OnYou = c.Waiting
 	}
 	c.Idle = c.Waiting - c.OnYou
-	for _, ev := range evs {
-		if ev.Kind == state.EventGate && c.ToFirstGate == 0 && ev.At.After(first) {
-			c.ToFirstGate = ev.At.Sub(first)
-		}
-	}
-	// Verified is the stamp the session carries, not an event: it is set
-	// when verify passes and survives everything after.
-	if v := f.VerifiedAt; !v.IsZero() && v.After(first) {
-		c.ToVerified = v.Sub(first)
-	}
 	return c
 }
 
@@ -663,29 +598,16 @@ func pick(all []ToolUse, want func(ToolUse) bool) []ToolUse {
 	return out
 }
 
-// judgment tallies the session's checkpoints by who answered them, its
-// verdicts, its round counters and every time it stopped.
-func judgment(evs []state.SessionEvent, rnds map[domain.RoundKind]int) Judgment {
-	j := Judgment{Verdicts: map[string]int{}, Rounds: map[domain.RoundKind]int{}}
-	for k, v := range rnds {
-		j.Rounds[k] = v
-	}
+// judgment tallies the session's questions by who answered them, and every
+// time it stopped.
+func judgment(evs []state.SessionEvent) Judgment {
+	var j Judgment
 	for _, ev := range evs {
 		switch ev.Kind {
-		case state.EventGate:
-			var p state.GatePayload
-			_ = json.Unmarshal([]byte(ev.Payload), &p)
-			count(&j.Gates, firstNonEmpty(p.By, p.Actor))
 		case state.EventAsk:
 			var p state.AskPayload
 			_ = json.Unmarshal([]byte(ev.Payload), &p)
 			count(&j.Asks, firstNonEmpty(p.By, p.Actor))
-		case state.EventStageExit:
-			var p exitPayload
-			_ = json.Unmarshal([]byte(ev.Payload), &p)
-			if p.Verdict != "" {
-				j.Verdicts[p.Verdict]++
-			}
 		case state.EventPark:
 			var p state.ParkPayload
 			_ = json.Unmarshal([]byte(ev.Payload), &p)

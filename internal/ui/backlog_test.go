@@ -287,7 +287,7 @@ func TestBacklogBindingsMatchTheLevel(t *testing.T) {
 	assertLabel(t, bs, "enter", "open session")
 
 	// a session opens with its composer holding the keyboard, so the bar
-	// teaches the line's keys first. FD-042, a retired session, has no
+	// teaches the line's keys first. FF-042, a retired session, has no
 	// decision open, so enter sends the line.
 	m.openSession()
 	name, bs = m.activeSurface()
@@ -318,7 +318,7 @@ func TestBacklogBindingsMatchTheLevel(t *testing.T) {
 	// wordConsumer). A finished session is not a session with nothing waiting on
 	// a person; it is a session whose last question is "and now?".
 	m.threadInput.Focus()
-	m.sel = 5 // FD-039, done
+	m.sel = 5 // FF-039, done
 	_, bs = m.activeSurface()
 	assertLabel(t, bs, "enter", "start a follow-up session")
 	assertLabel(t, bs, "↑↓", "choose")

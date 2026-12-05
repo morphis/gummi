@@ -30,7 +30,7 @@ import (
 // there is nothing above it to shift underneath the reader.
 func TestBG057ReproResizeMovesScrolledUpWindow(t *testing.T) {
 	m := populatedShell(50, 25)
-	m.sessionOpen = true
+	m.sel, m.sessionOpen = 4, true // the retired row: its history is the log
 	id := m.rows[m.sel].F.ID
 
 	at := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)

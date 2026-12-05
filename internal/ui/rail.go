@@ -85,7 +85,7 @@ func (m *Shell) railView(w, h int) string {
 }
 
 // railLines is one session on the rail in two lines, the web rail's shape:
-// its mark (needs you, busy, or its stage) and as much of its title as
+// its mark (needs you, busy, or its group's) and as much of its title as
 // the column allows, then what it is doing and what it has spent.
 func (m *Shell) railLines(idx int, selected bool, w int) []string {
 	s := m.styles
@@ -94,7 +94,7 @@ func (m *Shell) railLines(idx int, selected bool, w int) []string {
 	if selected {
 		faint = s.BandTextDim
 	}
-	mark := s.Stage(r.F.Stage).Render(stageGlyph(r.F.Stage))
+	mark := m.sessionGlyph(r.F)
 	word := ""
 	if icon, ok := m.needsAttention(r); ok {
 		mark, word = icon, "needs you"

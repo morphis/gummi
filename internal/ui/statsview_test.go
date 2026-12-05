@@ -19,71 +19,46 @@ func statsRender(r sessionrun.Run) string {
 	return ansi.Strip(strings.Join(lines, "\n"))
 }
 
-// bounced is the shape the whole surface exists for: a session that did the
-// same work twice, where the second attempt cost more than the first.
+// bounced is a session with three passes behind it, two of them on one
+// model and one on another.
 func bounced() sessionrun.Run {
-	pass := func(stage domain.Stage, role, flavor string, mins int, credits float64, redo bool, reason string) sessionrun.Pass {
+	pass := func(model string, mins int, credits float64) sessionrun.Pass {
 		start := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
 		return sessionrun.Pass{
-			Stage: stage, Role: role, Flavor: flavor, Turns: 20,
+			Model: model, Turns: 20,
 			Started: start, Ended: start.Add(time.Duration(mins) * time.Minute), Closed: true,
-			Credits: credits, Redo: redo, RedoReason: reason,
+			Credits: credits,
 		}
 	}
 	return sessionrun.Run{
-		ID: "BG-004", Title: "the rerun edge is unreachable", Stage: domain.StageDone,
+		ID: "BG-004", Title: "the rerun edge is unreachable",
 		Passes: []sessionrun.Pass{
-			pass(domain.StageImplement, "implementer", "stage", 44, 12.24, false, ""),
-			pass(domain.StageImplement, "reviewer", "critique", 28, 3.41, false, ""),
-			pass(domain.StageImplement, "implementer", "stage", 32, 12.51, true, sessionrun.Corrected),
+			pass("opus", 44, 12.24),
+			pass("sonnet", 28, 3.41),
+			pass("opus", 32, 12.51),
 		},
 		Money: sessionrun.Money{
-			Credits: 28.16, FirstPass: 15.65, Rework: 12.51, Corrected: 12.51,
-			ByStage: []sessionrun.Bucket{{Name: "implement", Credits: 28.16}},
+			Credits: 28.16,
+			ByModel: []sessionrun.Bucket{{Name: "opus", Credits: 24.75}, {Name: "sonnet", Credits: 3.41}},
 		},
 		Clock:    sessionrun.Clock{Agent: 104 * time.Minute, Elapsed: 300 * time.Minute, Waiting: 196 * time.Minute},
 		Envelope: sessionrun.Envelope{Granted: 1350, Spent: 28.16},
 	}
 }
 
-// The redo gets a block of its own, and the comparison it exists to make
-// is on the page: a report that leaves the reader to notice for themselves
-// that the second attempt cost more has buried its own headline.
-func TestRunViewNamesTheRedoAndItsCost(t *testing.T) {
+// Where the money went is by model, each share against the total, and
+// nothing on the page speaks of the retired workflow's gates or redos.
+func TestRunViewSaysWhereTheMoneyWent(t *testing.T) {
 	out := statsRender(bounced())
-
-	if !strings.Contains(out, "THE REDO") {
-		t.Fatalf("no redo block on a session that did the work twice:\n%s", out)
+	for _, want := range []string{"3 passes", "WHERE IT WENT", "opus", "sonnet", "$0.28"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the run tab is missing %q:\n%s", want, out)
+		}
 	}
-	if !strings.Contains(out, "cost more than the first") {
-		t.Errorf("the redo cost 12.51 against 12.24 and the surface does not say so:\n%s", out)
-	}
-	if !strings.Contains(out, "$0.13 of $0.28 was work already done (44%)") {
-		t.Errorf("the rework total is missing or wrong:\n%s", out)
-	}
-	// and the split is on the headline row too, where the money is
-	if !strings.Contains(out, "first pass $0.16") || !strings.Contains(out, "redone $0.13 (44%)") {
-		t.Errorf("the spend split is missing from the money block:\n%s", out)
-	}
-}
-
-// A session that never did anything twice gets no redo block at all. The
-// block is the exception, not a row that renders empty.
-func TestRunViewOmitsTheRedoBlockWhenNothingWasRedone(t *testing.T) {
-	r := bounced()
-	for i := range r.Passes {
-		r.Passes[i].Redo = false
-		r.Passes[i].RedoReason = ""
-	}
-	r.Money.Rework, r.Money.Corrected = 0, 0
-	r.Money.FirstPass = r.Money.Credits
-
-	out := statsRender(r)
-	if strings.Contains(out, "THE REDO") {
-		t.Errorf("a clean session was given a redo block:\n%s", out)
-	}
-	if strings.Contains(out, "redone") {
-		t.Errorf("a clean session was told about rework it did not do:\n%s", out)
+	for _, gone := range []string{"gates", "REDO", "redone", "to verified"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("the run tab still says %q:\n%s", gone, out)
+		}
 	}
 }
 
@@ -112,20 +87,6 @@ func TestRunViewSaysWhenTheBackendRecordedNoTools(t *testing.T) {
 	}
 }
 
-// A figure read off a pass's stage_exit rather than measured per usage
-// sample is marked. A reconstruction that looks like a measurement is the
-// one thing a ledger must never be.
-func TestRunViewMarksReconstructedFigures(t *testing.T) {
-	r := bounced()
-	r.Passes[2].Reconstructed = true
-	if out := statsRender(r); !strings.Contains(out, "$0.13 ~") {
-		t.Errorf("a reconstructed figure is presented as measured:\n%s", out)
-	}
-	if out := statsRender(bounced()); strings.Contains(out, "$0.13 ~") {
-		t.Errorf("a measured figure was marked as reconstructed:\n%s", out)
-	}
-}
-
 // An unsettled credit figure reads as unsettled without a footnote: a
 // number a provider may still correct has to look like one.
 func TestRunViewMarksEstimatedSpend(t *testing.T) {
@@ -142,7 +103,7 @@ func TestRunViewMarksEstimatedSpend(t *testing.T) {
 // A session nothing has run on says so rather than rendering a page of
 // zeroes with bars of nothing.
 func TestRunViewEmptySession(t *testing.T) {
-	out := statsRender(sessionrun.Run{ID: "FD-009", Title: "not started", Stage: domain.StageTodo})
+	out := statsRender(sessionrun.Run{ID: "FD-009", Title: "not started"})
 	if !strings.Contains(out, "nothing has run on this session yet") {
 		t.Fatalf("an unrun session was not named as unrun:\n%s", out)
 	}

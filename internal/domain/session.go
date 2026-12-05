@@ -14,46 +14,6 @@ import (
 	"github.com/morphis/gummi/internal/gummidir"
 )
 
-// Gate approval modes: who crossed a workflow session's gates — a person at
-// each one (GateAttended, also the empty default) or nobody until the
-// branch was verified (GateAutopilot). Workflow sessions are retired; the
-// spellings survive because a legacy session's log still records its mode
-// changes, and the thread renders them (threadfold.ModeLine).
-const (
-	GateAttended  = "attended"
-	GateAutopilot = "autopilot"
-)
-
-// NormalizeGateApproval resolves a gate-approval mode as given by a
-// caller (CLI flag, MCP tool argument, a persisted row written by an
-// older version) to its canonical stored form, reporting false when s is
-// not a recognized mode or alias. It is the ONE place a retired spelling
-// is resolved, which is what lets the three-mode era migrate without a
-// separate migration: every old value has an unambiguous new meaning.
-//
-// "off" and "caller" were "stop at every gate", which is attended.
-// "gates" and "auto" were "cross design gates but stop for a question";
-// they map to attended too, and that is the one place this collapse
-// loses something — a session stored at "gates" will now stop where it used
-// to walk. That is the deliberate default change, not an accident of the
-// mapping. "full" was "stop at nothing until the branch is verified",
-// which is autopilot exactly.
-//
-// "" passes through unchanged — the empty string carries no default
-// here; the caller decides what empty means for it.
-func NormalizeGateApproval(s string) (string, bool) {
-	switch s {
-	case "":
-		return "", true
-	case "off", "caller", "gates", "auto", GateAttended:
-		return GateAttended, true
-	case "full", GateAutopilot:
-		return GateAutopilot, true
-	default:
-		return "", false
-	}
-}
-
 // Kind distinguishes the units of work gummi has tracked. Every session
 // gummi makes now is KindFreeform; the other kinds are retired workflow
 // kinds, read from an old database and shown, never run. An empty Kind
@@ -407,14 +367,6 @@ func (f *Session) Name() string {
 		t = strings.TrimRight(string(r[:nameWidth-1]), " ") + "…"
 	}
 	return "“" + t + "”"
-}
-
-// ShortRev is a commit id cut to the length a sentence quotes it at.
-func ShortRev(rev string) string {
-	if len(rev) > 7 {
-		return rev[:7]
-	}
-	return rev
 }
 
 // HandedOff reports whether the session was ended by hand-off — closed with

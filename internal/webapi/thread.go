@@ -5,9 +5,12 @@ import "time"
 // Thread is GET /api/sessions/{id}/thread?after=<seq>: the session's folded
 // conversation, oldest first. With after set, only items whose Seq is newer
 // come back. An item can grow after it was delivered — a tool group gains
-// calls, a stage divider gets its verdict and credits when the stage exits
-// — and its Seq moves forward when it does, so the page upserts by Key and
-// never appends blindly.
+// calls — and its Seq moves forward when it does, so the page upserts by
+// Key and never appends blindly.
+//
+// Only a session's consult and the history of a retired workflow session
+// left in an old database fold to items: a session's own conversation is
+// its Live block.
 type Thread struct {
 	Items []Item `json:"items"`
 	// Live is the session's running session, when one is.
@@ -21,8 +24,6 @@ type ItemType string
 
 // The thread's item types.
 const (
-	// ItemStage opens a stage segment: "plan · architect · gpt-5".
-	ItemStage ItemType = "stage"
 	// ItemMessage is the agent's message.
 	ItemMessage ItemType = "message"
 	// ItemYou is a person's line: a steer, a consult, a note.
@@ -33,13 +34,8 @@ const (
 	// tool calls and thoughts, in order — folded into one row; Items holds
 	// the run.
 	ItemActivity ItemType = "activity"
-	// ItemReceipt is a crossing's receipt: approved, sent back, landed.
-	ItemReceipt ItemType = "receipt"
-	// ItemVerify is a verify run's checks.
-	ItemVerify ItemType = "verify"
-	// ItemDecision is a decision raised (and, once answered, its answer).
-	ItemDecision ItemType = "decision"
-	// ItemNote is gummi's own narration: a pause, a hand-off.
+	// ItemNote is one plain line of an old row's history: an ask
+	// answered, a park, a pause.
 	ItemNote ItemType = "note"
 )
 
@@ -51,47 +47,24 @@ type Item struct {
 	Seq  int64     `json:"seq"`
 	T    ItemType  `json:"t"`
 	Time time.Time `json:"time"`
-	// Stage, Role, Model and Flavor place the item in the workflow; Flavor
-	// is the pass kind (work, critique, rebase).
-	Stage  string `json:"stage,omitempty"`
-	Role   string `json:"role,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Flavor string `json:"flavor,omitempty"`
 	// Author labels a message or you item the way the TUI's thread does:
-	// "you", "gummi", or the role that spoke.
+	// "you", "gummi", "agent" or "consult".
 	Author string `json:"author,omitempty"`
 	// Text is markdown. The page renders it with its own small, safe
 	// renderer; the server never sends HTML.
 	Text string `json:"text,omitempty"`
-	// By names the person behind a you, receipt or decision item.
+	// By names the person behind a you item.
 	By string `json:"by,omitempty"`
 	// Attachments are the images a you item's turn carried, in order; the
 	// page renders them as thumbnails linking to GET /api/attachments/{id}.
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
-	// Via says how a person's line reached the agent: "steered" or
-	// "answer".
-	Via string `json:"via,omitempty"`
-	// Exited, Verdict and Credits close a stage divider once its stage
-	// exited (a verify item carries Exited and Verdict too); Outcome is
-	// the divider's mark, "ok", "fail" or "" for neutral.
-	Exited  bool       `json:"exited,omitempty"`
-	Verdict string     `json:"verdict,omitempty"`
-	Credits float64    `json:"credits,omitempty"`
-	Outcome string     `json:"outcome,omitempty"`
-	Tools   []ToolCall `json:"tools,omitempty"`
+	// Via says how a person's line reached the agent: "steered",
+	// "answer" or "consult".
+	Via   string     `json:"via,omitempty"`
+	Tools []ToolCall `json:"tools,omitempty"`
 	// Items is an activity item's run, oldest first: tools items and
 	// thinking messages.
-	Items   []Item     `json:"items,omitempty"`
-	Receipt *Receipt   `json:"receipt,omitempty"`
-	Checks  []CheckRun `json:"checks,omitempty"`
-	// Decision is the decision a decision item raised, with Answer set once
-	// someone answered it.
-	Decision *ThreadDecision `json:"decision,omitempty"`
-	// Supersedes holds the keys of items this one takes the place of: the
-	// decisions a receipt answered. A page that drew one of them while it
-	// waited drops it — a paged read (after=) never sends an item that is
-	// gone, so this is the only way the page hears of it.
-	Supersedes []string `json:"supersedes,omitempty"`
+	Items []Item `json:"items,omitempty"`
 }
 
 // ToolCall is one tool call in a tools item.
@@ -116,40 +89,6 @@ type ToolCall struct {
 	// empty for the agent's own calls. The page draws a subagent's calls
 	// apart from the agent's.
 	Parent string `json:"parent,omitempty"`
-}
-
-// Receipt is a crossing's outcome line.
-type Receipt struct {
-	// Kind is the event the receipt records: "gate", "ask", "park" (a session
-	// come to rest, or a run someone stopped by hand), "rebase",
-	// "autopilot" (a mode change) or "decision" (superseded unanswered).
-	Kind string `json:"kind,omitempty"`
-	OK   bool   `json:"ok"`
-	Text string `json:"text"`
-	By   string `json:"by,omitempty"`
-}
-
-// CheckRun is one gummi-check's result. Cmd is joined from the spec's
-// gummi-checks by name, since a verify record carries only the name.
-type CheckRun struct {
-	Name   string `json:"name"`
-	Cmd    string `json:"cmd,omitempty"`
-	OK     bool   `json:"ok"`
-	Ms     int64  `json:"ms,omitempty"`
-	Output string `json:"output,omitempty"`
-	// Status is gummi's own word for the result: "pass", "FAIL (exit
-	// 1)", "FAIL (pre-existing)", "TIMEOUT (killed by deadline)"…
-	Status string `json:"status,omitempty"`
-}
-
-// ThreadDecision is a decision as the thread records it.
-type ThreadDecision struct {
-	// ID is the decision's ref, the one an answer names.
-	ID       string       `json:"id,omitempty"`
-	Kind     DecisionKind `json:"kind"`
-	Question string       `json:"question"`
-	Answer   string       `json:"answer,omitempty"`
-	By       string       `json:"by,omitempty"`
 }
 
 // Live is GET /api/sessions/{id}/live: what is happening on the session right

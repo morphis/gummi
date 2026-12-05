@@ -23,7 +23,7 @@ export async function loadWorkspace () {
     if (Array.isArray(b.viewers) && b.viewers.length) patch.viewers = b.viewers
     set(patch)
     // the open session's head came from its own route; when the workspace says
-    // its row moved (a stage, the budget), read the head again
+    // its row moved (its status, the budget), read the head again
     const r = state.sel && b.rows?.find(x => x.id === state.sel)
     if (r && state.session && rowMoved(r, state.session)) loadSession(state.sel)
   } catch (err) {
@@ -41,7 +41,7 @@ export function same (a, b) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-const HEAD_FIELDS = ['stage', 'status', 'envelope']
+const HEAD_FIELDS = ['status', 'envelope']
 
 function rowMoved (r, c) {
   return HEAD_FIELDS.some(k => (r[k] ?? null) !== (c[k] ?? null))
@@ -118,11 +118,10 @@ export async function loadThread (id = state.sel, full = false) {
   try {
     const t = await get(sessionPath(id, 'thread') + (after ? `?after=${after}` : ''))
     if (state.sel !== id || state.gone === id) return
-    const items = after ? upsert(withoutGone(state.thread.items, t.items || []), t.items || []) : (t.items || [])
+    const items = after ? upsert(state.thread.items, t.items || []) : (t.items || [])
     const lastSeq = Math.max(t.lastSeq || 0, after)
     const was = state.thread
-    // a run's block comes on every page (it moves without an event of its
-    // own), so a page that brought only what is held moves nothing
+    // a page that brought only what is held moves nothing
     const moved = !was || was.cached || was.err || was.gone || was.lastSeq !== lastSeq || !same(items, was.items)
     if (moved) set({ thread: { items, lastSeq } })
     if (t.live !== undefined && !liveRoute) setLive(liveOrNull(t.live))
@@ -134,22 +133,10 @@ export async function loadThread (id = state.sel, full = false) {
   }
 }
 
-// withoutGone drops the held run and dispatch items a paged read did not
-// bring: those come on every page (threadfold.Since), so one missing is
-// gone. A run a /clear or /handoff left behind is still sent, folded.
-function withoutGone (items, fresh) {
-  const keys = new Set(fresh.map(it => it.key))
-  return items.filter(it => (it.t !== 'run' && it.t !== 'dispatch') || keys.has(it.key))
-}
-
 // upsert merges newer items into the list by key: an item that grew
-// replaces its old self in place; a new one is appended. An item that
-// supersedes others (a receipt answering a decision drawn while it
-// waited) takes them out: the server stops sending an item that is gone,
-// and this is the only word of it a paged read carries.
+// replaces its old self in place; a new one is appended.
 export function upsert (items, fresh) {
-  const gone = new Set(fresh.flatMap(it => it.supersedes || []))
-  const out = gone.size ? items.filter(it => !gone.has(it.key)) : items.slice()
+  const out = items.slice()
   const at = new Map(out.map((it, i) => [it.key, i]))
   for (const it of fresh) {
     if (at.has(it.key)) out[at.get(it.key)] = it
@@ -336,7 +323,7 @@ export function initSelection () {
   // a session that left the workspace (deleted, here or on another device) is
   // said to be gone where it was open. The page used to move itself onto
   // another session: a line half-typed for this one was dropped, and enter
-  // then answered that other session's decision — a landing, say — which
+  // then answered that other session's decision, which
   // its reader had never looked at. Only a session the workspace has held is
   // gone: one made a moment ago is opened beside the workspace's read of it,
   // and an older read still on its way does not hold it yet.

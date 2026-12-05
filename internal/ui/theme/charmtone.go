@@ -1,11 +1,7 @@
 package theme
 
 import (
-	"image/color"
-
 	"github.com/charmbracelet/x/exp/charmtone"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // GummiDark is the default theme: charmtone's restrained dark base with
@@ -37,13 +33,5 @@ func GummiDark() Theme {
 		Success:     charmtone.Julep,
 		Info:        charmtone.Malibu,
 		Destructive: charmtone.Coral,
-
-		StageAccents: map[domain.Stage]color.Color{
-			domain.StageTodo:      charmtone.Squid,   // waiting: grey
-			domain.StagePlan:      charmtone.Sardine, // ice-blue
-			domain.StageImplement: charmtone.Julep,   // lime
-			domain.StageVerify:    charmtone.Dolly,   // berry
-			domain.StageDone:      charmtone.Guac,    // settled green
-		},
 	}
 }

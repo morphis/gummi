@@ -16,7 +16,7 @@ func wsCuratorReport() *fleetrun.Report {
 	w := wsTestWindow()
 	rep := fleetrun.Fold(fleetrun.Input{
 		Now: w.To, Window: w,
-		Rows: []fleetrun.AllTimeRow{{Session: wsTestSession(1, "dark mode").Session, Landed: true}},
+		Rows: []fleetrun.AllTimeRow{{Session: wsTestSession(1, "dark mode").Session}},
 		Curator: []fleetrun.CuratorRun{
 			{Start: wsTestBase.Add(-72 * time.Hour), End: wsTestBase.Add(-71 * time.Hour), Credits: 50},
 			{Start: wsTestBase.Add(4 * time.Hour), End: wsTestBase.Add(5 * time.Hour), Credits: 25},

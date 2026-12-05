@@ -3,15 +3,6 @@
   "to": "2026-09-27T09:12:00Z",
   "credits": 12,
   "estimated": 0,
-  "rework": 2,
-  "corrected": 2,
-  "reproved": 0,
-  "byStage": [
-    {
-      "name": "implement",
-      "credits": 12
-    }
-  ],
   "byModel": [
     {
       "name": "gpt-5",
@@ -36,23 +27,24 @@
   },
   "lanes": [
     {
-      "id": "FD-012",
+      "id": "FF-012",
       "title": "Dark mode",
-      "kind": "feature",
+      "kind": "freeform",
       "credits": 12,
-      "redo": 2,
       "tokens": {
         "input": 1200,
         "cached": 800,
         "output": 300
       },
       "running": true,
-      "note": "sent back once after a verdict",
       "openWaitFrom": "2026-09-27T09:12:00Z",
       "blocks": [
         {
           "from": "2026-09-27T09:12:00Z",
-          "stage": "implement"
+          "to": "2026-09-27T09:12:00Z"
+        },
+        {
+          "from": "2026-09-27T09:12:00Z"
         }
       ],
       "waits": [
@@ -61,9 +53,7 @@
           "to": "2026-09-27T09:12:00Z"
         }
       ],
-      "gates": [
-        "2026-09-27T09:12:00Z"
-      ]
+      "closedAt": "2026-09-27T09:12:00Z"
     }
   ],
   "allTimeCredits": 40,

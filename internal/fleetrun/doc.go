@@ -11,8 +11,7 @@
 // It renders nothing, reads nothing, and touches no clock: Fold is a
 // pure function of its arguments, so the stats tab and any future
 // reader of the same question cannot drift apart on what the workspace
-// spent. That is the same seam sessionrun, verdict, rounds and gatepolicy
-// already are, one scale up.
+// spent. That is the same seam sessionrun already is, one scale up.
 //
 // # What the window charges, and to what
 //
@@ -36,7 +35,7 @@
 // two credits short of its own row.
 //
 // The all-time column is the workspace's own counters, the same figure
-// every workspace row prints, with its stage and model buckets read off the
+// every workspace row prints, with its model buckets read off the
 // rollup rows plus what the counters hold that no row does
 // (sessionrun.Unrecorded) — so the buckets sum to the total they sit under,
 // and a window holding every session's whole life comes to that total too.

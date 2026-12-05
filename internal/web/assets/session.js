@@ -206,7 +206,7 @@ export function draftTakesImages () {
 function sessionPair () {
   if (state.sessionDraft) return state.sessionDraft
   const c = state.session
-  if (c && c.model && c.stage === 'open' && c.actions?.some(a => a.id === 'model')) return c.model
+  if (c && c.model && c.status !== 'done' && c.actions?.some(a => a.id === 'model')) return c.model
   return null
 }
 

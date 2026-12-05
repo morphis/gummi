@@ -3,6 +3,7 @@ package ui
 import (
 	"testing"
 
+	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/webapi"
 )
 
@@ -43,6 +44,9 @@ func TestProseAtAStopNoAnswerTakesWordsIsReadNotAnswered(t *testing.T) {
 // marks them read.
 func TestProseGoingWithAStopsAnswerIsNotRead(t *testing.T) {
 	m := populatedShell(160, 50)
+	// a closed session's line goes to its agent, so the stop whose answer
+	// takes words is a retired one's: a follow-up from where it closed
+	m.rows = append(m.rows, retiredRow(38, "old onboarding", domain.StageDone))
 	seen := 0
 	for i := range m.rows {
 		r := m.rows[i]

@@ -18,7 +18,7 @@ import * as api from './api.js?v=__ASSET_V__'
 import { initTop } from './top.js?v=__ASSET_V__'
 import { initRail, toggleRail, visibleIds } from './rail.js?v=__ASSET_V__'
 import { initHead } from './head.js?v=__ASSET_V__'
-import { initThread, jumpToStage } from './thread.js?v=__ASSET_V__'
+import { initThread } from './thread.js?v=__ASSET_V__'
 import { initDecision } from './decision.js?v=__ASSET_V__'
 import { initComposer } from './composer.js?v=__ASSET_V__'
 import { initSession, newSession } from './session.js?v=__ASSET_V__'
@@ -116,7 +116,6 @@ async function startWorkspace () {
     select: (id, o) => select(id, o),
     setTab,
     togglePanel,
-    jumpToStage,
     refresh,
     refreshWorkspace: () => loadWorkspace(),
     clearComposer: () => {}

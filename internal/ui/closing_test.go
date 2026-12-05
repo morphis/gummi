@@ -3,10 +3,8 @@ package ui
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/state"
 )
 
 // A finished session used to say nothing at all: stageActions returned early
@@ -14,24 +12,6 @@ import (
 // commit, the branch's fate and the cost showed none of them. These tests
 // pin the three halves of the fix — the answer set, the paragraph, and
 // the decision that carries both.
-
-// doneAt reads the LAST done edge: a session can be closed, adopted back and
-// closed again, and the date on screen is the current ending's.
-func TestDoneAtTakesTheLatestClosing(t *testing.T) {
-	first := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
-	last := time.Date(2026, 9, 16, 13, 2, 0, 0, time.UTC)
-	hist := []state.TransitionRecord{
-		{From: domain.StageVerify, To: domain.StageDone, At: first},
-		{From: domain.StageDone, To: domain.StageVerify, At: first.Add(time.Hour)},
-		{From: domain.StageVerify, To: domain.StageDone, At: last},
-	}
-	if got := doneAt(hist); !got.Equal(last) {
-		t.Fatalf("doneAt = %v, want the latest closing %v", got, last)
-	}
-	if got := doneAt(nil); !got.IsZero() {
-		t.Fatalf("no history, no date: %v", got)
-	}
-}
 
 // The decision is what puts the paragraph and the answers on the page at
 // all. A closed session used to be excluded from it by name.

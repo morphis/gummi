@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
@@ -181,10 +182,12 @@ func (b *Bridge) answeredOrMoved(ctx context.Context, id, ref, against string, c
 		}
 	}
 	still := cur.Decision != nil && cur.Decision.Ref == ref
-	// a stop is answered by moving the session off its stage; one that only
-	// changed kind where it stands (idle, then a gate) was answered by
-	// nobody — it moved
-	if parts := strings.SplitN(ref, ":", 3); len(parts) == 3 && parts[0] != "ask" && parts[2] == cur.Stage {
+	// a stop is answered by closing the session; one that only changed
+	// kind where it stands (idle, then a budget stop) was answered by
+	// nobody — it moved. A stop's ref ends in the stage it was raised at,
+	// and a session's stage is open until it is closed (done).
+	if parts := strings.SplitN(ref, ":", 3); len(parts) == 3 && parts[0] != "ask" &&
+		(parts[2] == string(domain.StageDone)) == (cur.Status == webapi.StatusDone) {
 		still = true
 	}
 	if by, receipt, ok := b.shell.answerTo(ctx, webID(id), ref); ok && !still {

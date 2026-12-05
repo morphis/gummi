@@ -35,7 +35,6 @@
     "kind": "freeform",
     "type": "Session",
     "title": "Tidy the help text",
-    "stage": "open",
     "status": "running",
     "spend": 12,
     "envelope": 150,

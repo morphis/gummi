@@ -928,7 +928,7 @@ var migrations = []string{
 	`ALTER TABLE conversations ADD COLUMN exhausted INTEGER NOT NULL DEFAULT 0`,
 	// gate_approval vocabulary collapse: three modes became two, so every
 	// spelling any older gummi could have stored is rewritten to its new
-	// canonical form. This mirrors domain.NormalizeGateApproval exactly —
+	// canonical form —
 	// off/caller/gates/auto were all "a person decides", full was "nobody
 	// stops it" — and the pair that loses something in the collapse
 	// (gates/auto auto-crossed design gates and now stop at them) does so
@@ -1093,15 +1093,6 @@ var migrations = []string{
 
 // Close releases the database.
 func (s *Store) Close() error { return s.db.Close() }
-
-// TransitionRecord is one audit-trail entry: who moved a feature
-// between which stages, when.
-type TransitionRecord struct {
-	SessionID domain.SessionID
-	From, To  domain.Stage
-	Actor     string
-	At        time.Time
-}
 
 const timeFmt = time.RFC3339Nano
 
@@ -1308,23 +1299,6 @@ func (s *Store) AddSpend(ctx context.Context, id domain.SessionID, credits, esti
 	return nil
 }
 
-// Rounds reads a feature's live round count for the given kind — the
-// per-cycle counter the engine reads back on resume to size the
-// remaining round budget (plan-critique or review→fix). A feature with
-// no row for (id, kind) reads 0 (it has not started that cycle).
-func (s *Store) Rounds(ctx context.Context, id domain.SessionID, kind domain.RoundKind) (int, error) {
-	var count int
-	err := s.db.QueryRowContext(ctx,
-		`SELECT count FROM rounds WHERE session_id = ? AND round_kind = ?`, string(id), string(kind)).Scan(&count)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, nil
-		}
-		return 0, fmt.Errorf("reading %s-rounds for %s: %w", kind, id, err)
-	}
-	return count, nil
-}
-
 // StageSpend is one rollup row from stage_spend: the realized cost a
 // stage incurred on a given model, in credits and tokens. Session names
 // the stage session that spent it, and is empty on a row rolled up
@@ -1431,8 +1405,7 @@ func (s *Store) SessionBreakdown(ctx context.Context, id domain.SessionID) ([]St
 
 // spendRows runs a stage_spend query whose columns are, in order: stage,
 // session, model, role, credits, est_credits, input, cached, output,
-// updated_at — and sorts the result into workflow order, dominant model
-// first within a stage.
+// updated_at — and sorts the result dominant row first.
 func (s *Store) spendRows(ctx context.Context, query string, id domain.SessionID) ([]StageSpend, error) {
 	rows, err := s.db.QueryContext(ctx, query, string(id))
 	if err != nil {
@@ -1457,27 +1430,12 @@ func (s *Store) spendRows(ctx context.Context, query string, id domain.SessionID
 		return nil, err
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		si, sj := stageOrder(out[i].Stage), stageOrder(out[j].Stage)
-		if si != sj {
-			return si < sj
-		}
 		if out[i].Credits != out[j].Credits {
 			return out[i].Credits > out[j].Credits
 		}
 		return out[i].Pass < out[j].Pass
 	})
 	return out, nil
-}
-
-// stageOrder is a stage's position in domain.Stages (workflow order),
-// or a large sentinel for an unknown stage so it sorts last.
-func stageOrder(st domain.Stage) int {
-	for i, s := range domain.Stages {
-		if s == st {
-			return i
-		}
-	}
-	return len(domain.Stages)
 }
 
 // CheckResult is one gummi-check outcome in an old workflow session's
@@ -1743,30 +1701,26 @@ func (s *Store) MintSessionNum(ctx context.Context, seqFile string) (int, error)
 	return 0, fmt.Errorf("no free feature number within %d attempts from %s; the seq counter looks badly out of sync with the state db", mintRetries, seqFile)
 }
 
-// History returns a feature's transitions, oldest first.
-func (s *Store) History(ctx context.Context, id domain.SessionID) ([]TransitionRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT session_id, from_stage, to_stage, actor, at
-		FROM transitions WHERE session_id = ? ORDER BY seq`, string(id))
+// ClosedAt is when the session was last closed: the newest transition
+// into done (CloseSession records one), the moment every ending shares.
+// Zero when it has none — an open session, or a row older than the
+// transitions table.
+func (s *Store) ClosedAt(ctx context.Context, id domain.SessionID) (time.Time, error) {
+	var at string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT at FROM transitions WHERE session_id = ? AND to_stage = ?
+		ORDER BY seq DESC LIMIT 1`, string(id), string(domain.StageDone)).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
 	if err != nil {
-		return nil, err
+		return time.Time{}, err
 	}
-	defer rows.Close()
-	var out []TransitionRecord
-	for rows.Next() {
-		var r TransitionRecord
-		var fid, from, to, at string
-		if err := rows.Scan(&fid, &from, &to, &r.Actor, &at); err != nil {
-			return nil, err
-		}
-		r.SessionID = domain.SessionID(fid)
-		r.From, r.To = domain.Stage(from), domain.Stage(to)
-		if r.At, err = time.Parse(timeFmt, at); err != nil {
-			return nil, fmt.Errorf("corrupt transition timestamp %q: %w", at, err)
-		}
-		out = append(out, r)
+	t, err := time.Parse(timeFmt, at)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("corrupt transition timestamp %q: %w", at, err)
 	}
-	return out, rows.Err()
+	return t, nil
 }
 
 // migrateReviewStage moves sessions off the retired Review stage. Review stopped being a stage when the critique it performed

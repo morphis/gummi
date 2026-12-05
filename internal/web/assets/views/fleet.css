@@ -1,6 +1,6 @@
 @import url("kit.css?v=__ASSET_V__");
-/* views/fleet.css — Fleet stats. Marks carry colour (stage tokens, the
-   warning tone for waits, the accent for agent time); every word stays
+/* views/fleet.css — Fleet stats. Marks carry colour (one neutral tone for
+   a finished run, the warning tone for waits, the accent for agent time); every word stays
    in text tokens. Numbers in columns are tabular. */
 
 .modal .mbody.vfleet{position:relative;gap:14px}
@@ -11,7 +11,7 @@
 .vfleet .fout.stale{opacity:.6}
 
 /* headline */
-.ftiles{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:8px}
+.ftiles{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px}
 .ftile{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .ftile .k{font-size:12px;color:var(--fg3)}
 .ftile .v{font-size:22px;font-weight:600;letter-spacing:-.01em;color:var(--fg);line-height:1.2}
@@ -24,18 +24,18 @@
 .fsec{display:flex;flex-direction:column;gap:8px;min-width:0}
 .fsec h3{margin:0;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--fg3);display:flex;gap:10px;align-items:baseline}
 .fsec h3 span{font-weight:400;text-transform:none;letter-spacing:0;color:var(--fg3);font-size:12px}
-.fsplit{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.fsplit{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
 
 /* swatches and colour keys */
 .c-agent{--sc:var(--accent)} .c-you{--sc:var(--warn)} .c-idle{--sc:var(--line2)}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--sc,var(--fg4));flex-shrink:0}
 .sw.hatch{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--warn) 70%,transparent) 0 2px,color-mix(in srgb,var(--warn) 22%,transparent) 2px 5px)}
+.sw.ran{background:var(--fg3)}
 .sw.run{background:linear-gradient(90deg,var(--fg3) 60%,transparent);box-shadow:inset 0 0 0 1px var(--fg3)}
 .keyrow{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--fg2)}
 .keyrow li{display:inline-flex;align-items:center;gap:6px}
 .keyrow b{font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
 .keyrow .p{color:var(--fg3);font-variant-numeric:tabular-nums}
-.keyrow .dia{width:8px;height:8px;background:var(--fg2);transform:rotate(45deg);display:inline-block}
 .keyrow .ck{font-style:normal;color:var(--ok);font-size:11px}
 
 /* the clock: one part-to-whole bar, 2px surface gaps between parts */
@@ -49,10 +49,9 @@
 /* breakdown bars */
 .fbars{width:100%;border-collapse:collapse;font-size:12.5px}
 .fbars th{text-align:left;font-weight:400;color:var(--fg2);padding:4px 10px 4px 0;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
-.fbars th .sw{margin-right:7px;vertical-align:-1px}
 .fbars td{padding:4px 0}
 .fbars .bc{width:100%;padding-right:10px}
-.fbars .b{display:block;height:10px;width:var(--w);min-width:2px;background:var(--sc,var(--fg3));border-radius:0 4px 4px 0}
+.fbars .b{display:block;height:10px;width:var(--w);min-width:2px;background:var(--fg3);border-radius:0 4px 4px 0}
 .fbars .n{text-align:right;font-family:var(--mono);font-size:12px;color:var(--fg);font-variant-numeric:tabular-nums;padding-right:8px}
 .fbars .p{text-align:right;font-family:var(--mono);font-size:11.5px;color:var(--fg3);font-variant-numeric:tabular-nums;min-width:36px}
 .fbars tr:hover .b{filter:brightness(1.12)}
@@ -76,13 +75,11 @@
 .lane .lab .r{color:var(--fg3)}
 .track{position:relative;height:14px}
 .track > span{position:absolute;top:0;height:100%;left:var(--x)}
-.track .blk{width:var(--w);min-width:2px;background:var(--sc);border-radius:3px;box-shadow:0 0 0 1px var(--panel)}
+.track .blk{--sc:var(--fg3);width:var(--w);min-width:2px;background:var(--sc);border-radius:3px;box-shadow:0 0 0 1px var(--panel)}
 .track .blk.cur{--sc:var(--fg4)}
 .track .blk.open{border-radius:3px 0 0 3px;background:linear-gradient(90deg,var(--sc) 70%,color-mix(in srgb,var(--sc) 35%,transparent))}
 .track .wait{width:var(--w);min-width:2px;top:3px;height:8px;border-radius:2px;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--warn) 70%,transparent) 0 2px,color-mix(in srgb,var(--warn) 22%,transparent) 2px 5px)}
-.track .gate{width:8px;height:8px;top:3px;margin-left:-4px;background:var(--fg2);transform:rotate(45deg);box-shadow:0 0 0 2px var(--panel);border-radius:1px}
-.track .land{width:14px;margin-left:-7px;top:-1px;height:16px;font-size:11px;line-height:16px;text-align:center;color:var(--ok);font-weight:700;text-shadow:0 0 2px var(--panel)}
-.track .land.off,.keyrow .ck.off{color:var(--fg2)}
+.track .closed{width:14px;margin-left:-7px;top:-1px;height:16px;font-size:11px;line-height:16px;text-align:center;color:var(--ok);font-weight:700;text-shadow:0 0 2px var(--panel)}
 .track > span:hover{filter:brightness(1.12)}
 .axis{display:grid;grid-template-columns:var(--lab) minmax(0,1fr);gap:12px;height:24px;border-top:1px solid var(--line);margin-top:4px;padding-right:40px;position:relative}
 .axis .lab{position:sticky;left:0;background:var(--panel);z-index:2}
@@ -98,7 +95,6 @@
 @media (max-width:900px){
   .ftiles{grid-template-columns:1fr 1fr}
   .ftile.hero{grid-column:1 / -1}
-  .fsplit{grid-template-columns:1fr;gap:18px}
 }
 @media (max-width:760px){
   .tl{--lab:150px;min-width:620px}

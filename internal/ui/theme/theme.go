@@ -7,8 +7,6 @@ package theme
 import (
 	"image/color"
 	"math"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // Theme is the complete set of semantic color slots. Everything the UI
@@ -48,19 +46,6 @@ type Theme struct {
 	Success     color.Color
 	Info        color.Color
 	Destructive color.Color // irreversible actions (delete feature, force remove)
-
-	// StageAccents give every workflow stage its gummy hue; a session's
-	// stage must be readable by color alone (DESIGN §6.2).
-	StageAccents map[domain.Stage]color.Color
-}
-
-// StageAccent returns the stage's accent, falling back to FgMuted for
-// anything unmapped so a rendering bug degrades visibly but safely.
-func (t Theme) StageAccent(s domain.Stage) color.Color {
-	if c, ok := t.StageAccents[s]; ok {
-		return c
-	}
-	return t.FgMuted
 }
 
 // OnFill returns readable ink for text on the given fill. FgBase/BgBase

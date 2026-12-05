@@ -95,7 +95,7 @@ func surfaceInputs() []nextInput {
 		}
 	}
 	for _, kind := range []domain.Kind{domain.KindFeature, domain.KindBug, domain.KindResearch} {
-		for _, stage := range domain.Stages {
+		for _, stage := range []domain.Stage{domain.StageTodo, domain.StagePlan, domain.StageImplement, domain.StageVerify, domain.StageDone} {
 			for _, attn := range attns {
 				out = append(out, nextInput{stage: stage, kind: kind, attn: attn})
 			}

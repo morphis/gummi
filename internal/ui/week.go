@@ -38,19 +38,16 @@ const weekWindow = 7 * 24 * time.Hour
 
 // weekSession is one settled session as the view lists it.
 type weekSession struct {
-	ID         domain.SessionID
-	Title      string
-	Ending     domain.Ending
-	Commit     string
-	Spend      float64
-	Corrective int
-	At         time.Time
+	ID     domain.SessionID
+	Title  string
+	Ending domain.Ending
+	Commit string
+	Spend  float64
+	At     time.Time
 
-	// Rework is what the session spent doing work it had already done, and
-	// Waiting/Elapsed how much of its life nothing was running. Both come
+	// Waiting/Elapsed is how much of its life nothing was running. It comes
 	// from sessionrun, which is the same derivation the session's own run tab
 	// reads — so a week cannot disagree with the sessions it is made of.
-	Rework   float64
 	Waiting  time.Duration
 	Elapsed  time.Duration
 	Envelope int
@@ -61,39 +58,26 @@ type weekReport struct {
 	Sessions []weekSession
 	// ByEnding counts each ending. It is the headline: a week is not "ten
 	// sessions", it is seven landed, two kept and one given up on.
-	ByEnding map[domain.Ending]int
-	Spend    float64
-	Rework   int
-	// Redone is how many sessions had any rework at all, which is the
-	// denominator Rework needs to mean anything.
-	Redone    int
+	ByEnding  map[domain.Ending]int
+	Spend     float64
 	Open      int
 	Costliest weekSession
 	Cheapest  weekSession
 
-	// The three ratios the week could not produce until a session's run was
-	// derivable: what share of the week's spend went on work already done,
-	// what share of its sessions' lives was spent waiting on a person, and how
-	// much of the envelopes granted was actually used.
+	// The two ratios the week could not produce until a session's run was
+	// derivable: what share of its sessions' lives was spent waiting on a
+	// person, and how much of the envelopes granted was actually used.
 	//
 	// They belong here rather than on a session because each is only an
-	// answer at this scale: one session at 43% rework is an anecdote, and a
-	// week at 9% is a fact about how the workspace is running.
-	ReworkCredits float64
-	Waiting       time.Duration
-	Elapsed       time.Duration
-	Envelope      int
+	// answer at this scale: one session that waited is an anecdote, and a
+	// week that did is a fact about how the workspace is running.
+	Waiting  time.Duration
+	Elapsed  time.Duration
+	Envelope int
 }
 
-// ReworkShare, WaitingShare and EnvelopeShare are the week's three
-// ratios. Each is zero when its denominator is, so a quiet week renders
-// without a division.
-func (r weekReport) ReworkShare() float64 {
-	if r.Spend <= 0 {
-		return 0
-	}
-	return r.ReworkCredits / r.Spend
-}
+// WaitingShare and EnvelopeShare are the week's two ratios. Each is zero
+// when its denominator is, so a quiet week renders without a division.
 
 func (r weekReport) WaitingShare() float64 {
 	if r.Elapsed <= 0 {
@@ -135,7 +119,7 @@ func (d *weekDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 // measureWeek builds the report off the render loop: it reads each
-// settled session's rework total from the store, which is a query per session
+// settled session's run from the store, which is a query per session
 // and belongs nowhere near a frame.
 func (m *Shell) measureWeek() tea.Cmd {
 	rows := append([]sessionRow(nil), m.rows...)
@@ -150,7 +134,7 @@ func (m *Shell) measureWeek() tea.Cmd {
 				}
 				continue
 			}
-			at := doneAt(r.History)
+			at := r.ClosedAt
 			if at.IsZero() || now.Sub(at) > weekWindow {
 				continue
 			}
@@ -159,24 +143,17 @@ func (m *Shell) measureWeek() tea.Cmd {
 				Commit: r.F.LandedSHA, Spend: r.F.Spend.Credits, At: at,
 			}
 			if store != nil {
-				// a legacy workflow session's rework count; a session has none
-				c.Corrective, _ = store.Rounds(ctx, r.F.ID, domain.RoundKindCorrective)
 				if run, ok := weekRun(ctx, store, r.F); ok {
-					c.Rework, c.Waiting, c.Elapsed = run.Money.Rework, run.Clock.Waiting, run.Clock.Elapsed
+					c.Waiting, c.Elapsed = run.Clock.Waiting, run.Clock.Elapsed
 					c.Envelope = run.Envelope.Granted
 				}
 			}
 			rep.Sessions = append(rep.Sessions, c)
 			rep.ByEnding[c.Ending]++
 			rep.Spend += c.Spend
-			rep.Rework += c.Corrective
-			rep.ReworkCredits += c.Rework
 			rep.Waiting += c.Waiting
 			rep.Elapsed += c.Elapsed
 			rep.Envelope += c.Envelope
-			if c.Corrective > 0 {
-				rep.Redone++
-			}
 			// Both extremes ignore sessions that spent nothing: a session that
 			// never ran is not "the cheapest", it is a session that never
 			// ran, and reporting it as the week's bargain would be the
@@ -226,16 +203,6 @@ func (d *weekDialog) View(s *theme.Styles, _, _ int) string {
 
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "   %s  %s\n", s.SessionTitle.Render(pad("cost")), s.Base.Render(money(rep.Spend)))
-	if rep.Rework > 0 {
-		redone := fmt.Sprintf("%d round%s across %d session%s",
-			rep.Rework, plural(rep.Rework), rep.Redone, plural(rep.Redone))
-		// A count of rounds says how often; the credits say what it cost,
-		// which is the number that decides whether anything should change.
-		if rep.ReworkCredits > 0 {
-			redone += fmt.Sprintf(" · %s (%.0f%%)", money(rep.ReworkCredits), rep.ReworkShare()*100)
-		}
-		fmt.Fprintf(&b, "   %s  %s\n", s.SessionTitle.Render(pad("redone")), s.Base.Render(redone))
-	}
 	if rep.Elapsed > 0 && rep.Waiting > 0 {
 		fmt.Fprintf(&b, "   %s  %s\n", s.SessionTitle.Render(pad("waiting")),
 			s.Base.Render(fmt.Sprintf("%s of %s — %.0f%% of the week's session time",

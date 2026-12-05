@@ -28,8 +28,8 @@ export function registerWorker () {
 }
 
 const WORDS = {
-  on: ['On', 'This device gets a notification when a session stops for you — a gate, a question, a spent budget. Tapping it opens the session.'],
-  off: ['Off', 'Get a notification on this device when a session stops for you — a gate, a question, a spent budget. Tapping it opens the session; answering still happens here.'],
+  on: ['On', 'This device gets a notification when a session stops for you — a question, a failure, a spent budget. Tapping it opens the session.'],
+  off: ['Off', 'Get a notification on this device when a session stops for you — a question, a failure, a spent budget. Tapping it opens the session; answering still happens here.'],
   denied: ['Blocked', 'Notifications are blocked for this site in the browser’s settings. Allow them there, then come back here to turn them on.'],
   unsupported: ['Not available', 'This browser cannot receive notifications from a page. On an iPhone or iPad, add the workspace to the Home Screen and open it from there.'],
   insecure: ['Not available', 'Notifications need a secure address: HTTPS (gummi web --tailscale --ts-tls, or --tls-cert), or this machine’s own localhost.'],

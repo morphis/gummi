@@ -481,8 +481,6 @@ func (m *Shell) raiseAttention(id domain.SessionID, kind attnKind, text string) 
 		return
 	}
 	switch kind {
-	case attnGate:
-		m.logDecision(id, state.DecisionKindGate, text)
 	case attnFailure:
 		// a stage that could not run blocks the session on a person just as
 		// a gate does, and without a row it was forgotten on a restart:
@@ -514,21 +512,14 @@ func (m *Shell) parkAttentionItem(id domain.SessionID, kind attnKind, text strin
 // raise, generation-scoped so a re-raised stop after a bounce never
 // collides with its predecessor's row.
 func (m *Shell) logDecision(id domain.SessionID, kind, question string) {
-	m.logDecisionAs(id, kind, question, false)
-}
-
-// logDecisionAs is logDecision for a stop that may be an escalation: the
-// record keeps the flag, so the stop reads the same after a restart.
-func (m *Shell) logDecisionAs(id domain.SessionID, kind, question string, escalated bool) {
 	if m.store == nil {
 		return
 	}
 	stage := m.recordStage(id)
 	_ = m.store.OpenDecision(context.Background(), id, stage, state.DecisionPayload{
-		ID:        kind + ":" + string(id) + ":" + string(stage) + ":" + strconv.FormatInt(time.Now().UnixNano(), 10),
-		Kind:      kind,
-		Question:  question,
-		Escalated: escalated,
+		ID:       kind + ":" + string(id) + ":" + string(stage) + ":" + strconv.FormatInt(time.Now().UnixNano(), 10),
+		Kind:     kind,
+		Question: question,
 	}, time.Now())
 }
 
@@ -1631,8 +1622,8 @@ func (m *Shell) jumpSel(n int) {
 	}
 }
 
-// displayOrder lists row indices in workspace display order: grouped by
-// super-state, chronological within each.
+// displayOrder lists row indices in workspace display order: grouped
+// (rowGroups: open, done, retired), chronological within each.
 func (m *Shell) displayOrder() []int {
 	order, _ := m.displayOrderNested()
 	return order
@@ -1642,7 +1633,7 @@ func (m *Shell) displayOrder() []int {
 // dispatched moved under it (nestDispatched), and which rows those are.
 func (m *Shell) displayOrderNested() ([]int, map[int]int) {
 	var order []int
-	for _, super := range domain.SuperStates {
+	for _, g := range rowGroups {
 		var idxs []int
 		for i, r := range m.rows {
 			// A folded archive row is not in the order at all, which is
@@ -1653,7 +1644,7 @@ func (m *Shell) displayOrderNested() ([]int, map[int]int) {
 			if m.archived(m.rows[i]) {
 				continue
 			}
-			if r.F.Stage.SuperState() == super {
+			if groupOfRow(r.F) == g {
 				idxs = append(idxs, i)
 			}
 		}
@@ -1695,8 +1686,8 @@ func (m *Shell) restoreSel(id domain.SessionID) {
 }
 
 // selectFirstDisplayed puts the cursor on the first session in the order the
-// workspace paints (displayOrder: todo, then in progress, research, review
-// and verify, with done last) rather than on m.rows[0].
+// workspace paints (displayOrder: open, then done, with retired rows
+// last) rather than on m.rows[0].
 //
 // Those are not the same row and were never meant to be. m.rows arrives
 // ORDER BY num, so row zero is the lowest-numbered session — the oldest one

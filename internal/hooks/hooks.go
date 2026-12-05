@@ -595,12 +595,6 @@ func (d *Dispatcher) translate(ev state.SessionEvent) (Payload, bool) {
 		p.Event = EventSessionCreated
 	case state.EventVerified:
 		p.Event = EventSessionVerified
-	case state.EventGate:
-		var gp state.GatePayload
-		_ = json.Unmarshal([]byte(ev.Payload), &gp)
-		p.Event = EventStageEnter
-		p.From, p.To, p.Actor = gp.From, gp.To, gp.Actor
-		p.Stage = gp.To
 	case state.EventPark:
 		var pp state.ParkPayload
 		_ = json.Unmarshal([]byte(ev.Payload), &pp)
@@ -611,15 +605,14 @@ func (d *Dispatcher) translate(ev state.SessionEvent) (Payload, bool) {
 		_ = json.Unmarshal([]byte(ev.Payload), &dp)
 		p.Decision, p.DecisionKind, p.Question = dp.ID, dp.Kind, dp.Question
 		switch dp.Kind {
-		case state.DecisionKindGate:
-			p.Event = EventGateWaiting
 		case state.DecisionKindAsk:
 			p.Event = EventAskWaiting
 		case state.DecisionKindBudget:
 			p.Event = EventBudgetGone
 		default:
-			// verify, conflict, idle — and anything a later kind adds —
-			// are all "the session stopped on a failure-shaped decision".
+			// failure, idle, a retired workflow session's old stop — and
+			// anything a later kind adds — are all "the session stopped on
+			// a failure-shaped decision".
 			p.Event = EventSessionFailed
 		}
 	default:

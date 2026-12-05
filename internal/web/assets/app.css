@@ -8,10 +8,10 @@
   --bg:#F6F5FA; --panel:#FFFFFF; --rail:#EFEDF6; --sunk:#F1EFF8; --line:#E2DFEC; --line2:#D3CFE0;
   --fg:#1D1B26; --fg2:#4A4759; --fg3:#625E70; --fg4:#A29EB2;
   --accent:#5B44D9; --accent-fg:#FFFFFF; --accent-soft:rgba(107,80,255,.10); --band:#E6E0FF;
-  --s-todo:#8A879A; --s-plan:#D2317A; --s-impl:#A87F00; --s-verify:#23924A; --s-done:#62756B; --s-open:#1C7FC4; --s-home:#0B8A84;
+  --s-plan:#D2317A; --s-impl:#A87F00; --s-verify:#23924A; --s-done:#62756B; --s-open:#1C7FC4; --s-home:#0B8A84;
   --ok:#1A6B36; --warn:#805500; --err:#B02C3F; --on-err:#FFFFFF;
   --r0:#2D63C7; --r1:#B25A00; --r2:#8A3FCB; --r3:#3C7A1F; --r4:#B0306A; --r5:#8A7000;
-  /* text in a stage's hue is darkened in the light theme, where the fills
+  /* text in an accent hue is darkened in the light theme, where the fills
      are too pale to read as small type (WCAG AA); the dark theme reads as is */
   --t-keep:70%;
   --add-fg:#1E7A3F; --del-fg:#B42D40;
@@ -21,8 +21,8 @@
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --brand:"Fredoka","Geist",ui-rounded,system-ui,sans-serif;
   --rail-w:288px;
-  /* what a session is waiting on, as its row's dot: needs you, failed, ready to land, running */
-  --q-needs:#C77700; --q-fail:#C4334A; --q-ready:#23924A; --q-run:#1C7FC4;
+  /* what a session is waiting on, as its row's dot: needs you, failed, running */
+  --q-needs:#C77700; --q-fail:#C4334A; --q-run:#1C7FC4;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -30,14 +30,14 @@
     --bg:#16151C; --panel:#1B1A22; --rail:#121118; --sunk:#211F29; --line:#2A2834; --line2:#393645;
     --fg:#ECEAF4; --fg2:#B9B5C9; --fg3:#9896A4; --fg4:#5E5B6B;
     --accent:#9886FF; --accent-fg:#14121C; --accent-soft:rgba(140,120,255,.14); --band:#29234A;
-    --s-todo:#858392; --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8C9D94; --s-open:#4FB4FF; --s-home:#4FD8CF;
+    --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8C9D94; --s-open:#4FB4FF; --s-home:#4FD8CF;
     --ok:#79E06A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
   --r0:#7FB2FF; --r1:#FFB15C; --r2:#C7A0FF; --r3:#9CE07A; --r4:#FF8AC0; --r5:#E8D36A;
     --t-keep:100%;
     --add-fg:#8BE67E; --del-fg:#FF8A99;
     --shadow:0 16px 40px rgba(0,0,0,.5);
     --scrim:rgba(0,0,0,.5);
-    --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-ready:#79E06A; --q-run:#4FB4FF;
+    --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-run:#4FB4FF;
   }
 }
 :root[data-theme="dark"]{
@@ -45,19 +45,16 @@
   --bg:#16151C; --panel:#1B1A22; --rail:#121118; --sunk:#211F29; --line:#2A2834; --line2:#393645;
   --fg:#ECEAF4; --fg2:#B9B5C9; --fg3:#9896A4; --fg4:#5E5B6B;
   --accent:#9886FF; --accent-fg:#14121C; --accent-soft:rgba(140,120,255,.14); --band:#29234A;
-  --s-todo:#858392; --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8C9D94; --s-open:#4FB4FF; --s-home:#4FD8CF;
+  --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8C9D94; --s-open:#4FB4FF; --s-home:#4FD8CF;
   --ok:#79E06A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
   --r0:#7FB2FF; --r1:#FFB15C; --r2:#C7A0FF; --r3:#9CE07A; --r4:#FF8AC0; --r5:#E8D36A;
   --t-keep:100%;
   --add-fg:#8BE67E; --del-fg:#FF8A99;
   --shadow:0 16px 40px rgba(0,0,0,.5);
   --scrim:rgba(0,0,0,.5);
-  --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-ready:#79E06A; --q-run:#4FB4FF;
+  --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-run:#4FB4FF;
 }
 
-/* stage tints: an element with .st-<stage> carries its colour as --sc */
-.st-todo{--sc:var(--s-todo)} .st-plan{--sc:var(--s-plan)} .st-implement{--sc:var(--s-impl)}
-.st-verify{--sc:var(--s-verify)} .st-done{--sc:var(--s-done)} .st-open{--sc:var(--s-open)}
 
 *{box-sizing:border-box}
 [hidden]{display:none !important}
@@ -151,17 +148,18 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .row.nested{margin-left:14px;width:calc(100% - 14px)}
 .row.nested::before{content:"└";position:absolute;left:-12px;top:7px;color:var(--fg4)}
 .row.sel{background:var(--band)}
-/* the dot is the session's status and nothing else: its stage is in words beside it */
+/* the dot is the session's status and nothing else */
 .row .dot{width:10px;height:10px;border-radius:50%;justify-self:center;border:1.5px solid var(--fg4)}
 .row .dot.q-needs{background:var(--q-needs);border-color:var(--q-needs)}
 .row .dot.q-failed{background:var(--q-fail);border-color:var(--q-fail)}
-.row .dot.q-ready{background:var(--q-ready);border-color:var(--q-ready)}
 .row .dot.q-running,.row .dot.q-watching{border:2px solid color-mix(in srgb,var(--q-run) 30%,transparent);border-top-color:var(--q-run)}
 .row .dot.q-running{animation:spin 1s linear infinite}
 .row .dot.q-session{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);background:var(--s-open);border-color:var(--s-open)}
 .row .dot.q-paused{border-style:dashed;border-color:var(--warn)}
 .row .dot.q-idle{border-color:var(--fg3)}
 .row .dot.q-done{width:auto;height:auto;border:0;border-radius:0;color:var(--s-done);font-size:11px;line-height:10px}
+.row .dot.q-retired{border-style:dotted;border-color:var(--fg4)}
+.row.retired .t{color:var(--fg3)}
 .row .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px}
 .row .id{font-family:var(--mono);font-size:11.5px;color:var(--fg3)}
 /* the second line is one line: the status in words and what else the row
@@ -175,7 +173,6 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .row .word{font-weight:500}
 .row .word.q-needs{color:var(--warn)}
 .row .word.q-failed{color:var(--err)}
-.row .word.q-ready{color:var(--ok)}
 .row .word.q-paused{color:var(--warn)}
 .row .spend{font-family:var(--mono);font-size:11px;flex-shrink:0}
 .row .spend.near{color:var(--err);font-weight:600}
@@ -222,11 +219,9 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 
 /* ---------- centre ---------- */
 .center{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel);container-type:inline-size}
-/* beside an open surface the head's second line keeps the stage the session
-   is in: the ones behind it fold to their ticks, the spend to its figure */
+/* beside an open surface the head's spend folds to its figure */
 @container (max-width:600px){
-  .stages button.past .sn,.subline .spend .bar,.subline .ctxm .bar{display:none}
-  .stages button.past{padding:2px 3px}
+  .subline .spend .bar,.subline .ctxm .bar{display:none}
 }
 .head{padding:12px 20px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .head-row{display:flex;align-items:center;gap:10px;min-width:0}
@@ -244,21 +239,17 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .btn.on{border-color:var(--warn);color:var(--warn)}
 .subline{display:flex;align-items:center;gap:6px 14px;font-size:12.5px;color:var(--fg3);min-width:0;white-space:nowrap}
 /* nothing spills past the head: what a session waits on or belongs to gives
-   way first, its stage and its spend last */
+   way first, whether it ended and its spend last */
 .subline > *{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .subline > .sp{flex:1 1 0}
-.subline > .stages,.subline > .spend{flex-shrink:0}
+.subline > .ended,.subline > .spend{flex-shrink:0}
 .subline{overflow:hidden}
 .subline .mono{color:var(--fg2)}
 .subline .draft-name{flex:0 1 18em;height:24px;border:1px solid var(--line2);border-radius:6px;padding:0 8px;background:var(--bg);outline:0;font-size:12.5px;color:var(--fg)}
 .subline .draft-name:focus{border-color:var(--fg4)}
-.stages{display:flex;align-items:center;font-size:12px}
-.stages button,.stages .cur{display:inline-flex;align-items:center;padding:2px 7px;border-radius:5px;cursor:default;white-space:pre}
-.stages button{color:var(--fg3)}
-.stages button.past{color:var(--fg2);cursor:pointer}
-.stages button.past:hover{background:var(--sunk);color:var(--fg)}
-.stages .cur{background:color-mix(in srgb,var(--sc) 16%,transparent);color:color-mix(in srgb,var(--sc) var(--t-keep),#000);font-weight:600}
-.stages em{font-style:normal;color:var(--fg4);font-size:10px}
+/* a session that no longer runs says so: closed, or retired (a row of a
+   retired kind, read-only) */
+.ended{display:inline-flex;align-items:center;padding:2px 7px;border-radius:5px;font-size:12px;font-weight:600;background:var(--sunk);color:var(--fg2)}
 .spend{display:inline-flex;align-items:center;gap:8px}
 .spend .bar{width:72px;height:5px;background:var(--line);border-radius:3px;overflow:hidden}
 .spend .bar i{display:block;height:100%;width:var(--pct,0%);background:var(--accent);border-radius:3px}
@@ -275,21 +266,13 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
    lines keep a length that reads */
 .thread-inner{width:100%;max-width:920px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
 .thread-items{display:flex;flex-direction:column;gap:14px}
-.sg{display:flex;flex-direction:column}
-.sg > summary{list-style:none;cursor:pointer}
-.sg > summary::-webkit-details-marker{display:none}
-.sg.cur > summary{cursor:default}
-.sg-body{display:flex;flex-direction:column;gap:14px;padding-top:14px}
-.ev-stage{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--fg3)}
-.ev-stage::before,.ev-stage::after{content:"";flex:1;height:1px;background:var(--line)}
-.ev-stage b{color:color-mix(in srgb,var(--sc) var(--t-keep),#000);font-weight:600}
-.ev-stage .fold{font-size:10px;transition:transform .15s}
-.sg[open] > summary .fold{transform:rotate(90deg)}
-.ev-stage .sum{color:var(--fg3);max-width:48ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sg > summary:hover .ev-stage{color:var(--fg)}
+/* a live conversation's head: a rule with its name in it */
+.ev-head{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--fg3)}
+.ev-head::before,.ev-head::after{content:"";flex:1;height:1px;background:var(--line)}
+.ev-head b{color:var(--fg2);font-weight:600}
+.ev-head .sum{color:var(--fg3);max-width:48ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .msg{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px}
 .av{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;font-family:var(--mono)}
-.av.agent{background:color-mix(in srgb,var(--sc,var(--accent)) 16%,transparent);color:color-mix(in srgb,var(--sc,var(--accent)) var(--t-keep),#000)}
 .av.you{background:var(--sunk);color:var(--fg2)}
 .msg .who{font-size:12.5px;color:var(--fg3);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .msg .who b{color:var(--fg);font-weight:600}
@@ -306,7 +289,6 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .lightbox img{max-width:100%;max-height:100%;object-fit:contain}
 @keyframes md-pulse{50%{opacity:.55}}
 .via{font-size:11px;color:var(--fg3);border:1px solid var(--line2);border-radius:4px;padding:0 5px}
-.verdict.ok{color:var(--ok)} .verdict.bad{color:var(--err)}
 .indent{margin-left:38px}
 .tools{border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .tools summary{list-style:none;cursor:pointer;padding:6px 10px;font-size:12.5px;color:var(--fg3);display:flex;gap:8px;align-items:center}
@@ -348,22 +330,8 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .msg:hover .who .rewind,.msg .who .rewind:focus-visible{opacity:1}
 @media (hover:none){.msg .who .rewind{opacity:1}}
 .msg .who .rewind:hover{background:var(--line);color:var(--fg)}
-.receipt{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--fg3);padding:6px 10px;border-radius:8px;background:var(--sunk)}
-.receipt .ok{color:var(--ok)} .receipt .bad{color:var(--err)}
-.receipt .when{margin-left:auto;font-family:var(--mono);font-size:11px;white-space:nowrap}
 .note-ev{font-size:12.5px;color:var(--fg3);font-style:italic;display:flex;gap:10px}
 .note-ev .when{margin-left:auto;font-family:var(--mono);font-size:11px;font-style:normal;white-space:nowrap}
-.ev-dec{border:1px solid color-mix(in srgb,var(--dc,var(--accent)) 35%,var(--line));border-radius:10px;padding:8px 12px;font-size:13px;display:flex;flex-direction:column;gap:2px}
-.ev-dec .k{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:color-mix(in srgb,var(--dc,var(--accent)) var(--t-keep),#000)}
-.ev-dec .a{color:var(--fg3);font-size:12.5px}
-.ev-dec .a b{color:var(--fg2);font-weight:500}
-.checks{border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:8px}
-.checks > div{display:grid;grid-template-columns:18px 70px minmax(0,1fr) auto;gap:8px;padding:6px 10px;font-size:12.5px;align-items:center;border-top:1px solid var(--line)}
-.checks > div:first-child{border-top:0}
-.checks .n{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.checks .c{font-family:var(--mono);font-size:12px;color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.checks .d{font-family:var(--mono);font-size:11px;color:var(--fg3)}
-.checks pre{grid-column:1/-1;margin:2px 0 0;padding:8px 10px;background:var(--sunk);border-radius:6px;font:12px/1.45 var(--mono);color:var(--err);overflow-x:auto;white-space:pre}
 .okc{color:var(--ok)} .badc{color:var(--err)} .warnc{color:var(--warn)}
 /* the live turn is spaced as the settled items above it are, and its
    status line stands in the message grid: the spinner centred in the
@@ -667,7 +635,6 @@ xterm-style{display:none}
 .pane .tiles{display:flex;flex-wrap:wrap;gap:8px 24px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 14px}
 .pane .tiles .tile{border:0;border-radius:0;background:none;padding:0}
 .pane .tiles .tile .v{font-size:17px}
-.shead .seg button{text-transform:capitalize}
 .tile{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:10px 12px}
 .tile .v{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .tile .v small{font-size:12px;color:var(--fg3);font-weight:400}
@@ -678,7 +645,6 @@ table.passes{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-n
 .passes td.num,.passes th.num{text-align:right;font-family:var(--mono);font-size:12px}
 .passes .barc{width:18%;min-width:48px}
 .passes .b{height:6px;border-radius:3px;background:var(--sc,var(--fg4));width:var(--w,0%)}
-.passes tr.rework td:first-child::after{content:" rework";font-size:10.5px;color:var(--warn);font-weight:600;margin-left:4px}
 .tablewrap{position:relative;overflow-x:auto;border:1px solid var(--line);border-radius:10px;min-width:0;max-width:100%;
   /* an edge shadow says the table scrolls on, where it is cut off */
   background:linear-gradient(to right,var(--panel) 30%,transparent) left/32px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/32px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--fg) 30%,transparent),transparent) left/14px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--fg) 30%,transparent),transparent) right/14px 100% no-repeat scroll,var(--panel)}
@@ -709,12 +675,6 @@ table.passes{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-n
 .skv.faint{color:var(--fg4)}
 .kvl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--fg3)}
 .kvl b{color:var(--fg2);font-weight:600;font-variant-numeric:tabular-nums}
-.redolist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--fg2);font-variant-numeric:tabular-nums}
-.redolist li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
-.redolist .what{font-family:var(--mono);color:var(--fg)}
-.redolist .why{color:var(--warn)}
-.redolist .num{font-family:var(--mono)}
-.redolist .dearer{color:var(--warn);font-weight:600}
 table.passes.bars th{width:34%;overflow:hidden;text-overflow:ellipsis}
 table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 
@@ -886,7 +846,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   .pane .tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px}
   /* a pass's role and its time give way before its cost is clipped */
   [data-testid="stats-table"] :is(th,td):nth-child(2),[data-testid="stats-table"] :is(th,td):nth-child(6){display:none}
-  /* the documents want the height: their session is named, its stages wait in the thread */
+  /* the documents want the height: their session is named in the head above */
   .app[data-view="panel"] .msession .subline{display:none}
   /* the decision follows you into the session's documents */
   .mdec{display:block;border-top:1px solid color-mix(in srgb,var(--dc) 45%,var(--line));background:color-mix(in srgb,var(--dc) 6%,var(--panel))}
@@ -932,18 +892,14 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   /* the session's head is two lines on a phone: its name, then where it stands */
   .msession .head{gap:4px}
   .msession .subline{gap:6px 10px}
-  .msession .stages button:not(.cur) .sn,.msession .stages em{display:none}
-  .msession .stages button:not(.cur){padding:2px 3px;min-width:0}
   /* a menu is a sheet from the bottom edge, in a thumb's reach */
   .menu{left:0 !important;right:0 !important;top:auto !important;bottom:0 !important;max-width:none;max-height:78vh !important;border-radius:16px 16px 0 0;border-width:1px 0 0;padding:10px 10px calc(14px + env(safe-area-inset-bottom,0px))}
   .menu button{padding:11px 10px;font-size:15px}
   .indent{margin-left:0}
   .scrim{padding:8vh 10px 10px}
   .modal,.modal.wide{max-height:100%}
-  /* a finger needs 24px at the least: the stage strip,
-     the thread's fold lines and the inline links (padding widens what an
-     inline link takes a tap on without moving the line it sits in) */
-  .stages button{min-height:28px}
+  /* a finger needs 24px at the least: the inline links (padding widens
+     what an inline link takes a tap on without moving the line it sits in) */
   .center .link,.dock .link,.mdec .link,.msession .link{border-bottom:0;text-decoration:underline dotted;text-underline-offset:3px;padding:5px 0}
 }
 /* typing on a phone: the keyboard has half the screen, so everything but
@@ -987,7 +943,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 @media (prefers-reduced-motion:reduce){
   .shimmer{animation:none;color:var(--fg2);background:none}
   .spinner{animation:none}
-  .ev-stage .fold,.tools summary::before,.mdec .sum .chev,.doc h2 .sc,.memdoc > summary .chev{transition:none}
+  .tools summary::before,.mdec .sum .chev,.doc h2 .sc,.memdoc > summary .chev{transition:none}
 }
 
 /* gummi's own prompts fold to their first line; failed tool output */
@@ -1078,13 +1034,6 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .tools.activity li.k-gummi pre.tool-out{color:var(--fg)}
 
 
-/* a workflow run's turn in the thread (its report): gummi's, not the person's */
-.msg.runturn{display:flex;flex-direction:column;gap:3px}
-.msg.runturn .bubble{background:color-mix(in srgb,var(--ok) 6%,var(--panel));border:1px solid color-mix(in srgb,var(--ok) 30%,var(--line));border-radius:12px;padding:10px 14px}
-.msg.runturn .bubble .body{margin:0}
-.msg.runturn .bubble .body.clamped{max-height:18em;overflow:hidden;-webkit-mask-image:linear-gradient(#000 70%,transparent)}
-.msg.runturn .bubble .more{display:block;margin-top:4px;font-size:12px;color:var(--accent)}
-.msg.runturn .who{font-size:11.5px}
 
 /* a phone is pressed with a thumb: what it presses is at least 44px each
    way (WCAG 2.5.5), the workspace's status pills 40px. The visible chrome
@@ -1103,7 +1052,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   /* the send button clips its words, and its edge with them: a clear
      border is the edge instead */
   .send{height:44px;border:4px solid transparent;background-clip:padding-box;border-radius:11px;padding:0 8px}
-  .tools summary,.sg > summary,.memdoc > summary{min-height:44px}
+  .tools summary,.memdoc > summary{min-height:44px}
   .msg .copy,.msg .who .rewind{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}
   input[type="checkbox"]{width:22px;height:22px}
   label:has(> input[type="checkbox"]){min-height:44px;display:inline-flex;align-items:center;gap:8px}

@@ -228,8 +228,7 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []sessionRow
 		}
 		sessions = append(sessions, fleetrun.Session{
 			Session:  r.F,
-			Landed:   r.F.LandedSHA != "",
-			LandedAt: doneAt(r.History),
+			ClosedAt: r.ClosedAt,
 			Run:      sessionrun.Report(sessionrun.Input{Session: r.F, Events: log, Spend: spend}),
 			Events:   log,
 			Spend:    spend,
@@ -238,7 +237,7 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []sessionRow
 	all := make([]fleetrun.AllTimeRow, 0, len(rows))
 	for i := range rows {
 		r := rows[i]
-		all = append(all, fleetrun.AllTimeRow{Session: r.F, Landed: r.F.LandedSHA != "", StageSpend: r.StageSpend})
+		all = append(all, fleetrun.AllTimeRow{Session: r.F, StageSpend: r.StageSpend})
 	}
 	rep := fleetrun.Fold(fleetrun.Input{Now: now, Window: w, Sessions: sessions, Rows: all, Busy: busy, Curator: curator})
 	return &rep, nil
@@ -468,10 +467,7 @@ func wsOrigin(rep *fleetrun.Report) time.Time {
 		for _, sp := range l.Waits {
 			take(sp.From)
 		}
-		for _, g := range l.Gates {
-			take(g)
-		}
-		take(l.LandedAt)
+		take(l.ClosedAt)
 	}
 	for _, b := range rep.Curator.Blocks {
 		take(b.From)
@@ -623,9 +619,6 @@ func (m *Shell) wsHeadlineLines(rep *fleetrun.Report) []string {
 	if tok := rep.Tokens.Total(); tok > 0 {
 		parts = append(parts, s.Muted.Render(humanTokens(tok)+" tok"))
 	}
-	if rep.Rework > 0 && rep.Credits > 0 {
-		parts = append(parts, s.Muted.Render(fmt.Sprintf("rework %.0f%%", rep.Rework/rep.Credits*100)))
-	}
 	if rep.Elapsed > 0 && rep.OnYou > 0 {
 		parts = append(parts, s.Muted.Render(fmt.Sprintf("on you %.0f%%", share(float64(rep.OnYou), float64(rep.Elapsed))*100)))
 	}
@@ -660,10 +653,8 @@ type wsLaneRow struct {
 // wait a session overpaints is not on screen, and the legend says so by
 // not listing it.
 type wsLegendFlags struct {
-	stages         map[domain.Stage]bool
-	running, waits bool
-	gates, landed  bool
-	curator        bool
+	ran, running, waits bool
+	closed, curator     bool
 }
 
 // wsLaneLines renders the lanes around the cursor: one row per session,
@@ -685,7 +676,6 @@ func (m *Shell) wsLaneLines(rep *fleetrun.Report, w, budget int) ([]string, wsLe
 		return clamp(c, 0, laneW-1)
 	}
 	var flags wsLegendFlags
-	flags.stages = map[domain.Stage]bool{}
 
 	// The curator's lane sits above the sessions' and out of the cursor's
 	// walk: it is not a session (DESIGN §23.4), so there is nothing for
@@ -728,26 +718,20 @@ func (m *Shell) wsLaneLines(rep *fleetrun.Report, w, budget int) ([]string, wsLe
 				}
 			}
 		}
-		for _, g := range l.Gates {
-			c := colOf(g)
+		if !l.ClosedAt.IsZero() {
+			c := colOf(l.ClosedAt)
 			if cells[c] == " " || cells[c] == s.Warning.Render("▒") {
-				cells[c] = s.Info.Render("◆")
-			}
-		}
-		if !l.LandedAt.IsZero() {
-			c := colOf(l.LandedAt)
-			if cells[c] == " " || cells[c] == s.Warning.Render("▒") || cells[c] == s.Info.Render("◆") {
 				cells[c] = s.Success.Render("✔")
 			}
 		}
 		for _, b := range l.Blocks {
 			c1, c2 := colOf(b.From), colOf(b.To)
-			style := s.Stage(b.Stage)
+			style := s.Muted
 			if b.Open {
 				style = s.Info
 				flags.running = true
 			} else {
-				flags.stages[b.Stage] = true
+				flags.ran = true
 			}
 			for c := c1; c <= c2; c++ {
 				cells[c] = style.Render("█")
@@ -760,10 +744,8 @@ func (m *Shell) wsLaneLines(rep *fleetrun.Report, w, budget int) ([]string, wsLe
 			switch c {
 			case s.Warning.Render("▒"):
 				flags.waits = true
-			case s.Info.Render("◆"):
-				flags.gates = true
 			case s.Success.Render("✔"):
-				flags.landed = true
+				flags.closed = true
 			}
 		}
 
@@ -943,34 +925,14 @@ func wsTickLabel(span time.Duration, t time.Time) string {
 	}
 }
 
-// wsLegendStages is every stage a lane's blocks can carry: the graph's
-// own, plus domain.StageOpen — a freeform session's blocks (freeformBlocks)
-// are stamped with it, and domain.Stages leaves it out on purpose (it is
-// off the graph), so the legend names it itself rather than silently
-// drawing a stage no key explains.
-var wsLegendStages = append(append([]domain.Stage{}, domain.Stages...), domain.StageOpen)
-
-// wsStageLabel is a stage's legend word: every graph stage's own name,
-// and "freeform" for domain.StageOpen — its stored value, "open", reads
-// as a session waiting rather than one being worked, which is the one
-// stage this label can't afford to get backwards.
-func wsStageLabel(st domain.Stage) string {
-	if st == domain.StageOpen {
-		return "freeform"
-	}
-	return string(st)
-}
-
 // wsLegend is the timeline's key, rendered from what the lanes drew —
 // the flags the raster collected — so an empty legend never promises a
 // mark nobody can see.
 func (m *Shell) wsLegend(_ *fleetrun.Report, flags wsLegendFlags, width int) string {
 	s := m.styles
 	var parts []string
-	for _, st := range wsLegendStages {
-		if flags.stages[st] {
-			parts = append(parts, s.Stage(st).Render("█ "+wsStageLabel(st)))
-		}
+	if flags.ran {
+		parts = append(parts, s.Muted.Render("█ ran"))
 	}
 	if flags.running {
 		parts = append(parts, s.Info.Render("█ running"))
@@ -981,11 +943,8 @@ func (m *Shell) wsLegend(_ *fleetrun.Report, flags wsLegendFlags, width int) str
 	if flags.waits {
 		parts = append(parts, s.Warning.Render("▒ on you"))
 	}
-	if flags.gates {
-		parts = append(parts, s.Info.Render("◆ gate"))
-	}
-	if flags.landed {
-		parts = append(parts, s.Success.Render("✔ landed"))
+	if flags.closed {
+		parts = append(parts, s.Success.Render("✔ closed"))
 	}
 	line := strings.Join(parts, "  ")
 	return ansi.Truncate(line, max(width, 10), "…")
@@ -1006,8 +965,8 @@ func (m *Shell) wsMoneyLines(rep *fleetrun.Report, w int) []string {
 	}
 	out := wsHeading(s, "WHERE IT WENT", wsWindowName(rep.Window)+" · spent in the window")
 	clip := func(line string) string { return ansi.Truncate(line, max(w-1, 10), "…") }
-	left := wsBucketLines(s, rep.ByStage, rep.Credits)
-	right := wsBucketLines(s, rep.AllTime.ByStage, rep.AllTime.Credits)
+	left := wsBucketLines(s, rep.ByModel, rep.Credits)
+	right := wsBucketLines(s, rep.AllTime.ByModel, rep.AllTime.Credits)
 	if len(left) == 0 {
 		left = []string{s.Faint.Render("nothing ran in this window")}
 	}
@@ -1044,12 +1003,6 @@ func (m *Shell) wsMoneyLines(rep *fleetrun.Report, w int) []string {
 		}
 	}
 	out = append(out, m.wsTotalLines(rep, w)...)
-	foot := "  "
-	if rep.Rework > 0 {
-		foot += fmt.Sprintf("rework %s of %s (%.0f%%) — %s corrected · %s re-proved",
-			usd(rep.Rework), usd(rep.Credits), share(rep.Rework, rep.Credits)*100, usd(rep.Corrected), usd(rep.Reproved))
-		out = append(out, s.Muted.Render(foot))
-	}
 	return out
 }
 
@@ -1125,12 +1078,14 @@ const (
 
 // wsBucketLines is one column's rows: name, a magnitude bar, the
 // figure, its share. One hue per bar — these are shares of one total,
-// the rule statsview's own bars state.
+// the rule statsview's own bars state. A name is cut to its column, since
+// the rows are a fixed grid and a long model name would push the figures
+// out of line.
 func wsBucketLines(s *theme.Styles, bs []sessionrun.Bucket, total float64) []string {
 	var out []string
 	for _, b := range bs {
 		out = append(out, fmt.Sprintf("  %-10s %s %9s  %3.0f%%",
-			b.Name, wsBar(s, b.Credits, total, wsBarWidth), usd(b.Credits), share(b.Credits, total)*100))
+			clipPlain(b.Name, 10), wsBar(s, b.Credits, total, wsBarWidth), usd(b.Credits), share(b.Credits, total)*100))
 	}
 	return out
 }
@@ -1180,9 +1135,8 @@ func wsStretchLabel(rep *fleetrun.Report) string {
 	return t.Format("15:04") + "–" + t.Add(rep.BusiestLen).Format("15:04")
 }
 
-// wsTopLines names the window's costliest lanes, with the diagnosis
-// each earned — the timeline's headline cases, so nobody counts rows to
-// find them.
+// wsTopLines names the window's costliest lanes — the timeline's
+// headline cases, so nobody counts rows to find them.
 func (m *Shell) wsTopLines(rep *fleetrun.Report, w int) []string {
 	s := m.styles
 	if len(rep.Top) == 0 {
@@ -1194,9 +1148,6 @@ func (m *Shell) wsTopLines(rep *fleetrun.Report, w int) []string {
 		bar := wsBar(s, l.Credits, maxCredits, 8)
 		line := "  " + s.SessionID.Render(l.ID.Ref()) + "  " + bar +
 			fmt.Sprintf(" %9s", usd(l.Credits))
-		if l.Note != "" {
-			line += "  " + s.Muted.Render(l.Note)
-		}
 		out = append(out, ansi.Truncate(line, max(w-1, 10), "…"))
 	}
 	return out

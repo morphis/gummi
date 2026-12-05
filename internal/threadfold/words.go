@@ -3,17 +3,14 @@ package threadfold
 // The thread's own sentences: what a logged event says, in the words
 // every face shows it in. Each helper returns plain text — the TUI adds
 // its marks and styles around it, the web face its markup — so the two
-// cannot drift apart on what a gate crossing or a park reads as.
+// cannot drift apart on what an ask or a park reads as.
 
 import (
-	"encoding/json"
-	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 )
@@ -76,9 +73,10 @@ func AuthorLabel(author, role string) string {
 
 // AskAnswerer is who an answered ask names as its answerer on the
 // thread: "autopilot" for an answer the session took itself, "you"
-// otherwise. It reads the older Actor field, as the thread always has.
+// otherwise. Either field naming the autopilot says so: By where the row
+// has it, the older Actor where it does not.
 func AskAnswerer(p state.AskPayload) string {
-	if p.Actor == state.ActorAutopilot {
+	if p.Actor == state.ActorAutopilot || p.By == state.ActorAutopilot {
 		return "autopilot"
 	}
 	if name := state.PersonName(AskedBy(p)); name != "" {
@@ -98,49 +96,6 @@ func AskLine(p state.AskPayload) string {
 		line += " — " + Sanitize(p.Answer)
 	}
 	return line
-}
-
-// GateCrosser is who a gate crossing names as its crosser on the thread:
-// "you" for a crossing by hand, otherwise the actor's own name.
-func GateCrosser(p state.GatePayload) string {
-	if name := state.PersonName(p.Actor); name != "" {
-		return name
-	}
-	if p.Actor != "" && p.Actor != state.ActorUser {
-		return p.Actor
-	}
-	return "you"
-}
-
-// GateLine is a gate crossing's receipt: "you advanced plan → implement",
-// and "you sent it back verify → implement" for a move down the graph —
-// a send-back is not an advance, and a receipt saying it was reads as the
-// opposite of what the person chose.
-func GateLine(p state.GatePayload) string {
-	verb := " advanced"
-	if movesBack(domain.Stage(p.From), domain.Stage(p.To)) {
-		verb = " sent it back"
-	}
-	line := GateCrosser(p) + verb
-	if p.From != "" || p.To != "" {
-		line += " " + p.From + " → " + p.To
-	}
-	return line
-}
-
-// movesBack reports whether a crossing from → to walks the session down its
-// own stage sequence: a rerun edge taken, not a gate crossed forward.
-func movesBack(from, to domain.Stage) bool {
-	fi, ti := -1, -1
-	for i, st := range StageSequence() {
-		switch st {
-		case from:
-			fi = i
-		case to:
-			ti = i
-		}
-	}
-	return fi >= 0 && ti >= 0 && ti < fi
 }
 
 // ParkLine is a park's receipt: "parked — " and the sentence the person
@@ -176,67 +131,6 @@ func PauseLine(p state.PausePayload) string {
 	return Sanitize(PersonWord(p.By)) + " parked it"
 }
 
-// RebaseLine is a rebase's receipt: "you rebased it onto main", or "the
-// agent rebased it onto main" for a conflicted rebase handed to the agent
-// and judged clean afterwards.
-func RebaseLine(p state.RebasePayload) string {
-	who := PersonWord(p.By)
-	if p.Agent {
-		who = "the agent"
-	}
-	line := who + " rebased it"
-	if p.Onto != "" {
-		line += " onto " + p.Onto
-	}
-	return Sanitize(line)
-}
-
-// PublishLine is the thread's line for a person's publish act (DESIGN §22).
-func PublishLine(p state.PublishPayload) string {
-	switch p.Act {
-	case "commit":
-		verb := "committed "
-		if p.Amend {
-			verb = "amended the last commit to "
-		}
-		return verb + domain.ShortRev(p.Commit) + " “" + Sanitize(p.Subject) + "” by hand"
-	case "pushbase":
-		return "landed it and pushed " + domain.ShortRev(p.Pushed) + " to " + p.Repo + "/" + p.Base
-	}
-	var parts []string
-	if p.Pushed != "" {
-		push := "pushed " + domain.ShortRev(p.Pushed)
-		if p.Repo != "" {
-			push += " to " + p.Repo
-		}
-		parts = append(parts, push)
-	}
-	pr := "PR #" + strconv.Itoa(p.Number)
-	switch p.Act {
-	case "create":
-		if p.Draft {
-			parts = append(parts, "opened draft "+pr)
-		} else {
-			parts = append(parts, "opened "+pr)
-		}
-	case "update":
-		if p.Pushed == "" {
-			parts = append(parts, "edited "+pr)
-		}
-	case "ready":
-		parts = append(parts, "marked "+pr+" ready for review")
-	case "draft":
-		parts = append(parts, "returned "+pr+" to draft")
-	}
-	if p.ToDraft {
-		parts = append(parts, "returned "+pr+" to draft")
-	}
-	if len(parts) == 0 {
-		parts = []string{"published it"}
-	}
-	return Sanitize(PersonWord(p.By) + " " + strings.Join(parts, " and "))
-}
-
 // PersonWord is ActorWord for a record a person made: a missing actor is
 // the terminal's own "you", as on every row written before names were.
 func PersonWord(actor string) string {
@@ -246,79 +140,9 @@ func PersonWord(actor string) string {
 	return "you"
 }
 
-// SupersededLine is the trace a decision leaves when it was opened and
-// then superseded before anyone answered it (DESIGN §10.18: nothing may
-// block a session without leaving a row).
-func SupersededLine(p state.DecisionPayload) string {
-	return Sanitize(p.Question) + " — unanswered, superseded"
-}
-
-// AutopilotLabel names the session's gate-approval mode for a field already
-// labelled "autopilot:", so it answers that field's own question rather
-// than repeating the mode's name back ("autopilot: autopilot"). Two modes
-// means the answer is a state: on for domain.GateAutopilot, off for
-// attended and for the empty value that reads as it.
-func AutopilotLabel(mode string) string {
-	if mode == domain.GateAutopilot {
-		return "on"
-	}
-	return "off"
-}
-
-// ModeLine is the receipt for a stored gate-approval mode change (an
-// AutopilotPayload with no Event): "autopilot set to on".
-//
-// Normalized, then labelled. The event log is history: a row written
-// before the three modes collapsed carries a retired spelling ("full",
-// "gates", "caller"), and labelling that directly would render an old
-// handover as "off" — the exact opposite of what happened.
-// NormalizeGateApproval is the one place those spellings resolve, so the
-// past reads correctly for the same reason a stored row does.
-//
-// Labelling at all, rather than printing p.Mode raw: the empty string is
-// a legal stored mode (domain.ValidGateApproval accepts it), and printing
-// it would leave the row trailing off after "set to" as though the value
-// had gone missing.
-func ModeLine(p state.AutopilotPayload) string {
-	mode := p.Mode
-	if canonical, ok := domain.NormalizeGateApproval(mode); ok {
-		mode = canonical
-	}
-	return "autopilot set to " + Sanitize(AutopilotLabel(mode))
-}
-
-// DecisionLine is one crossing or answer a loop made on a legacy
-// workflow session, pulled out of a folded stage so it keeps the position it
-// happened at: "auto crossed plan → implement", "autopilot answered “q”
-// — a". Empty for any event that is not such a decision — a person's
-// crossing or answer, or any other kind. The crossing keeps its actor's
-// own name.
-func DecisionLine(ev state.SessionEvent) string {
-	switch ev.Kind {
-	case state.EventGate:
-		var p state.GatePayload
-		if err := json.Unmarshal([]byte(ev.Payload), &p); err != nil || HumanGateActor(p.Actor) {
-			return ""
-		}
-		return p.Actor + " crossed " + p.From + " → " + p.To
-	case state.EventAsk:
-		var p state.AskPayload
-		if err := json.Unmarshal([]byte(ev.Payload), &p); err != nil || AskedBy(p) != state.ActorAutopilot {
-			return ""
-		}
-		line := "autopilot answered “" + Sanitize(p.Question) + "”"
-		if p.Answer != "" {
-			line += " — " + Sanitize(p.Answer)
-		}
-		return line
-	}
-	return ""
-}
-
 // ActorWord is how any recorded actor is named to a reader: a person by
 // their name, the terminal's bare "user" as "you", and a loop ("goal",
-// "autopilot", "lead") by its own word — the rule GateCrosser applies,
-// for records that are not a crossing (a goal's log). No actor is no word.
+// "autopilot", "lead") by its own word. No actor is no word.
 func ActorWord(actor string) string {
 	if name := state.PersonName(actor); name != "" {
 		return name

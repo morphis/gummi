@@ -16,11 +16,28 @@ import (
 // fixedTime keeps goldens deterministic.
 var fixedTime = time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 
+// row builds a session: closed when stage is done, open otherwise — the
+// only two stages a session holds.
 func row(num int, title string, stage domain.Stage, _ string, wt bool) sessionRow {
+	id, _ := domain.NewID(domain.KindFreeform, num)
+	slug, _ := domain.Slugify(title)
+	if stage != domain.StageDone {
+		stage = domain.StageOpen
+	}
+	f := domain.Session{
+		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug, Stage: stage,
+		CreatedAt: fixedTime, UpdatedAt: fixedTime,
+	}
+	return sessionRow{F: f}
+}
+
+// retiredRow builds a row of a retired workflow kind, left at stage in an
+// old database: shown, never run.
+func retiredRow(num int, title string, stage domain.Stage) sessionRow {
 	id, _ := domain.NewID(domain.KindFeature, num)
 	slug, _ := domain.Slugify(title)
 	f := domain.Session{
-		ID: id, Num: num, Title: title, Slug: slug, Stage: stage,
+		ID: id, Num: num, Kind: domain.KindFeature, Title: title, Slug: slug, Stage: stage,
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
 	return sessionRow{F: f}
@@ -35,15 +52,9 @@ func populatedShell(w, h int) *Shell {
 		row(42, "dark mode", domain.StageImplement, "thrifty", true),
 		row(47, "csv export", domain.StagePlan, "premium", false),
 		row(49, "auth fix", domain.StagePlan, "thrifty", false),
-		row(44, "search", domain.StageVerify, "local-heavy", true),
+		retiredRow(44, "search", domain.StageVerify),
 		row(39, "onboarding", domain.StageDone, "premium", false),
 		row(46, "billing sync", domain.StageImplement, "thrifty", false),
-	}
-	m.rows[1].History = []state.TransitionRecord{
-		{SessionID: "FD-042", From: domain.StageTodo, To: domain.StagePlan, Actor: "user", At: fixedTime},
-		{SessionID: "FD-042", From: domain.StagePlan, To: domain.StagePlan, Actor: "user", At: fixedTime},
-		{SessionID: "FD-042", From: domain.StagePlan, To: domain.StagePlan, Actor: "user", At: fixedTime},
-		{SessionID: "FD-042", From: domain.StagePlan, To: domain.StageImplement, Actor: "user", At: fixedTime},
 	}
 	m.sel = 1
 	model, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
@@ -61,18 +72,19 @@ func TestWorkspaceView120(t *testing.T) {
 func TestWorkspaceGroupsAndOrder(t *testing.T) {
 	m := populatedShell(120, 34)
 	order := m.displayOrder()
-	// grouped: todo(51), in-progress(42,47,49,46), review(44), done(39)
-	want := []int{0, 1, 2, 3, 6, 4, 5}
+	// grouped: open(51,42,47,49,46), done(39), retired(44 — an old
+	// feature left at verify)
+	want := []int{0, 1, 2, 3, 6, 5, 4}
 	if len(order) != len(want) {
 		t.Fatalf("order len = %d", len(order))
 	}
-	stages := []domain.SuperState{
-		domain.SuperTodo, domain.SuperInProgress, domain.SuperInProgress,
-		domain.SuperInProgress, domain.SuperInProgress, domain.SuperReviewVerify, domain.SuperDone,
-	}
+	groups := []rowGroup{groupOpen, groupOpen, groupOpen, groupOpen, groupOpen, groupDone, groupRetired}
 	for i, idx := range order {
-		if got := m.rows[idx].F.Stage.SuperState(); got != stages[i] {
-			t.Errorf("position %d: super-state %s, want %s", i, got, stages[i])
+		if idx != want[i] {
+			t.Errorf("position %d: row %d, want %d", i, idx, want[i])
+		}
+		if got := groupOfRow(m.rows[idx].F); got != groups[i] {
+			t.Errorf("position %d: group %d, want %d", i, got, groups[i])
 		}
 	}
 }
@@ -81,20 +93,20 @@ func TestWorkspaceNavigation(t *testing.T) {
 	m := populatedShell(120, 34)
 	m.sel = m.displayOrder()[0]
 	m.moveSel(1)
-	if m.rows[m.sel].F.ID != "FD-042" {
-		t.Errorf("j from first should reach FD-042, got %s", m.rows[m.sel].F.ID)
+	if m.rows[m.sel].F.ID != "FF-042" {
+		t.Errorf("j from first should reach FF-042, got %s", m.rows[m.sel].F.ID)
 	}
 	m.moveSel(-1)
 	m.moveSel(-1) // wraps to last
-	if m.rows[m.sel].F.ID != "FD-039" {
-		t.Errorf("wrap-around should reach FD-039, got %s", m.rows[m.sel].F.ID)
+	if m.rows[m.sel].F.ID != "FD-044" {
+		t.Errorf("wrap-around should reach FD-044, the retired row last, got %s", m.rows[m.sel].F.ID)
 	}
-	m.jumpSel(3) // third visible = FD-047
-	if m.rows[m.sel].F.ID != "FD-047" {
-		t.Errorf("jump 3 should reach FD-047, got %s", m.rows[m.sel].F.ID)
+	m.jumpSel(3) // third visible = FF-047
+	if m.rows[m.sel].F.ID != "FF-047" {
+		t.Errorf("jump 3 should reach FF-047, got %s", m.rows[m.sel].F.ID)
 	}
 	m.jumpSel(9) // out of range: no move
-	if m.rows[m.sel].F.ID != "FD-047" {
+	if m.rows[m.sel].F.ID != "FF-047" {
 		t.Errorf("jump past end moved selection to %s", m.rows[m.sel].F.ID)
 	}
 }
@@ -113,8 +125,8 @@ func TestHelpOverlay(t *testing.T) {
 func TestConfirmOverlay(t *testing.T) {
 	m := populatedShell(80, 24)
 	m.Overlay.Push(&confirmDialog{
-		id: "confirm-delete", question: "delete FD-042?",
-		detail:    "dark mode — removes worktree, branch, and record",
+		id: "confirm-delete", question: "delete FF-042?",
+		detail:    "dark mode — removes its record",
 		onConfirm: func() tea.Cmd { return nil },
 	})
 	golden.RequireEqual(t, []byte(m.View().Content))
@@ -125,7 +137,7 @@ func TestConfirmOverlay(t *testing.T) {
 // feature with no pending item.
 func TestNeedsAttention(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	cases := []attnKind{attnGate, attnFailure, attnQuestion, attnBudget}
+	cases := []attnKind{attnFailure, attnQuestion, attnBudget}
 	for _, kind := range cases {
 		t.Run(string(kind), func(t *testing.T) {
 			r := row(1, "gated session", domain.StageImplement, "", false)
@@ -176,7 +188,7 @@ func TestSessionLineAttentionOutranksBusy(t *testing.T) {
 
 func TestWorkspaceCostColumnGolden(t *testing.T) {
 	m := populatedShell(120, 34)
-	m.rows[1].F.Spend = domain.Spend{Credits: 12.4, InputTokens: 3200, OutputTokens: 1800} // FD-042
+	m.rows[1].F.Spend = domain.Spend{Credits: 12.4, InputTokens: 3200, OutputTokens: 1800} // FF-042
 	m.rows[4].F.Spend = domain.Spend{OutputTokens: 45000}                                  // FD-044, BYOK tokens
 	golden.RequireEqual(t, []byte(populatedShellView(m)))
 }
@@ -230,42 +242,6 @@ func TestMeteredSpendGolden(t *testing.T) {
 }
 
 func populatedShellView(m *Shell) string { return m.View().Content }
-
-// bugRow builds a bug session parked at Todo with the given severity for
-// cardLine tests.
-func bugRow(num int, title string, sev domain.Severity) sessionRow {
-	id, _ := domain.NewID(domain.KindBug, num)
-	slug, _ := domain.Slugify(title)
-	f := domain.Session{
-		ID: id, Num: num, Kind: domain.KindBug, Title: title, Slug: slug,
-		Stage: domain.StageTodo, Severity: sev, CreatedAt: fixedTime, UpdatedAt: fixedTime,
-	}
-	r := sessionRow{F: f}
-	return r
-}
-
-// TestBoardCardLineSeverity golden-captures the severity badge rendering
-// for each canonical level plus the unclassified (empty) case.
-func TestWorkspaceSessionLineSeverity(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	cases := []struct {
-		name string
-		sev  domain.Severity
-	}{
-		{"critical", domain.SeverityCritical},
-		{"high", domain.SeverityHigh},
-		{"medium", domain.SeverityMedium},
-		{"low", domain.SeverityLow},
-		{"empty", ""},
-	}
-	var b strings.Builder
-	for _, c := range cases {
-		b.WriteString(c.name + "\n")
-		r := bugRow(1, c.name, c.sev)
-		b.WriteString(m.sessionLine(r, 1, false, true, 80) + "\n\n")
-	}
-	golden.RequireEqual(t, []byte(b.String()))
-}
 
 // TestBoardBusyMarkersGolden golden-captures cardLine's busy rendering:
 // the stage glyph is kept (never swapped for the spinner) and the busy
@@ -361,9 +337,10 @@ func TestWorkspaceOpensAtTheTopOfTheList(t *testing.T) {
 	if got.Stage == domain.StageDone {
 		t.Fatalf("the workspace opened on a done session (%s)", got.ID)
 	}
-	// todo leads the display order, so that is where the cursor belongs
-	if got.Stage != domain.StageTodo {
-		t.Errorf("opened on %s at %s, want the first session in display order (todo)", got.ID, got.Stage)
+	// the open group leads the display order, so its first session is
+	// where the cursor belongs
+	if got.ID != "FF-007" {
+		t.Errorf("opened on %s, want the first open session (FF-007)", got.ID)
 	}
 }
 
@@ -397,7 +374,7 @@ func TestSelectionSurvivesAReload(t *testing.T) {
 	was = m.selectedID()
 	m.rows = []sessionRow{row(2, "brand new", domain.StageTodo, "thrifty", false)}
 	m.restoreSel(was)
-	if m.sel != 0 || m.rows[m.sel].F.ID != "FD-002" {
+	if m.sel != 0 || m.rows[m.sel].F.ID != "FF-002" {
 		t.Errorf("a deleted selection did not fall to the top: sel=%d", m.sel)
 	}
 }

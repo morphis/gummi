@@ -6,21 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
-
-	"github.com/morphis/gummi/internal/domain"
 )
-
-func TestGummiDarkCoversAllStages(t *testing.T) {
-	th := GummiDark()
-	for _, st := range domain.Stages {
-		if _, ok := th.StageAccents[st]; !ok {
-			t.Errorf("stage %s has no accent", st)
-		}
-	}
-	if th.StageAccent("bogus") != th.FgMuted {
-		t.Error("unknown stage should fall back to FgMuted")
-	}
-}
 
 // TestStyleSwatch golden-renders one line per style so any change to
 // the derived styles is visible in review.
@@ -48,9 +34,6 @@ func TestStyleSwatch(t *testing.T) {
 	line("warning", s.Warning.Render("⚠ budget 80%"))
 	line("success", s.Success.Render("✓ tests green"))
 	line("info", s.Info.Render("ℹ session resumed"))
-	for _, st := range domain.Stages {
-		line("stage-"+string(st), s.Stage(st).Render("●")+" "+s.StagePill(st).Render(string(st)))
-	}
 	golden.RequireEqual(t, []byte(b.String()))
 }
 

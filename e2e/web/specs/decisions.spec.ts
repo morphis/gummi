@@ -190,8 +190,8 @@ test.describe('an agent’s question', () => {
 // them), and a question is a tool call that waits on a person. When the
 // bound passes the agent is told its call failed, says so and ends its
 // turn, with the question still on the page. A turn that ended on an open
-// question has not finished the stage: the session waits where it is, and
-// the answer reaches the architect as its next turn.
+// question has not finished: the session waits where it is, and the
+// answer reaches the agent as its next turn.
 test.describe('a question the agent stopped waiting on', () => {
   async function ask(api: any): Promise<string> {
     const c = (await api('POST', '/api/sessions', { kind: 'freeform', title: '[ask-gives-up] Add a patient helper' })).json;
@@ -205,12 +205,12 @@ test.describe('a question the agent stopped waiting on', () => {
     await expect(page.getByTestId('decision-question')).toContainText('Where should');
     // the agent gives up on its call and ends its turn while the reader
     // is still looking at the question
-    // (a running stage's turns are drawn under the settled items, so
+    // (a running session's turns are drawn under the settled items, so
     // this reads the whole thread)
     if (isPhone(info)) await page.getByTestId('tab-thread').click();
     await expect(page.getByTestId('thread')).toContainText('The ask timed out');
-    // long enough for a critique to have started, had the stage been
-    // taken for finished
+    // long enough for the session to have moved on, had the question
+    // been taken for finished
     await page.waitForTimeout(3000);
     const session = (await api('GET', `/api/sessions/${id}`)).json;
     expect(session.decision?.kind).toBe('ask');

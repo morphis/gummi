@@ -73,7 +73,7 @@ func TestObserverParkAndDecisionPayloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.OpenDecision(ctx, f.ID, domain.StageVerify, DecisionPayload{
-		ID: "d-1", Kind: DecisionKindGate, Question: "approve the plan?",
+		ID: "d-1", Kind: "gate", Question: "approve the plan?",
 	}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestObserverParkAndDecisionPayloads(t *testing.T) {
 	if err := json.Unmarshal([]byte(obs.events[1].Payload), &dp); err != nil {
 		t.Fatal(err)
 	}
-	if dp.ID != "d-1" || dp.Kind != DecisionKindGate || dp.Question != "approve the plan?" {
+	if dp.ID != "d-1" || dp.Kind != "gate" || dp.Question != "approve the plan?" {
 		t.Errorf("decision payload = %+v", dp)
 	}
 }

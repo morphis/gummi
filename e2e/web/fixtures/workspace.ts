@@ -216,11 +216,11 @@ export class Workspace {
     }
   }
 
-  /** A ready session closed with the close action (stage done). */
+  /** A ready session closed with the close action (status done). */
   async seedClosed(title: string, opts: RunOpts = {}): Promise<string> {
     const id = await this.seedReady(title, opts);
     await this.act(id, 'close');
-    await this.until(id, (c) => c.stage === 'done', 'closed');
+    await this.until(id, (c) => c.status === 'done', 'closed');
     return id;
   }
 
@@ -329,7 +329,7 @@ export class Workspace {
     for (;;) {
       const c = await this.session(id);
       if (ok(c)) return c;
-      if (Date.now() > deadline) throw new Error(`${id} never ${what}: ${JSON.stringify({ stage: c.stage, status: c.status, decision: c.decision })}`);
+      if (Date.now() > deadline) throw new Error(`${id} never ${what}: ${JSON.stringify({ status: c.status, decision: c.decision })}`);
       await sleep(100);
     }
   }
@@ -359,7 +359,6 @@ export interface SeedSession {
   id: string;
   kind: string;
   title: string;
-  stage: string;
   status: string;
   decision?: { ref: string; kind: string; question: string; options: Array<{ id: string; label: string }>; against: { token: string } };
   [k: string]: unknown;

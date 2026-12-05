@@ -1,7 +1,7 @@
 // memory.js — the Memory tab: a freeform session's project memory — the
 // workspace's global memory and the session's own memory and dead-ends — the
 // documents its session reads at spawn, the session's own two filled as it
-// works, shown the way a workflow session's spec is. Each document folds to
+// works. Each document folds to
 // a header row — title, path, a one-line hint — so a phone sees where one
 // document ends and the next begins instead of one long scroll. The
 // session's own memory is open by default; the other two follow the
@@ -19,9 +19,8 @@ export const memoryTab = {
   key: 'g m',
   fetch: (id) => get(sessionPath(id, 'memory')),
   empty: (m) => !m || m.none || !(m.global?.text || m.memory?.text || m.deadEnds?.text),
-  // a workflow session's documents are its stages'; memory belongs to a
-  // session (the mirror of the spec tab's hiding on one)
-  hidden: (c) => !(c?.kind === 'freeform' || c?.stage === 'open') || !!c?.home,
+  // memory belongs to a session; a retired row has none to show
+  hidden: (c) => c?.kind !== 'freeform' || !!c?.home,
   render
 }
 

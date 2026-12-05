@@ -335,7 +335,7 @@ function renderSays () {
 function placeholder () {
   if (state.sessionDraft) return 'What should it do? The first message starts the session'
   const s = state.session?.model
-  if (s && state.session.stage === 'open') return `Message ${s.backend || 'the agent'} — / for commands, @ for files`
+  if (s && state.session.status !== 'done') return `Message ${s.backend || 'the agent'} — / for commands, @ for files`
   return 'Message the agent — / for commands, @ for files'
 }
 
@@ -392,7 +392,7 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
     const c = current() || await classifyNow(id, state.draft)
     if (!c) {
       // never guess: a guess here would give the pinned decision's
-      // highlighted answer — a stop, a landing — for a line meant as words
+      // highlighted answer for a line meant as words
       setNote('Could not tell what enter would do with that line — it is still here; try again.', 'err')
       return
     }

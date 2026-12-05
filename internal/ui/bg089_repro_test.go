@@ -31,7 +31,7 @@ func TestBG089AttachIsNeverRecommended(t *testing.T) {
 		{"failed", nextInput{attn: attnFailure}},
 	}
 	for _, k := range []domain.Kind{domain.KindFreeform, domain.KindFeature, domain.KindBug, domain.KindResearch} {
-		for _, st := range append([]domain.Stage{domain.StageOpen}, domain.Stages...) {
+		for _, st := range []domain.Stage{domain.StageOpen, domain.StageTodo, domain.StagePlan, domain.StageImplement, domain.StageVerify, domain.StageDone} {
 			for _, tc := range states {
 				in := tc.in
 				in.kind, in.stage = k, st

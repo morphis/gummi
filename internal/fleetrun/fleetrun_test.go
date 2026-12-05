@@ -43,7 +43,7 @@ func enterFor(role string) string {
 }
 
 func decisionOpen(id string) string {
-	b, _ := json.Marshal(state.DecisionPayload{ID: id, Kind: state.DecisionKindGate, Question: "land it?"})
+	b, _ := json.Marshal(state.DecisionPayload{ID: id, Kind: "gate", Question: "land it?"})
 	return string(b)
 }
 
@@ -269,62 +269,27 @@ func TestAWaitingLaneNamesItsPark(t *testing.T) {
 	}
 }
 
-// TestARedoThatCostsMoreIsTheNote: the top-sessions note is the same
-// comparison the session's run tab makes — a redo costing more than the
-// pass it redid — read at fleet grain. A lane that merely reworked
-// without getting dearer says what it did instead of nothing.
-func TestARedoThatCostsMoreIsTheNote(t *testing.T) {
-	c := wsSession(4, "reworked twice")
-	for i, credits := range []float64{4, 6} {
-		at := base.Add(time.Duration(14+i) * time.Hour)
-		c.Events = append(c.Events,
-			ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), at),
-			ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(credits), at.Add(30*time.Minute)),
-		)
-	}
-	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
-
-	rep := fold([]Session{c})
-	l := laneOf(t, rep, c.Session.ID)
-	if l.Note != "the redo cost more than the first pass" {
-		t.Errorf("note = %q, want the cost comparison", l.Note)
-	}
-	if l.Redo != 6 || rep.Rework != 6 || rep.Corrected != 6 {
-		t.Errorf("redo = %.2f, folded rework = %.2f, corrected = %.2f — want 6 in each", l.Redo, rep.Rework, rep.Corrected)
-	}
-	if len(rep.Top) != 1 || rep.Top[0].ID != l.ID {
-		t.Errorf("top = %+v, want the reworked session alone", rep.Top)
-	}
-}
-
-// TestARebasedLaneSaysSo: two passes of the same work after a rebase are
-// not a verdict's doing, and the note must not call them one.
-func TestARebasedLaneSaysSo(t *testing.T) {
-	c := wsSession(5, "rebased")
-	rebaseFor := func(role string) string {
-		b, _ := json.Marshal(struct {
-			Role   string `json:"role"`
-			Flavor string `json:"flavor"`
-		}{Role: role, Flavor: "rebase"})
-		return string(b)
-	}
+// TestAClosedSessionCarriesItsMark: the moment a session was closed is
+// the lane's one mark, drawn where it falls inside the window and absent
+// where it does not.
+func TestAClosedSessionCarriesItsMark(t *testing.T) {
+	c := wsSession(4, "closed")
+	c.Session.Stage = domain.StageDone
 	c.Events = append(c.Events,
-		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base.Add(time.Hour)),
-		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(2), base.Add(2*time.Hour)),
-		ev(c, domain.StageImplement, state.EventStageEnter, rebaseFor("implementer"), base.Add(3*time.Hour)),
-		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(0), base.Add(4*time.Hour)),
-		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base.Add(5*time.Hour)),
-		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(2), base.Add(6*time.Hour)),
+		ev(c, domain.StageImplement, state.EventStageEnter, enterFor("implementer"), base.Add(14*time.Hour)),
+		ev(c, domain.StageImplement, state.EventStageExit, exitPayloadFor(4), base.Add(15*time.Hour)),
 	)
 	c.Run = sessionrun.Report(sessionrun.Input{Session: c.Session, Events: c.Events})
+	c.ClosedAt = base.Add(16 * time.Hour)
 
-	rep := fold([]Session{c})
-	l := laneOf(t, rep, c.Session.ID)
-	if l.Note != "re-proved once after a rebase" {
-		t.Errorf("note = %q, want the reproof", l.Note)
+	l := laneOf(t, fold([]Session{c}), c.Session.ID)
+	if !l.ClosedAt.Equal(c.ClosedAt) || !l.Last.Equal(c.ClosedAt) || !l.Settled {
+		t.Errorf("lane = %+v, want the closed mark at %v as its newest moment", l, c.ClosedAt)
 	}
-	if rep.Reproved != 2 || rep.Corrected != 0 {
-		t.Errorf("reproved = %.2f, corrected = %.2f — the second pass is a reproof, not a fix", rep.Reproved, rep.Corrected)
+
+	c.ClosedAt = wsWindow.To.Add(time.Hour)
+	if l := laneOf(t, fold([]Session{c}), c.Session.ID); !l.ClosedAt.IsZero() {
+		t.Errorf("closed at %v, want no mark for a close outside the window", l.ClosedAt)
 	}
 }
 
@@ -335,7 +300,6 @@ func TestTheAllTimeLedgerNeedsNoWindow(t *testing.T) {
 	c := wsSession(6, "quiet")
 	c.Session.Spend = domain.Spend{Credits: 12, EstimatedCredits: 2}
 	c.Session.Stage = domain.StageDone
-	c.Session.LandedSHA = "abc123"
 	row := AllTimeRow{Session: c.Session}
 
 	rep := fold(nil, row)
@@ -345,8 +309,8 @@ func TestTheAllTimeLedgerNeedsNoWindow(t *testing.T) {
 	if rep.AllTime.Credits != 12 || rep.AllTime.Estimated != 2 {
 		t.Errorf("all-time credits = %.2f/%.2f, want 12/2", rep.AllTime.Credits, rep.AllTime.Estimated)
 	}
-	if rep.AllTime.Settled != 1 || rep.AllTime.Landed != 1 {
-		t.Errorf("settled = %d, landed = %d, want one of each", rep.AllTime.Settled, rep.AllTime.Landed)
+	if rep.AllTime.Settled != 1 {
+		t.Errorf("settled = %d, want one", rep.AllTime.Settled)
 	}
 	// A workspace the ledger can count is not an empty workspace: its
 	// all-time column still draws, whatever the window says.

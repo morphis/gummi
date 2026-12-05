@@ -9,7 +9,7 @@ import (
 
 // A consult asked at todo is drawn where it was asked — before the plan
 // stage that followed — not below everything else, and it belongs to no
-// stage: it neither opens a segment nor counts as a turn of one.
+// stage.
 func TestAConsultTurnSitsWhereItWasAsked(t *testing.T) {
 	l := newLog()
 	l.add(domain.StageTodo, state.EventConsult, "", MessagePayload{Author: "user", Content: "is this already done?", By: state.PersonActor("alice")}, "")
@@ -18,24 +18,17 @@ func TestAConsultTurnSitsWhereItWasAsked(t *testing.T) {
 	l.add(domain.StagePlan, state.EventConsult, "", MessagePayload{Author: "user", Content: "why that approach?"}, "")
 	l.say(domain.StagePlan, "assistant", "plan written").exit(domain.StagePlan, "", 3)
 
-	segs := Segments(l.evs)
-	if len(segs) != 1 || segs[0].Turns() != 2 {
-		t.Fatalf("segments = %d (turns %d), want one plan segment with its own two turns", len(segs), segs[0].Turns())
-	}
-	items := Items(l.evs, Options{})
+	items := Items(l.evs)
 	var got []string
 	for _, it := range items {
 		switch it.T {
 		case ItemYou, ItemMessage:
 			got = append(got, string(it.T)+":"+it.Via+":"+it.Text)
-		case ItemStage:
-			got = append(got, "stage:"+string(it.Stage))
 		}
 	}
 	want := []string{
 		"you:consult:is this already done?",
 		"message:consult:No — nothing touches it yet.",
-		"stage:plan",
 		"message::planning",
 		"you:consult:why that approach?",
 		"message::plan written",

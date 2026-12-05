@@ -2,15 +2,16 @@
 // went over a window, fleetrun's fold (the TUI's stats tab, the same
 // numbers). The headline money, the clock (session-hours split into agent
 // working, waiting on you and nothing running — the three add up to the
-// sessions' elapsed time), where the money went by stage and by model, and
-// the timeline: one lane per session, its stage sessions drawn to scale,
-// its waits on a person hatched, its gates and landing marked.
+// sessions' elapsed time), where the money went by model, and the
+// timeline: one lane per session, its runs drawn to scale, its waits on a
+// person hatched, and its closing marked.
 //
-// Colour follows meaning: a stage keeps its stage colour everywhere on
-// the page, waiting on you is the warning tone (hatched, so it does not
-// rely on hue), and a nominal breakdown (models) is one neutral series.
+// Colour follows meaning: a finished run is one neutral tone and a run
+// still going the running tone, waiting on you is the warning tone
+// (hatched, so it does not rely on hue), and a nominal breakdown (models)
+// is one neutral series.
 
-import { h, append, clear, cr, dur, plural, storage, stageVar, ref } from '../dom.js?v=__ASSET_V__'
+import { h, append, clear, cr, dur, plural, storage, ref } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
 import { segmented, errorBox } from './kit.js?v=__ASSET_V__'
 
@@ -20,7 +21,6 @@ const WINDOWS = [
   { value: '30d', label: '30 days', ms: 30 * 24 * 3600e3 },
   { value: 'all', label: 'All time', ms: 0 }
 ]
-const STAGE_ORDER = ['plan', 'implement', 'verify', 'open']
 const REFRESH_MS = 30_000
 
 registerView('fleet', {
@@ -70,9 +70,9 @@ registerView('fleet', {
       if (!r) return
       const lanes = r.lanes || []
       if (!lanes.length && !r.credits && !r.allTimeSessions && !r.curator) {
-        return out.append(h('div', { class: 'empty', testid: 'fleet-empty' }, h('b', null, 'Nothing has run in this workspace yet'), 'Sessions show up here once a stage has run.'))
+        return out.append(h('div', { class: 'empty', testid: 'fleet-empty' }, h('b', null, 'Nothing has run in this workspace yet'), 'Sessions show up here once one has run.'))
       }
-      out.append(headline(r), clockBar(r), h('div', { class: 'fsplit' }, byStage(r), byModel(r)), timeline(r))
+      out.append(headline(r), clockBar(r), h('div', { class: 'fsplit' }, byModel(r)), timeline(r))
       // a narrow screen opens the timeline at its right edge: now
       const wrap = out.querySelector('.tlwrap')
       if (wrap) wrap.scrollLeft = wrap.scrollWidth
@@ -80,7 +80,6 @@ registerView('fleet', {
 
     // ---- headline ----
     function headline (r) {
-      const reworkPct = r.credits ? Math.round(r.rework / r.credits * 100) : 0
       // the curator's spend is the workspace's, never a session's: in the
       // figure, and named beside the sessions that spent the rest
       const cur = r.curator && r.curator.credits ? r.curator.credits : 0
@@ -97,10 +96,6 @@ registerView('fleet', {
           h('div', { class: 'v' }, cr((r.allTimeCredits || 0) + curAll)),
           h('div', { class: 's' }, plural(r.allTimeSessions || 0, 'session')),
           curAll ? h('div', { class: 's', testid: 'fleet-curator-alltime' }, `${cr(curAll)} by the curator`) : null),
-        h('div', { class: 'ftile', testid: 'fleet-rework' },
-          h('div', { class: 'k' }, 'Rework'),
-          h('div', { class: 'v' }, cr(r.rework), h('small', null, ` · ${reworkPct}%`)),
-          h('div', { class: 's' }, `${cr(r.corrected)} corrected · ${cr(r.reproved)} re-proved`)),
         h('div', { class: 'ftile', testid: 'fleet-lanes' },
           h('div', { class: 'k' }, 'Lanes'),
           h('div', { class: 'v' }, String(r.peakLanes || 0), h('small', null, ' at peak')),
@@ -136,31 +131,21 @@ registerView('fleet', {
     }
 
     // ---- breakdowns ----
-    function bars (list, total, colorOf, testid) {
+    function bars (list, total, testid) {
       const max = Math.max(...list.map(b => b.credits), 0.0001)
       return h('table', { class: 'fbars', testid },
         h('tbody', null, list.map(b => h('tr', { data: { tip: `${b.name}\n${cr(b.credits)} · ${total ? Math.round(b.credits / total * 100) : 0}%` } },
-          h('th', { scope: 'row', title: b.name }, colorOf ? h('i', { class: 'sw', style: { '--sc': colorOf(b.name) }, 'aria-hidden': 'true' }) : null, b.name),
-          h('td', { class: 'bc' }, h('span', { class: 'b', style: { '--w': (b.credits / max * 100).toFixed(2) + '%', '--sc': colorOf ? colorOf(b.name) : null } })),
+          h('th', { scope: 'row', title: b.name }, b.name),
+          h('td', { class: 'bc' }, h('span', { class: 'b', style: { '--w': (b.credits / max * 100).toFixed(2) + '%' } })),
           h('td', { class: 'n' }, cr(b.credits)),
           h('td', { class: 'p' }, total ? `${Math.round(b.credits / total * 100)}%` : '')))))
-    }
-
-    function byStage (r) {
-      // sessions all spend at one stage, open: a split with one bucket is
-      // not drawn
-      if ((r.byStage || []).filter(b => b.credits > 0).length < 2) return null
-      const list = [...(r.byStage || [])].sort((a, b) => rank(a.name) - rank(b.name))
-      return h('section', { class: 'fsec', testid: 'fleet-by-stage', 'aria-label': 'Credits by stage' },
-        h('h3', null, 'By stage'),
-        list.length ? bars(list, r.credits, stageVar, 'fleet-stage-bars') : h('div', { class: 'vnote' }, 'No spend in this window.'))
     }
 
     function byModel (r) {
       const list = [...(r.byModel || [])].sort((a, b) => b.credits - a.credits)
       return h('section', { class: 'fsec', testid: 'fleet-by-model', 'aria-label': 'Credits by model' },
         h('h3', null, 'By model'),
-        list.length ? bars(list, r.credits, null, 'fleet-model-bars') : h('div', { class: 'vnote' }, 'No spend in this window.'))
+        list.length ? bars(list, r.credits, 'fleet-model-bars') : h('div', { class: 'vnote' }, 'No spend in this window.'))
     }
 
     // ---- the timeline ----
@@ -187,7 +172,7 @@ registerView('fleet', {
       }
       const span = Math.max(to - from, 1)
       const x = (t) => Math.max(0, Math.min(100, (+new Date(t) - from) / span * 100))
-      const flags = { stages: new Set(), wait: false, gate: false, endings: new Set(), running: false }
+      const flags = { ran: false, wait: false, closed: false, running: false }
       const rows = lanes.map(l => lane(l, x, to, flags))
       // the curator is not a session: its own row above theirs, nothing to open
       if (r.curator && (r.curator.blocks || []).length) rows.unshift(curatorLane(r.curator, x, to))
@@ -227,30 +212,25 @@ registerView('fleet', {
         marks.push(span('wait open', x(l.openWaitFrom), 100, `waiting on you since ${when(l.openWaitFrom)}\nstill open`))
       }
       for (const b of l.blocks || []) {
-        flags.stages.add(b.stage)
         const open = !b.to
         if (open) flags.running = true
-        const el = span(['blk', `st-${b.stage}`, open && 'open'], x(b.from), x(b.to || to),
-          `${b.stage}${b.role ? ' · ' + b.role : ''}\n${when(b.from)} – ${open ? 'running' : when(b.to)} · ${dur((b.to ? +new Date(b.to) : to) - +new Date(b.from))}`)
+        else flags.ran = true
+        const el = span(['blk', open && 'open'], x(b.from), x(b.to || to),
+          `${open ? 'running' : 'ran'}\n${when(b.from)} – ${open ? 'running' : when(b.to)} · ${dur((b.to ? +new Date(b.to) : to) - +new Date(b.from))}`)
         marks.push(el)
       }
-      for (const g of l.gates || []) {
-        flags.gate = true
-        marks.push(h('span', { class: 'gate', style: { '--x': x(g).toFixed(3) + '%' }, data: { tip: `gate crossed\n${when(g)}` } }))
+      if (l.closedAt) {
+        flags.closed = true
+        marks.push(h('span', { class: 'closed', style: { '--x': x(l.closedAt).toFixed(3) + '%' }, data: { tip: `closed\n${when(l.closedAt)}` } }, '✔'))
       }
-      const end = ENDINGS[l.ending] || (l.landedAt ? ENDINGS.landed : null)
-      if (l.landedAt && end) {
-        flags.endings.add(end)
-        marks.push(h('span', { class: ['land', end.cls], style: { '--x': x(l.landedAt).toFixed(3) + '%' }, data: { tip: `${end.label}\n${when(l.landedAt)}` } }, end.glyph))
-      }
-      const summary = [`${ref(l.id)} ${l.title}`, cr(l.credits), l.redo ? `${cr(l.redo)} rework` : null, l.running ? 'running' : null,
-        l.openWaitFrom ? `waiting on you since ${when(l.openWaitFrom)}` : null, l.landedAt && end ? `${end.label} ${when(l.landedAt)}` : null,
-        tokenTotal(l.tokens) ? tokenText(l.tokens) : null, l.note || null].filter(Boolean).join(', ')
+      const summary = [`${ref(l.id)} ${l.title}`, cr(l.credits), l.running ? 'running' : null,
+        l.openWaitFrom ? `waiting on you since ${when(l.openWaitFrom)}` : null, l.closedAt ? `closed ${when(l.closedAt)}` : null,
+        tokenTotal(l.tokens) ? tokenText(l.tokens) : null].filter(Boolean).join(', ')
       return h('div', { class: ['lane', l.running && 'running'], testid: `fleet-lane-${l.id}`, tabindex: '0', role: 'group', 'aria-label': summary },
         h('div', { class: 'lab' },
           h('button', { type: 'button', class: 'id', tabindex: '-1', title: `Open ${ref(l.id)}`, onclick: () => { ctx.close(); ctx.select(l.id) } }, ref(l.id)),
           h('span', { class: 't', title: l.title }, l.title),
-          h('span', { class: 'c', title: [tokenTotal(l.tokens) ? tokenText(l.tokens) : '', l.note || ''].filter(Boolean).join(' · ') || null }, cr(l.credits)),
+          h('span', { class: 'c', title: tokenTotal(l.tokens) ? tokenText(l.tokens) : null }, cr(l.credits)),
           l.openWaitFrom ? h('span', { class: 'w' }, `on you since ${when(l.openWaitFrom)}`) : l.running ? h('span', { class: 'r' }, 'running') : null),
         h('div', { class: 'track' }, marks))
     }
@@ -273,13 +253,11 @@ registerView('fleet', {
     }
 
     function legend (f) {
-      const stages = STAGE_ORDER.filter(s => f.stages.has(s)).concat([...f.stages].filter(s => !STAGE_ORDER.includes(s)))
       return h('ul', { class: 'keyrow legend', testid: 'fleet-legend' },
-        stages.map(s => h('li', null, h('i', { class: ['sw', `st-${s}`], 'aria-hidden': 'true' }), s === 'open' ? 'session' : s)),
+        f.ran ? h('li', null, h('i', { class: 'sw ran', 'aria-hidden': 'true' }), 'session') : null,
         f.running ? h('li', null, h('i', { class: 'sw run', 'aria-hidden': 'true' }), 'still running') : null,
         f.wait ? h('li', null, h('i', { class: 'sw c-you hatch', 'aria-hidden': 'true' }), 'waiting on you') : null,
-        f.gate ? h('li', null, h('i', { class: 'dia', 'aria-hidden': 'true' }), 'gate crossed') : null,
-        Object.values(ENDINGS).filter(e => f.endings.has(e)).map(e => h('li', null, h('i', { class: ['ck', e.cls], 'aria-hidden': 'true' }, e.glyph), e.label)))
+        f.closed ? h('li', null, h('i', { class: 'ck', 'aria-hidden': 'true' }, '✔'), 'closed') : null)
     }
 
     // ---- the one tooltip: marks carry data-tip; hover or focus shows it ----
@@ -316,15 +294,6 @@ registerView('fleet', {
   }
 })
 
-// ENDINGS is how a lane's closing mark reads, by the session's ending: only
-// a landing is the green check; a session continued as a spec, or a goal
-// session dropped, closed without its work reaching the base.
-const ENDINGS = {
-  landed: { label: 'landed', glyph: '✔', cls: null },
-  handed_off: { label: 'handed off', glyph: '↗', cls: 'off' },
-  dropped: { label: 'dropped', glyph: '✕', cls: 'off' }
-}
-
 // firstMark is the earliest instant any lane draws, or 0 for none.
 function firstMark (lanes) {
   let first = 0
@@ -332,14 +301,12 @@ function firstMark (lanes) {
   for (const l of lanes) {
     for (const b of l.blocks || []) see(b.from)
     for (const w of l.waits || []) see(w.from)
-    for (const g of l.gates || []) see(g)
     see(l.openWaitFrom)
-    see(l.landedAt)
+    see(l.closedAt)
   }
   return first
 }
 
-function rank (stage) { const i = STAGE_ORDER.indexOf(stage); return i < 0 ? 99 : i }
 function lanesWithSpend (r) { return (r.lanes || []).filter(l => l.credits > 0).length }
 
 function when (t) {

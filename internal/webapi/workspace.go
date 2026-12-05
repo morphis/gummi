@@ -36,9 +36,11 @@ type Counts struct {
 // RowStatus is the one word the rail groups a session under.
 type RowStatus string
 
-// The rail's groups. A session is in exactly one: needs outranks running
-// (the TUI's own precedence — a raised gate over a check still going),
-// running outranks paused, and the rest follow the session's stage.
+// The rail's groups. A session is in exactly one: a session of a retired
+// kind is retired whatever else is true of it; otherwise needs outranks
+// running (the TUI's own precedence — a question over a turn still going),
+// running outranks paused, and the rest follow whether the session is
+// closed.
 const (
 	StatusNeeds   RowStatus = "needs"
 	StatusRunning RowStatus = "running"
@@ -47,8 +49,10 @@ const (
 	// StatusWatching is a freeform session with no turn in flight but a watch
 	// still open: the agent will speak up on its own.
 	StatusWatching RowStatus = "watching"
-	StatusTodo     RowStatus = "todo"
 	StatusDone     RowStatus = "done"
+	// StatusRetired is a row of a retired workflow kind (feature, bug,
+	// research, goal) left in an old database: shown, never run.
+	StatusRetired RowStatus = "retired"
 )
 
 // Row is one session on the rail.
@@ -58,10 +62,8 @@ type Row struct {
 	// Type is what kind of session this is in a person's words (Feature, Bug,
 	// Research, Goal, Session, Agent): what the page says beside the title.
 	// Kind stays the machine's word — a session and an agent share one.
-	Type  string `json:"type"`
-	Title string `json:"title"`
-	// Stage is the workflow stage (domain.Stage's text).
-	Stage  string    `json:"stage"`
+	Type   string    `json:"type"`
+	Title  string    `json:"title"`
 	Status RowStatus `json:"status"`
 	// Needs is set when the session is in the needs-you queue.
 	Needs *RowNeeds `json:"needs,omitempty"`
@@ -77,8 +79,6 @@ type Row struct {
 	// live session, or whose backend never reports tokens, has none to
 	// show.
 	Context *AgentContext `json:"context,omitempty"`
-	// Severity is a bug's severity.
-	Severity string `json:"severity,omitempty"`
 	// Objective is a freeform session's objective state (active, paused, met,
 	// stuck, exhausted, capped, failed), empty when it has none: the row's
 	// mark, coloured by it.
@@ -99,7 +99,6 @@ type NeedsKind string
 
 // The needs-you kinds, matching the TUI's attention queue.
 const (
-	NeedsGate     NeedsKind = "gate"
 	NeedsQuestion NeedsKind = "question"
 	NeedsFailure  NeedsKind = "failure"
 	NeedsBudget   NeedsKind = "budget"
@@ -109,19 +108,19 @@ const (
 type RowNeeds struct {
 	Kind NeedsKind `json:"kind"`
 	// Color is the token the page tints the entry with ("warn", "err",
-	// "info"): an escalated gate reads differently from a clean one.
+	// "info").
 	Color string `json:"color"`
 	// Question is the entry's one line.
 	Question string `json:"question"`
-	// Word is the badge the rail shows ("design gate", "verify failed"),
+	// Word is the badge the rail shows ("question", "failed"),
 	// said by the server so the page never guesses an outcome from a kind.
 	Word string `json:"word,omitempty"`
 }
 
 // RowRunning is a working session's activity line.
 type RowRunning struct {
-	// Verb is what the agent is doing, in the TUI's words ("planning",
-	// "running checks").
+	// Verb is what the agent is doing, in the TUI's words ("working",
+	// "asking").
 	Verb string `json:"verb"`
 }
 

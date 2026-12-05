@@ -58,7 +58,7 @@ type DecisionPayload struct {
 // OpenDecision is one still-open decision as OpenDecisions reports it.
 type OpenDecision struct {
 	ID       string
-	Kind     string // the DecisionPayload kind: gate|ask|verify|conflict|budget|idle
+	Kind     string // the DecisionPayload kind: ask|budget|failure|idle, or an old row's gate|verify|conflict
 	Question string
 	// Anchor is the ask's spec anchor, carried through so a restored ask
 	// can still land its answer on the spec line the agent named. The
@@ -71,16 +71,13 @@ type OpenDecision struct {
 	At        time.Time
 }
 
-// The decision kinds, as the record's own closed vocabulary. These are
-// the string forms the render-time projection classifies (internal/ui's
-// decisionKind) and gatepolicy's outcomes map to.
+// The decision kinds, as the record's own closed vocabulary. A retired
+// workflow session's log may also hold its old stops' kinds (gate, verify,
+// conflict); nothing reads those any more.
 const (
-	DecisionKindGate     = "gate"
-	DecisionKindAsk      = "ask"
-	DecisionKindVerify   = "verify"
-	DecisionKindConflict = "conflict"
-	DecisionKindBudget   = "budget"
-	DecisionKindIdle     = "idle"
+	DecisionKindAsk    = "ask"
+	DecisionKindBudget = "budget"
+	DecisionKindIdle   = "idle"
 	// DecisionKindFailure is a stage that could not run: its session
 	// errored or never started. Like a budget stop it has no answer
 	// event — what resolves it is the stage running again.

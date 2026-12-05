@@ -393,7 +393,8 @@ func TestAMissedCuratorFireIsCaughtUp(t *testing.T) {
 
 // A workflow session keeps no memory; the curator reads what it teaches off
 // its events: the verdicts that asked for changes or failed, failed
-// checks, stages sent back and answered questions, since the last run.
+// checks and answered questions, since the last run. An old gate crossing
+// teaches it nothing.
 func TestCuratorReadsSessionEvents(t *testing.T) {
 	cf := newCuratorFake(nil)
 	e := curatorEngine(t, cf, &config.Curator{Budget: 100})
@@ -423,12 +424,12 @@ func TestCuratorReadsSessionEvents(t *testing.T) {
 		ev(f.ID, domain.StageVerify, state.EventTool, state.StatusOK, state.ToolPayload{Label: "check test: passed"}),
 		ev(f.ID, domain.StageVerify, state.EventStageEnter, "", map[string]string{"role": "reviewer", "flavor": "stage"}),
 		ev(f.ID, domain.StageVerify, state.EventStageExit, "", map[string]string{"verdict": "fail"}),
-		ev(f.ID, domain.StageVerify, state.EventGate, "", state.GatePayload{From: "verify", To: "implement", Actor: "auto"}),
+		ev(f.ID, domain.StageVerify, state.EventGate, "", map[string]string{"from": "verify", "to": "implement", "actor": "auto"}),
 		ev(f.ID, domain.StageImplement, state.EventAsk, "", state.AskPayload{Question: "Which port?", Answer: "8080, always", By: "user"}),
 		ev(f.ID, domain.StageImplement, state.EventAsk, "", state.AskPayload{Question: "still open"}),
 		ev(quiet.ID, domain.StageImplement, state.EventStageEnter, "", map[string]string{"role": "reviewer", "flavor": "critique"}),
 		ev(quiet.ID, domain.StageImplement, state.EventStageExit, "", map[string]string{"verdict": "pass"}),
-		ev(quiet.ID, domain.StagePlan, state.EventGate, "", state.GatePayload{From: "plan", To: "implement", Actor: "user"}),
+		ev(quiet.ID, domain.StagePlan, state.EventGate, "", map[string]string{"from": "plan", "to": "implement", "actor": "user"}),
 	}
 	for _, x := range evs {
 		if err := e.cfg.Store.AppendEvent(ctx, x); err != nil {
@@ -441,7 +442,7 @@ func TestCuratorReadsSessionEvents(t *testing.T) {
 
 	in := ct.inputs(ctx)
 	want := "- " + string(f.ID) + " " + f.Name() + ": 1 critique or review asked for changes, 1 failed verify, " +
-		"1 failing check, sent back once, 1 answered question"
+		"1 failing check, 1 answered question"
 	if !strings.Contains(in, want) {
 		t.Errorf("curator_inputs does not list the session's events as\n%s\ngot:\n%s", want, in)
 	}
@@ -457,13 +458,15 @@ func TestCuratorReadsSessionEvents(t *testing.T) {
 		"implement critique pass (reviewer) said changes: The diff never runs the goldens. VERDICT: changes",
 		"verify stage pass (reviewer) said fail",
 		"check test failed 1 of 2 runs",
-		"sent back verify → implement by auto",
 		`asked "Which port?"; user answered "8080, always"`,
 		`asked "an old question"`, // the session's whole history, marked new or not
 	} {
 		if !strings.Contains(out, s) {
 			t.Errorf("curator_events is missing %q:\n%s", s, out)
 		}
+	}
+	if strings.Contains(out, "sent back") {
+		t.Errorf("an old gate crossing is offered as a lesson:\n%s", out)
 	}
 	if strings.Contains(out, "still open") {
 		t.Errorf("an unanswered question is offered as a lesson:\n%s", out)

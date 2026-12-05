@@ -16,11 +16,10 @@ func TestRankPicksWhatStopsTheSessionFirst(t *testing.T) {
 	}{
 		{"none", nil, ""},
 		{"idle alone is nobody waiting", []state.OpenDecision{d("i", state.DecisionKindIdle)}, ""},
-		{"ask beats everything", []state.OpenDecision{d("g", state.DecisionKindGate), d("b", state.DecisionKindBudget), d("a", state.DecisionKindAsk)}, "a"},
-		{"conflict ranks with ask, first wins", []state.OpenDecision{d("c", state.DecisionKindConflict), d("a", state.DecisionKindAsk)}, "c"},
-		{"budget beats verify", []state.OpenDecision{d("v", state.DecisionKindVerify), d("b", state.DecisionKindBudget)}, "b"},
-		{"verify beats gate", []state.OpenDecision{d("g", state.DecisionKindGate), d("v", state.DecisionKindVerify)}, "v"},
-		{"unknown kinds never win", []state.OpenDecision{d("x", "mystery"), d("g", state.DecisionKindGate)}, "g"},
+		{"ask beats everything", []state.OpenDecision{d("f", state.DecisionKindFailure), d("b", state.DecisionKindBudget), d("a", state.DecisionKindAsk)}, "a"},
+		{"budget and failure rank together, first wins", []state.OpenDecision{d("f", state.DecisionKindFailure), d("b", state.DecisionKindBudget)}, "f"},
+		{"a retired session's old stops never win", []state.OpenDecision{d("g", "gate"), d("v", "verify"), d("c", "conflict")}, ""},
+		{"unknown kinds never win", []state.OpenDecision{d("x", "mystery"), d("b", state.DecisionKindBudget)}, "b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -34,23 +33,23 @@ func TestRankPicksWhatStopsTheSessionFirst(t *testing.T) {
 
 func TestAttentionLanes(t *testing.T) {
 	tests := []struct {
-		kind      string
-		lane      Lane
-		escalated bool
-		ok        bool
+		kind string
+		lane Lane
+		ok   bool
 	}{
-		{state.DecisionKindAsk, LaneQuestion, false, true},
-		{state.DecisionKindBudget, LaneBudget, false, true},
-		{state.DecisionKindGate, LaneGate, false, true},
-		{state.DecisionKindVerify, LaneGate, true, true},
-		{state.DecisionKindConflict, LaneFailure, false, true},
-		{state.DecisionKindIdle, "", false, false},
-		{"mystery", "", false, false},
+		{state.DecisionKindAsk, LaneQuestion, true},
+		{state.DecisionKindBudget, LaneBudget, true},
+		{state.DecisionKindFailure, LaneFailure, true},
+		{state.DecisionKindIdle, "", false},
+		{"gate", "", false},
+		{"verify", "", false},
+		{"conflict", "", false},
+		{"mystery", "", false},
 	}
 	for _, tt := range tests {
-		lane, esc, ok := Attention(tt.kind)
-		if lane != tt.lane || esc != tt.escalated || ok != tt.ok {
-			t.Errorf("Attention(%q) = %q, %v, %v; want %q, %v, %v", tt.kind, lane, esc, ok, tt.lane, tt.escalated, tt.ok)
+		lane, ok := Attention(tt.kind)
+		if lane != tt.lane || ok != tt.ok {
+			t.Errorf("Attention(%q) = %q, %v; want %q, %v", tt.kind, lane, ok, tt.lane, tt.ok)
 		}
 	}
 }
@@ -133,17 +132,17 @@ func TestDecisionPermissionRanksWithAsk(t *testing.T) {
 		t.Errorf("deny answer = %q", got)
 	}
 	// it ranks in the ask lane: a question lane decision, ahead of a
-	// gate's, and the attention lane is the question's
+	// budget stop's, and the attention lane is the question's
 	decs := []state.OpenDecision{
-		{ID: "gate", Kind: state.DecisionKindGate, Question: "advance?"},
+		{ID: "budget", Kind: state.DecisionKindBudget, Question: "top up?"},
 		{ID: "perm", Kind: state.DecisionKindAsk, Question: ask.Question},
 	}
 	winner, ok := Rank(decs)
 	if !ok || winner.ID != "perm" {
-		t.Errorf("Rank = %+v (ok=%v), want the permission ahead of the gate", winner, ok)
+		t.Errorf("Rank = %+v (ok=%v), want the permission ahead of the budget stop", winner, ok)
 	}
-	lane, escalated, ok := Attention(string(state.DecisionKindAsk))
-	if !ok || lane != LaneQuestion || escalated {
-		t.Errorf("Attention = (%v, %v, %v), want the question lane", lane, escalated, ok)
+	lane, ok := Attention(string(state.DecisionKindAsk))
+	if !ok || lane != LaneQuestion {
+		t.Errorf("Attention = (%v, %v), want the question lane", lane, ok)
 	}
 }

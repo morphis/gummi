@@ -9,7 +9,7 @@ import (
 )
 
 // The fleet projection carries what the fold computed rather than a
-// subset of it: each lane's tokens and diagnosis, the busiest stretch,
+// subset of it: each lane's tokens and closed mark, the busiest stretch,
 // and — on an all-history window, whose fold window starts at the zero
 // time — the real start of the history (the fold's first activity), so
 // the page never has to reconstruct it from the lanes.
@@ -26,9 +26,9 @@ func TestWebFleetReportCarriesTheFold(t *testing.T) {
 		Tokens:       fleetrun.Tokens{Input: 10, Cached: 20, Output: 5},
 		Lanes: []fleetrun.Lane{{
 			ID: "FD-001", Title: "one", Kind: "feature",
-			Tokens: fleetrun.Tokens{Input: 10, Cached: 20, Output: 5},
-			Note:   "sent back once after a verdict",
-			Blocks: []fleetrun.Block{{From: first, To: first.Add(time.Hour), Stage: "implement"}},
+			Tokens:   fleetrun.Tokens{Input: 10, Cached: 20, Output: 5},
+			Blocks:   []fleetrun.Block{{From: first, To: first.Add(time.Hour)}},
+			ClosedAt: first.Add(2 * time.Hour),
 		}},
 	}
 	got := WebFleetReport(rep)
@@ -42,8 +42,8 @@ func TestWebFleetReportCarriesTheFold(t *testing.T) {
 		t.Errorf("window tokens = %+v", got.Tokens)
 	}
 	l := got.Lanes[0]
-	if l.Note != "sent back once after a verdict" || l.Tokens.Input != 10 || l.Tokens.Cached != 20 || l.Tokens.Output != 5 {
-		t.Errorf("lane = %+v, want its tokens and note", l)
+	if !l.ClosedAt.Equal(first.Add(2*time.Hour)) || l.Tokens.Input != 10 || l.Tokens.Cached != 20 || l.Tokens.Output != 5 {
+		t.Errorf("lane = %+v, want its tokens and closed mark", l)
 	}
 
 	// nothing ever ran: the window is empty rather than 0001-01-01

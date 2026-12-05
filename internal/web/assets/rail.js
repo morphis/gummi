@@ -3,7 +3,7 @@
 // (kind, status, what a row shows), a compact form below 1280px or on `[`, and the foot that opens
 // the workspace's other surfaces (new session, the new-session form, fleet stats, More).
 
-import { $, h, icon, clear, kindTag, typeName, needsWord, STAGES, cr, isMobile, storage, ref } from './dom.js?v=__ASSET_V__'
+import { $, h, icon, clear, kindTag, typeName, needsWord, cr, isMobile, storage, ref } from './dom.js?v=__ASSET_V__'
 import { on, set, state, rows } from './store.js?v=__ASSET_V__'
 import { openView, openMenu, retickMenu } from './views.js?v=__ASSET_V__'
 import { openPush } from './push.js?v=__ASSET_V__'
@@ -14,13 +14,18 @@ const GROUPS = [
   ['watching', 'Watching'],
   ['paused', 'Paused'],
   ['idle', 'Open'],
-  ['todo', 'Backlog'],
-  ['done', 'Done']
+  ['done', 'Done'],
+  // a row of a retired kind (feature, bug, research, goal) left in an old
+  // database: shown, read-only, never run
+  ['retired', 'Retired']
 ]
+// FOLDS are the groups that keep only their first DONE_SHOWN rows until
+// asked for all of them
+const FOLDS = ['done', 'retired']
 const DONE_SHOWN = 3
 const KINDS = { FD: 'Feature', BG: 'Bug', RS: 'Research', GL: 'Goal', FF: 'Session' }
 // SHOWS is what a row's second line may add to its status word
-const SHOWS = [['stage', 'Stage'], ['spend', 'Spend']]
+const SHOWS = [['spend', 'Spend']]
 // NEAR is how much of its budget a session has spent before the row says so
 const NEAR = 0.8
 
@@ -82,25 +87,22 @@ function applyRail () {
   t.setAttribute('aria-pressed', String(!compact))
 }
 
-// quality is the one thing a row's dot says: what the session is waiting on,
-// never which stage it is in.
+// quality is the one thing a row's dot says: what the session is waiting on.
 function quality (r) {
-  if (r.status === 'needs') {
-    if (r.needs?.color === 'err') return 'failed'
-    return r.needs?.color === 'ok' && r.stage === 'verify' ? 'ready' : 'needs'
-  }
-  if (r.status === 'idle') return r.stage === 'open' || r.kind === 'freeform' ? 'session' : 'idle'
+  if (r.status === 'needs') return r.needs?.color === 'err' ? 'failed' : 'needs'
+  if (r.status === 'idle') return 'session'
   return r.status
 }
 
 // word is the row's status in words, the second line's lead.
 function word (r) {
-  if (r.status === 'needs') return needsWord(r.needs, r.stage)
+  if (r.status === 'needs') return needsWord(r.needs)
   if (r.status === 'running') return r.running?.verb || 'working'
   if (r.status === 'watching') return 'watching'
   if (r.status === 'paused') return 'paused'
   if (r.status === 'done') return 'closed'
-  return (r.stage === 'open' || r.kind === 'freeform') ? '' : 'idle'
+  if (r.status === 'retired') return 'retired'
+  return ''
 }
 
 // isAgent is a session that orchestrates sessions of its own: one the person
@@ -112,7 +114,7 @@ function matches (r) {
   if (state.statuses.length && !state.statuses.includes(r.status)) return false
   if (!state.filter) return true
   const group = GROUPS.find(g => g[0] === r.status)?.[1] || ''
-  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${r.stage} ${word(r)} ${group} ${KINDS[kindTag(r)] || ''}`.toLowerCase().includes(state.filter)
+  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${word(r)} ${group} ${KINDS[kindTag(r)] || ''}`.toLowerCase().includes(state.filter)
 }
 
 // visibleIds is the rail's rows in on-screen order: what j and k walk.
@@ -211,7 +213,7 @@ function renderRail () {
   // agents first, in a group of their own whatever their status: the
   // status groups reorder with every turn, and an agent is there for months.
   // A closed one goes to Done with every other closed session.
-  const agents = vis.filter(r => isAgent(r) && r.status !== 'done')
+  const agents = vis.filter(r => isAgent(r) && r.status !== 'done' && r.status !== 'retired')
   // an open session an agent dispatched stands directly under that agent
   // when the agent is in this group; otherwise it keeps its own place
   // and its "from <agent>" badge
@@ -226,10 +228,11 @@ function renderRail () {
       agents.flatMap(r => [rowEl(r), ...vis.filter(c => nestedUnder.get(c.id) === r.id).map(c => rowEl(c, true))])))
   }
   for (const [k, label] of GROUPS) {
-    let list = vis.filter(r => r.status === k && !(isAgent(r) && k !== 'done') && notNested(r))
+    let list = vis.filter(r => r.status === k && !(isAgent(r) && !FOLDS.includes(k)) && notNested(r))
     if (!list.length) continue
     const total = list.length
-    const fold = k === 'done' && !state.doneAll && !state.filter && total > DONE_SHOWN
+    const folds = FOLDS.includes(k) && total > DONE_SHOWN && !state.filter
+    const fold = folds && !state.doneAll
     if (fold) {
       // a folded session that is open (from the palette, a link) still shows,
       // highlighted, under the ones the fold keeps: j and k walk on from it
@@ -241,8 +244,8 @@ function renderRail () {
     box.append(h('section', { class: ['group', k], testid: `rail-group-${k}`, 'aria-label': label },
       h('h3', null, label, h('span', null, String(total))),
       list.map(r => rowEl(r)),
-      k === 'done' && total > DONE_SHOWN && !state.filter
-        ? h('button', { class: 'more-done', testid: 'rail-more-done', type: 'button', 'aria-label': more, title: more },
+      folds
+        ? h('button', { class: 'more-done', testid: `rail-more-${k}`, type: 'button', 'aria-label': more, title: more },
           h('span', { class: 'lbl' }, more), h('span', { class: 'cmp', 'aria-hidden': 'true' }, state.doneAll ? '−' : `+${total - DONE_SHOWN}`))
         : null))
   }
@@ -272,15 +275,10 @@ function rowEl (r, nested = false) {
   const q = quality(r)
   const w = word(r)
   const show = state.railShow
-  // a session between its stages (or with its stage asked for) names it: the
-  // word of a session that needs you or is running already does
-  const staged = STAGES.includes(r.stage) && r.stage !== 'todo' && r.stage !== 'done' && (show.includes('stage') || !w)
   const sep = () => h('i', { 'aria-hidden': 'true' }, '·')
   const bits = [
     typeName(r) ? h('span', { class: 'type', testid: `rail-row-type-${r.id}` }, typeName(r)) : null,
     w ? h('span', { class: ['word', `q-${q}`, r.status === 'running' && 'shimmer'], testid: `rail-row-word-${r.id}` }, w) : null,
-    staged ? h('span', { class: 'stage' }, r.stage) : null,
-    r.severity && r.status === 'todo' ? h('span', null, r.severity) : null,
     r.objective ? h('span', { class: ['badge obj', `obj-${r.objective}`], title: `objective ${r.objective}`, testid: `rail-row-objective-${r.id}` }, `◆ ${r.objective}`) : null,
     r.dispatchedBy && !nested ? h('span', { class: 'dispatched', title: `Dispatched by ${r.dispatchedByTitle || r.dispatchedBy}`, testid: `rail-row-dispatched-by-${r.id}` }, `from ${r.dispatchedByTitle || r.dispatchedBy}`) : null,
     r.dispatched ? h('span', { class: 'dispatched', title: 'Sessions this agent dispatched that are still open', testid: `rail-row-dispatched-${r.id}` }, `${r.dispatched} dispatched`) : null
@@ -291,7 +289,7 @@ function rowEl (r, nested = false) {
     ? h('span', { class: 'spend near', testid: `rail-row-spend-${r.id}` }, `${cr(r.spend)} of ${cr(r.envelope)}`)
     : show.includes('spend') && r.spend ? h('span', { class: 'spend', testid: `rail-row-spend-${r.id}` }, cr(r.spend)) : null
   return h('button', {
-    class: ['row', sel && 'sel', r.status === 'needs' && 'needs', nested && 'nested'],
+    class: ['row', sel && 'sel', r.status === 'needs' && 'needs', r.status === 'retired' && 'retired', nested && 'nested'],
     data: { id: r.id, status: r.status, q },
     testid: `rail-row-${r.id}`,
     // a collapsed rail draws the dot alone: the row still names itself
@@ -334,7 +332,7 @@ function showHover (id) {
     h('b', null, r.title),
     h('dl', null,
       fact('Session', `${typeName(r) || KINDS[kindTag(r)] || r.kind || ''} ${ref(r.id)}`),
-      fact('Status', [word(r), STAGES.includes(r.stage) ? r.stage : ''].filter(Boolean).join(' · ')),
+      fact('Status', r.status === 'retired' ? 'retired — read-only' : word(r) || 'open'),
       fact('Asks', r.needs?.question),
       fact('Budget', `${cr(r.spend)} of ${r.envelope ? cr(r.envelope) : 'no cap'}`)),
     r.envelope ? h('span', { class: ['bar', near(r) && 'near'] }, h('i', { style: { '--pct': pct + '%' } })) : null)
@@ -367,7 +365,7 @@ function renderFoot (unpair, newSession) {
   ], { up: true, testid: 'rail-new-menu-list' }))
   foot.append(
     h('div', { class: 'split' },
-      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'New session: one agent in this workspace, no stages', type: 'button', onclick: () => newSession?.() }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '◆'), h('span', { class: 'lbl' }, 'New session')),
+      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'New session: one agent in this workspace', type: 'button', onclick: () => newSession?.() }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '◆'), h('span', { class: 'lbl' }, 'New session')),
       other),
     h('button', { class: 'iconbtn', testid: 'rail-fleet', title: 'Fleet stats (last 7 days)', 'aria-label': 'Fleet stats', type: 'button', onclick: () => openView('fleet') }, icon('fleet')),
     more)

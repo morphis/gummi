@@ -26,16 +26,16 @@ func (w Window) Contains(t time.Time) bool {
 	return !t.Before(w.From) && t.Before(w.To)
 }
 
-// Session is one session's record as the fold reads it: the feature (whose
-// own counters are the authoritative totals), whether the branch has
-// reached the base branch, when the session settled, and the whole-life
-// run and log the timeline draws from. The fold does its own
+// Session is one session's record as the fold reads it: the session (whose
+// own counters are the authoritative totals), when it was closed, and the
+// whole-life run and log the timeline draws from. The fold does its own
 // windowing, so a caller passes whole records, never clipped ones —
 // the same rule sessionrun.Input states for its own reads.
 type Session struct {
-	Session  domain.Session
-	Landed   bool
-	LandedAt time.Time
+	Session domain.Session
+	// ClosedAt is when the session was last closed at StageDone; zero on
+	// one still open.
+	ClosedAt time.Time
 	Run      sessionrun.Run
 	Events   []state.SessionEvent
 	// Spend is the same session-grained rollup Run was built from. The
@@ -55,7 +55,6 @@ type Session struct {
 // a column of totals.
 type AllTimeRow struct {
 	Session    domain.Session
-	Landed     bool
 	StageSpend []state.StageSpend
 }
 
@@ -105,7 +104,7 @@ type CuratorRun struct {
 // Report.Spent is the two together, what the workspace spent.
 type Curator struct {
 	// Blocks are the window's runs, clipped to it, oldest first; Open
-	// marks a run still going. Their Stage is empty — a run is no stage.
+	// marks a run still going.
 	Blocks []Block
 	// Runs and Credits are the runs that started in the window and what
 	// they spent: a run is charged to the window it started in, the
@@ -133,7 +132,6 @@ func (c Curator) Drawn() bool { return len(c.Blocks) > 0 || c.Credits > 0 }
 // still running.
 type Block struct {
 	From, To time.Time
-	Stage    domain.Stage
 	Open     bool
 }
 
@@ -148,13 +146,12 @@ type Lane struct {
 	Ending  domain.Ending
 	Settled bool
 
-	// Blocks are the stage sessions, oldest first; Waits the
-	// waiting-on-you spans, unioned; Gates the crossings; LandedAt the
-	// landing mark. Zero when the mark fell outside the window.
+	// Blocks are the runs, oldest first; Waits the waiting-on-you spans,
+	// unioned; ClosedAt the moment the session was closed. Zero when the
+	// mark fell outside the window.
 	Blocks   []Block
 	Waits    []Span
-	Gates    []time.Time
-	LandedAt time.Time
+	ClosedAt time.Time
 
 	// OpenWaitFrom is the start of the wait that is still open at the
 	// right edge — the clause a lane with nobody home carries ("parked
@@ -163,12 +160,12 @@ type Lane struct {
 
 	// Credits is what this session spent in the window — the passes it
 	// started there, and the spend no pass holds whose moment
-	// (sessionrun.Charge.At) fell there — Estimated the subset a provider
-	// may still settle differently, and Redo the subset spent doing
-	// work the session had already done. All are window figures; over a
-	// window holding the session's whole life, Credits is the session's own
-	// total (sessionrun.Money.Credits), the figure its workspace row prints.
-	Credits, Estimated, Redo float64
+	// (sessionrun.Charge.At) fell there — and Estimated the subset a
+	// provider may still settle differently. Both are window figures; over
+	// a window holding the session's whole life, Credits is the session's
+	// own total (sessionrun.Money.Credits), the figure its workspace row
+	// prints.
+	Credits, Estimated float64
 
 	// Tokens is what those same passes spent in tokens. It is charged by
 	// the lane and on the same condition as Credits, so the two can
@@ -189,10 +186,6 @@ type Lane struct {
 	// key. Zero on a lane with nothing in the window, which the fold
 	// drops instead of ordering.
 	Last time.Time
-
-	// Note is the one-line diagnosis the top-sessions list carries — why
-	// this lane is on that list. Empty on a lane that is merely costly.
-	Note string
 }
 
 // Tokens is a token count split the way the adapters report it: input
@@ -239,10 +232,10 @@ func (t *Tokens) add(o Tokens) {
 // same figure, because the window charges every credit a session's counter
 // holds somewhere (the package doc owns the rule).
 type AllTime struct {
-	Sessions, Settled, Landed int
-	ByEnding                  map[domain.Ending]int
-	Credits, Estimated        float64
-	ByStage, ByModel          []sessionrun.Bucket
+	Sessions, Settled  int
+	ByEnding           map[domain.Ending]int
+	Credits, Estimated float64
+	ByModel            []sessionrun.Bucket
 
 	// Tokens is every token the workspace's rollup rows hold, which is the
 	// token side of the same counters Credits comes from: whole-session
@@ -262,12 +255,9 @@ type Report struct {
 	// Credits is what the window's sessions spent in it, summed off the
 	// lanes — passes by where they started, other spend by its one
 	// moment (the package doc owns the rule). Estimated is the subset a
-	// provider may still settle differently, and Rework the subset spent
-	// doing work the session had already done — Corrected after a verdict,
-	// Reproved over a new base.
-	Credits, Estimated          float64
-	Rework, Corrected, Reproved float64
-	ByStage, ByModel            []sessionrun.Bucket
+	// provider may still settle differently.
+	Credits, Estimated float64
+	ByModel            []sessionrun.Bucket
 
 	// Tokens is what the window's spend came to in tokens, summed off the
 	// lanes. It covers exactly the spend Credits covers.
@@ -298,8 +288,7 @@ type Report struct {
 
 	// Lanes is the timeline, newest activity first.
 	Lanes []Lane
-	// Top is the window's costliest lanes, costliest first, notes
-	// attached.
+	// Top is the window's costliest lanes, costliest first.
 	Top []Lane
 
 	AllTime AllTime
@@ -341,28 +330,12 @@ func Fold(in Input) Report {
 	for _, l := range rep.Lanes {
 		rep.Credits += l.Credits
 		rep.Estimated += l.Estimated
-		rep.Rework += l.Redo
 		rep.Tokens.add(l.Tokens)
 		if l.Running {
 			rep.Running++
 		}
 	}
-	rep.ByStage, rep.ByModel = windowBuckets(in)
-	// The rework split, by why the work was done twice. The lane fold
-	// has already charged it; this walk names the reasons, over the same
-	// passes the lanes charged, so the two can never disagree.
-	for _, c := range in.Sessions {
-		for _, s := range c.Run.Passes {
-			if !in.Window.Contains(s.Started) || !s.Redo {
-				continue
-			}
-			if s.RedoReason == sessionrun.Reproved {
-				rep.Reproved += s.Credits
-			} else {
-				rep.Corrected += s.Credits
-			}
-		}
-	}
+	rep.ByModel = windowBuckets(in)
 	rep.PeakLanes, rep.Busiest, rep.BusiestLen, rep.BusiestAgent = concurrency(rep.Lanes, in.Window, rep.RateSpan, busiestLen(in.Window))
 	rep.Top = topSessions(rep.Lanes, 3)
 	rep.AllTime = allTime(in.Rows)
@@ -455,7 +428,7 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 		ID:      c.Session.ID,
 		Title:   c.Session.Title,
 		Kind:    c.Session.Kind,
-		Ending:  c.Session.Ending(c.Landed),
+		Ending:  c.Session.Ending(false),
 		Settled: c.Session.Stage == domain.StageDone,
 	}
 
@@ -478,7 +451,7 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 			to = w.To
 		}
 		if to.After(from) {
-			l.Blocks = append(l.Blocks, Block{From: from, To: to, Stage: s.Stage, Open: isOpen})
+			l.Blocks = append(l.Blocks, Block{From: from, To: to, Open: isOpen})
 			l.working = append(l.working, sessionrun.WorkingSpans(from, to, asks)...)
 			l.Last = later(l.Last, to)
 		}
@@ -491,9 +464,6 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 			l.Credits += s.Credits
 			l.Estimated += s.Estimated
 			l.Tokens.add(Tokens{Input: s.InputTokens, Cached: s.CachedTokens, Output: s.OutputTokens})
-			if s.Redo {
-				l.Redo += s.Credits
-			}
 		}
 	}
 	// A freeform session has no passes above — c.Run.Sessions is always
@@ -539,16 +509,10 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 		}
 	}
 
-	// Marks: gate crossings, and the landing where the session settled.
-	for _, ev := range c.Events {
-		if ev.Kind == state.EventGate && w.Contains(ev.At) {
-			l.Gates = append(l.Gates, ev.At)
-			l.Last = later(l.Last, ev.At)
-		}
-	}
-	if !c.LandedAt.IsZero() && w.Contains(c.LandedAt) {
-		l.LandedAt = c.LandedAt
-		l.Last = later(l.Last, c.LandedAt)
+	// The mark: where the session was closed.
+	if !c.ClosedAt.IsZero() && w.Contains(c.ClosedAt) {
+		l.ClosedAt = c.ClosedAt
+		l.Last = later(l.Last, c.ClosedAt)
 	}
 
 	// Running is the workspace's word where there is a workspace. Without one,
@@ -560,8 +524,7 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 		l.Running = open && !waiting
 	}
 
-	l.Note = laneNote(c, w)
-	if len(l.Blocks) == 0 && len(l.Waits) == 0 && len(l.Gates) == 0 && l.LandedAt.IsZero() &&
+	if len(l.Blocks) == 0 && len(l.Waits) == 0 && l.ClosedAt.IsZero() &&
 		l.Credits == 0 && !l.Running {
 		return Lane{}, false
 	}
@@ -626,57 +589,12 @@ func freeformBlocks(spend []state.StageSpend, w Window, now time.Time, running b
 		if to.Before(from) {
 			continue
 		}
-		out = append(out, Block{From: from, To: to, Stage: domain.StageOpen, Open: isOpen})
+		out = append(out, Block{From: from, To: to, Open: isOpen})
 	}
 	return out
 }
 
-// laneNote is the one-line diagnosis a costly lane carries, read off
-// the passes it started in the window — the same comparison the session's
-// run tab makes (a redo costing more than its first pass), at fleet
-// grain. The first comparison wins; the rest are the fallbacks, and a
-// lane that is merely costly gets no clause rather than a filler.
-func laneNote(c Session, w Window) string {
-	type work struct{ stage, role, flavor string }
-	first := map[work]float64{}
-	var reproofs, corrections, redone int
-	var note string
-	for _, s := range c.Run.Passes {
-		if !w.Contains(s.Started) {
-			continue
-		}
-		key := work{string(s.Stage), s.Role, s.Flavor}
-		if prev, seen := first[key]; seen {
-			redone++
-			if s.RedoReason == sessionrun.Reproved {
-				reproofs++
-			} else {
-				corrections++
-			}
-			if note == "" && s.Credits > prev && prev > 0 {
-				note = "the redo cost more than the first pass"
-			}
-			continue
-		}
-		first[key] = s.Credits
-	}
-	switch {
-	case note != "":
-	case reproofs >= 2:
-		note = "re-proved " + strconv.Itoa(reproofs) + " times after a rebase"
-	case reproofs == 1:
-		note = "re-proved once after a rebase"
-	case corrections >= 2:
-		note = "sent back " + strconv.Itoa(corrections) + " times after a verdict"
-	case corrections == 1:
-		note = "sent back once after a verdict"
-	case redone > 0:
-		note = "rework — work this session had already done"
-	}
-	return note
-}
-
-// cardWindow is one session's clock over the window: the four sums the
+// sessionWindow is one session's clock over the window: the four sums the
 // report's headline reads. See the package doc for why the window clock
 // counts an open session to the right edge where the per-session clock
 // stops a session's life at its last closed session.
@@ -753,18 +671,17 @@ func windowClock(c Session, w Window, now time.Time) sessionWindow {
 	return cl
 }
 
-// windowBuckets folds the window's passes into the by-stage and
-// by-model shares the money column prints. The attribution is the same
-// rule the totals follow — a pass counts where it started — so the
-// buckets sum back to the credits they sit beside.
-func windowBuckets(in Input) (stage, model []sessionrun.Bucket) {
-	bs, bm := map[string]float64{}, map[string]float64{}
+// windowBuckets folds the window's passes into the by-model shares the
+// money column prints. The attribution is the same rule the totals
+// follow — a pass counts where it started — so the buckets sum back to
+// the credits they sit beside.
+func windowBuckets(in Input) []sessionrun.Bucket {
+	bm := map[string]float64{}
 	for _, c := range in.Sessions {
 		for _, s := range c.Run.Passes {
 			if !in.Window.Contains(s.Started) {
 				continue
 			}
-			bs[string(s.Stage)] += s.Credits
 			m := s.Model
 			if m == "" {
 				m = "unknown"
@@ -775,7 +692,6 @@ func windowBuckets(in Input) (stage, model []sessionrun.Bucket) {
 			if !in.Window.Contains(ch.At) {
 				continue
 			}
-			bs[ch.Bucket()] += ch.Credits
 			m := ch.Model
 			if m == "" {
 				m = "unknown"
@@ -783,7 +699,7 @@ func windowBuckets(in Input) (stage, model []sessionrun.Bucket) {
 			bm[m] += ch.Credits
 		}
 	}
-	return sessionrun.Buckets(bs), sessionrun.Buckets(bm)
+	return sessionrun.Buckets(bm)
 }
 
 // concurrency reads the two figures nothing sums to: how many lanes ran
@@ -893,8 +809,7 @@ func busiestLen(w Window) time.Duration {
 	return time.Hour
 }
 
-// topSessions is the window's costliest lanes, costliest first, the
-// diagnosis each one earned riding beside it. A lane that spent nothing
+// topSessions is the window's costliest lanes, costliest first. A lane that spent nothing
 // is not "cheap" — it did not run — and is left out, the way the week
 // view refuses to crown a session that never ran the week's bargain.
 func topSessions(lanes []Lane, n int) []Lane {
@@ -916,17 +831,14 @@ func topSessions(lanes []Lane, n int) []Lane {
 // is not a fourth ending, it is an open session.
 func allTime(rows []AllTimeRow) AllTime {
 	a := AllTime{ByEnding: map[domain.Ending]int{}}
-	bs, bm := map[string]float64{}, map[string]float64{}
+	bm := map[string]float64{}
 	for _, r := range rows {
 		a.Sessions++
 		if r.Session.Stage == domain.StageDone {
 			a.Settled++
 		}
-		if end := r.Session.Ending(r.Landed); end != domain.EndingNone {
+		if end := r.Session.Ending(false); end != domain.EndingNone {
 			a.ByEnding[end]++
-		}
-		if r.Session.LandedSHA != "" {
-			a.Landed++
 		}
 		a.Credits += r.Session.Spend.Credits
 		a.Estimated += r.Session.Spend.EstimatedCredits
@@ -937,7 +849,6 @@ func allTime(rows []AllTimeRow) AllTime {
 		// AddSpend, so the two agree on what they both hold.
 		var rows float64
 		for _, s := range r.StageSpend {
-			bs[string(s.Stage)] += s.Credits
 			bm[s.Model] += s.Credits
 			rows += s.Credits
 			a.Tokens.add(Tokens{Input: s.InputTokens, Cached: s.CachedTokens, Output: s.OutputTokens})
@@ -946,10 +857,9 @@ func allTime(rows []AllTimeRow) AllTime {
 		// by the same derivation the session's own report uses — so the
 		// buckets add up to the total they sit under.
 		for _, ch := range sessionrun.Unrecorded(r.Session, rows) {
-			bs[ch.Bucket()] += ch.Credits
 			bm[ch.Model] += ch.Credits
 		}
 	}
-	a.ByStage, a.ByModel = sessionrun.Buckets(bs), sessionrun.Buckets(bm)
+	a.ByModel = sessionrun.Buckets(bm)
 	return a
 }

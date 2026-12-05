@@ -1,11 +1,7 @@
 package theme
 
 import (
-	"image/color"
-
 	"github.com/charmbracelet/x/exp/charmtone"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // GummiLight is the light theme: charmtone's near-white neutrals with
@@ -37,14 +33,6 @@ func GummiLight() Theme {
 		Success:     charmtone.Pickle, // dark green
 		Info:        charmtone.Damson, // dark blue
 		Destructive: charmtone.Chili,
-
-		StageAccents: map[domain.Stage]color.Color{
-			domain.StageTodo:      charmtone.Squid,
-			domain.StagePlan:      charmtone.Sapphire,
-			domain.StageImplement: charmtone.Pickle,
-			domain.StageVerify:    charmtone.Chili,
-			domain.StageDone:      charmtone.Gator, // dark settled green
-		},
 	}
 }
 
@@ -77,14 +65,6 @@ func GummiNeon() Theme {
 		Success:     charmtone.Julep,
 		Info:        charmtone.Sardine,
 		Destructive: charmtone.Coral,
-
-		StageAccents: map[domain.Stage]color.Color{
-			domain.StageTodo:      charmtone.Oyster,
-			domain.StageImplement: charmtone.Julep,
-			domain.StagePlan:      charmtone.Malibu,
-			domain.StageVerify:    charmtone.Cherry,
-			domain.StageDone:      charmtone.Turtle,
-		},
 	}
 }
 

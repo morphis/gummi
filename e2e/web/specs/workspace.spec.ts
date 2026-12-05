@@ -58,8 +58,8 @@ test('the rail shows the seeded sessions and a session opens with its head', asy
   if (info.project.name === 'phone') await page.getByTestId('session-back').click();
   await page.getByTestId(`rail-row-${ids.gate}`).click();
   await expect(page.getByTestId('session-title')).toHaveText('Add a wave helper');
-  // a session walks no stages: its head draws none
-  await expect(page.getByTestId('session-stages')).toHaveCount(0);
+  // an open session is neither closed nor retired: its head says neither
+  await expect(page.locator('[data-testid="session-closed"], [data-testid="session-retired"]')).toHaveCount(0);
   await shot(page, info, 'asking');
   expect(errors).toEqual([]);
 });

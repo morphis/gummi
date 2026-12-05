@@ -46,10 +46,9 @@ test('a freeform turn is sent by one enter and ends on the page when it ends', a
   expect(JSON.stringify(session.decision ?? {})).not.toContain('working on a turn');
 });
 
-// A freeform session walks no stages, so once it is closed it has none to
-// have passed: the head and the rail must not tick a plan, an implement and
-// a verify it never had.
-test('a closed freeform session claims no stages', async ({ pairedPage: page, server, api }, info) => {
+// A closed session says closed, on its head and on the rail, and nothing
+// else: it walked no stages to tick.
+test('a closed session says closed and claims no stages', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
   const id = String((await api('POST', '/api/sessions', { kind: 'freeform', title: 'Poke at the padding' })).json?.id);
   // an idle session pins no decision: its closing is its menu's close
@@ -60,12 +59,11 @@ test('a closed freeform session claims no stages', async ({ pairedPage: page, se
   for (let i = 0; i < 3 && r.json?.confirm; i++) {
     r = await api('POST', `/api/sessions/${id}/actions/close`, { confirm: r.json.confirm });
   }
-  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.stage, { timeout: 30_000 }).toBe('done');
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.status, { timeout: 30_000 }).toBe('done');
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  await expect(page.getByTestId('session-stages')).toContainText('closed');
-  await expect(page.getByTestId('session-stages')).not.toContainText('verify');
-  await expect(page.getByTestId('stage-verify')).toHaveCount(0);
+  await expect(page.getByTestId('session-closed')).toHaveText('closed');
+  await expect(page.locator('[data-testid="session-stages"], [data-testid^="stage-"]')).toHaveCount(0);
   if (info.project.name === 'phone') await page.getByTestId('session-back').click();
   await expect(page.getByTestId(`rail-row-${id}`)).toContainText('closed');
 });

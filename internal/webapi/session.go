@@ -43,12 +43,10 @@ type DecisionKind string
 // The decision kinds. They match the durable decision_open record's kinds,
 // plus confirm for a TUI confirmation a web intent has to put to a person.
 const (
-	DecisionGate     DecisionKind = "gate"
-	DecisionAsk      DecisionKind = "ask"
-	DecisionConflict DecisionKind = "conflict"
-	DecisionBudget   DecisionKind = "budget"
-	DecisionIdle     DecisionKind = "idle"
-	DecisionConfirm  DecisionKind = "confirm"
+	DecisionAsk     DecisionKind = "ask"
+	DecisionBudget  DecisionKind = "budget"
+	DecisionIdle    DecisionKind = "idle"
+	DecisionConfirm DecisionKind = "confirm"
 	// DecisionFailure is a stage that failed (the session errored, or the
 	// backend could not serve it); DecisionClosed a session that has ended,
 	// with the answers that remain (a follow-up bug, adopting it back).

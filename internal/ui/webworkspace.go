@@ -53,9 +53,7 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		Kind:     string(webKind(f)),
 		Type:     f.TypeName(),
 		Title:    f.Title,
-		Stage:    string(f.Stage),
 		Envelope: f.Budget.Envelope,
-		Severity: string(f.Severity),
 	}
 	row.MayStartSessions = r.MayStartSessions
 	row.Dispatched = r.Dispatched
@@ -76,9 +74,13 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 	}
 	it, needs := m.inbox.get(f.ID)
 	switch {
+	case !f.IsFreeform():
+		// a retired workflow session is shown, never run: whatever it was
+		// left doing, it is retired
+		row.Status = webapi.StatusRetired
 	case needs:
 		// needs-you outranks busy, the TUI row's own precedence: a person
-		// can act on a raised gate, not on a check still running under it.
+		// can act on a question, not on a turn still running under it.
 		row.Status = webapi.StatusNeeds
 		row.Needs = webNeeds(it)
 	case m.sessionBusy(r):
@@ -86,15 +88,10 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		row.Running = &webapi.RowRunning{Verb: m.sessionBusyWord(r)}
 	case m.freeformWatching(r):
 		row.Status = webapi.StatusWatching
+	case f.Stage == domain.StageDone:
+		row.Status = webapi.StatusDone
 	default:
-		switch f.Stage.SuperState() {
-		case domain.SuperTodo:
-			row.Status = webapi.StatusTodo
-		case domain.SuperDone:
-			row.Status = webapi.StatusDone
-		default:
-			row.Status = webapi.StatusIdle
-		}
+		row.Status = webapi.StatusIdle
 	}
 	return row
 }
@@ -116,14 +113,8 @@ func webNeeds(it attnItem) *webapi.RowNeeds {
 		n.Kind, n.Color, n.Word = webapi.NeedsFailure, "err", "failed"
 	case attnQuestion:
 		n.Kind, n.Color, n.Word = webapi.NeedsQuestion, "info", "question"
-	case attnBudget:
-		n.Kind, n.Color, n.Word = webapi.NeedsBudget, "warn", "budget"
 	default:
-		// a stop a retired workflow session left recorded
-		n.Kind, n.Color, n.Word = webapi.NeedsGate, "ok", "needs you"
-		if it.Escalated {
-			n.Color = "warn"
-		}
+		n.Kind, n.Color, n.Word = webapi.NeedsBudget, "warn", "budget"
 	}
 	return n
 }

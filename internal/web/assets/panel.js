@@ -345,20 +345,20 @@ function tabKeys (e) {
   $(`#tab-${s.tabs[0].name}`)?.focus()
 }
 
-// a closed session takes no more input
-function isClosed () { return state.session?.stage === 'done' }
+// a closed session takes no more input, nor does a retired one
+function isClosed () { return state.session?.status === 'done' || state.session?.status === 'retired' }
 
 // drawnClosed is isClosed() as the pane last drew a tab, null when it drew
 // none
 let drawnClosed = null
 // paneKey is what the tabs read of the session's head besides their own
-// document — its stage, its title and its actions (a tab's buttons are the
+// document — its status, its title and its actions (a tab's buttons are the
 // session's own actions) — and drawnKey is it as the pane was last drawn. A
 // head that moved otherwise (what it spent, its busy word) leaves the pane
 // as the reader has it.
 function paneKey (c) {
   if (!c) return ''
-  return JSON.stringify([c.id, c.stage, c.title, c.kind, c.terminal ?? null, c.actions || []])
+  return JSON.stringify([c.id, c.status === 'done' || c.status === 'retired', c.title, c.kind, c.terminal ?? null, c.actions || []])
 }
 let drawnKey = ''
 

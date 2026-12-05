@@ -18,30 +18,21 @@ import (
 )
 
 // Rank picks the single decision a session shows when Store.OpenDecisions
-// reports more than one at once — a verify gate and a budget stop
-// genuinely co-exist (DESIGN §6.3). Rather than invent a close event for
-// the loser, it ranks: the decision that would stop the session *first*
-// wins, in the same order the session thread's own pinned control already
-// uses to pick its one decision (the TUI's openDecision) — ask > budget >
-// verify > gate > idle — so the inbox and the thread can never disagree
-// about what a session is waiting on.
-//
-// A rebase conflict has no slot in that order (the thread never renders
-// one), so it is ranked beside ask, ahead of everything else: like an
-// ask, it is a hard stop nothing else on the session can get past on its
-// own, whereas a budget or a gate can still be looked at once the more
-// urgent thing is dealt with. idle is never a real contender — it means
-// nobody is waiting on anyone — and is dropped rather than ranked. A
-// stage that failed to run ranks beside a budget stop: both are a stage
-// that stopped short and resolve only by running it again.
+// reports more than one at once. Rather than invent a close event for the
+// loser, it ranks: the decision that would stop the session *first* wins,
+// in the same order the session thread's own pinned control already uses
+// to pick its one decision (the TUI's openDecision) — ask > budget — so
+// the inbox and the thread can never disagree about what a session is
+// waiting on. A run that failed ranks beside a budget stop: both resolve
+// only by running again. idle is never a real contender — it means nobody
+// is waiting on anyone — and is dropped rather than ranked, as are the
+// stops a retired workflow session left recorded (gate, verify,
+// conflict): nothing answers those any more.
 func Rank(decs []state.OpenDecision) (state.OpenDecision, bool) {
 	rank := map[string]int{
-		state.DecisionKindAsk:      0,
-		state.DecisionKindConflict: 0,
-		state.DecisionKindBudget:   1,
-		state.DecisionKindFailure:  1,
-		state.DecisionKindVerify:   2,
-		state.DecisionKindGate:     3,
+		state.DecisionKindAsk:     0,
+		state.DecisionKindBudget:  1,
+		state.DecisionKindFailure: 1,
 	}
 	best := -1
 	var winner state.OpenDecision
@@ -58,14 +49,10 @@ func Rank(decs []state.OpenDecision) (state.OpenDecision, bool) {
 }
 
 // Lane is the needs-attention queue's own vocabulary for why a session is
-// waiting: a gate to review, a failure, a question, a budget stop. It is
-// deliberately not the decision vocabulary — a verify stop and a gate
-// share the gate lane, and a conflict is a failure.
+// waiting: a failure, a question, a budget stop.
 type Lane string
 
 const (
-	// LaneGate: an autonomous stage finished and awaits your decision.
-	LaneGate Lane = "gate"
 	// LaneFailure: a session errored, or the environment stopped it.
 	LaneFailure Lane = "failure"
 	// LaneQuestion: the agent asked something and is waiting.
@@ -76,30 +63,20 @@ const (
 
 // Attention maps a decision's closed-vocabulary Kind (state's
 // DecisionKind*) onto the attention queue's Lane (DESIGN §10.18 being the
-// queue's primary source, without replacing the lane vocabulary): an ask
-// is a question, a budget stays a budget, a gate stays a gate. verify is
-// only ever raised by an autonomous loop giving up rather than finishing
-// clean, so it reads as an escalated gate — the same tint an escalation
-// gives a human-judgment stop nothing settled on its own. A rebase
-// conflict is an environment stop, which is the failure lane, not the
-// review-and-advance one, and so is a stage that failed to run. idle (and
-// anything unrecognized) reports false:
-// an idle session is not waiting on anyone, and nothing writes one today
-// regardless.
-func Attention(kind string) (lane Lane, escalated bool, ok bool) {
+// queue's primary source): an ask is a question, a budget stays a budget,
+// a run that failed is a failure. idle, a retired workflow session's old
+// stop, and anything unrecognized report false: nobody is waiting on any
+// of them.
+func Attention(kind string) (lane Lane, ok bool) {
 	switch kind {
 	case state.DecisionKindAsk:
-		return LaneQuestion, false, true
+		return LaneQuestion, true
 	case state.DecisionKindBudget:
-		return LaneBudget, false, true
-	case state.DecisionKindGate:
-		return LaneGate, false, true
-	case state.DecisionKindVerify:
-		return LaneGate, true, true
-	case state.DecisionKindConflict, state.DecisionKindFailure:
-		return LaneFailure, false, true
+		return LaneBudget, true
+	case state.DecisionKindFailure:
+		return LaneFailure, true
 	default:
-		return "", false, false
+		return "", false
 	}
 }
 

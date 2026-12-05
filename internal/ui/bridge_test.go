@@ -262,27 +262,27 @@ func TestBridgeDoSerializesWithUpdate(t *testing.T) {
 func TestInboxChangesReachTheHookAndTheRow(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.rows = []sessionRow{
-		{F: domain.Session{ID: "FD-001", Title: "a", Stage: domain.StagePlan}},
-		{F: domain.Session{ID: "FD-002", Title: "b", Stage: domain.StageTodo}},
-		{F: domain.Session{ID: "FD-003", Title: "c", Stage: domain.StageDone}},
+		{F: domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Title: "a", Stage: domain.StageOpen}},
+		{F: domain.Session{ID: "FD-002", Title: "b", Stage: domain.StageVerify}},
+		{F: domain.Session{ID: "FF-003", Kind: domain.KindFreeform, Title: "c", Stage: domain.StageDone}},
 	}
 	log := newChangeLog()
 	m.SetChangeHook(log.add)
 
-	m.inbox.add("FD-001", attnQuestion, "Persist where?")
-	log.waitFor(t, "session", func(c webapi.Change) bool { return c.Kind == webapi.ChangeSession && c.ID == "FD-001" })
+	m.inbox.add("FF-001", attnQuestion, "Persist where?")
+	log.waitFor(t, "session", func(c webapi.Change) bool { return c.Kind == webapi.ChangeSession && c.ID == "FF-001" })
 
 	b := m.WebWorkspace()
 	if b.Counts.Needs != 1 || b.Rows[0].Status != webapi.StatusNeeds ||
 		b.Rows[0].Needs == nil || b.Rows[0].Needs.Question != "Persist where?" || b.Rows[0].Needs.Color != "info" {
 		t.Errorf("row = %+v needs %+v, want an open question", b.Rows[0], b.Rows[0].Needs)
 	}
-	if b.Rows[1].Status != webapi.StatusTodo || b.Rows[2].Status != webapi.StatusDone {
-		t.Errorf("statuses = %s, %s; want todo, done", b.Rows[1].Status, b.Rows[2].Status)
+	if b.Rows[1].Status != webapi.StatusRetired || b.Rows[2].Status != webapi.StatusDone {
+		t.Errorf("statuses = %s, %s; want retired, done", b.Rows[1].Status, b.Rows[2].Status)
 	}
 
 	n := len(log.all)
-	m.inbox.remove("FD-001")
+	m.inbox.remove("FF-001")
 	if len(log.all) == n {
 		t.Error("clearing a needs-you item reported nothing")
 	}

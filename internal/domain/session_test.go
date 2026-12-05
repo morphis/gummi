@@ -145,92 +145,10 @@ func TestSessionValidate(t *testing.T) {
 	}
 }
 
-func TestNormalizeGateApproval(t *testing.T) {
-	cases := []struct {
-		in     string
-		want   string
-		wantOK bool
-	}{
-		{"", "", true},
-		{"auto", GateAttended, true},
-		{"caller", GateAttended, true},
-		{GateAttended, GateAttended, true},
-		{GateAttended, GateAttended, true},
-		{GateAutopilot, GateAutopilot, true},
-		{"bogus", "", false},
-	}
-	for _, c := range cases {
-		got, ok := NormalizeGateApproval(c.in)
-		if got != c.want || ok != c.wantOK {
-			t.Errorf("NormalizeGateApproval(%q) = (%q, %v), want (%q, %v)", c.in, got, ok, c.want, c.wantOK)
-		}
-	}
-}
-
-// The gate-approval constants are stored verbatim in the features table,
-// so their spellings are data, not just identifiers: changing one
-// silently strands every row already written with the old value. Pin
-// them here so that has to be a deliberate edit with a migration behind
-// it.
-func TestGateApprovalStoredSpellings(t *testing.T) {
-	for _, c := range []struct{ got, want string }{
-		{GateAttended, "attended"},
-		{GateAutopilot, "autopilot"},
-	} {
-		if c.got != c.want {
-			t.Errorf("stored gate-approval spelling = %q, want %q", c.got, c.want)
-		}
-	}
-}
-
-// TestGateApprovalRetiredSpellingsMigrate: every value the three-mode era
-// could have stored resolves to one of the two, so a workspace written by
-// an older gummi needs no migration of its own. "gates" and "auto" are
-// the lossy pair — they auto-crossed design gates and now stop at them —
-// and that is the deliberate default change, not an accident.
-func TestGateApprovalRetiredSpellingsMigrate(t *testing.T) {
-	for in, want := range map[string]string{
-		"off": GateAttended, "caller": GateAttended,
-		"gates": GateAttended, "auto": GateAttended,
-		"full":       GateAutopilot,
-		GateAttended: GateAttended, GateAutopilot: GateAutopilot,
-		"": "",
-	} {
-		got, ok := NormalizeGateApproval(in)
-		if !ok || got != want {
-			t.Errorf("NormalizeGateApproval(%q) = %q, %v; want %q, true", in, got, ok, want)
-		}
-	}
-	if _, ok := NormalizeGateApproval("sometimes"); ok {
-		t.Error("an unknown mode was accepted")
-	}
-}
-
 func TestDerivedPaths(t *testing.T) {
 	f := testSession()
 	if got, want := f.SpecPath(), ".gummi/specs/FD-042-dark-mode.md"; got != want {
 		t.Errorf("SpecPath() = %q, want %q", got, want)
-	}
-}
-
-func TestStageSuperState(t *testing.T) {
-	want := map[Stage]SuperState{
-		StageTodo:      SuperTodo,
-		StagePlan:      SuperInProgress,
-		StageImplement: SuperInProgress,
-		StageVerify:    SuperReviewVerify,
-		StageDone:      SuperDone,
-	}
-	if len(want) != len(Stages) {
-		t.Fatalf("test table covers %d stages, domain has %d", len(want), len(Stages))
-	}
-	for s, ss := range want {
-		if got := s.SuperState(); got != ss {
-			t.Errorf("%s.SuperState() = %q, want %q", s, got, ss)
-		}
-	}
-	if Stage("bogus").Valid() {
-		t.Error(`Stage("bogus").Valid() = true, want false`)
 	}
 }
 

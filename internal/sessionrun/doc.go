@@ -10,19 +10,17 @@
 // never compared.
 //
 // This package is that at the scale of a whole session. It takes the
-// durable record — the event log, the realized-spend rollup, the round
-// counters, the check baseline — and returns one Run value holding every
+// durable record — the event log, the realized-spend rollup, the check
+// baseline — and returns one Run value holding every
 // figure a surface might want. It renders nothing, reads nothing, and
 // touches no clock: Report is a pure function of its arguments, so the
 // TUI's run tab, the web page's stats and the week view all read the
-// same numbers and cannot drift apart on what a session cost. That is the
-// same seam internal/verdict, internal/rounds and internal/gatepolicy
-// already are, for the same reason.
+// same numbers and cannot drift apart on what a session cost.
 //
 // # What is derived and what is stored
 //
 // Almost everything here is derived. Turn counts, tool counts, session
-// durations, who crossed which gate — all of it is read back out of the
+// durations, who answered which question — all of it is read back out of the
 // event log rather than written down beside it, because a stored copy of
 // a derivable fact is a second source of truth free to drift from the
 // first (DESIGN §6.3, the rule that makes a folded receipt read credits
@@ -73,11 +71,9 @@
 //
 // # What a pass is
 //
-// A session is one run of one stage by one role in one flavour — a plan
-// written, a plan critiqued, an implementation, the critique that sent it
-// back, the implementation again. Two sessions of the same (stage, role,
-// flavour) mean the session did that work twice, and the second one is
-// rework: the single most useful fact about a run, and the one the
-// per-stage rollup cannot express, since it sums exactly the dimension
-// that tells them apart.
+// A pass is one conversation the log brackets with a stage_enter and a
+// stage_exit. Only rows of the retired workflow kinds carry those; a
+// session's own spend is filed per backend start in the rollup and
+// reaches the report as Charges, which is why a session's run may have
+// money and no passes.
 package sessionrun

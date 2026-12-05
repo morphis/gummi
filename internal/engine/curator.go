@@ -805,7 +805,7 @@ func (ct *curatorTurn) allTools() []agent.ToolDef {
 			Name: curatorInputsTool,
 			Description: "List what is new to curate: every session whose session memory or dead-ends " +
 				"changed since the last curator run, every session whose events since then hold a lesson " +
-				"(a critique or review asking for changes, a failed verify or check, a stage sent back, " +
+				"(a critique or review asking for changes, a failed verify or check, " +
 				"an answered question), and the pack's skills with their use and age.",
 			Parameters: obj(map[string]any{}),
 		},
@@ -817,8 +817,8 @@ func (ct *curatorTurn) allTools() []agent.ToolDef {
 		{
 			Name: curatorEventsTool,
 			Description: "Read one session's notable events across its history, newest last: the verdicts " +
-				"that asked for changes or failed (with the pass's last word), failed checks, stages sent " +
-				"back, questions a person answered, and why it stopped.",
+				"that asked for changes or failed (with the pass's last word), failed checks, " +
+				"questions a person answered, and why it stopped.",
 			Parameters: obj(map[string]any{"session": str("A session id from curator_inputs.")}, "session"),
 		},
 		{
@@ -1193,7 +1193,7 @@ LATER sessions into skills, and to keep the pack small and true.
 
 Workflow sessions keep no memory: what they teach is in their events. A
 critique or review that asked for changes, a verify or check that failed,
-a stage sent back, a question a person had to answer: when the same kind
+a question a person had to answer: when the same kind
 of thing recurs across sessions, that is a lesson a skill can save.
 
 Every skill you write reaches every later session on this workspace (or,

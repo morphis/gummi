@@ -19,9 +19,9 @@ test('/close from the composer hands the session off after a yes', async ({ pair
   const confirm = page.getByTestId('decision-confirm');
   await expect(confirm).toBeVisible();
   await expect(confirm).toContainText(/Hand off “.+”/);
-  expect((await api('GET', `/api/sessions/${id}`)).json.stage).not.toBe('done');
+  expect((await api('GET', `/api/sessions/${id}`)).json.status).not.toBe('done');
 
   await page.getByTestId('decision-confirm-yes').click();
-  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.stage).toBe('done');
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.status).toBe('done');
   await expect(input).toHaveValue('');
 });

@@ -79,13 +79,13 @@ func TestALaneAddsUpToItsSession(t *testing.T) {
 			if rep.Credits != rep.AllTime.Credits {
 				t.Errorf("window = %.2f, all-time = %.2f — a window holding the session's whole life is its total", rep.Credits, rep.AllTime.Credits)
 			}
-			for name, bs := range map[string][]sessionrun.Bucket{"window": rep.ByStage, "all-time": rep.AllTime.ByStage} {
+			for name, bs := range map[string][]sessionrun.Bucket{"window": rep.ByModel, "all-time": rep.AllTime.ByModel} {
 				var sum float64
 				for _, b := range bs {
 					sum += b.Credits
 				}
 				if sum != tc.counter {
-					t.Errorf("%s by-stage buckets = %.2f (%+v), want %.2f", name, sum, bs, tc.counter)
+					t.Errorf("%s by-model buckets = %.2f (%+v), want %.2f", name, sum, bs, tc.counter)
 				}
 			}
 		})

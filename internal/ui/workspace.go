@@ -10,30 +10,44 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// stageGlyph is the session marker: readable by shape as well as color.
-//
-// The four pipeline states are one filling circle — empty, full, half,
-// then the tick — so their shapes read as progress along a single route.
-// Research is a diamond rather than a fifth point on that circle because
-// it is not a stage of the same journey: it runs its own route and
-// delivers a document, not a branch, and a shape borrowed from the
-// pipeline would place it somewhere in that sequence.
-//
-// "?" is the marker for a stage this function has no wording for, so it
-// must never be reachable for a super-state the workspace actually groups by
-// (BG-083 — a research session wore it).
-func stageGlyph(s domain.Stage) string {
-	switch s.SuperState() {
-	case domain.SuperTodo:
-		return "○"
-	case domain.SuperInProgress:
-		return "●"
-	case domain.SuperReviewVerify:
-		return "◐"
-	case domain.SuperDone:
-		return "✔"
+// rowGroup is which of the workspace's three groups a row sits in: the
+// sessions still open, the ones closed, and every row of a retired kind
+// left in an old database, whatever stage it was left at — shown, never
+// run (DESIGN §29.9).
+type rowGroup int
+
+const (
+	groupOpen rowGroup = iota
+	groupDone
+	groupRetired
+)
+
+// rowGroups are the workspace's groups in display order.
+var rowGroups = []rowGroup{groupOpen, groupDone, groupRetired}
+
+// groupOfRow is the group f sits in.
+func groupOfRow(f domain.Session) rowGroup {
+	switch {
+	case !f.IsFreeform():
+		return groupRetired
+	case f.Stage == domain.StageDone:
+		return groupDone
 	}
-	return "?"
+	return groupOpen
+}
+
+// sessionGlyph is the session marker, readable by shape as well as
+// colour: a full circle for a session open, the tick for one closed, and
+// an empty circle for a retired row.
+func (m *Shell) sessionGlyph(f domain.Session) string {
+	s := m.styles
+	switch groupOfRow(f) {
+	case groupDone:
+		return s.Success.Render("✔")
+	case groupRetired:
+		return s.Faint.Render("○")
+	}
+	return s.Muted.Render("●")
 }
 
 // cardBusy reports whether a session has a real busy source: a consult line
@@ -128,9 +142,9 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	if selected {
 		faint = s.BandTextDim
 	}
-	glyph := s.Stage(r.F.Stage).Render(stageGlyph(r.F.Stage))
-	// the stage glyph is never overwritten — busy or not, it stays the
-	// session's shape-plus-colour stage marker (workspace.go's own promise). A
+	glyph := m.sessionGlyph(r.F)
+	// the glyph is never overwritten — busy or not, it stays the session's
+	// shape-plus-colour marker.
 	loop := ""
 	if icon, ok := m.needsAttention(r); ok {
 		// needs-you outranks busy: the user can act on a raised gate, not
@@ -183,18 +197,6 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 		tint = s.Info
 	}
 	id := tint.Render(sessionLead(r.F))
-	badge := ""
-	if sev := r.F.Severity; sev != "" {
-		badge += " " + s.SeverityBadgeStyle(sev).Render(severityAbbrev(sev))
-	}
-	// the two research modes share one type name and one tint, so the
-	// row's lead cannot tell a diagnosis from a survey. The survey badges
-	// nothing — it is the default the word already means — and the
-	// diagnosis says so, the same way severity badges only the bugs that
-	// carry one.
-	if r.F.IsDiagnosis() {
-		badge += " " + s.SessionIDResearch.Render("dx")
-	}
 	title := s.SessionTitle.Render(r.F.Title)
 	// an old database's landed session keeps its mark (Feature.LandedSHA)
 	landed := ""
@@ -233,7 +235,7 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	if m.nestedRows[r.F.ID] {
 		nest = faint.Render("└")
 	}
-	prefix := cursor + num + nest + glyph + " " + id + badge + " "
+	prefix := cursor + num + nest + glyph + " " + id + " "
 	tail := func() string { return loop + disp + landed + cost }
 	dropOrder := []*string{&cost, &disp, &landed}
 	for i := 0; i < len(dropOrder) && ansi.StringWidth(prefix+tail()) > w-8; i++ {
@@ -247,43 +249,12 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	return line
 }
 
-// boardGlyphLegend explains the workspace row's glyph vocabulary: the four
-// stage shapes (stageGlyph), the queued marker, and the badges cardLine
-// appends after the id. It exists because the round 2 UX drive found no
-// legend anywhere — a row can carry any of ○ ● ◐ ✔ ⎇ ✗ ✉ ⟲ ~ and the
-// ? help overlay documents keys only, never what the marks mean.
-//
-// Shaped as [][2]string, the same pair helpRows (keymap.go) produces, so
-// the workspace's ? overlay (built by helpOverlay, also keymap.go) can show
-// it by appending this slice to helpRows(bs) before building the
-// helpDialog — e.g. rows: append(helpRows(bs), boardGlyphLegend()...) —
-// or rendering it as its own titled section if helpDialog grows one.
-// keymap.go and dialogs.go are outside this package's write scope for
-// this pass, so the wiring itself is left to their owner.
-//
-// Two marks in the drive's list are not defined here and are omitted:
-// ⟲ (corrective-round counter, thread.go) and ~ (estimated-spend prefix,
-// spendformat.go's estMark) — whoever owns those files is best placed to
-// fold them into this same legend or its own.
+// workspaceGlyphLegend explains the workspace row's glyph vocabulary, in
+// the [][2]string pairs helpRows (keymap.go) produces.
 func workspaceGlyphLegend() [][2]string {
 	return [][2]string{
-		{"● ✔", "a session open · done (○ ◐ mark a retired workflow session's stage)"},
-		{"✉ ✗ ? $", "needs you: a decision · run failure · question · budget"},
-	}
-}
-
-// severityAbbrev is the compact badge text for a bug's severity level;
-// called only for non-empty severities.
-func severityAbbrev(sev domain.Severity) string {
-	switch sev {
-	case domain.SeverityCritical:
-		return "CRIT"
-	case domain.SeverityHigh:
-		return "HIGH"
-	case domain.SeverityMedium:
-		return "MED"
-	default:
-		return "LOW"
+		{"● ✔ ○", "a session open · closed · a retired workflow session"},
+		{"✗ ? $", "needs you: a run failure · question · budget"},
 	}
 }
 
@@ -326,7 +297,8 @@ func shortcutLabel(n int) string {
 	return "·"
 }
 
-// boardCounts summarizes the workspace for the status bar.
+// workspaceCounts summarizes the workspace for the status bar: how many
+// sessions are open and closed, and how many retired rows it still shows.
 func (m *Shell) workspaceCounts() string {
 	if len(m.rows) == 0 {
 		// "sessions", not "features": every other surface calls them sessions,
@@ -334,38 +306,19 @@ func (m *Shell) workspaceCounts() string {
 		// empty workspace.
 		return "no sessions yet"
 	}
-	counts := map[domain.SuperState]int{}
+	counts := map[rowGroup]int{}
 	for _, r := range m.rows {
-		counts[r.F.Stage.SuperState()]++
+		counts[groupOfRow(r.F)]++
 	}
 	var parts []string
-	for _, super := range domain.SuperStates {
-		// An unnamed super-state contributes nothing rather than an empty
-		// segment: strings.Join below would otherwise render it as a
-		// separator with a hole in it, which is how a missing count shows
-		// up on the bar — as punctuation, not as an absence anyone can
-		// read. formatCount names every super-state today; this keeps the
-		// bar honest if a new one is added before its wording is.
-		if n := counts[super]; n > 0 {
-			if txt := formatCount(super, n); txt != "" {
-				parts = append(parts, txt)
-			}
+	for _, g := range rowGroups {
+		if n := counts[g]; n > 0 {
+			parts = append(parts, strconv.Itoa(n)+" "+groupWord[g])
 		}
 	}
 	return strings.Join(parts, " · ")
 }
 
-func formatCount(super domain.SuperState, n int) string {
-	c := strconv.Itoa(n)
-	switch super {
-	case domain.SuperTodo:
-		return c + " todo"
-	case domain.SuperInProgress:
-		return c + " active"
-	case domain.SuperReviewVerify:
-		return c + " in review"
-	case domain.SuperDone:
-		return c + " done"
-	}
-	return ""
-}
+// groupWord is a group's word, lower-case: the status bar's counts and,
+// upper-cased, the workspace's headings.
+var groupWord = map[rowGroup]string{groupOpen: "open", groupDone: "done", groupRetired: "retired"}

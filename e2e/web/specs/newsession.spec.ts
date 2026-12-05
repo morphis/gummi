@@ -39,7 +39,8 @@ test('a session from the form, with its budget, agent and model', async ({ paire
   const id = (await page.getByTestId('session-id').getAttribute('data-id'))!;
   expect(id).toMatch(/^FF-/);
   const session = (await api('GET', `/api/sessions/${id}`)).json;
-  expect(session).toMatchObject({ kind: 'freeform', stage: 'open', envelope: 300 });
+  expect(session).toMatchObject({ kind: 'freeform', type: 'Session', envelope: 300 });
+  expect(session.status).not.toBe('done');
   expect(session.model).toEqual({ backend: 'headless', model: 'e2e-alt-implementer' });
 });
 
@@ -50,8 +51,8 @@ test('a session opens at once', async ({ pairedPage: page }, info) => {
   await page.getByTestId('newsession-create').click();
   await expect(page.getByTestId('session-title')).toHaveText('Tidy the readme');
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', /^FF-/);
-  // an open session has no stages at all, so it shows no badge for them
-  await expect(page.getByTestId('session-stages')).toHaveCount(0);
+  // an open session is neither closed nor retired, and says so by saying nothing
+  await expect(page.locator('[data-testid="session-closed"], [data-testid="session-retired"]')).toHaveCount(0);
   if (phone(info)) await page.getByTestId('tab-thread').click();
   await page.getByTestId('composer-input').fill('Add a line about the command');
   await expect(page.getByTestId('composer-says')).toContainText('a turn for this session');

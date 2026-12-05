@@ -551,10 +551,10 @@ func TestOldSchemaStillOpens(t *testing.T) {
 	if budgetSpent != "0" {
 		t.Errorf("budget_spent = %q, want 0", budgetSpent)
 	}
-	if planRounds, err := s.Rounds(ctx, f.ID, domain.RoundKindPlan); err != nil || planRounds != 0 {
+	if planRounds, err := readRounds(ctx, s, f.ID, "plan"); err != nil || planRounds != 0 {
 		t.Errorf("Rounds(plan) = %d, %v; want 0", planRounds, err)
 	}
-	if reviewRounds, err := s.Rounds(ctx, f.ID, domain.RoundKindReview); err != nil || reviewRounds != 0 {
+	if reviewRounds, err := readRounds(ctx, s, f.ID, "review"); err != nil || reviewRounds != 0 {
 		t.Errorf("Rounds(review) = %d, %v; want 0", reviewRounds, err)
 	}
 }

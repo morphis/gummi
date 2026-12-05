@@ -40,8 +40,8 @@ test('a session starts from its first message, on the model picked beside Send',
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', /^FF-/, { timeout: 20_000 });
   const id = (await page.getByTestId('session-id').getAttribute('data-id'))!;
   await expect(page.getByTestId('session-title')).toHaveText('Tidy the readme.');
-  // an open session has no stages at all, so it shows no badge for them
-  await expect(page.getByTestId('session-stages')).toHaveCount(0);
+  // an open session is neither closed nor retired, and says so by saying nothing
+  await expect(page.locator('[data-testid="session-closed"], [data-testid="session-retired"]')).toHaveCount(0);
   const session = (await api('GET', `/api/sessions/${id}`)).json;
   expect(session.model).toEqual({ backend: 'headless', model: 'e2e-alt-implementer' });
   expect(session.envelope).toBe(500);
@@ -114,10 +114,9 @@ test('a session switches its model mid-conversation, and a retired workflow sess
 });
 
 // The session's Stats tab answers what a session has: its spend against
-// the envelope, the by-stage and by-role bars beside the model table, and
-// the envelope utilization. A session has no passes, so hands, judgment,
+// the envelope, the model table, and the envelope utilization. A session has no passes, so hands, judgment,
 // the clock and a pass table never render there.
-test('the session stats tab draws its spend, bars and envelope', async ({ pairedPage: page, server, api }, info) => {
+test('the session stats tab draws its spend, models and envelope', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
   const made = await api('POST', '/api/sessions', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
   const id = String(made.json?.id);
@@ -125,16 +124,12 @@ test('the session stats tab draws its spend, bars and envelope', async ({ paired
   await page.goto(`${server.url}/#${id}/stats`);
   await showTab(page, 'stats');
   await expect(page.getByTestId('stats-spent')).toContainText('$0.03');
-  // one stage, open: no split by stage, which would say only 100% of it
-  await expect(page.getByTestId('stats-bars-stage')).toHaveCount(0);
-  await expect(page.getByTestId('stats-bars')).toContainText('session');
   await expect(page.getByTestId('stats-table')).toContainText('e2e-implementer');
   await expect(page.getByTestId('stats-envelope')).toContainText('granted $5.00 · spent $0.03 · 1% used');
   // pass-derived surfaces a session has nothing of: absent, not zero
   await expect(page.getByTestId('stats-hands')).toHaveCount(0);
   await expect(page.getByTestId('stats-judgment')).toHaveCount(0);
   await expect(page.getByTestId('stats-clock')).toHaveCount(0);
-  await expect(page.getByTestId('stats-redo')).toHaveCount(0);
   await shot(page, info, 'session-stats');
 });
 

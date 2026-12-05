@@ -16,21 +16,21 @@ import (
 func TestWebSessionStatsProjectsTheRun(t *testing.T) {
 	start := fixedTime
 	run := sessionrun.Run{
-		ID: "FD-001", Title: "Dark mode", Kind: domain.KindFeature, Stage: domain.StageVerify,
+		ID: "FF-001", Title: "Dark mode", Kind: domain.KindFreeform,
 		Passes: []sessionrun.Pass{
 			{
-				Stage: domain.StageImplement, Role: "implementer", Model: "m",
+				Model:   "m",
 				Started: start, Ended: start.Add(time.Minute), Closed: true,
 				Turns: 3, Credits: 4, InputTokens: 1200, CachedTokens: 800, OutputTokens: 300,
 				ContextPeak: 41000, ContextLimit: 200000,
 			},
-			{Stage: domain.StageImplement, Role: "implementer", Model: "m", Started: start.Add(time.Hour), Redo: true, RedoReason: "corrected"},
+			{Model: "m", Started: start.Add(time.Hour), Reconstructed: true},
 		},
 		Money: sessionrun.Money{
-			Credits: 5, Rework: 1, FirstPass: 4,
-			ByStage: []sessionrun.Bucket{{Name: "implement", Credits: 5}},
+			Credits: 5, Elsewhere: 1,
+			ByModel: []sessionrun.Bucket{{Name: "m", Credits: 5}},
 		},
-		Clock: sessionrun.Clock{Agent: 90 * time.Second, Elapsed: time.Hour, ToFirstGate: 30 * time.Minute, ToVerified: time.Hour},
+		Clock: sessionrun.Clock{Agent: 90 * time.Second, Elapsed: time.Hour},
 		Hands: sessionrun.Hands{
 			Turns: 7, ToolCalls: 9, ToolFails: 1,
 			Tools: []sessionrun.ToolUse{
@@ -42,8 +42,7 @@ func TestWebSessionStatsProjectsTheRun(t *testing.T) {
 			Checks:    []sessionrun.CheckRun{{Name: "build", Runs: 3, Fails: 1, Excused: true}},
 		},
 		Judgment: sessionrun.Judgment{
-			Gates: sessionrun.Answered{Total: 2, ByYou: 1, ByMachine: 1},
-			Asks:  sessionrun.Answered{Total: 1, ByYou: 1},
+			Asks: sessionrun.Answered{Total: 1, ByYou: 1},
 			// A quit park rides through as-is: the fold already leaves
 			// workspace-quit parks off, and the projection must not grow a
 			// second copy of that exclusion.
@@ -52,23 +51,20 @@ func TestWebSessionStatsProjectsTheRun(t *testing.T) {
 		Envelope: sessionrun.Envelope{Granted: 100, Spent: 5},
 	}
 	got := WebSessionStats(run)
-	if got.ID != "FD-001" || got.Kind != "feature" || got.Stage != "verify" {
+	if got.ID != "FF-001" || got.Kind != "freeform" {
 		t.Fatalf("head = %+v", got)
 	}
 	if len(got.Passes) != 2 || got.Passes[0].Ended.IsZero() || !got.Passes[1].Ended.IsZero() {
 		t.Fatalf("an open session must carry no end: %+v", got.Passes)
 	}
-	if !got.Passes[1].Redo || got.Passes[1].RedoReason != "corrected" {
-		t.Errorf("redo lost: %+v", got.Passes[1])
+	if !got.Passes[1].Reconstructed {
+		t.Errorf("reconstruction lost: %+v", got.Passes[1])
 	}
-	if got.Money.Credits != 5 || got.Money.Rework != 1 || len(got.Money.ByStage) != 1 || got.Money.ByRole == nil || got.Money.ByModel == nil {
-		t.Errorf("money = %+v, want totals, and non-nil empty buckets for the rest", got.Money)
+	if got.Money.Credits != 5 || got.Money.Elsewhere != 1 || len(got.Money.ByModel) != 1 {
+		t.Errorf("money = %+v, want the totals and the model bucket", got.Money)
 	}
 	if got.Clock.AgentMs != 90000 || got.Clock.ElapsedMs != 3600000 {
 		t.Errorf("clock = %+v", got.Clock)
-	}
-	if got.Clock.ToFirstGateMs != 1800000 || got.Clock.ToVerifiedMs != 3600000 {
-		t.Errorf("clock extras lost: %+v", got.Clock)
 	}
 	if got.Envelope.Credits != 100 || got.Envelope.Left != 95 {
 		t.Errorf("envelope = %+v, want 100 granted and 95 left", got.Envelope)
@@ -92,7 +88,7 @@ func TestWebSessionStatsProjectsTheRun(t *testing.T) {
 
 	// judgment: the counts and the park, copied as the fold wrote them.
 	j := got.Judgment
-	if j.Gates.Total != 2 || j.Gates.ByYou != 1 || j.Gates.ByMachine != 1 || j.Asks.Total != 1 || j.Asks.ByYou != 1 {
+	if j.Asks.Total != 1 || j.Asks.ByYou != 1 {
 		t.Errorf("judgment tallies = %+v", j)
 	}
 	if len(j.Parks) != 1 || j.Parks[0].Reason != "quit" || j.Parks[0].Detail != "workspace quit" || !j.Parks[0].At.Equal(start) {
@@ -132,8 +128,8 @@ func TestWebFleetReportProjectsLanesAndWindow(t *testing.T) {
 		Lanes: []fleetrun.Lane{{
 			ID: "FD-001", Title: "Dark mode", Kind: domain.KindFeature, Credits: 12,
 			Blocks: []fleetrun.Block{
-				{From: end.Add(-2 * time.Hour), To: end.Add(-time.Hour), Stage: domain.StagePlan},
-				{From: end.Add(-time.Hour), Stage: domain.StageImplement, Open: true},
+				{From: end.Add(-2 * time.Hour), To: end.Add(-time.Hour)},
+				{From: end.Add(-time.Hour), Open: true},
 			},
 			Waits: []fleetrun.Span{{From: end.Add(-time.Hour), To: end}},
 		}},

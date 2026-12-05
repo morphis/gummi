@@ -36,15 +36,15 @@ func TestTheCuratorIsALaneOfItsOwn(t *testing.T) {
 	if !cu.Blocks[0].From.Equal(base) || !cu.Blocks[0].To.Equal(base.Add(30*time.Minute)) {
 		t.Fatalf("clipped block = %+v, want [base, base+30m)", cu.Blocks[0])
 	}
-	if cu.Blocks[1].Stage != "" || cu.Blocks[1].Open || cu.Running {
-		t.Fatalf("a closed run reads as a stage or as running: %+v", cu)
+	if cu.Blocks[1].Open || cu.Running {
+		t.Fatalf("a closed run reads as running: %+v", cu)
 	}
 	if !cu.Drawn() {
 		t.Fatal("a curator that ran in the window has no lane")
 	}
-	if rep.Credits != 0 || len(rep.ByStage) != 0 || len(rep.ByModel) != 0 || len(rep.Top) != 0 {
-		t.Fatalf("the curator's spend reached the sessions: credits %v, stage %v, model %v, top %v",
-			rep.Credits, rep.ByStage, rep.ByModel, rep.Top)
+	if rep.Credits != 0 || len(rep.ByModel) != 0 || len(rep.Top) != 0 {
+		t.Fatalf("the curator's spend reached the sessions: credits %v, model %v, top %v",
+			rep.Credits, rep.ByModel, rep.Top)
 	}
 	if rep.Spent() != 3 {
 		t.Fatalf("Spent = %v, want the sessions' 0 and the curator's 3", rep.Spent())

@@ -22,7 +22,7 @@ import (
 // in the slot the live one used, instead of forgetting it.
 func TestTheTUIDrawsARecordedConsultAfterARestart(t *testing.T) {
 	m := populatedShell(160, 50)
-	id := m.rows[0].F.ID
+	id := m.rows[4].F.ID
 	payload := func(author, content string) string {
 		b, _ := json.Marshal(map[string]string{"author": author, "content": content})
 		return string(b)
@@ -31,12 +31,14 @@ func TestTheTUIDrawsARecordedConsultAfterARestart(t *testing.T) {
 		{Seq: 1, Session: id, Stage: domain.StageTodo, Kind: state.EventConsult, At: fixedTime, Payload: payload("user", "is this already done?")},
 		{Seq: 2, Session: id, Stage: domain.StageTodo, Kind: state.EventConsult, At: fixedTime, Payload: payload("assistant", "Not yet — nothing touches it.")},
 	}
-	m.sel, m.sessionOpen = 0, true
+	m.sel, m.sessionOpen = 4, true
 	view := ansi.Strip(m.threadView(157, 46))
 	// The caption makes no read-only claim here: the log does not record
 	// which backend answered, so it cannot know whether that one was
 	// confined.
-	if strings.Contains(view, "read-only") || strings.Contains(view, "not confined") {
+	// (the head's "read-only" is the retired row's own, not the consult's)
+	_, consult, _ := strings.Cut(view, "┄┄ asked")
+	if strings.Contains(consult, "read-only") || strings.Contains(consult, "not confined") {
 		t.Errorf("a recorded consult claimed a confinement the log does not record:\n%s", view)
 	}
 	for _, want := range []string{"┄┄ asked ┄", "is this already done?", "Not yet — nothing touches it."} {

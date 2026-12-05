@@ -12,7 +12,7 @@ import { hush } from '../toast.js?v=__ASSET_V__'
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '')
 
 // What a session is, under the form's head.
-const ABOUT = 'No stages and no gates: an agent works in this workspace while you talk to it. It opens at once.'
+const ABOUT = 'An agent works in this workspace while you talk to it. It opens at once.'
 
 // Which field a refusal is about, read from the sentence the form wrote.
 const FIELD_OF = [

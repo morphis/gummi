@@ -1,21 +1,21 @@
 
-#42 · dark mode
+#44 · search
 
-todo ─ plan ─  implement  ─ verify ─ done
+ retired feature  · read-only
 
-plan · architect · 1 turn · $1.80 ──────────── ✓ 00:04
-  ✓ autopilot answered “q?” — stream rows, don't buff…
-  ✓ autopilot crossed plan → implement          00:04
+── history ────────────────────────────────── 23:42 ──
 
-── implement · implementer · claude-sonnet · fresh co…
-
-  implementer  00:10
+  agent  23:42
+    spec written.
+  · autopilot answered “q?” — stream rows, don't buff…
+  agent  00:10
     wired the theme layer through the pane.
   · parked — implement finished, review it
   you  00:20
     hold on, I want to look at the diff first
-  implementer  00:21
+  agent  00:21
     sure — nothing else is running.
+
 
 
 

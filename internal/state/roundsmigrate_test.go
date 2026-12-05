@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"net/url"
 	"testing"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // A fresh DB builds the keyed rounds table directly and never adds the
@@ -27,7 +25,7 @@ func TestRoundsMigrationFreshDBHasNoLegacyColumns(t *testing.T) {
 	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Rounds(ctx, f.ID, domain.RoundKindPlan); err != nil || got != 0 {
+	if got, err := readRounds(ctx, s, f.ID, "plan"); err != nil || got != 0 {
 		t.Fatalf("Rounds(plan) on fresh DB = %d, %v; want 0", got, err)
 	}
 
@@ -97,13 +95,13 @@ func TestRoundsMigrationCopiesLegacyColumns(t *testing.T) {
 	}
 	defer s.Close()
 
-	if got, err := s.Rounds(ctx, f1.ID, domain.RoundKindPlan); err != nil || got != 1 {
+	if got, err := readRounds(ctx, s, f1.ID, "plan"); err != nil || got != 1 {
 		t.Fatalf("Rounds(plan) for %s = %d, %v; want 1", f1.ID, got, err)
 	}
-	if got, err := s.Rounds(ctx, f1.ID, domain.RoundKindReview); err != nil || got != 2 {
+	if got, err := readRounds(ctx, s, f1.ID, "review"); err != nil || got != 2 {
 		t.Fatalf("Rounds(review) for %s = %d, %v; want 2", f1.ID, got, err)
 	}
-	if got, err := s.Rounds(ctx, f2.ID, domain.RoundKindPlan); err != nil || got != 0 {
+	if got, err := readRounds(ctx, s, f2.ID, "plan"); err != nil || got != 0 {
 		t.Fatalf("Rounds(plan) for %s = %d, %v; want 0 (never had a nonzero legacy value)", f2.ID, got, err)
 	}
 
@@ -142,7 +140,7 @@ func TestRoundsMigrationIdempotentOnReopen(t *testing.T) {
 	if err := s.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	seedRounds(t, s, f.ID, domain.RoundKindPlan, 2)
+	seedRounds(t, s, f.ID, "plan", 2)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +152,7 @@ func TestRoundsMigrationIdempotentOnReopen(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.Rounds(ctx, f.ID, domain.RoundKindPlan); err != nil || got != 2 {
+		if got, err := readRounds(ctx, s, f.ID, "plan"); err != nil || got != 2 {
 			t.Fatalf("open %d: PlanRounds = %d, %v; want 2", i, got, err)
 		}
 		if err := s.Close(); err != nil {

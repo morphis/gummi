@@ -3,8 +3,6 @@ package ui
 import (
 	"strconv"
 	"time"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // The workspace used to keep every session it had ever finished, forever.
@@ -34,11 +32,12 @@ import (
 // session counts.
 const archiveWindow = 24 * time.Hour
 
-// settled reports whether the session has nothing left to ask: it reached
-// done, by any route. The endings differ in what they left on disk, and
+// settled reports whether the session has nothing left to ask: it was
+// closed, by any route. A retired row is never settled here: it sits in
+// its own group whatever stage it was left at. The endings differ in what they left on disk, and
 // none of that is a question about the WORK — which is why the predicate
 // is this short and why the disk question is the header's job.
-func (r sessionRow) settled() bool { return r.F.Stage == domain.StageDone }
+func (r sessionRow) settled() bool { return groupOfRow(r.F) == groupDone }
 
 // boardGroup is the heading a row sits under on the workspace. It is a
 // DISPLAY grouping read from stored facts, never a state: the workflow
@@ -50,18 +49,15 @@ type workspaceGroup string
 // the archive is closed.
 const groupArchived workspaceGroup = "\x00archived"
 
-// groupOf names the workspace heading a row belongs under.
-//
-// Everything that has not ended keeps the super-state grouping the workspace
-// has always used. A session that HAS ended is grouped by how, because that
-// is the only distinction left that changes what a reader would do with
-// it.
+// groupOf names the workspace heading a row belongs under: its group
+// (groupOfRow), and for a closed session whether it closed recently
+// enough to stay in view or is folded behind the archive line.
 // splitDone is whether the workspace has an archive at all — hoisted by
 // callers that group every row, so the scan happens once per pass rather
 // than once per row.
 func (m *Shell) groupOf(r sessionRow, splitDone bool) workspaceGroup {
-	if !r.settled() {
-		return workspaceGroup(upper(string(r.F.Stage.SuperState())))
+	if g := groupOfRow(r.F); g != groupDone {
+		return workspaceGroup(upper(groupWord[g]))
 	}
 	if !m.recentlySettled(r) {
 		return groupArchived
@@ -93,7 +89,7 @@ func (m *Shell) archiveCount() int {
 // row, or a record older than the transitions table — counts as recent:
 // the archive must never swallow a session it cannot date.
 func (m *Shell) recentlySettled(r sessionRow) bool {
-	at := doneAt(r.History)
+	at := r.ClosedAt
 	if at.IsZero() {
 		return true
 	}

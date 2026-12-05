@@ -92,7 +92,7 @@ func TestResearchIDDistinct(t *testing.T) {
 }
 
 // renderResearchSurface renders a research session's domain surface so the
-// new kind, prefix, artifact home, stage set, and superstate are reviewable
+// new kind, prefix, artifact home and stage set are reviewable
 // as a golden.
 func renderResearchSurface(f Session) string {
 	var b strings.Builder
@@ -101,7 +101,6 @@ func renderResearchSurface(f Session) string {
 	fmt.Fprintf(&b, "prefix: %s\n", f.ID.Kind().prefix())
 	fmt.Fprintf(&b, "artifact: %s\n", f.ArtifactPath())
 	fmt.Fprintf(&b, "stages: %s %s\n", StagePlan, StagePlan)
-	fmt.Fprintf(&b, "superstate: %s\n", f.Stage.SuperState())
 	return b.String()
 }
 

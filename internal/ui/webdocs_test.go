@@ -73,10 +73,10 @@ func TestWebThreadFoldsTheLogAndServesOnlyWhatIsNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(th.Items) < 2 || th.LastSeq == 0 {
-		t.Fatalf("thread = %+v, want the stage, message and tool folded in", th)
+		t.Fatalf("thread = %+v, want the message and tool folded in", th)
 	}
-	if th.Items[0].T != webapi.ItemStage || th.Items[0].Role != "implementer" {
-		t.Fatalf("first item = %+v, want the implementer's stage opener", th.Items[0])
+	if th.Items[0].T != webapi.ItemMessage || th.Items[0].Author != "agent" {
+		t.Fatalf("first item = %+v, want the agent's message, with no stage opener before it", th.Items[0])
 	}
 	var said bool
 	for _, it := range th.Items {

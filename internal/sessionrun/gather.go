@@ -9,11 +9,10 @@ import (
 
 // Source is the part of the store Gather reads. It is an interface so
 // this package keeps its promise of never holding a store handle: Gather
-// asks for four reads and folds nothing while it does.
+// asks for three reads and folds nothing while it does.
 type Source interface {
 	Events(ctx context.Context, id domain.SessionID) ([]state.SessionEvent, error)
 	SessionBreakdown(ctx context.Context, id domain.SessionID) ([]state.StageSpend, error)
-	Rounds(ctx context.Context, id domain.SessionID, kind domain.RoundKind) (int, error)
 	CheckBaseline(ctx context.Context, id domain.SessionID) ([]state.CheckResult, error)
 }
 
@@ -35,17 +34,9 @@ func Gather(ctx context.Context, src Source, f domain.Session) (Input, error) {
 	if err != nil {
 		spend = nil
 	}
-	rnds := map[domain.RoundKind]int{}
-	for _, k := range []domain.RoundKind{
-		domain.RoundKindPlan, domain.RoundKindReview, domain.RoundKindCorrective,
-	} {
-		if n, err := src.Rounds(ctx, f.ID, k); err == nil {
-			rnds[k] = n
-		}
-	}
 	baseline, err := src.CheckBaseline(ctx, f.ID)
 	if err != nil {
 		baseline = nil
 	}
-	return Input{Session: f, Events: evs, Spend: spend, Rounds: rnds, Baseline: baseline}, nil
+	return Input{Session: f, Events: evs, Spend: spend, Baseline: baseline}, nil
 }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/charmbracelet/x/exp/golden"
 )
@@ -39,21 +38,20 @@ func TestLiveEarlierShape(t *testing.T) {
 
 func TestSessionStatsShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, SessionStats{
-		ID: "FD-012", Title: "Dark mode", Kind: "feature", Stage: "verify",
+		ID: "FF-012", Title: "Dark mode", Kind: "freeform",
 		Passes: []StatPass{
 			{
-				Stage: "plan", Role: "architect", Flavor: "stage", Model: "gpt-5",
-				Started: at, Ended: at, Turns: 4, Tools: 9, Credits: 3.5, Verdict: "approve",
+				Model:   "gpt-5",
+				Started: at, Ended: at, Turns: 4, Tools: 9, Credits: 3.5,
 				Tokens: Tokens{Input: 1200, Cached: 800, Output: 300}, ContextPeak: 41000, ContextLimit: 200000,
 			},
-			{Stage: "implement", Role: "implementer", Started: at, Turns: 2, Tools: 5, ToolFails: 1, Credits: 1.25, Redo: true, RedoReason: "corrected"},
+			{Started: at, Turns: 2, Tools: 5, ToolFails: 1, Credits: 1.25, Reconstructed: true},
 		},
 		Money: StatMoney{
-			Credits: 4.75, FirstPass: 3.5, Rework: 1.25, Corrected: 1.25,
-			ByStage: []Bucket{{Name: "plan", Credits: 3.5}, {Name: "implement", Credits: 1.25}},
-			ByRole:  []Bucket{{Name: "architect", Credits: 3.5}}, ByModel: []Bucket{{Name: "gpt-5", Credits: 4.75}},
+			Credits: 5.25, Estimated: 0.5, Elsewhere: 0.5,
+			ByModel: []Bucket{{Name: "gpt-5", Credits: 4.75}, {Name: "unknown", Credits: 0.5}},
 		},
-		Clock: StatClock{AgentMs: 60000, OnYouMs: 120000, IdleMs: 30000, ElapsedMs: 210000, ToFirstGateMs: 180000, ToVerifiedMs: 210000},
+		Clock: StatClock{AgentMs: 60000, OnYouMs: 120000, IdleMs: 30000, ElapsedMs: 210000},
 		Hands: StatHands{
 			Turns: 6, ToolCalls: 14, ToolFails: 1,
 			Tools: []StatToolUse{
@@ -65,11 +63,10 @@ func TestSessionStatsShape(t *testing.T) {
 			Checks:    []StatCheckRun{{Name: "build", Runs: 3, Fails: 1, Excused: true}},
 		},
 		Judgment: StatJudgment{
-			Gates: StatAnswered{Total: 2, ByYou: 1, ByMachine: 1},
 			Asks:  StatAnswered{Total: 1, ByYou: 1},
 			Parks: []StatPark{{Reason: "verify failed", Detail: "1 of 3 checks failed", At: at}},
 		},
-		Envelope: StatEnvelope{Credits: 2000, Left: 1995.25},
+		Envelope: StatEnvelope{Credits: 2000, Left: 1994.75},
 	}))
 }
 
@@ -97,15 +94,15 @@ func TestSessionStatsToolsNilVsEmpty(t *testing.T) {
 
 func TestFleetShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Fleet{
-		From: at, To: at, Credits: 12, Rework: 2, Corrected: 2,
-		ByStage: []Bucket{{Name: "implement", Credits: 12}}, ByModel: []Bucket{{Name: "gpt-5", Credits: 12}},
+		From: at, To: at, Credits: 12,
+		ByModel: []Bucket{{Name: "gpt-5", Credits: 12}},
 		AgentMs: 3600000, OnYouMs: 600000, IdleMs: 60000, ElapsedMs: 4260000, Running: 1, PeakLanes: 2,
 		Tokens:  Tokens{Input: 1200, Cached: 800, Output: 300},
 		Busiest: &Busiest{From: at, LenMs: 3600000, AgentMs: 3000000},
 		Lanes: []Lane{{
-			ID: "FD-012", Title: "Dark mode", Kind: "feature", Credits: 12, Redo: 2, Running: true, OpenWaitFrom: at,
-			Tokens: Tokens{Input: 1200, Cached: 800, Output: 300}, Note: "sent back once after a verdict",
-			Blocks: []Span{{From: at, Stage: "implement"}}, Waits: []Span{{From: at, To: at}}, Gates: []time.Time{at},
+			ID: "FF-012", Title: "Dark mode", Kind: "freeform", Credits: 12, Running: true, OpenWaitFrom: at,
+			Tokens: Tokens{Input: 1200, Cached: 800, Output: 300},
+			Blocks: []Span{{From: at, To: at}, {From: at}}, Waits: []Span{{From: at, To: at}}, ClosedAt: at,
 		}},
 		AllTimeCredits: 40, AllTimeSessions: 5,
 		Curator: &FleetCurator{

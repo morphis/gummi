@@ -1,6 +1,6 @@
 [
   {
-    "session": "FD-039",
+    "session": "FF-039",
     "kind": "closed",
     "question": "“onboarding” is closed — nothing landed.",
     "anchor": "thread",
@@ -8,7 +8,7 @@
       {
         "id": "newbug",
         "label": "start a follow-up session",
-        "detail": "a fresh session carrying this session's spec and thread",
+        "detail": "a fresh session carrying this session's thread",
         "words": true,
         "relabel": "start a follow-up session with your words"
       }

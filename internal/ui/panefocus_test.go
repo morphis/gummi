@@ -83,7 +83,7 @@ func TestActionListBandFollowsFocus(t *testing.T) {
 // looks.
 func TestDangerButtonFocusIsAFill(t *testing.T) {
 	s := theme.New(theme.GummiLight())
-	d := &confirmDialog{question: "Delete FD-042?", confirmLabel: "Delete"}
+	d := &confirmDialog{question: "Delete FF-042?", confirmLabel: "Delete"}
 	before := d.View(s, 80, 24)
 	d.HandleKey(tea.KeyPressMsg{Code: tea.KeyRight}) // Cancel → Delete
 	after := d.View(s, 80, 24)

@@ -37,16 +37,16 @@ func twoSessionWorkspace(t *testing.T) (*Shell, *bytes.Buffer) {
 }
 
 func TestCrossSessionOpen(t *testing.T) {
-	m := populatedShell(120, 34) // the cursor sits on FD-042
+	m := populatedShell(120, 34) // the cursor sits on FF-042
 	m.sessionOpen = true
-	if !m.crossSessionOpen("FD-047") {
-		t.Error("FD-042's page open: an event about FD-047 is cross-session, want true")
+	if !m.crossSessionOpen("FF-047") {
+		t.Error("FF-042's page open: an event about FF-047 is cross-session, want true")
 	}
-	if m.crossSessionOpen("FD-042") {
-		t.Error("FD-042's page open: an event about FD-042 is its own session's, want false")
+	if m.crossSessionOpen("FF-042") {
+		t.Error("FF-042's page open: an event about FF-042 is its own session's, want false")
 	}
 	m.sessionOpen = false
-	if m.crossSessionOpen("FD-047") {
+	if m.crossSessionOpen("FF-047") {
 		t.Error("no session page open: the workspace tab keeps every notice, want false")
 	}
 	m.sessionOpen = true

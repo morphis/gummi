@@ -105,27 +105,6 @@ func (in nextInput) closed() bool {
 	return in.stage == domain.StageDone
 }
 
-// doneAt is when the session reached done, from the transitions table — the
-// LAST such edge, because a session can be closed, adopted back and closed
-// again, and the ending on screen is the current one.
-//
-// It is read from history rather than from an ending's own stamp because
-// only two of the three endings have one: a hand-off stamps HandedOffAt
-// and a drop stamps GoalDroppedAt, while a landing stamps only the
-// commit. The transition is the fact all three share. Zero when the
-// history does not reach done — a landed session still sitting at verify,
-// or a scaffold with no history at all — and every caller prints the
-// date only when it is non-zero.
-func doneAt(hist []state.TransitionRecord) time.Time {
-	var at time.Time
-	for _, t := range hist {
-		if t.To == domain.StageDone {
-			at = t.At
-		}
-	}
-	return at
-}
-
 // nextInputFor assembles a feature's nextInput from workspace and session
 // state already held in memory.
 func (m *Shell) nextInputFor(r sessionRow) nextInput {
@@ -135,7 +114,7 @@ func (m *Shell) nextInputFor(r sessionRow) nextInput {
 		ending:  r.F.Ending(false),
 		commit:  r.F.LandedSHA,
 		spend:   r.F.Spend.Credits,
-		endedAt: doneAt(r.History),
+		endedAt: r.ClosedAt,
 		names:   m.sessionName,
 	}
 	if it, ok := m.inbox.get(r.F.ID); ok {

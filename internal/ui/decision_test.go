@@ -12,6 +12,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
+	"github.com/morphis/gummi/internal/threadfold"
 )
 
 // The pinned decision's focused tests: visibility at the width the thread
@@ -92,35 +93,27 @@ func TestThreadDecisionAnswersLiveAsk(t *testing.T) {
 	}
 }
 
-// TestAnsweredAskCollapsesIntoHistory: once answered, an ask is not a
-// pinned control any more — it is one compact line in the body's history
-// where it happened, the same as a crossed gate.
+// TestAnsweredAskCollapsesIntoHistory: once answered, an old session's
+// ask is not a pinned control any more — it is one compact line in the
+// body's history where it happened.
 func TestAnsweredAskCollapsesIntoHistory(t *testing.T) {
 	s := m0Styles()
 	at := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
-	ask := state.SessionEvent{
-		Kind: state.EventAsk, At: at,
-		Payload: `{"question":"Persist where?","answer":"per-device","actor":"user"}`,
+	items := threadfold.Items([]state.SessionEvent{
+		{Seq: 1, Kind: state.EventStageEnter, At: at, Payload: `{"role":"architect"}`},
+		{Seq: 2, Kind: state.EventAsk, At: at, Payload: `{"question":"Persist where?","answer":"per-device","actor":"user"}`},
+	})
+	if len(items) != 1 {
+		t.Fatalf("items = %+v, want the one answered ask", items)
 	}
-	gate := state.SessionEvent{
-		Kind: state.EventGate, At: at,
-		Payload: `{"from":"spec","to":"plan","actor":"user"}`,
+	lines := historyItemLines(s, items[0], 80, false)
+	if len(lines) != 1 {
+		t.Fatalf("answered ask drew %d lines, want one", len(lines))
 	}
-	answered := map[string]bool{}
-	askLine := ansi.Strip(stageEventLine(s, ask, 80, "", answered))
 	for _, want := range []string{"you answered", "Persist where?", "per-device"} {
-		if !strings.Contains(askLine, want) {
-			t.Errorf("answered ask line %q missing %q", askLine, want)
+		if !strings.Contains(ansi.Strip(lines[0]), want) {
+			t.Errorf("answered ask line %q missing %q", ansi.Strip(lines[0]), want)
 		}
-	}
-	gateLine := ansi.Strip(stageEventLine(s, gate, 80, "", answered))
-	for _, want := range []string{"you advanced", "spec", "plan"} {
-		if !strings.Contains(gateLine, want) {
-			t.Errorf("crossed gate line %q missing %q", gateLine, want)
-		}
-	}
-	if strings.Contains(askLine, "\n") || strings.Contains(gateLine, "\n") {
-		t.Error("answered decisions must collapse to one line each")
 	}
 }
 

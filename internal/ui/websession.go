@@ -143,12 +143,8 @@ func (m *Shell) webStopDecision(r sessionRow, d *threadDecision) *webOpenDecisio
 // tone.
 func (m *Shell) webDecisionWord(kind webapi.DecisionKind) (word, tone string) {
 	switch kind {
-	case webapi.DecisionGate:
-		return "needs you", ""
 	case webapi.DecisionAsk:
 		return "question", "info"
-	case webapi.DecisionConflict:
-		return "conflict", "err"
 	case webapi.DecisionBudget:
 		return "envelope spent", "warn"
 	case webapi.DecisionConfirm:
@@ -234,7 +230,7 @@ func (b *Bridge) Session(ctx context.Context, id string) (webapi.Session, error)
 	}
 	c := st.session
 	if c.Decision != nil && c.Decision.Against.Label == "" {
-		c.Decision.Against.Label = "the session at " + c.Stage
+		c.Decision.Against.Label = "the session as it stood"
 	}
 	c.DecisionsMore = m.webDecisionsMore(ctx, st.f.ID, c.Decision)
 	if dir, ok := filesDir(m.ws, st.f); ok {
@@ -523,32 +519,28 @@ func freeformTurnRoute(sessionRow) string {
 	return "a turn for this session's agent — it works in the workspace"
 }
 
-// answerTo finds the answer the log holds to the decision ref names — an
-// ask's by its decision id, a stop's by the crossing out of its stage — so
-// a stale answer can be told "someone answered it" only when someone did.
-// Off the loop.
+// answerTo finds the answer the log holds to the ask the decision ref
+// names, by its decision id, so a stale answer can be told "someone
+// answered it" only when someone did. Off the loop.
 func (m *Shell) answerTo(ctx context.Context, id domain.SessionID, ref string) (by, receipt string, ok bool) {
 	if m.store == nil {
 		return "", "", false
 	}
-	parts := strings.SplitN(ref, ":", 3)
+	askID, isAsk := strings.CutPrefix(ref, "ask:")
+	if !isAsk || askID == "" {
+		return "", "", false
+	}
 	evs, err := m.store.Events(ctx, id)
-	if err != nil || len(parts) < 2 {
+	if err != nil {
 		return "", "", false
 	}
 	for i := len(evs) - 1; i >= 0; i-- {
-		ev := evs[i]
-		switch {
-		case parts[0] == "ask" && ev.Kind == state.EventAsk:
-			var p state.AskPayload
-			if jsonInto(ev.Payload, &p) && p.Answer != "" && p.ID != "" && p.ID == strings.TrimPrefix(ref, "ask:") {
-				return threadfold.AskAnswerer(p), threadfold.AskLine(p), true
-			}
-		case parts[0] != "ask" && len(parts) == 3 && ev.Kind == state.EventGate:
-			var p state.GatePayload
-			if jsonInto(ev.Payload, &p) && p.From == parts[2] {
-				return threadfold.GateCrosser(p), threadfold.GateLine(p), true
-			}
+		if evs[i].Kind != state.EventAsk {
+			continue
+		}
+		var p state.AskPayload
+		if jsonInto(evs[i].Payload, &p) && p.Answer != "" && p.ID == askID {
+			return threadfold.AskAnswerer(p), threadfold.AskLine(p), true
 		}
 	}
 	return "", "", false

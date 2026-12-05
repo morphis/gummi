@@ -65,7 +65,7 @@ func sessionActionHandled(t *testing.T, m *Shell, a nextAction) bool {
 func TestInboxRowKeyDoesWhatItSays(t *testing.T) {
 	m := populatedShell(120, 40)
 	id := m.rows[4].F.ID // FD-044, at verify
-	m.inbox.add(id, attnGate, "verify passed")
+	m.inbox.add(id, attnQuestion, "verify passed")
 	m.setTab(TabInbox)
 	m.inboxSel = 0
 

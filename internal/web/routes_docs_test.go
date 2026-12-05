@@ -193,7 +193,7 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 		}
 	}
 	add(
-		state.SessionEvent{Stage: impl, Kind: state.EventStageEnter, Payload: pl(threadfold.StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
+		state.SessionEvent{Stage: impl, Kind: state.EventStageEnter, Payload: pl(map[string]string{"role": "implementer", "model": "m-1", "flavor": "stage"})},
 		state.SessionEvent{Stage: impl, Kind: state.EventMessage, Payload: pl(threadfold.MessagePayload{Author: "assistant", Content: "Starting **now**."})},
 		state.SessionEvent{Stage: impl, Kind: state.EventTool, Status: state.StatusOK, Payload: pl(state.ToolPayload{Label: "Bash  go build", Tool: "Bash", Detail: "go build"})},
 	)
@@ -201,22 +201,22 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 	if st := b.get("/api/sessions/FD-001/thread", &first); st != http.StatusOK {
 		t.Fatalf("thread = %d", st)
 	}
-	if len(first.Items) != 3 || first.Items[0].T != webapi.ItemStage || first.Items[1].T != webapi.ItemMessage || first.Items[2].T != webapi.ItemActivity {
+	// a retired session's history: no stage divider, the agent's turn
+	// under a plain "agent", its calls as activity
+	if len(first.Items) != 2 || first.Items[0].T != webapi.ItemMessage || first.Items[1].T != webapi.ItemActivity {
 		t.Fatalf("items = %+v", first.Items)
 	}
-	if first.Items[1].Author != "implementer" || first.Items[1].Text != "Starting **now**." {
-		t.Errorf("message = %+v", first.Items[1])
+	if first.Items[0].Author != "agent" || first.Items[0].Text != "Starting **now**." {
+		t.Errorf("message = %+v", first.Items[0])
 	}
-	if first.Items[0].Exited {
-		t.Errorf("a running stage's divider says it exited: %+v", first.Items[0])
-	}
-	divider, tools := first.Items[0].Key, first.Items[2].Key
+	tools := first.Items[1].Key
 
-	// the tool group grows, the stage exits, and verify runs its checks
+	// the tool group grows; the stage exits and verify runs its checks,
+	// which read as more calls of the same run
 	add(
 		state.SessionEvent{Stage: impl, Kind: state.EventTool, Status: state.StatusFail, Output: "boom", Payload: pl(state.ToolPayload{Label: "Bash  go test", Tool: "Bash", Detail: "go test"})},
-		state.SessionEvent{Stage: impl, Kind: state.EventStageExit, Payload: pl(threadfold.StageExitPayload{Verdict: "done", Credits: 1.5})},
-		state.SessionEvent{Stage: verify, Kind: state.EventStageEnter, Payload: pl(threadfold.StageEnterPayload{Role: "gummi", Flavor: "stage"})},
+		state.SessionEvent{Stage: impl, Kind: state.EventStageExit, Payload: pl(map[string]any{"verdict": "done", "credits": 1.5})},
+		state.SessionEvent{Stage: verify, Kind: state.EventStageEnter, Payload: pl(map[string]string{"role": "gummi", "flavor": "stage"})},
 		state.SessionEvent{Stage: verify, Kind: state.EventTool, Status: state.StatusOK, Payload: pl(state.ToolPayload{Label: "check build: pass", MS: 900})},
 		state.SessionEvent{Stage: verify, Kind: state.EventTool, Status: state.StatusFail, Output: "FAIL x", Payload: pl(state.ToolPayload{Label: "check test: FAIL (exit 1)"})},
 	)
@@ -229,24 +229,16 @@ func TestDocsThreadPagesAndUpsertsByKey(t *testing.T) {
 		}
 		byKey[it.Key] = it
 	}
-	if d, ok := byKey[divider]; !ok || !d.Exited || d.Verdict != "done" {
-		t.Errorf("the divider did not come back settled under its key: %+v", next.Items)
+	g, ok := byKey[tools]
+	if !ok || len(next.Items) != 1 || len(g.Items) != 1 || len(g.Items[0].Tools) != 4 ||
+		g.Items[0].Tools[1].Status != "fail" || g.Items[0].Tools[1].Output != "boom" {
+		t.Fatalf("the tool group did not come back grown under its key: %+v", next.Items)
 	}
-	if g, ok := byKey[tools]; !ok || len(g.Items) != 1 || len(g.Items[0].Tools) != 2 || g.Items[0].Tools[1].Status != "fail" || g.Items[0].Tools[1].Output != "boom" {
-		t.Errorf("the tool group did not come back grown under its key: %+v", g)
+	if c := g.Items[0].Tools[3]; c.Label != "check test: FAIL (exit 1)" || c.Status != "fail" || c.Output != "FAIL x" {
+		t.Errorf("a check reads as %+v, want a failed call with its output", c)
 	}
-	if _, ok := byKey[first.Items[1].Key]; ok {
+	if _, ok := byKey[first.Items[0].Key]; ok {
 		t.Error("an item that did not change was delivered again")
-	}
-	var checks []webapi.CheckRun
-	for _, it := range next.Items {
-		if it.T == webapi.ItemVerify {
-			checks = it.Checks
-		}
-	}
-	if len(checks) != 2 || !checks[0].OK || checks[0].Ms != 900 ||
-		checks[1].OK || checks[1].Status != "FAIL (exit 1)" || checks[1].Output != "FAIL x" {
-		t.Errorf("checks = %+v, want build and test", checks)
 	}
 	if next.LastSeq <= first.LastSeq {
 		t.Errorf("lastSeq did not move: %d → %d", first.LastSeq, next.LastSeq)
@@ -361,9 +353,9 @@ func TestDocsStatsAndFleet(t *testing.T) {
 	now := time.Now().UTC()
 	impl := domain.StageImplement
 	if err := b.store.AppendEvents(ctx, []state.SessionEvent{
-		{Session: b.f.ID, Stage: impl, Kind: state.EventStageEnter, At: now.Add(-time.Hour), Payload: pl(threadfold.StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
+		{Session: b.f.ID, Stage: impl, Kind: state.EventStageEnter, At: now.Add(-time.Hour), Payload: pl(map[string]string{"role": "implementer", "model": "m-1", "flavor": "stage"})},
 		{Session: b.f.ID, Stage: impl, Kind: state.EventMessage, At: now.Add(-50 * time.Minute), Payload: pl(threadfold.MessagePayload{Author: "assistant", Content: "done"})},
-		{Session: b.f.ID, Stage: impl, Kind: state.EventStageExit, At: now.Add(-30 * time.Minute), Payload: pl(threadfold.StageExitPayload{Verdict: "done", Credits: 2})},
+		{Session: b.f.ID, Stage: impl, Kind: state.EventStageExit, At: now.Add(-30 * time.Minute), Payload: pl(map[string]any{"verdict": "done", "credits": 2})},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +363,7 @@ func TestDocsStatsAndFleet(t *testing.T) {
 	if code := b.get("/api/sessions/FD-001/stats", &st); code != http.StatusOK {
 		t.Fatalf("stats = %d", code)
 	}
-	if st.ID != "FD-001" || st.Stage != "implement" || len(st.Passes) != 1 || st.Passes[0].Role != "implementer" || st.Passes[0].Ended.IsZero() {
+	if st.ID != "FD-001" || len(st.Passes) != 1 || st.Passes[0].Model != "m-1" || st.Passes[0].Ended.IsZero() {
 		t.Errorf("stats = %+v", st)
 	}
 	var fl webapi.Fleet

@@ -32,7 +32,7 @@ func askEv(stage domain.Stage, id string, at time.Time) state.SessionEvent {
 }
 
 func gateDecisionEv(stage domain.Stage, id string, at time.Time) state.SessionEvent {
-	p, _ := json.Marshal(state.DecisionPayload{ID: id, Kind: state.DecisionKindGate, Question: "land it?"})
+	p, _ := json.Marshal(state.DecisionPayload{ID: id, Kind: "gate", Question: "land it?"})
 	return state.SessionEvent{Stage: stage, Kind: state.EventDecisionOpen, At: at, Payload: string(p)}
 }
 
@@ -91,13 +91,13 @@ func TestAPassClaimsTheRowsFiledUnderItsOwnStart(t *testing.T) {
 	if got := run.Passes[2].Credits; got != 12 {
 		t.Errorf("the resumed pass = %.2f, want its own 12", got)
 	}
-	if got := run.Money.FirstPass + run.Money.Rework + run.Money.Elsewhere; !near(got, run.Money.Credits) {
-		t.Errorf("first pass + rework + elsewhere = %.2f, want the counter's %.2f", got, run.Money.Credits)
+	if got := passTotal(run) + run.Money.Elsewhere; !near(got, run.Money.Credits) {
+		t.Errorf("passes + elsewhere = %.2f, want the counter's %.2f", got, run.Money.Credits)
 	}
 }
 
 // Every credit of the session's counter lands in exactly one place — a
-// pass or a charge — and the stage buckets add up to the same total.
+// pass or a charge — and the model buckets add up to the same total.
 // Each case is a shape of spend the report used to lose.
 func TestEveryCreditOfTheCounterLandsSomewhere(t *testing.T) {
 	enter := base
@@ -173,18 +173,18 @@ func TestEveryCreditOfTheCounterLandsSomewhere(t *testing.T) {
 			run := Report(Input{Session: f, Events: tc.evs, Spend: tc.spend})
 			m := run.Money
 
-			if got := m.FirstPass + m.Rework; !near(got, tc.wantPass) {
+			if got := passTotal(run); !near(got, tc.wantPass) {
 				t.Errorf("passes = %.2f, want %.2f", got, tc.wantPass)
 			}
-			if got := m.FirstPass + m.Rework + m.Elsewhere; !near(got, tc.counter) {
-				t.Errorf("first pass + rework + elsewhere = %.2f, want the counter's %.2f", got, tc.counter)
+			if got := passTotal(run) + m.Elsewhere; !near(got, tc.counter) {
+				t.Errorf("passes + elsewhere = %.2f, want the counter's %.2f", got, tc.counter)
 			}
-			var stages float64
-			for _, b := range m.ByStage {
-				stages += b.Credits
+			var models float64
+			for _, b := range m.ByModel {
+				models += b.Credits
 			}
-			if !near(stages, tc.counter) {
-				t.Errorf("by-stage buckets = %.2f (%+v), want the counter's %.2f", stages, m.ByStage, tc.counter)
+			if !near(models, tc.counter) {
+				t.Errorf("by-model buckets = %.2f (%+v), want the counter's %.2f", models, m.ByModel, tc.counter)
 			}
 			got := map[string]float64{}
 			var charged float64
@@ -391,4 +391,13 @@ func TestWorkingSpansAreTheIntervalLessItsAsks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// passTotal is what the run's passes spent between them.
+func passTotal(run Run) float64 {
+	var sum float64
+	for _, p := range run.Passes {
+		sum += p.Credits
+	}
+	return sum
 }

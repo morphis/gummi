@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/exp/golden"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // renderSwatch draws one line per derived style, so a theme's rendered
@@ -25,9 +23,6 @@ func renderSwatch(s *Styles) string {
 	line("warning", s.Warning.Render("⚠ budget 80%"))
 	line("success", s.Success.Render("✓ tests green"))
 	line("info", s.Info.Render("ℹ session resumed"))
-	for _, st := range domain.Stages {
-		line("stage-"+string(st), s.Stage(st).Render("●")+" "+s.StagePill(st).Render(string(st)))
-	}
 	return b.String()
 }
 
@@ -39,8 +34,8 @@ func TestNeonSwatch(t *testing.T) {
 	golden.RequireEqual(t, []byte(renderSwatch(New(GummiNeon()))))
 }
 
-// TestAllThemesCompleteAndBuild checks every registered theme covers all
-// workflow stages, fills every semantic slot, and derives a usable style
+// TestAllThemesCompleteAndBuild checks every registered theme fills every
+// semantic slot, and derives a usable style
 // set — so a new theme can't ship a nil color that would panic at render.
 func TestAllThemesCompleteAndBuild(t *testing.T) {
 	for _, name := range Names() {
@@ -48,11 +43,6 @@ func TestAllThemesCompleteAndBuild(t *testing.T) {
 		if !ok {
 			t.Errorf("Names() lists %q but ByName doesn't know it", name)
 			continue
-		}
-		for _, st := range domain.Stages {
-			if _, ok := th.StageAccents[st]; !ok {
-				t.Errorf("theme %s: stage %s has no accent", name, st)
-			}
 		}
 		slots := map[string]interface{}{
 			"Primary": th.Primary, "Secondary": th.Secondary, "Accent": th.Accent,
@@ -98,9 +88,5 @@ func TestFilledPillsAreReadable(t *testing.T) {
 		}
 		check("mode pill", th.Accent, th.OnAccent)
 		check("alert pill", th.Warning, th.OnFill(th.Warning))
-		for _, st := range domain.Stages {
-			a := th.StageAccent(st)
-			check("stage pill "+string(st), a, th.OnFill(a))
-		}
 	}
 }

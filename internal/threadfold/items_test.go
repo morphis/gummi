@@ -3,7 +3,6 @@ package threadfold
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,12 +33,14 @@ func (l *sessionLog) add(stage domain.Stage, kind, status string, payload any, o
 	return l
 }
 
+// enter and exit write an old workflow session's stage boundaries, in the
+// payload shapes it stored them in.
 func (l *sessionLog) enter(stage domain.Stage, role, flavor string) *sessionLog {
-	return l.add(stage, state.EventStageEnter, "", StageEnterPayload{Role: role, Model: "m-1", Flavor: flavor}, "")
+	return l.add(stage, state.EventStageEnter, "", map[string]string{"role": role, "model": "m-1", "flavor": flavor}, "")
 }
 
 func (l *sessionLog) exit(stage domain.Stage, verdict string, credits float64) *sessionLog {
-	return l.add(stage, state.EventStageExit, "", StageExitPayload{Verdict: verdict, Credits: credits}, "")
+	return l.add(stage, state.EventStageExit, "", map[string]any{"verdict": verdict, "credits": credits}, "")
 }
 
 func (l *sessionLog) say(stage domain.Stage, author, content string) *sessionLog {
@@ -55,7 +56,7 @@ func (l *sessionLog) decision(stage domain.Stage, id, kind, q string) *sessionLo
 }
 
 func (l *sessionLog) gate(stage domain.Stage, from, to domain.Stage, actor, id string) *sessionLog {
-	return l.add(stage, state.EventGate, "", state.GatePayload{From: string(from), To: string(to), Actor: actor, ID: id}, "")
+	return l.add(stage, state.EventGate, "", map[string]string{"from": string(from), "to": string(to), "actor": actor, "id": id}, "")
 }
 
 func (l *sessionLog) ask(stage domain.Stage, id, q, answer, by string) *sessionLog {
@@ -70,9 +71,6 @@ func (l *sessionLog) park(stage domain.Stage, reason, detail string) *sessionLog
 // a list a person can check against the TUI's own rendering of it.
 func brief(it Item) string {
 	switch it.T {
-	case ItemStage:
-		return fmt.Sprintf("stage %s · %s · %s · exited=%v verdict=%q credits=%g mark=%q",
-			it.Stage, it.Role, it.Flavor, it.Exited, it.Verdict, it.Credits, it.Outcome)
 	case ItemMessage:
 		return "message " + it.Author + ": " + it.Text
 	case ItemYou:
@@ -83,31 +81,20 @@ func brief(it Item) string {
 			calls = append(calls, c.Tool+"|"+c.Detail+"|"+c.Status)
 		}
 		return "tools " + strings.Join(calls, ", ")
-	case ItemReceipt:
-		return fmt.Sprintf("receipt %s ok=%v by=%q: %s", it.Receipt.Kind, it.Receipt.OK, it.Receipt.By, it.Receipt.Text)
-	case ItemVerify:
-		var cs []string
-		for _, c := range it.Checks {
-			cs = append(cs, fmt.Sprintf("%s=%s ok=%v out=%q", c.Name, c.Status, c.OK, c.Output))
-		}
-		return fmt.Sprintf("verify verdict=%q %s", it.Verdict, strings.Join(cs, "; "))
-	case ItemDecision:
-		return "decision " + it.Decision.Kind + " " + it.Decision.ID + ": " + it.Decision.Question
 	default:
 		return string(it.T) + " " + it.Text
 	}
 }
 
 func TestItems(t *testing.T) {
-	plan, impl, verify := domain.StagePlan, domain.StageImplement, domain.StageVerify
+	plan, impl, verify, open := domain.StagePlan, domain.StageImplement, domain.StageVerify, domain.StageOpen
 	tests := []struct {
 		name string
 		log  *sessionLog
-		opt  Options
 		want []string
 	}{
 		{
-			name: "a plan, its critique pass and the gate a person crossed",
+			name: "an old plan, its critique and its gate read as plain lines",
 			log: newLog().
 				enter(plan, "architect", "stage").
 				say(plan, "system", "Design this session.").
@@ -118,16 +105,13 @@ func TestItems(t *testing.T) {
 				enter(plan, "reviewer", "critique").
 				say(plan, "assistant", "Two findings, both addressed.").
 				exit(plan, "pass", 3).
-				decision(plan, "g1", state.DecisionKindGate, "Approve the design?").
+				decision(plan, "g1", "gate", "Approve the design?").
 				gate(plan, plan, impl, "user", "g1"),
 			want: []string{
-				`stage plan · architect · stage · exited=true verdict="" credits=12 mark="ok"`,
 				"message gummi: Design this session.",
-				"message architect: The repro holds: `DocPath` is empty.",
+				"message agent: The repro holds: `DocPath` is empty.",
 				`tools Read|internal/domain/delete.go|ok, Bash|go test ./internal/domain|fail`,
-				`stage plan · reviewer · critique · exited=true verdict="pass" credits=3 mark="ok"`,
-				"message reviewer: Two findings, both addressed.",
-				`receipt gate ok=true by="you": you advanced plan → implement`,
+				"message agent: Two findings, both addressed.",
 			},
 		},
 		{
@@ -140,40 +124,24 @@ func TestItems(t *testing.T) {
 				say(impl, "user", "also add a regression test").
 				say(impl, "assistant", "Done."),
 			want: []string{
-				`stage implement · implementer · stage · exited=false verdict="" credits=0 mark=""`,
-				`receipt ask ok=true by="you": you answered “Persist where?” — per-device`,
+				"note you answered “Persist where?” — per-device",
 				"you (answer): per-device",
 				"you (steered): also add a regression test",
-				"message implementer: Done.",
+				"message agent: Done.",
 			},
 		},
 		{
-			name: "a failed verify with its output, waiting on a person",
+			name: "an old verify's checks are tool calls, and its park a note",
 			log: newLog().
 				enter(verify, "reviewer", "stage").
 				tool(verify, "check build: pass", state.StatusOK, "ok  all built").
-				tool(verify, "check test: FAIL (exit 1)", state.StatusFail, "--- FAIL: TestX\n\x1b[31mboom\x1b[0m").
-				say(verify, "assistant", "verdict: fail").
+				tool(verify, "check test: FAIL (exit 1)", state.StatusFail, "--- FAIL: TestX").
 				exit(verify, "fail", 4).
-				decision(verify, "v1", state.DecisionKindVerify, "Verify failed on 1 of 2 checks."),
+				decision(verify, "v1", "verify", "Verify failed on 1 of 2 checks.").
+				park(verify, state.ParkReasonNeedsYou, "verify failed"),
 			want: []string{
-				`stage verify · reviewer · stage · exited=true verdict="fail" credits=4 mark="fail"`,
-				`verify verdict="fail" build=pass ok=true out=""; test=FAIL (exit 1) ok=false out="--- FAIL: TestX\nboom"`,
-				"message reviewer: verdict: fail",
-				"decision verify v1: Verify failed on 1 of 2 checks.",
-			},
-		},
-
-		{
-			name: "a decision superseded before anyone answered it",
-			log: newLog().
-				enter(impl, "implementer", "stage").
-				decision(impl, "b1", state.DecisionKindBudget, "Out of credits.").
-				decision(impl, "g2", state.DecisionKindGate, "Review the implementation?"),
-			want: []string{
-				`stage implement · implementer · stage · exited=false verdict="" credits=0 mark=""`,
-				`receipt decision ok=false by="": Out of credits. — unanswered, superseded`,
-				"decision gate g2: Review the implementation?",
+				`tools check build: pass||ok, check test: FAIL (exit 1)||fail`,
+				"note parked — verify failed",
 			},
 		},
 		{
@@ -183,26 +151,21 @@ func TestItems(t *testing.T) {
 				add(impl, state.EventTool, "", state.ToolPayload{Label: "Monitor  tail -f build.log", Tool: "Monitor", Detail: "tail -f build.log"}, "").
 				add(impl, state.EventTool, state.StatusOK, state.ToolPayload{Label: "Read  internal/domain/delete.go", Tool: "Read", Detail: "internal/domain/delete.go"}, ""),
 			want: []string{
-				`stage implement · implementer · stage · exited=false verdict="" credits=0 mark=""`,
 				`tools Monitor|tail -f build.log|watching, Read|internal/domain/delete.go|ok`,
 			},
 		},
 		{
-			name: "a stage that never opened a session still gets a divider",
+			name: "a session's own asks and parks are its live conversation's, not the fold's",
 			log: newLog().
-				enter(plan, "architect", "stage").
-				exit(plan, "", 5).
-				park(impl, state.ParkReasonNeedsYou, "the backend cannot run implement"),
-			want: []string{
-				`stage plan · architect · stage · exited=true verdict="" credits=5 mark="ok"`,
-				`stage implement ·  ·  · exited=false verdict="" credits=0 mark=""`,
-				`receipt park ok=false by="": parked — the backend cannot run implement`,
-			},
+				decision(open, "a2", state.DecisionKindAsk, "Which one?").
+				ask(open, "a2", "Which one?", "the first", state.ActorUser).
+				park(open, state.ParkReasonNeedsYou, "the backend went away"),
+			want: nil,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			items := Items(tt.log.evs, tt.opt)
+			items := Items(tt.log.evs)
 			var got []string
 			for _, it := range items {
 				got = append(got, brief(it))
@@ -218,31 +181,6 @@ func TestItems(t *testing.T) {
 				keys[it.Key] = true
 			}
 		})
-	}
-}
-
-// TestItemsCreditsMatchTheFoldedReceipts pins the divider's credits to
-// the TUI's resolution: a session that exited without a figure takes its
-// stage's unclaimed remainder from stage_spend when it is the only one
-// missing one, and an open last session claims nothing yet.
-func TestItemsCreditsMatchTheFoldedReceipts(t *testing.T) {
-	impl := domain.StageImplement
-	log := newLog().
-		enter(impl, "implementer", "stage").exit(impl, "", 0).
-		enter(impl, "reviewer", "critique").exit(impl, "changes", 6).
-		enter(impl, "implementer", "stage")
-	items := Items(log.evs, Options{Spend: []state.StageSpend{
-		{Stage: impl, Role: "implementer", Credits: 30},
-		{Stage: impl, Role: "reviewer", Credits: 6},
-	}})
-	var credits []float64
-	for _, it := range items {
-		if it.T == ItemStage {
-			credits = append(credits, it.Credits)
-		}
-	}
-	if want := []float64{30, 6, 0}; fmt.Sprint(credits) != fmt.Sprint(want) {
-		t.Fatalf("divider credits = %v, want %v", credits, want)
 	}
 }
 
@@ -265,7 +203,7 @@ func TestItemsReadTheStoresOwnLog(t *testing.T) {
 	impl := domain.StageImplement
 	pl := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 	if err := store.AppendEvents(ctx, []state.SessionEvent{
-		{Session: id, Stage: impl, Kind: state.EventStageEnter, At: now, Payload: pl(StageEnterPayload{Role: "implementer", Model: "m-1", Flavor: "stage"})},
+		{Session: id, Stage: impl, Kind: state.EventStageEnter, At: now, Payload: pl(map[string]string{"role": "implementer"})},
 		{Session: id, Stage: impl, Kind: state.EventTool, At: now, Payload: pl(state.ToolPayload{Label: "Bash  make test", Tool: "Bash", Detail: "make test", Call: "c1"})},
 		{Session: id, Stage: impl, Kind: state.EventToolResult, Status: state.StatusFail, At: now, Output: "exit 2", Payload: pl(state.ToolPayload{Call: "c1", MS: 950})},
 	}); err != nil {
@@ -275,11 +213,11 @@ func TestItemsReadTheStoresOwnLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	items := Items(evs, Options{})
-	if len(items) != 2 || items[1].T != ItemTools {
-		t.Fatalf("items = %+v, want a divider and one tool group", items)
+	items := Items(evs)
+	if len(items) != 1 || items[0].T != ItemTools {
+		t.Fatalf("items = %+v, want one tool group", items)
 	}
-	call := items[1].Tools[0]
+	call := items[0].Tools[0]
 	if call.Tool != "Bash" || call.Detail != "make test" || call.Status != state.StatusFail || call.MS != 950 || call.Output != "exit 2" {
 		t.Errorf("call = %+v, want Bash make test, failed in 950ms with its output", call)
 	}
@@ -294,7 +232,7 @@ func TestAYouLineCarriesWhoTypedIt(t *testing.T) {
 		add(plan, state.EventMessage, "", MessagePayload{Author: "user", Content: "cover the settings page", By: state.PersonActor("Ana")}, "").
 		say(plan, "user", "and the footer")
 	var got []string
-	for _, it := range Items(log.evs, Options{}) {
+	for _, it := range Items(log.evs) {
 		if it.T == ItemYou {
 			got = append(got, it.By+"|"+it.Text)
 		}
@@ -312,7 +250,7 @@ func TestItemsCarryAttachments(t *testing.T) {
 	log := newLog().enter(plan, "architect", "stage").
 		add(plan, state.EventMessage, "", MessagePayload{Author: "user", Content: "look at this", Images: []state.AttachmentRef{ref}}, "")
 	var got []engine.AttachmentRef
-	for _, it := range Items(log.evs, Options{}) {
+	for _, it := range Items(log.evs) {
 		if it.T == ItemYou {
 			got = it.Attachments
 		}

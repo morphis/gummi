@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,8 +16,8 @@ import (
 
 // What a workflow session teaches the curator (DESIGN §23.4, §23.5). Stage
 // sessions keep no memory: their lessons are in the session-event log — a
-// critique or review that asked for changes, a verify that failed, a stage
-// sent back down the graph, a question a person answered. The passes and
+// critique or review that asked for changes, a verify that failed, a
+// question a person answered. The passes and
 // the check tallies are read through sessionrun, the one fold of a session's
 // log, so the curator cannot disagree with the run tab about what
 // happened; the rest is read off the event payloads the store defines.
@@ -40,7 +39,6 @@ const (
 	noteChanges = "changes" // a critique or review asked for changes
 	noteVerify  = "verify"  // a verify pass said fail or blocked
 	noteCheck   = "check"   // a gummi check failed
-	noteRerun   = "rerun"   // the session was sent back down the graph
 	noteAsk     = "ask"     // an ask_user question was answered
 	notePark    = "park"    // the session gave up or was blocked
 )
@@ -91,16 +89,6 @@ func curatorNotes(evs []state.SessionEvent, since time.Time) []sessionNote {
 		}
 		recent = append(recent, ev)
 		switch ev.Kind {
-		case state.EventGate:
-			var p state.GatePayload
-			if json.Unmarshal([]byte(ev.Payload), &p) != nil || !walksBack(domain.Stage(p.From), domain.Stage(p.To)) {
-				continue
-			}
-			line := fmt.Sprintf("sent back %s → %s", p.From, p.To)
-			if by := cmp.Or(p.By, p.Actor); by != "" {
-				line += " by " + by
-			}
-			notes = append(notes, sessionNote{At: ev.At, Kind: noteRerun, Line: line})
 		case state.EventAsk:
 			var p state.AskPayload
 			if json.Unmarshal([]byte(ev.Payload), &p) != nil || strings.TrimSpace(p.Answer) == "" {
@@ -165,13 +153,6 @@ func lastAssistantIn(evs []state.SessionEvent, stage domain.Stage, from, to time
 	return last
 }
 
-// walksBack reports whether from → to goes down the graph's stage order:
-// a rerun edge taken, not a gate crossed forward.
-func walksBack(from, to domain.Stage) bool {
-	fi, ti := slices.Index(domain.Stages, from), slices.Index(domain.Stages, to)
-	return fi >= 0 && ti >= 0 && ti < fi
-}
-
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // eventSessions lists the sessions with notable events since the curator last read
@@ -193,7 +174,7 @@ func (ct *curatorTurn) eventSessions(ctx context.Context) ([]eventSession, error
 	latest := map[domain.SessionID]time.Time{}
 	for _, ev := range evs {
 		switch {
-		case ev.Kind == state.EventStageExit, ev.Kind == state.EventGate,
+		case ev.Kind == state.EventStageExit,
 			ev.Kind == state.EventAsk, ev.Kind == state.EventPark,
 			ev.Kind == state.EventTool && ev.Status == state.StatusFail,
 			ev.Kind == state.EventToolResult && ev.Status == state.StatusFail:
@@ -246,7 +227,6 @@ func (c eventSession) summary() string {
 		{noteChanges, "1 critique or review asked for changes", "%d critiques or reviews asked for changes"},
 		{noteVerify, "1 failed verify", "%d failed verifies"},
 		{noteCheck, "1 failing check", "%d failing checks"},
-		{noteRerun, "sent back once", "sent back %d times"},
 		{noteAsk, "1 answered question", "%d answered questions"},
 		{notePark, "stopped once", "stopped %d times"},
 	} {

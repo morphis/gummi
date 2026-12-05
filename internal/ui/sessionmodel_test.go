@@ -52,8 +52,8 @@ func sessionPickerWorkspace(t *testing.T) (*Shell, sessionRow) {
 }
 
 // TestAFreeformCardOffersTheModelSwitch: the row exists exactly for an
-// open session on a workspace with an agent, never for a session in the
-// workflow and never on a workspace with no engine — the same conditions the
+// open session on a workspace with an agent, never for a retired workflow
+// session and never on a workspace with no engine — the same conditions the
 // web face's picker lives under.
 func TestAFreeformSessionOffersTheModelSwitch(t *testing.T) {
 	m, r := sessionPickerWorkspace(t)
@@ -62,14 +62,14 @@ func TestAFreeformSessionOffersTheModelSwitch(t *testing.T) {
 		t.Errorf("the open session's menu has no model row: %+v", acts)
 	}
 
-	// a session in the workflow never gets one
+	// a retired session never gets one
 	detached := freeformShell(t, 120, 34, true)
 	if containsAction(sessionActionsFor(detached.nextInputFor(detached.rows[1]), detached.rows[1]), "model") {
 		t.Errorf("a freeform session on an engine-less workspace offered the model switch")
 	}
-	work := row(42, "dark mode", domain.StageImplement, "thrifty", true)
+	work := retiredRow(42, "dark mode", domain.StageImplement)
 	if containsAction(sessionActionsFor(m.nextInputFor(work), work), "model") {
-		t.Errorf("a session in the workflow offered the model switch")
+		t.Errorf("a retired session offered the model switch")
 	}
 
 	// and no profile row at the Shell layer either — the model row
@@ -90,7 +90,7 @@ func TestAFreeformSessionOffersTheModelSwitch(t *testing.T) {
 	m.rows = append(m.rows, work)
 	m.sel = len(m.rows) - 1
 	if containsAction(m.sessionActions().actions, "model") {
-		t.Errorf("a session in the workflow grew a model row")
+		t.Errorf("a retired session grew a model row")
 	}
 }
 

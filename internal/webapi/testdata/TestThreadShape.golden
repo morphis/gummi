@@ -1,26 +1,24 @@
 {
   "items": [
     {
-      "key": "stage-1",
-      "seq": 1,
-      "t": "stage",
-      "time": "2026-09-27T09:12:00Z",
-      "stage": "plan",
-      "role": "architect",
-      "model": "gpt-5",
-      "flavor": "work"
-    },
-    {
-      "key": "tools-3",
+      "key": "act:tools-3",
       "seq": 4,
-      "t": "tools",
+      "t": "activity",
       "time": "2026-09-27T09:12:00Z",
-      "tools": [
+      "items": [
         {
-          "tool": "read",
-          "label": "read workspace.go",
-          "status": "ok",
-          "ms": 12
+          "key": "tools-3",
+          "seq": 4,
+          "t": "tools",
+          "time": "2026-09-27T09:12:00Z",
+          "tools": [
+            {
+              "tool": "read",
+              "label": "read workspace.go",
+              "status": "ok",
+              "ms": 12
+            }
+          ]
         }
       ]
     },
@@ -29,54 +27,30 @@
       "seq": 5,
       "t": "message",
       "time": "2026-09-27T09:12:00Z",
+      "author": "agent",
       "text": "The plan is **ready**."
     },
     {
-      "key": "rcpt-6",
+      "key": "you-6",
       "seq": 6,
-      "t": "receipt",
+      "t": "you",
       "time": "2026-09-27T09:12:00Z",
-      "receipt": {
-        "kind": "gate",
-        "ok": true,
-        "text": "design approved",
-        "by": "Simon"
-      },
-      "supersedes": [
-        "ev:5"
-      ]
+      "author": "you",
+      "text": "per-device",
+      "by": "Simon",
+      "via": "answer"
     },
     {
-      "key": "rcpt-7",
+      "key": "note-7",
       "seq": 7,
-      "t": "receipt",
+      "t": "note",
       "time": "2026-09-27T09:12:00Z",
-      "receipt": {
-        "kind": "park",
-        "ok": false,
-        "text": "Simon parked it",
-        "by": "Simon"
-      }
-    },
-    {
-      "key": "verify-9",
-      "seq": 9,
-      "t": "verify",
-      "time": "2026-09-27T09:12:00Z",
-      "checks": [
-        {
-          "name": "build",
-          "cmd": "go build ./...",
-          "ok": false,
-          "ms": 900,
-          "output": "boom"
-        }
-      ]
+      "text": "Simon parked it"
     }
   ],
   "live": {
     "busy": true,
     "verb": "asking"
   },
-  "lastSeq": 9
+  "lastSeq": 7
 }

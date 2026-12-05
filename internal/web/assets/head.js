@@ -1,9 +1,8 @@
 // head.js — the open session's head, in two lines: kind, id, title and its
-// buttons and menu; then the stage strip (a past stage jumps to that stage
-// in the thread), what it waits on or belongs to, and the spend bar
-// against its envelope.
+// buttons and menu; then whether it is closed or retired, and the spend
+// bar against its envelope.
 
-import { $, h, icon, clear, append, kindTag, typeName, STAGES, cr, ctxMeter, isMobile, ref } from './dom.js?v=__ASSET_V__'
+import { $, h, icon, clear, append, kindTag, typeName, cr, ctxMeter, isMobile, ref } from './dom.js?v=__ASSET_V__'
 import { on, state, row } from './store.js?v=__ASSET_V__'
 import { openMenu } from './views.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
@@ -70,7 +69,7 @@ function render () {
         prominent ? h('button', { class: 'btn', testid: `action-btn-${prominent.id}`, type: 'button', title: prominent.detail || prominent.label, data: { fold: '2' }, onclick: () => runAction(state.session, prominent) }, prominent.label) : null,
         menuBtn)),
     h('div', { class: 'subline' },
-      stages(c),
+      ended(c),
       h('span', { class: 'sp' }),
       spend(c),
       ctxMeter(c.context, 'session-context')),
@@ -99,27 +98,16 @@ export function openActions (line = '') {
   return true
 }
 
-function stages (c) {
-  // an open session has no stages at all: ticking the workflow's would
-  // claim a plan, an implement and a verify it never had. Its type is on
-  // the line above, so this says nothing. Once closed it says how it ended.
-  if (c.stage === 'open') return null
-  if (c.kind === 'freeform') {
-    return h('span', { class: 'stages', testid: 'session-stages' }, h('button', { class: 'cur st-open', type: 'button' }, 'closed'))
+// ended says a session that no longer runs is so: a row of a retired kind
+// (feature, bug, research, goal) left in an old database is read-only and
+// says retired; a closed session says closed. An open one says nothing:
+// its type is on the line above.
+function ended (c) {
+  if (c.status === 'retired') {
+    return h('span', { class: 'tag ended', testid: 'session-retired', title: 'A session of a retired kind: shown, never run' }, 'retired')
   }
-  const idx = STAGES.indexOf(c.stage)
-  return h('span', { class: 'stages', testid: 'session-stages' }, STAGES.map((s, i) => [
-    h('button', {
-      class: [i < idx && 'past', i === idx && 'cur', `st-${s}`],
-      type: 'button',
-      data: { stage: s },
-      testid: `stage-${s}`,
-      'aria-current': i === idx ? 'step' : null,
-      title: i < idx && i > 0 ? `Show the ${s} stage in the thread` : null,
-      onclick: i < idx && i > 0 ? () => ctx.jumpToStage(s) : null
-    }, i < idx ? '✓' : '', h('span', { class: 'sn' }, i < idx ? ' ' + s : s)),
-    i < STAGES.length - 1 ? h('em', { 'aria-hidden': 'true' }, '›') : null
-  ]))
+  if (c.status === 'done') return h('span', { class: 'tag ended', testid: 'session-closed' }, 'closed')
+  return null
 }
 
 function spend (c) {

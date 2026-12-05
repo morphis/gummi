@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -24,8 +25,10 @@ type sessionRow struct {
 	DispatchedBy     domain.SessionID
 	Dispatched       int
 	MayStartSessions bool
-	History          []state.TransitionRecord
-	StageSpend       []state.StageSpend // per-stage/model spend rollup (forward-only)
+	// ClosedAt is when a closed session was closed (Store.ClosedAt); zero
+	// on an open one, or one the record cannot date.
+	ClosedAt   time.Time
+	StageSpend []state.StageSpend // per-stage/model spend rollup (forward-only)
 	// Events is the session's event log (state.SessionEvent, card_events table),
 	// populated for the SELECTED session only, lazily, once the session page
 	// opens or the selection changes on it (Shell.loadSessionEvents). Every
@@ -141,8 +144,10 @@ func (m *Shell) loadRows() tea.Msg {
 		if d, ok := dispatches[f.ID]; ok {
 			row.DispatchedBy = d.Agent
 		}
-		if hist, err := m.store.History(ctx, f.ID); err == nil {
-			row.History = hist
+		if f.Stage == domain.StageDone {
+			if at, err := m.store.ClosedAt(ctx, f.ID); err == nil {
+				row.ClosedAt = at
+			}
 		}
 		if bd, err := m.store.StageBreakdown(ctx, f.ID); err == nil {
 			row.StageSpend = bd

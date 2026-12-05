@@ -70,7 +70,7 @@ func (m *Shell) refreshInboxFromDecisions(open map[domain.SessionID][]state.Open
 			continue
 		}
 		switch it.Kind {
-		case attnGate, attnQuestion, attnBudget:
+		case attnQuestion, attnBudget:
 		default:
 			continue
 		}
@@ -93,14 +93,14 @@ func (m *Shell) seedInboxFromDecisions(open map[domain.SessionID][]state.OpenDec
 		if !ok {
 			continue
 		}
-		lane, escalated, ok := decisions.Attention(dec.Kind)
+		lane, ok := decisions.Attention(dec.Kind)
 		if !ok {
 			continue
 		}
 		kind := attnKind(lane)
 		m.inbox.seed(attnItem{
 			Session: id, Kind: kind, Text: dec.Question,
-			Escalated: escalated || dec.Escalated, At: dec.At,
+			At: dec.At,
 		})
 	}
 }

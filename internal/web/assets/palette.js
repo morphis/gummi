@@ -2,11 +2,21 @@
 // you first), or open one of the workspace's surfaces by name. Also the `?`
 // sheet that lists the keys.
 
-import { h, clear, GLYPH, needsWord, ref } from './dom.js?v=__ASSET_V__'
+import { h, clear, needsWord, ref } from './dom.js?v=__ASSET_V__'
 import { rows } from './store.js?v=__ASSET_V__'
 import { openOverlay, openView, VIEW_LABELS } from './views.js?v=__ASSET_V__'
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '')
+
+// GLYPH marks a session row by its status: closed, retired (a row of a
+// retired kind, read-only) or open.
+const GLYPH = { done: '✔', retired: '○' }
+
+// said is a session's status in the palette's words.
+function said (r) {
+  if (r.status === 'needs') return needsWord(r.needs)
+  return r.status === 'idle' ? 'open' : r.status === 'done' ? 'closed' : r.status
+}
 
 // extra is the page's own commands besides the views: [{ id, label, run }]
 // (a new session, notifications on this device).
@@ -25,7 +35,7 @@ export function palette (select, extra = []) {
   const list = () => {
     const q = input.value.toLowerCase().trim()
     // the words a session matches on are the rail filter's (rail.js matches)
-    const sessions = rows().filter(r => !q || `${r.id} ${ref(r.id)} ${r.type || ''} ${r.title} ${r.stage}`.toLowerCase().includes(q))
+    const sessions = rows().filter(r => !q || `${r.id} ${ref(r.id)} ${r.type || ''} ${r.title} ${said(r)}`.toLowerCase().includes(q))
       .sort((a, b) => (b.status === 'needs') - (a.status === 'needs'))
       .map(r => ({ session: r }))
     // the commands are listed after the sessions from the start, so what the
@@ -50,7 +60,7 @@ export function palette (select, extra = []) {
         testid: r ? `palette-row-${r.id}` : `palette-view-${it.cmd}`,
         onclick: () => choose(it)
       }, r
-        ? [h('span', { class: ['g', `st-${r.stage}`], 'aria-hidden': 'true' }, GLYPH[r.stage] || '·'), h('span', { class: 'id' }, ref(r.id)), h('span', { class: 't' }, r.title), h('span', { class: 's' }, r.status === 'needs' ? needsWord(r.needs, r.stage) : r.stage)]
+        ? [h('span', { class: 'g', 'aria-hidden': 'true' }, GLYPH[r.status] || '◆'), h('span', { class: 'id' }, ref(r.id)), h('span', { class: 't' }, r.title), h('span', { class: 's' }, said(r))]
         : [h('span', { class: 'g' }, '→'), h('span', { class: 'id' }, 'open'), h('span', { class: 't' }, it.label), h('span', { class: 's' }, '')]))
     })
     res.querySelector('.hi')?.scrollIntoView({ block: 'nearest' })

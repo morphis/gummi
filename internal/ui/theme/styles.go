@@ -4,9 +4,6 @@ import (
 	"image/color"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/exp/charmtone"
-
-	"github.com/morphis/gummi/internal/domain"
 )
 
 // Styles holds every derived component style. Built exactly once per
@@ -70,13 +67,6 @@ type Styles struct {
 	SessionTitle      lipgloss.Style
 	ProfileTag        lipgloss.Style // [thrifty]
 
-	// Severity badges (bug impact) on workspace sessions, tinted to read
-	// by color: coral for critical, mustard, julep, oyster for low.
-	SeverityCritical lipgloss.Style
-	SeverityHigh     lipgloss.Style
-	SeverityMedium   lipgloss.Style
-	SeverityLow      lipgloss.Style
-
 	// Status bar.
 	StatusBase lipgloss.Style // the bar's base text (quiet, no fill)
 	PillMode   lipgloss.Style // leading mode pill
@@ -94,9 +84,7 @@ type Styles struct {
 	Info        lipgloss.Style
 	Destructive lipgloss.Style
 
-	stagePill map[domain.Stage]lipgloss.Style
-	stageFg   map[domain.Stage]lipgloss.Style
-	repo      [RepoSlots]lipgloss.Style
+	repo [RepoSlots]lipgloss.Style
 }
 
 // New derives all component styles from the theme's semantic slots.
@@ -149,11 +137,6 @@ func New(t Theme) *Styles {
 		SessionTitle:      base,
 		ProfileTag:        base.Foreground(t.FgFaint),
 
-		SeverityCritical: base.Foreground(charmtone.Coral),
-		SeverityHigh:     base.Foreground(charmtone.Mustard),
-		SeverityMedium:   base.Foreground(charmtone.Julep),
-		SeverityLow:      base.Foreground(charmtone.Oyster),
-
 		StatusBase: base,
 		PillMode:   lipgloss.NewStyle().Foreground(t.OnAccent).Background(t.Accent).Bold(true).Padding(0, 1),
 		Pill:       lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgRaised).Padding(0, 1),
@@ -172,50 +155,9 @@ func New(t Theme) *Styles {
 		Success:     base.Foreground(t.Success),
 		Info:        base.Foreground(t.Info),
 		Destructive: base.Foreground(t.Destructive),
-
-		stagePill: map[domain.Stage]lipgloss.Style{},
-		stageFg:   map[domain.Stage]lipgloss.Style{},
-	}
-	for _, st := range domain.Stages {
-		accent := t.StageAccent(st)
-		s.stagePill[st] = lipgloss.NewStyle().Foreground(t.OnFill(accent)).Background(accent).Padding(0, 1)
-		s.stageFg[st] = base.Foreground(accent)
 	}
 	for i, c := range repoAccents {
 		s.repo[i] = lipgloss.NewStyle().Foreground(t.OnFill(c)).Background(c).Padding(0, 1)
 	}
 	return s
-}
-
-// Stage returns the foreground style carrying a stage's accent color.
-func (s *Styles) Stage(st domain.Stage) lipgloss.Style {
-	if v, ok := s.stageFg[st]; ok {
-		return v
-	}
-	return s.Muted
-}
-
-// StagePill returns the filled pill style for a stage badge.
-func (s *Styles) StagePill(st domain.Stage) lipgloss.Style {
-	if v, ok := s.stagePill[st]; ok {
-		return v
-	}
-	return s.Pill
-}
-
-// SeverityBadgeStyle returns the badge style for a bug's severity level,
-// or an empty style (renders as plain text) for an unclassified bug.
-func (s *Styles) SeverityBadgeStyle(sev domain.Severity) lipgloss.Style {
-	switch sev {
-	case domain.SeverityCritical:
-		return s.SeverityCritical
-	case domain.SeverityHigh:
-		return s.SeverityHigh
-	case domain.SeverityMedium:
-		return s.SeverityMedium
-	case domain.SeverityLow:
-		return s.SeverityLow
-	default:
-		return lipgloss.Style{}
-	}
 }

@@ -34,7 +34,7 @@ test('[ask] stops on an open question, and the answer reaches the session', asyn
 
 test('a closed session is done', async ({ workspace: ws }) => {
   const id = await ws.seedClosed('Add a nod helper');
-  expect((await ws.session(id)).stage).toBe('done');
+  expect((await ws.session(id)).status).toBe('done');
 });
 
 test('seeded sessions', async ({ workspace: ws }) => {

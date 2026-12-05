@@ -1,9 +1,7 @@
 // thread.js — the session's conversation. Items arrive from the server already
 // folded (internal/threadfold) and are upserted by key, so an item that grew
-// (a tool group gaining calls, a stage divider getting its verdict) is
-// redrawn in place rather than appended twice. Items group under the stage
-// divider before them; earlier stages fold into one line each and the
-// current one stays open. A foldable row a person has toggled keeps their
+// (a tool group gaining calls) is redrawn in place rather than appended
+// twice. A foldable row a person has toggled keeps their
 // open state across those redraws: the toggle is remembered per session and
 // each builder re-applies it, for the page session only. So does a row a
 // person unclamped ("show more", "+N more"). The thread follows its newest
@@ -13,7 +11,7 @@
 // polite live region, so a screen reader hears new items and not every
 // streamed token.
 
-import { $, h, clear, clock, dur, cr, ROLE, decisionWord, decisionColor, plural, ref, sessionName } from './dom.js?v=__ASSET_V__'
+import { $, h, clear, clock, dur, cr, plural, ref, sessionName } from './dom.js?v=__ASSET_V__'
 import { markdown } from './markdown.js?v=__ASSET_V__'
 import { on, state, row } from './store.js?v=__ASSET_V__'
 import { draftHero, newSession } from './session.js?v=__ASSET_V__'
@@ -23,7 +21,6 @@ import { toast } from './toast.js?v=__ASSET_V__'
 import { shows } from './selection.js?v=__ASSET_V__'
 
 const nodes = new Map() // item key -> { sig, el }
-const groups = new Map() // group key -> { el, body, summary }
 const folds = new Map() // '<session id> <row key>' -> the person's last-set open state
 const foldSet = new WeakMap() // details element -> the open state the page last set on it
 const unclamped = new Set() // '<session id> <row key>' the person asked to see whole
@@ -80,15 +77,13 @@ function applyFold (el, key, def) {
 
 // recordFold is the toggle listener's writer, and says whether the toggle
 // was the person's. The page sets rows' open state itself wherever it
-// renders — a builder re-applying the memory, the running stage's divider
-// pinned open — and notes what it set (foldSet): a toggle that matches it is the
+// renders — a builder re-applying the memory — and notes what it set (foldSet): a toggle that matches it is the
 // page's own doing, not the person's, and is never recorded as their
 // choice.
 function recordFold (d) {
   if (d?.tagName !== 'DETAILS') return false
   if (foldSet.get(d) === d.open) return false
   if (!d.dataset.fold) return true
-  if (d.classList.contains('sg') && d.classList.contains('cur')) return false // pinned open by rule
   foldSet.delete(d)
   folds.set(foldKey(d.dataset.fold), d.open)
   return true
@@ -109,7 +104,7 @@ function render () {
   const box = $('#thread-items')
   const sc = $('#thread')
   if (shownFor !== state.sel) {
-    clear(box); nodes.clear(); groups.clear()
+    clear(box); nodes.clear()
     shownFor = state.sel
     following = true
     // the log falls quiet while another session's whole thread fills it (not
@@ -142,11 +137,10 @@ function render () {
     } else if (t.err) {
       placeholder(box, h('div', { class: 'empty err', testid: 'thread-error' }, h('b', null, 'The thread did not load'), t.err.message))
     } else if (talking(state.live) || items.length !== t.items.length) {
-      // a conversation with no stage history (a freeform session, a consult)
+      // a conversation with no history in the log (a session, a consult)
       // is the live block's to draw; "nothing has happened" would be wrong
       placeholder(box, null)
     } else {
-      const r = state.session || row(state.sel)
       placeholder(box, h('div', { class: 'empty', testid: 'thread-empty' }, h('b', null, `${sessionName(state.sel)} has not started`),
         'Nothing has happened on this session yet.'))
     }
@@ -154,57 +148,14 @@ function render () {
   }
   box.querySelector(':scope > .empty')?.remove()
 
-  // group items under the stage divider before them
-  const gs = []
-  let g = { key: '__pre', stage: null, items: [] }
-  for (const it of items) {
-    if (it.t === 'stage') {
-      if (g.stage || g.items.length) gs.push(g)
-      g = { key: it.key, stage: it, items: [] }
-    } else g.items.push(it)
-  }
-  gs.push(g)
-  // the open decision is pinned above the composer; its raising is not
-  // repeated in the thread until it has an answer
-  // (a stop's log id is its ref and the moment it was raised,
-  // "gate:FD-001:plan:<ns>", and its log line — "stopped early at …" — is
-  // not the pinned question, so the ref is matched as a prefix)
-  //
-  // The log's open decision is the stop the session waits on now (threadfold
-  // places only that one), so one raised at the session's current stage is
-  // the pinned stop even when the log words it differently ("reached the
-  // landing gate" under "verification passed"). A chip pinned over a stop
-  // is a question of its own, and leaves the stop's raising where it is.
-  const pinned = state.session?.decision
-  if (pinned) {
-    const same = (id) => !!id && (id === pinned.ref || id.startsWith(pinned.ref + ':'))
-    const stop = pinned.kind !== 'confirm' && pinned.kind !== 'ask'
-    for (const grp of gs) {
-      grp.items = grp.items.filter(it => !(it.t === 'decision' && !it.decision?.answer &&
-        (same(it.decision?.id) || it.decision?.question === pinned.question ||
-          (stop && it.decision?.kind !== 'ask' && it.stage === state.session.stage))))
-    }
-  }
-
-  const keepGroups = new Set()
-  const keepItems = new Set()
-  gs.forEach((grp, gi) => {
-    const last = gi === gs.length - 1
-    const gnode = groupNode(grp, last)
-    keepGroups.add(grp.key)
-    place(box, gnode.el, gi)
-    grp.items.forEach((it, ii) => {
-      // the activity a running stage is still adding to stays open between
-      // its calls
-      const n = itemNode(it, last && ii === grp.items.length - 1 && !!state.live?.busy)
-      keepItems.add(it.key)
-      place(gnode.body, n, ii)
-    })
-    while (gnode.body.children.length > grp.items.length) gnode.body.lastChild.remove()
+  items.forEach((it, i) => {
+    // the activity a running session is still adding to stays open between
+    // its calls
+    place(box, itemNode(it, i === items.length - 1 && !!state.live?.busy), i)
   })
-  while (box.children.length > gs.length) box.lastChild.remove()
-  for (const k of [...groups.keys()]) if (!keepGroups.has(k)) groups.delete(k)
-  for (const k of [...nodes.keys()]) if (!keepItems.has(k)) nodes.delete(k)
+  while (box.children.length > items.length) box.lastChild.remove()
+  const keep = new Set(items.map(it => it.key))
+  for (const k of [...nodes.keys()]) if (!keep.has(k)) nodes.delete(k)
   stickToEnd(sc)
 }
 
@@ -215,7 +166,7 @@ function talking (l) {
 }
 
 function placeholder (box, el) {
-  clear(box); nodes.clear(); groups.clear()
+  clear(box); nodes.clear()
   if (el) box.append(el)
 }
 
@@ -224,59 +175,9 @@ function place (parent, el, i) {
   if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] || null)
 }
 
-function groupNode (grp, last) {
-  let g = groups.get(grp.key)
-  if (!grp.stage) {
-    if (!g) {
-      const el = h('div', { class: 'sg-body', data: { key: grp.key } })
-      g = { el, body: el }
-      groups.set(grp.key, g)
-    }
-    return g
-  }
-  const st = grp.stage
-  if (!g) {
-    const summary = h('summary')
-    const body = h('div', { class: 'sg-body' })
-    const el = h('details', { class: ['sg', `st-${st.stage}`], data: { key: grp.key, stage: st.stage }, testid: `stage-group-${st.stage}` }, summary, body)
-    g = { el, body, summary }
-    groups.set(grp.key, g)
-  }
-  const verdict = st.verdict
-  const receipt = [...grp.items].reverse().find(i => i.t === 'receipt')
-  const count = grp.items.length
-  const bits = last
-    ? [st.role && st.role !== st.stage ? st.role : (st.role ? '' : ROLE[st.stage] || ''), st.model, st.exited && verdict ? verdict : null].filter(Boolean)
-    : [plural(count, 'event'), verdict || receipt?.receipt?.text || receipt?.text, st.credits ? cr(st.credits) : null].filter(Boolean)
-  // a freeform session's one conversation is headed as its live block is
-  const stageName = st.stage === 'open' ? 'session' : st.stage
-  const name = st.flavor && !/^(stage|work)$/.test(st.flavor) ? `${stageName} · ${st.flavor}` : stageName
-  // the summary is drawn again only when what it says moved: a summary
-  // rebuilt under the pointer or the focus loses both
-  const sig = JSON.stringify([name, bits, st.outcome || '', last])
-  if (g.sig !== sig) {
-    g.sig = sig
-    clear(g.summary).append(h('div', { class: 'ev-stage' },
-      last ? null : h('span', { class: 'fold', 'aria-hidden': 'true' }, '▸'),
-      h('b', null, name),
-      st.outcome ? h('span', { class: st.outcome === 'ok' ? 'okc' : 'badc', 'aria-label': st.outcome === 'ok' ? 'passed' : 'failed' }, st.outcome === 'ok' ? '✓' : '✕') : null,
-      h('span', { class: 'sum' }, bits.join(' · '))))
-    g.summary.setAttribute('aria-label', `${name} stage${last ? '' : ', folded'}: ${bits.join(', ')}`)
-  }
-  g.el.classList.toggle('cur', last)
-  if (last) {
-    g.el.open = true // the running stage's divider is pinned open by rule
-    foldSet.set(g.el, true)
-  } else {
-    applyFold(g.el, grp.key, false)
-  }
-  if (last) g.summary.tabIndex = -1; else g.summary.removeAttribute('tabindex')
-  return g
-}
-
 function itemNode (it, live = false) {
-  live = live && it.t === 'activity'
-  const sig = `${it.seq}|${it.t}|${it.decision?.answer || ''}|${state.session?.files?.url || ''}|${live}`
+  live = live && (it.t === 'activity' || it.t === 'tools')
+  const sig = `${it.seq}|${it.t}|${state.session?.files?.url || ''}|${live}`
   const have = nodes.get(it.key)
   if (have && have.sig === sig) return have.el
   const el = itemEl(it, live)
@@ -294,9 +195,8 @@ export function itemEl (it, live = false) {
     case 'message': return message(it)
     case 'you': return you(it)
     case 'activity': return activity(it.items || [], it.key, live)
-    case 'receipt': return receipt(it)
-    case 'verify': return verify(it)
-    case 'decision': return decision(it)
+    // a run of tool calls on its own is drawn as an activity of one step
+    case 'tools': return activity([it], it.key, live)
     case 'note': return h('div', { class: 'note-ev' }, h('span', null, it.text), h('span', { class: 'when' }, clock(it.time)))
     default: return h('div', { class: 'note-ev' }, it.text || it.t)
   }
@@ -311,8 +211,6 @@ function firstLine (text) {
 // directory to the server's copy (webapi.Files).
 function md (text) { return markdown(text, { files: state.session?.files }) }
 
-function avatarFor (role) { return (role || 'ag').slice(0, 2).toUpperCase() }
-
 function message (it) {
   if (it.author === 'gummi') {
     const body = h('details', { class: 'body prompt' }, h('summary', null, firstLine(it.text)), md(it.text))
@@ -324,15 +222,14 @@ function message (it) {
         body))
   }
   if (it.author === 'you') return you(it)
-  const role = it.author || it.role || ROLE[it.stage] || 'agent'
+  const who = it.author || 'agent'
   // a consult answer sits where it was asked, and says it steered nothing;
   // it claims no read-only here, since the log does not record whether
   // the backend that answered could confine it
   const consult = it.via === 'consult'
-  return h('div', { class: ['msg reply', it.stage && `st-${it.stage}`], testid: consult ? 'thread-consult' : 'reply' },
-    h('div', { class: 'who' }, h('b', null, role),
-      consult ? h('span', { class: 'via' }, 'consult') : null,
-      it.flavor && it.flavor !== 'work' ? h('span', { class: 'via' }, it.flavor) : null),
+  return h('div', { class: 'msg reply', testid: consult ? 'thread-consult' : 'reply' },
+    h('div', { class: 'who' }, h('b', null, who),
+      consult ? h('span', { class: 'via' }, 'consult') : null),
     h('div', { class: 'body' }, md(it.text)),
     replyFoot(it))
 }
@@ -365,12 +262,9 @@ function copyButton (text, title, testid) {
 // you is a line a person typed. It is headed with the name it was sent
 // with, and "you" when it came with none (the terminal's own lines) —
 // never with the viewer's own name, which would put one person's words
-// in another's mouth in a workspace several people share. On a retired
-// session's thread, a turn its workflow run or crew sent is gummi's, never
-// the person's: it is drawn on the other side, headed as the workflow.
+// in another's mouth in a workspace several people share.
 function you (it) {
   if (it.by === 'review') return reviewSent(it)
-  const run = it.by === 'workflow' || it.by === 'crew'
   const who = it.by || 'you'
   const text = String(it.text || '')
   // a long prompt is cut to a few lines, with a way to read it whole —
@@ -390,11 +284,11 @@ function you (it) {
         }
       }, whole ? 'show less' : 'show more')
     : null
-  return h('div', { class: ['msg', run ? 'runturn' : 'mine'], testid: run ? 'thread-workflow' : it.via === 'consult' ? 'thread-consult' : 'bubble' },
+  return h('div', { class: 'msg mine', testid: it.via === 'consult' ? 'thread-consult' : 'bubble' },
     h('div', { class: 'bubble' }, body, more, attachmentThumbs(it.attachments)),
     h('div', { class: 'who' },
       it.via ? h('span', { class: 'via' }, it.via) : null,
-      h('b', { title: run ? `sent by the session’s ${it.by}` : 'who sent it' }, who),
+      h('b', { title: 'who sent it' }, who),
       it.time ? h('span', { class: 'mono' }, clock(it.time)) : null,
       copyButton(text, 'Copy message', 'bubble-copy'),
       it.rewind ? h('button', { type: 'button', class: 'rewind', testid: 'turn-rewind', title: 'Take the conversation back to before this message and edit it. What it changed in the workspace stays.', onclick: it.rewind }, 'rewind') : null))
@@ -542,57 +436,8 @@ function lastStep (t) {
   return [k.kind === 'other' ? t.tool : k.verb, rest || t.detail].filter(Boolean).join(' ')
 }
 
-function receipt (it) {
-  const r = it.receipt || { ok: true, text: it.text }
-  const by = r.by || it.by
-  // a park stopped the session where it was: it was neither done nor sent
-  // back, and says so with a mark of its own
-  const park = r.kind === 'park'
-  return h('div', { class: 'receipt', testid: 'receipt' },
-    park
-      ? h('span', { class: 'park', 'aria-label': 'parked' }, '‖')
-      : h('span', { class: r.ok ? 'ok' : 'bad', 'aria-label': r.ok ? 'done' : 'sent back' }, r.ok ? '✓' : '↺'),
-    h('span', null, r.text, by && !String(r.text || '').includes(by) ? ` · ${by}` : ''),
-    h('span', { class: 'when' }, clock(it.time)))
-}
-
-export function checksList (checks) {
-  return h('div', { class: 'checks' }, checks.map(k => h('div', { testid: `check-${k.name}` },
-    h('span', { class: k.ok ? 'okc' : 'badc', 'aria-label': k.ok ? 'passed' : 'failed' }, k.ok ? '✓' : '✕'),
-    h('span', { class: 'n', title: k.name }, k.name),
-    h('span', { class: 'c', title: k.cmd || '' }, k.cmd || ''),
-    h('span', { class: 'd', title: k.status || null }, k.ms ? dur(k.ms) : (k.ok ? '' : (k.status || ''))),
-    !k.ok && k.output ? h('pre', { tabindex: '0', 'aria-label': `${k.name} output` }, k.output) : null)))
-}
-
-function verify (it) {
-  const checks = it.checks || []
-  const fails = checks.filter(k => !k.ok).length
-  return h('div', { class: 'msg st-verify', testid: 'verify' },
-    h('div', { class: 'av agent', 'aria-hidden': 'true', testid: 'verify-avatar' }, avatarFor('verify')),
-    h('div', null,
-      h('div', { class: 'who' }, h('b', null, 'verify'), h('span', { class: 'mono' }, clock(it.time)),
-        // zero checks is not "all passed": gummi ran nothing (the item's
-        // text says why), and the verdict rests on the reviewer's own runs
-        checks.length
-          ? h('span', { class: fails ? 'badc' : 'okc' }, fails ? `${fails} failed` : 'all passed')
-          : h('span', { class: 'badc', testid: 'verify-no-checks' }, 'no checks')),
-      it.text ? h('div', { class: 'body' }, md(it.text)) : null,
-      checks.length ? checksList(checks) : null))
-}
-
-function decision (it) {
-  const d = it.decision || { kind: 'gate', question: it.text }
-  const stage = it.stage || state.session?.stage
-  return h('div', { class: 'ev-dec', style: { '--dc': decisionColor(d, stage) }, testid: 'thread-decision' },
-    h('span', { class: 'k' }, decisionWord(d, stage)),
-    h('span', null, d.question),
-    d.answer ? h('span', { class: 'a' }, '→ ', h('b', null, d.answer), d.by ? ` · ${d.by}` : '') : null)
-}
-
 // ---- the live block ----
-// What the session's log does not hold yet: the running stage session's
-// transcript (turns), the message still streaming, the tool in flight, and
+// What the session's log does not hold yet: the message still streaming, the tool in flight, and
 // the session's other conversations (consult, freeform), which never reach the
 // log. Every part is kept by key and drawn again only when what it says
 // moved, and the block is reconciled in place rather than refilled: a
@@ -617,7 +462,7 @@ function renderLive () {
   const parts = []
   if (r) {
     if (l) {
-      if (l.busy) parts.push(busyLine('live', 'live', `${ROLE[r.stage] || 'agent'} is ${l.verb || 'working'}`, null))
+      if (l.busy) parts.push(busyLine('live', 'live', `agent is ${l.verb || 'working'}`, null))
       for (const k of ['consult', 'freeform']) {
         const c = l[k]
         if (!c || !(c.turns?.length || c.streaming || c.busy || c.sending || c.err)) continue
@@ -626,18 +471,17 @@ function renderLive () {
         const label = k === 'freeform' ? 'session' : c.notice ? 'consult · not confined' : 'consult · read-only'
         // headed as the settled turns are: the conversation, then its agent
         const role = c.role || 'implementer'
-        parts.push(cached(`${k}:head`, `${label}|${role}`, () => h('div', { class: ['ev-stage', k === 'freeform' ? 'st-open' : 'st-todo'], testid: `live-${k}-head` }, h('b', null, label),
+        parts.push(cached(`${k}:head`, `${label}|${role}`, () => h('div', { class: 'ev-head', testid: `live-${k}-head` }, h('b', null, label),
           k === 'freeform' ? h('span', { class: 'sum' }, role) : null)))
         if (c.notice) parts.push(cached(`${k}:notice`, c.notice, () => h('div', { class: 'live warnc', testid: `live-${k}-notice` }, c.notice)))
         parts.push(...talk(k, c, {
           role: c.role || (k === 'freeform' ? 'implementer' : 'consult'),
-          stage: k === 'freeform' ? 'open' : null,
           busy: `live-${k}`,
           own: k === 'freeform'
         }))
       }
     } else if (r.status === 'running') {
-      parts.push(busyLine('live', 'run', `${ROLE[r.stage] || 'agent'} is ${r.running?.verb || 'working'}`, null))
+      parts.push(busyLine('live', 'run', `agent is ${r.running?.verb || 'working'}`, null))
     }
   }
   // the line the person just sent, until a live read draws it (or the
@@ -658,8 +502,8 @@ function renderLive () {
 // what it has cost and how full it is — and its error. own marks the
 // session's own session, whose watches, objective and queued lines are the
 // session's to act on.
-function talk (key, c, { role, stage, busy, own = false }) {
-  const parts = conversation(key, c, role, stage)
+function talk (key, c, { role, busy, own = false }) {
+  const parts = conversation(key, c, role)
   if (c.sending) parts.push(cached(`${key}:sending`, c.sending, () => you({ text: c.sending, via: 'sending' })))
   if (own && c.watches?.length) parts.push(cached(`${key}:watches`, JSON.stringify(c.watches), () => watches(c.watches)))
   if (own && c.objective) parts.push(cached(`${key}:objective`, JSON.stringify(c.objective), () => objectiveStrip(state.sel, c.objective)))
@@ -819,7 +663,7 @@ async function loadEarlier (kind, before, asked = false) {
   if (grew && !following) sc.scrollTop = sc.scrollHeight - below
 }
 
-function conversation (kind, c, role, stage) {
+function conversation (kind, c, role) {
   const out = []
   const head = earlierFor(kind, c)
   const turns = head ? head.turns.concat(c.turns || []) : (c.turns || [])
@@ -871,17 +715,16 @@ function conversation (kind, c, role, stage) {
     const mkey = `${kind}:${first + i}`
     const el = cached(mkey, sig, () => t.author === 'you'
       ? you({ text: t.text, by: t.by, time: t.time, attachments: t.attachments, key: mkey, rewind: kind === 'freeform' ? (e) => rewind(state.sel, Number(e.currentTarget.dataset.back)) : null })
-      : message({ author: t.author === role ? null : t.author, role: t.author === 'gummi' ? null : t.author, stage, text: t.text, key: mkey, time: t.time, ms, model: t.author === 'gummi' ? null : c.model }))
+      : message({ author: t.author, text: t.text, key: mkey, time: t.time, ms, model: t.author === 'gummi' ? null : c.model }))
     const rw = t.author === 'you' ? el.querySelector('.rewind') : null
     if (rw) { rw.hidden = !back; rw.dataset.back = String(back) }
     out.push(el)
   })
   flush(!!c.busy && !c.streaming)
-  if (inserts?.has(turns.length - off)) out.push(...inserts.get(turns.length - off))
   if (c.streaming) {
     // while it is still being written, the text ends in a caret: "Done:"
     // halfway through is the start of a sentence, not a verdict
-    out.push(h('div', { class: ['msg reply live-msg', stage && `st-${stage}`, c.busy && 'writing'], testid: 'live-streaming' },
+    out.push(h('div', { class: ['msg reply live-msg', c.busy && 'writing'], testid: 'live-streaming' },
       // a message left half-written when its session stopped (paused,
       // parked, failed) says it was cut off, not that it is still coming
       h('div', { class: 'who' }, h('b', null, role), c.busy
@@ -897,15 +740,4 @@ function cached (key, sig, make) {
   const el = make()
   turnNodes.set(key, { sig, el })
   return el
-}
-
-// jumpToStage opens the last segment of a past stage and scrolls to it.
-export function jumpToStage (stage) {
-  const all = [...document.querySelectorAll(`#thread-items .sg[data-stage="${CSS.escape(stage)}"]`)]
-  const d = all.pop()
-  if (!d) return
-  foldSet.set(d, true)
-  d.open = true
-  if (d.dataset.fold) folds.set(foldKey(d.dataset.fold), true)
-  d.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
 }

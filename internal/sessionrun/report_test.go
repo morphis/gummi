@@ -92,82 +92,16 @@ func session(spent float64, envelope int) domain.Session {
 	}
 }
 
-// The headline the whole proposal turns on: a stage that ran twice keeps
-// its first attempt and its redo apart, and the redo can cost more than
-// the original. The per-stage rollup cannot say this, because it sums
-// exactly the dimension that tells the two passes apart.
-func TestReportSplitsFirstPassFromRedo(t *testing.T) {
-	evs, spend := build(t, bg004())
-	run := Report(Input{Session: session(42.43, 1350), Events: evs, Spend: spend})
-
-	if len(run.Passes) != 11 {
-		t.Fatalf("sessions = %d, want 11", len(run.Passes))
-	}
-	// plan wrote, was sent back, wrote again; implement the same; verify
-	// passed, rebased, and proved itself again.
-	var redone []int
-	for i, s := range run.Passes {
-		if s.Redo {
-			redone = append(redone, i)
-		}
-	}
-	wantRedone := []int{2, 3, 6, 7, 10}
-	if len(redone) != len(wantRedone) {
-		t.Fatalf("redone passes = %v, want %v", redone, wantRedone)
-	}
-	for i := range wantRedone {
-		if redone[i] != wantRedone[i] {
-			t.Fatalf("redone passes = %v, want %v", redone, wantRedone)
-		}
-	}
-
-	// the settled decision: a rebase pass is not itself a redo, but the
-	// re-verify it forces is — labelled apart from work a verdict sent back.
-	if r := run.Passes[9]; r.Redo {
-		t.Errorf("the rebase pass is marked as a redo; it is the first of its flavour")
-	}
-	if r := run.Passes[10]; r.RedoReason != Reproved {
-		t.Errorf("post-rebase re-verify reason = %q, want %q", r.RedoReason, Reproved)
-	}
-	if r := run.Passes[6]; r.RedoReason != Corrected {
-		t.Errorf("implement redo reason = %q, want %q", r.RedoReason, Corrected)
-	}
-
-	// and the money that follows from it
-	if got := round(run.Money.Rework); got != 18.36 {
-		t.Errorf("rework = %v, want 18.36", got)
-	}
-	if got := round(run.Money.FirstPass); got != 24.07 {
-		t.Errorf("first pass = %v, want 24.07", got)
-	}
-	if got := round(run.Money.Corrected); got != 17.66 {
-		t.Errorf("corrected = %v, want 17.66", got)
-	}
-	if got := round(run.Money.Reproved); got != 0.7 {
-		t.Errorf("reproved = %v, want 0.70", got)
-	}
-	if got := round(run.Money.ReworkShare() * 100); got < 43 || got > 43.4 {
-		t.Errorf("rework share = %v%%, want ~43%%", got)
-	}
-
-	// the redo cost more than the original — the fact no gummi surface
-	// could show before this
-	if run.Passes[6].Credits <= run.Passes[4].Credits {
-		t.Errorf("redo %v should exceed the first pass %v in this fixture",
-			run.Passes[6].Credits, run.Passes[4].Credits)
-	}
-}
-
 // Where the money went, and how much of the number can be trusted.
 func TestReportMoneySplits(t *testing.T) {
 	evs, spend := build(t, bg004())
 	run := Report(Input{Session: session(42.43, 1350), Events: evs, Spend: spend})
 
-	if len(run.Money.ByStage) == 0 || run.Money.ByStage[0].Name != string(domain.StageImplement) {
-		t.Fatalf("by stage = %+v, want implement leading", run.Money.ByStage)
+	if len(run.Money.ByModel) != 1 || run.Money.ByModel[0].Name != "glm-5.3-flash" {
+		t.Fatalf("by model = %+v, want the one model", run.Money.ByModel)
 	}
-	if got := round(run.Money.ByStage[0].Credits); got != 30.06 {
-		t.Errorf("implement credits = %v, want 30.06", got)
+	if got := round(run.Money.ByModel[0].Credits); got != 42.43 {
+		t.Errorf("model credits = %v, want 42.43", got)
 	}
 	if got := round(run.Envelope.Utilization() * 100); got < 3.1 || got > 3.2 {
 		t.Errorf("envelope utilization = %v%%, want ~3.1%%", got)
@@ -327,13 +261,9 @@ func TestReportCountsToolsSkillsAndChecks(t *testing.T) {
 	}
 }
 
-// Who decided what: a human crossing is named, and everything else is
+// Who answered what: a human answer is named, and everything else is
 // counted as the machine without enumerating the machine's actors.
 func TestReportJudgmentSplitsByWhoAnswered(t *testing.T) {
-	gate := func(actor string) state.SessionEvent {
-		p, _ := json.Marshal(state.GatePayload{From: "plan", To: "implement", Actor: actor})
-		return state.SessionEvent{Kind: state.EventGate, At: base, Payload: string(p)}
-	}
 	ask := func(by string) state.SessionEvent {
 		p, _ := json.Marshal(state.AskPayload{Question: "which?", Answer: "this", By: by})
 		return state.SessionEvent{Kind: state.EventAsk, At: base, Payload: string(p)}
@@ -343,18 +273,11 @@ func TestReportJudgmentSplitsByWhoAnswered(t *testing.T) {
 		return state.SessionEvent{Kind: state.EventPark, At: base, Payload: string(p)}
 	}
 	evs := []state.SessionEvent{
-		gate("user"), gate("autopilot"), gate("review"), gate("caller"),
 		ask(state.ActorUser), ask(state.ActorAutopilot),
 		park(state.ParkReasonNeedsYou), park(state.ParkReasonQuit),
 	}
-	run := Report(Input{
-		Session: session(1, 100), Events: evs,
-		Rounds: map[domain.RoundKind]int{domain.RoundKindCorrective: 2},
-	})
+	run := Report(Input{Session: session(1, 100), Events: evs})
 
-	if g := run.Judgment.Gates; g.Total != 4 || g.ByYou != 2 || g.ByMachine != 2 {
-		t.Errorf("gates = %+v, want 4 total / 2 you / 2 machine", g)
-	}
 	if a := run.Judgment.Asks; a.Total != 2 || a.ByYou != 1 || a.ByMachine != 1 {
 		t.Errorf("asks = %+v, want 2 total / 1 each", a)
 	}
@@ -362,9 +285,6 @@ func TestReportJudgmentSplitsByWhoAnswered(t *testing.T) {
 	// session stopping to wait for anyone
 	if len(run.Judgment.Parks) != 1 || run.Judgment.Parks[0].Reason != state.ParkReasonNeedsYou {
 		t.Errorf("parks = %+v, want only the one that waited on a person", run.Judgment.Parks)
-	}
-	if run.Judgment.Rounds[domain.RoundKindCorrective] != 2 {
-		t.Errorf("corrective rounds = %d, want 2", run.Judgment.Rounds[domain.RoundKindCorrective])
 	}
 }
 
@@ -376,7 +296,7 @@ func TestReportEmptySession(t *testing.T) {
 	if len(run.Passes) != 0 {
 		t.Fatalf("sessions = %d, want none", len(run.Passes))
 	}
-	if run.Money.ReworkShare() != 0 || run.Money.CacheReadRatio() != 0 ||
+	if run.Money.CacheReadRatio() != 0 ||
 		run.Clock.WaitingShare() != 0 || run.Envelope.Utilization() != 0 {
 		t.Errorf("an empty session reported a nonzero share: %+v", run)
 	}
@@ -430,7 +350,7 @@ func TestReportDoesNotChargeAnUnaskedGapToYou(t *testing.T) {
 func TestReportChargesAnOpenDecisionToYou(t *testing.T) {
 	enter, _ := json.Marshal(map[string]string{"role": "architect", "flavor": "stage"})
 	exit, _ := json.Marshal(map[string]any{"verdict": "approve"})
-	open1, _ := json.Marshal(state.DecisionPayload{ID: "d1", Kind: state.DecisionKindGate, Question: "land it?"})
+	open1, _ := json.Marshal(state.DecisionPayload{ID: "d1", Kind: "gate", Question: "land it?"})
 	gate, _ := json.Marshal(state.GatePayload{From: "plan", To: "implement", Actor: "user", ID: "d1"})
 	evs := []state.SessionEvent{
 		{Stage: domain.StagePlan, Kind: state.EventStageEnter, At: base, Payload: string(enter)},
@@ -503,13 +423,12 @@ func TestReportNamesSpendThatBelongsToNoPass(t *testing.T) {
 	if want := 68.67; run.Money.Elsewhere < want-0.01 || run.Money.Elsewhere > want+0.01 {
 		t.Errorf("elsewhere = %.2f, want %.2f", run.Money.Elsewhere, want)
 	}
-	if got := run.Money.FirstPass + run.Money.Rework + run.Money.Elsewhere; got < 87.86 || got > 87.88 {
-		t.Errorf("first pass + rework + elsewhere = %.2f, want the session's %.2f", got, 87.87)
+	if got := passTotal(run) + run.Money.Elsewhere; got < 87.86 || got > 87.88 {
+		t.Errorf("passes + elsewhere = %.2f, want the session's %.2f", got, 87.87)
 	}
-	// and it says which roles, because "the lead" and "a scribe one-shot"
-	// are different facts about where a goal's money went
-	if len(run.Money.ElsewhereBy) != 2 || run.Money.ElsewhereBy[0].Name != "lead" {
-		t.Errorf("elsewhere by role = %+v, want the lead's share named and largest", run.Money.ElsewhereBy)
+	// and each share is itemized, with its role, as a charge
+	if len(run.Money.Charges) != 2 {
+		t.Errorf("charges = %+v, want the lead's and the scribe's", run.Money.Charges)
 	}
 }
 
@@ -543,8 +462,8 @@ func TestReportNamesNothingElsewhereOnASessionWithNoSessionKeys(t *testing.T) {
 	if run.Money.Elsewhere != 0 {
 		t.Errorf("elsewhere = %v, want nothing — an unkeyed row is not a turn outside the passes", run.Money.Elsewhere)
 	}
-	if got := run.Money.FirstPass + run.Money.Rework + run.Money.Elsewhere; got > run.Money.Credits+0.01 {
-		t.Errorf("first pass + rework + elsewhere = %.2f, more than the session's %.2f", got, run.Money.Credits)
+	if got := passTotal(run) + run.Money.Elsewhere; got > run.Money.Credits+0.01 {
+		t.Errorf("passes + elsewhere = %.2f, more than the session's %.2f", got, run.Money.Credits)
 	}
 }
 

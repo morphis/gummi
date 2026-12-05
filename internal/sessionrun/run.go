@@ -16,7 +16,6 @@ type Run struct {
 	ID    domain.SessionID
 	Title string
 	Kind  domain.Kind
-	Stage domain.Stage
 
 	// Passes is every run of every stage, oldest first: the session's
 	// history at the grain a person actually thinks in.
@@ -85,13 +84,6 @@ type Pass struct {
 	ContextPeak  int64
 	ContextLimit int64
 
-	// Redo marks a pass the session had already done: a second or later
-	// session of the same (stage, role, flavour). RedoReason says which
-	// kind — Corrected for work sent back by a verdict, Reproved for work
-	// repeated because the base moved under it.
-	Redo       bool
-	RedoReason string
-
 	// Reconstructed marks Credits as read off this pass's stage_exit
 	// rather than measured by the session-keyed rollup — the only figure
 	// available for a session that ran before the rollup carried session
@@ -104,17 +96,6 @@ type Pass struct {
 	// fallback above and never surfaced directly.
 	exitCredits float64
 }
-
-// The two reasons a session does a piece of work twice. They are told apart
-// because they mean different things about a run: one says the work was
-// wrong, the other says only that the ground moved.
-const (
-	// Corrected: a verdict sent the work back.
-	Corrected = "corrected"
-	// Reproved: a rebase happened in this stage first, so the pass is the
-	// same work proved again over a new base rather than a fix.
-	Reproved = "reproved"
-)
 
 // Duration is how long the session ran; zero while it is still open.
 func (s Pass) Duration() time.Duration {
@@ -132,19 +113,10 @@ type Money struct {
 	Credits   float64
 	Estimated float64
 
-	// FirstPass and Rework split the total by whether the session had done
-	// that work before. Rework is the figure the per-stage rollup cannot
-	// produce, because it sums the passes it would have to tell apart.
-	FirstPass float64
-	Rework    float64
-	// Corrected and Reproved split Rework by why it happened.
-	Corrected float64
-	Reproved  float64
-
-	// Elsewhere is what the session spent outside any stage session, and
-	// ElsewhereBy names it by role. FirstPass + Rework + Elsewhere is
-	// Credits: Elsewhere is every credit of the session's counter that no
-	// pass accounts for, whether a rollup row records it or not.
+	// Elsewhere is what the session spent outside any pass. The passes'
+	// credits plus Elsewhere is Credits: Elsewhere is every credit of the
+	// session's counter that no pass accounts for, whether a rollup row
+	// records it or not.
 	//
 	// Not every turn a session pays for is a pass. A goal's lead turns are
 	// short synchronous sessions that open and close between ticks, and
@@ -161,12 +133,9 @@ type Money struct {
 	// moment the record holds for it (Charge.At) — which is what lets the
 	// workspace fold put a session's non-pass spend in a window at all, and
 	// so keep a lane from disagreeing with the session it is drawn from.
-	Elsewhere   float64
-	ElsewhereBy []Bucket
-	Charges     []Charge
+	Elsewhere float64
+	Charges   []Charge
 
-	ByStage []Bucket
-	ByRole  []Bucket
 	ByModel []Bucket
 
 	InputTokens  int64
@@ -201,24 +170,6 @@ type Charge struct {
 
 func (c Charge) tokens() int64 { return c.InputTokens + c.CachedTokens + c.OutputTokens }
 
-// Bucket names the charge files under where a stage would go: its stage,
-// or, on spend no stage holds, what it was.
-func (c Charge) Bucket() string {
-	if c.Stage != "" {
-		return string(c.Stage)
-	}
-	return c.Role
-}
-
-// ReworkShare is the fraction of realized spend that went on work the
-// session had already done. Zero when nothing was spent.
-func (m Money) ReworkShare() float64 {
-	if m.Credits <= 0 {
-		return 0
-	}
-	return m.Rework / m.Credits
-}
-
 // CacheReadRatio is the share of the input side served from the prompt
 // cache. Zero when the backend reports no cache reads, which is not the
 // same as a cache that never hit — some adapters simply do not say.
@@ -252,12 +203,12 @@ type Clock struct {
 
 	// OnYou and Idle split Waiting by whether anybody was actually
 	// asked. OnYou is the union of the intervals a decision was open
-	// with nobody having answered it yet — a gate, an ask, a failed
-	// verify, an exhausted envelope — clamped to the session's own life.
+	// with nobody having answered it yet — an ask, an exhausted envelope —
+	// clamped to the session's own life.
 	// Idle is the rest: time nothing ran and nothing had been asked.
 	//
 	// The split exists because the residual is not one thing. A session
-	// that sat at a gate overnight and a goal whose backend stopped
+	// that sat on a question overnight and a goal whose backend stopped
 	// serving for five hours both leave Waiting large, and only the
 	// first of them was waiting on a person. Attributing the second to
 	// one — which is what a single "waiting on you" figure does — puts
@@ -266,12 +217,6 @@ type Clock struct {
 	// to be trusted about where the time went.
 	OnYou time.Duration
 	Idle  time.Duration
-
-	// ToFirstGate is how long until the session first crossed a design gate,
-	// and ToVerified until its verify stage first passed. Zero means it
-	// has not happened.
-	ToFirstGate time.Duration
-	ToVerified  time.Duration
 }
 
 // WaitingShare is the fraction of the session's life that nothing was
@@ -350,22 +295,13 @@ type CheckRun struct {
 	Excused bool // written off as pre-existing by the session's baseline
 }
 
-// Judgment is what the session decided, and who decided it.
+// Judgment is where the session stopped for someone.
 type Judgment struct {
-	// Gates and Asks count the human checkpoints the session reached, split
-	// by who answered them. ByMachine is every crossing made without a
-	// person present — not one actor, since the set of automatic actors
-	// is open-ended and enumerating it is how a reader starts silently
-	// miscounting.
-	Gates Answered
-	Asks  Answered
-
-	// Verdicts counts each submitted verdict by its value.
-	Verdicts map[string]int
-	// Rounds is each round kind's persisted counter. Plan and review are
-	// live budgets cleared at their gate; corrective is cumulative and is
-	// the only one that answers "how much was redone".
-	Rounds map[domain.RoundKind]int
+	// Asks counts the questions the session asked, split by who answered
+	// them. ByMachine is every answer given without a person present —
+	// not one actor, since the set of automatic actors is open-ended and
+	// enumerating it is how a reader starts silently miscounting.
+	Asks Answered
 
 	Parks []Park
 }

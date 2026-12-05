@@ -34,7 +34,7 @@ test('a session deleted elsewhere stays gone where it was open', async ({ paired
   // enter answers nothing
   await page.getByTestId('composer-input').press('Enter');
   await page.waitForTimeout(500);
-  expect((await api('GET', `/api/sessions/${verified}`)).json.stage).toBe('open');
+  expect((await api('GET', `/api/sessions/${verified}`)).json.status).not.toBe('done');
 });
 
 // Deleting the open session from its own screen is the reader's own doing, so

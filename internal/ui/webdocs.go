@@ -125,11 +125,7 @@ func (d *WebDocs) Thread(ctx context.Context, after int64) (webapi.Thread, error
 	if err != nil {
 		return webapi.Thread{}, err
 	}
-	spend, err := d.store.StageBreakdown(ctx, d.f.ID)
-	if err != nil {
-		spend = nil
-	}
-	items := threadfold.Items(evs, threadfold.Options{Spend: spend})
+	items := threadfold.Items(evs)
 	var last int64
 	for _, it := range items {
 		last = max(last, it.Seq)
@@ -150,10 +146,8 @@ func (d *WebDocs) Thread(ctx context.Context, after int64) (webapi.Thread, error
 // webItem maps one folded item onto the wire.
 func webItem(it threadfold.Item) webapi.Item {
 	out := webapi.Item{
-		Key: it.Key, Seq: it.Seq, T: webapi.ItemType(it.T), Time: it.At, Stage: string(it.Stage),
-		Role: it.Role, Model: it.Model, Flavor: it.Flavor, Author: it.Author, Text: it.Text, Via: it.Via,
-		Exited: it.Exited, Verdict: it.Verdict, Credits: it.Credits, Outcome: it.Outcome, By: it.By,
-		Supersedes: it.Supersedes,
+		Key: it.Key, Seq: it.Seq, T: webapi.ItemType(it.T), Time: it.At,
+		Author: it.Author, Text: it.Text, Via: it.Via, By: it.By,
 	}
 	for _, a := range it.Attachments {
 		out.Attachments = append(out.Attachments, webapi.AttachmentRef{ID: a.ID, Name: a.Name, MediaType: a.MediaType, Size: a.Size})
@@ -162,20 +156,6 @@ func webItem(it threadfold.Item) webapi.Item {
 		out.Tools = append(out.Tools, webapi.ToolCall{
 			Tool: c.Tool, Label: c.Label, Detail: c.Detail, Status: c.Status, Ms: c.MS, Output: c.Output, Parent: c.Parent,
 		})
-	}
-	if it.Receipt != nil {
-		out.Receipt = &webapi.Receipt{Kind: it.Receipt.Kind, OK: it.Receipt.OK, Text: it.Receipt.Text, By: it.Receipt.By}
-		out.By = it.Receipt.By
-	}
-	for _, c := range it.Checks {
-		out.Checks = append(out.Checks, webapi.CheckRun{
-			Name: c.Name, OK: c.OK, Ms: c.MS, Output: c.Output, Status: c.Status,
-		})
-	}
-	if it.Decision != nil {
-		out.Decision = &webapi.ThreadDecision{
-			ID: it.Decision.ID, Kind: webapi.DecisionKind(it.Decision.Kind), Question: it.Decision.Question,
-		}
 	}
 	return out
 }
@@ -291,22 +271,18 @@ func (d *WebDocs) Stats(ctx context.Context) (webapi.SessionStats, error) {
 	return WebSessionStats(sessionrun.Report(in)), nil
 }
 
-// WebCardStats projects a session's run onto the wire.
+// WebSessionStats projects a session's run onto the wire.
 func WebSessionStats(r sessionrun.Run) webapi.SessionStats {
 	out := webapi.SessionStats{
-		ID: string(r.ID), Title: r.Title, Kind: string(r.Kind), Stage: string(r.Stage),
+		ID: string(r.ID), Title: r.Title, Kind: string(r.Kind),
 		Passes: make([]webapi.StatPass, 0, len(r.Passes)),
 		Money: webapi.StatMoney{
 			Credits: r.Money.Credits, Estimated: r.Money.Estimated,
-			FirstPass: r.Money.FirstPass, Rework: r.Money.Rework,
-			Corrected: r.Money.Corrected, Reproved: r.Money.Reproved,
-			Elsewhere: r.Money.Elsewhere, ElsewhereBy: webBuckets(r.Money.ElsewhereBy),
-			ByStage: webBuckets(r.Money.ByStage), ByRole: webBuckets(r.Money.ByRole), ByModel: webBuckets(r.Money.ByModel),
+			Elsewhere: r.Money.Elsewhere, ByModel: webBuckets(r.Money.ByModel),
 		},
 		Clock: webapi.StatClock{
 			AgentMs: r.Clock.Agent.Milliseconds(), OnYouMs: r.Clock.OnYou.Milliseconds(),
 			IdleMs: r.Clock.Idle.Milliseconds(), ElapsedMs: r.Clock.Elapsed.Milliseconds(),
-			ToFirstGateMs: r.Clock.ToFirstGate.Milliseconds(), ToVerifiedMs: r.Clock.ToVerified.Milliseconds(),
 		},
 		Hands:    webStatHands(r.Hands),
 		Judgment: webStatJudgment(r.Judgment),
@@ -314,12 +290,12 @@ func WebSessionStats(r sessionrun.Run) webapi.SessionStats {
 	}
 	for _, s := range r.Passes {
 		ws := webapi.StatPass{
-			Stage: string(s.Stage), Role: s.Role, Flavor: s.Flavor, Model: s.Model, Started: s.Started,
+			Model: s.Model, Started: s.Started,
 			EndInferred: s.EndInferred, Turns: s.Turns, Tools: s.Tools, ToolFails: s.ToolFails,
-			Credits: s.Credits, Estimated: s.Estimated, Verdict: s.Verdict,
+			Credits: s.Credits, Estimated: s.Estimated,
 			Tokens:      webapi.Tokens{Input: s.InputTokens, Cached: s.CachedTokens, Output: s.OutputTokens},
 			ContextPeak: s.ContextPeak, ContextLimit: s.ContextLimit,
-			Redo: s.Redo, RedoReason: s.RedoReason, Reconstructed: s.Reconstructed,
+			Reconstructed: s.Reconstructed,
 		}
 		if s.Closed {
 			ws.Ended = s.Ended
@@ -362,12 +338,13 @@ func webStatToolUse(t sessionrun.ToolUse) webapi.StatToolUse {
 	return webapi.StatToolUse{Name: t.Name, Calls: t.Calls, Fails: t.Fails, Detail: t.Detail, TotalMs: t.Total.Milliseconds()}
 }
 
-// webStatJudgment projects what the session decided. The parks pass through
-// as-is: the fold already leaves out the parks a workspace quit made, and a
-// second copy of that exclusion here is one more rule to keep in step.
+// webStatJudgment projects where the session stopped for someone. The parks
+// pass through as-is: the fold already leaves out the parks a workspace quit
+// made, and a second copy of that exclusion here is one more rule to keep in
+// step.
 func webStatJudgment(j sessionrun.Judgment) webapi.StatJudgment {
 	out := webapi.StatJudgment{
-		Gates: webStatAnswered(j.Gates), Asks: webStatAnswered(j.Asks),
+		Asks:  webStatAnswered(j.Asks),
 		Parks: make([]webapi.StatPark, 0, len(j.Parks)),
 	}
 	for _, p := range j.Parks {
@@ -445,8 +422,8 @@ func (w *WebFleet) Report(ctx context.Context, from, to time.Time) (webapi.Fleet
 func WebFleetReport(r fleetrun.Report) webapi.Fleet {
 	out := webapi.Fleet{
 		From: r.Window.From, To: r.Window.To,
-		Credits: r.Credits, Estimated: r.Estimated, Rework: r.Rework, Corrected: r.Corrected, Reproved: r.Reproved,
-		ByStage: webBuckets(r.ByStage), ByModel: webBuckets(r.ByModel),
+		Credits: r.Credits, Estimated: r.Estimated,
+		ByModel: webBuckets(r.ByModel),
 		AgentMs: r.Agent.Milliseconds(), OnYouMs: r.OnYou.Milliseconds(), IdleMs: r.Idle.Milliseconds(),
 		ElapsedMs: r.Elapsed.Milliseconds(),
 		Running:   r.Running, PeakLanes: r.PeakLanes,
@@ -470,12 +447,12 @@ func WebFleetReport(r fleetrun.Report) webapi.Fleet {
 	for _, l := range r.Lanes {
 		wl := webapi.Lane{
 			ID: string(l.ID), Title: l.Title, Kind: string(l.Kind), Ending: string(l.Ending),
-			Credits: l.Credits, Redo: l.Redo, Tokens: webTokens(l.Tokens), Note: l.Note,
+			Credits: l.Credits, Tokens: webTokens(l.Tokens),
 			Running: l.Running, OpenWaitFrom: l.OpenWaitFrom,
-			Blocks: make([]webapi.Span, 0, len(l.Blocks)), Gates: l.Gates, LandedAt: l.LandedAt,
+			Blocks: make([]webapi.Span, 0, len(l.Blocks)), ClosedAt: l.ClosedAt,
 		}
 		for _, b := range l.Blocks {
-			sp := webapi.Span{From: b.From, To: b.To, Stage: string(b.Stage)}
+			sp := webapi.Span{From: b.From, To: b.To}
 			if b.Open {
 				sp.To = time.Time{}
 			}
@@ -519,7 +496,7 @@ func groupActivity(items []webapi.Item) []webapi.Item {
 			a.Seq = max(a.Seq, it.Seq)
 			continue
 		}
-		out = append(out, webapi.Item{Key: "act:" + it.Key, Seq: it.Seq, T: webapi.ItemActivity, Time: it.Time, Stage: it.Stage, Items: []webapi.Item{it}})
+		out = append(out, webapi.Item{Key: "act:" + it.Key, Seq: it.Seq, T: webapi.ItemActivity, Time: it.Time, Items: []webapi.Item{it}})
 	}
 	return out
 }

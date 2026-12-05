@@ -10,18 +10,16 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// TestSeedInboxFromOpenGateDecision is the whole point of the durable
-// record (DESIGN §10.18): a session with an open gate decision seeds its
-// inbox item straight from the store, with no engine session — restored
-// or otherwise — behind it at all.
-func TestSeedInboxFromOpenGateDecision(t *testing.T) {
+// TestARetiredSessionsOldStopSeedsNothing: a gate a retired workflow
+// session was left waiting at is still on record, but nothing answers it
+// any more, so it is not a needs-you item.
+func TestARetiredSessionsOldStopSeedsNothing(t *testing.T) {
 	ws, store := uiRepo(t)
 	ctx := context.Background()
 	f := mkSession(t, store, 1, "needs review", domain.StageVerify)
-	at := time.Date(2026, 8, 30, 9, 0, 0, 0, time.UTC)
 	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
-		ID: "gate:1", Kind: state.DecisionKindGate, Question: "review is ready for your decision.",
-	}, at); err != nil {
+		ID: "gate:1", Kind: "gate", Question: "review is ready for your decision.",
+	}, time.Date(2026, 8, 30, 9, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	decisions, err := store.OpenDecisions(ctx)
@@ -33,24 +31,8 @@ func TestSeedInboxFromOpenGateDecision(t *testing.T) {
 	m.Attach(store, ws)
 	m.seedInboxFromDecisions(decisions)
 
-	if m.inbox.len() != 1 {
-		t.Fatalf("inbox len = %d, want 1: %+v", m.inbox.len(), m.inbox.list())
-	}
-	it, ok := m.inbox.get(f.ID)
-	if !ok {
-		t.Fatal("open gate decision did not seed an item")
-	}
-	if it.Kind != attnGate {
-		t.Errorf("kind = %s, want gate", it.Kind)
-	}
-	if it.Escalated {
-		t.Error("a plain gate decision should not read as escalated")
-	}
-	if it.Text != "review is ready for your decision." {
-		t.Errorf("text = %q, want the decision's own question", it.Text)
-	}
-	if !it.At.Equal(at) {
-		t.Errorf("At = %v, want the decision's own timestamp %v", it.At, at)
+	if m.inbox.len() != 0 {
+		t.Fatalf("inbox = %+v, want nothing for a retired session's old gate", m.inbox.list())
 	}
 }
 
@@ -110,9 +92,9 @@ func TestSeedInboxFromOpenBudgetDecision(t *testing.T) {
 	}
 }
 
-// TestSeedInboxRanksBudgetOverGate: a session with BOTH a budget and a gate
-// decision open yields exactly one row, and it is the budget one — the
-// ranking rankOpenDecision applies (ask > budget > verify > gate > idle),
+// TestSeedInboxRanksBudgetOverGate: a session with BOTH a budget stop and
+// an old gate open yields exactly one row, and it is the budget one — the
+// ranking decisions.Rank applies (ask > budget; an old gate never wins),
 // matching the session thread's own pinned control.
 func TestSeedInboxRanksBudgetOverGate(t *testing.T) {
 	ws, store := uiRepo(t)
@@ -120,7 +102,7 @@ func TestSeedInboxRanksBudgetOverGate(t *testing.T) {
 	f := mkSession(t, store, 1, "big feature", domain.StageImplement)
 	base := time.Date(2026, 8, 30, 9, 0, 0, 0, time.UTC)
 	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
-		ID: "gate:1", Kind: state.DecisionKindGate, Question: "implement is ready for your decision.",
+		ID: "gate:1", Kind: "gate", Question: "implement is ready for your decision.",
 	}, base); err != nil {
 		t.Fatal(err)
 	}
@@ -159,8 +141,8 @@ func TestInitSeedsDecisionsWithoutAnEngine(t *testing.T) {
 	ctx := context.Background()
 	f := mkSession(t, store, 1, "parked by a headless run", domain.StagePlan)
 	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
-		ID: "gate:headless", Kind: state.DecisionKindGate,
-		Question: "spec is ready for your decision.",
+		ID: "ask:headless", Kind: state.DecisionKindAsk,
+		Question: "which port?",
 	}, time.Date(2026, 8, 30, 9, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
@@ -184,38 +166,5 @@ func TestInitSeedsDecisionsWithoutAnEngine(t *testing.T) {
 
 	if _, ok := m.inbox.get(f.ID); !ok {
 		t.Fatalf("an engine-less workspace did not seed the headless run's stop: %+v", m.inbox.list())
-	}
-}
-
-// TestSeedInboxKeepsAnEscalatedGateEscalated: a gate the critique loop
-// gave up on (no clear verdict) is recorded as a gate, like a clean one.
-// Read back after a restart it must still be the loop's give-up, or the
-// session asks "plan is ready for your decision" over a critique that said
-// nothing.
-func TestSeedInboxKeepsAnEscalatedGateEscalated(t *testing.T) {
-	ws, store := uiRepo(t)
-	ctx := context.Background()
-	f := mkSession(t, store, 1, "why is it slow", domain.StagePlan)
-	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
-		ID: "gate:1", Kind: state.DecisionKindGate, Escalated: true,
-		Question: "plan critique gave no clear verdict — review before advancing",
-	}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	decisions, err := store.OpenDecisions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, ws)
-	m.seedInboxFromDecisions(decisions)
-
-	it, ok := m.inbox.get(f.ID)
-	if !ok || it.Kind != attnGate {
-		t.Fatalf("escalated gate seeded %+v, want a gate item", it)
-	}
-	if !it.Escalated {
-		t.Error("an escalated gate read back as a clean one")
 	}
 }

@@ -10,9 +10,9 @@ func TestInboxOps(t *testing.T) {
 	if b.len() != 0 {
 		t.Fatal("empty inbox misbehaves")
 	}
-	b.add("FD-001", attnGate, "plan ready")
+	b.add("FD-001", attnQuestion, "plan ready")
 	b.add("FD-002", attnFailure, "boom")
-	b.add("FD-001", attnGate, "plan ready v2") // upsert keeps order, one entry
+	b.add("FD-001", attnQuestion, "plan ready v2") // upsert keeps order, one entry
 	if b.len() != 2 {
 		t.Fatalf("len = %d, want 2", b.len())
 	}
@@ -33,7 +33,7 @@ func TestNoticeClearInbox(t *testing.T) {
 	// a notice whose clearInbox names a feature removes its attention
 	// item on receipt — the outcome-driven clear, on the Update goroutine.
 	m := populatedShell(80, 24)
-	m.inbox.add("FD-001", attnGate, "spec approval pending")
+	m.inbox.add("FD-001", attnQuestion, "spec approval pending")
 	model, _ := m.Update(noticeMsg{text: "FD-001 → plan", clearInbox: "FD-001"})
 	m = model.(*Shell)
 	if m.inbox.len() != 0 {
@@ -45,7 +45,7 @@ func TestNoticeClearInboxNoopWithoutField(t *testing.T) {
 	// a notice with an empty clearInbox (an error or gate-blocked return)
 	// leaves the item in the queue — the bug being fixed.
 	m := populatedShell(80, 24)
-	m.inbox.add("FD-001", attnGate, "spec approval pending")
+	m.inbox.add("FD-001", attnQuestion, "spec approval pending")
 	model, _ := m.Update(noticeMsg{text: "boom", isErr: true})
 	m = model.(*Shell)
 	if m.inbox.len() != 1 {

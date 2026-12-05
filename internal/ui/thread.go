@@ -16,29 +16,20 @@ import (
 )
 
 // The session thread: a single scrollable surface a session's page opens onto.
-// Top to bottom it renders identity + the stage strip, the pinned spec
-// line, one folded line per finished stage session, the live stage (a
-// session boundary naming the fresh context it started, its events, and
-// the streaming activity line while one is running), a pinned open
+// Top to bottom it renders the session's identity and type, a retired
+// session's old conversation (historyBlock), the session's own
+// conversation (freeformBlock) or a retired one's consult, a pinned open
 // decision when the session needs one, and the input.
 //
-// What a session decided while running itself is not a region of its own.
-// It used to be — a rollup pinned below the live stage — and that was
-// the bug: appended last, it took every arriving line above itself and
-// stayed permanently newer than the conversation it described. Those
-// periods are drawn among the history instead, bracketed by rules where
-// they actually began and ended (stretch.go).
-//
-// The thread never blocks a frame on IO: its per-stage history comes
+// The thread never blocks a frame on IO: a retired session's history comes
 // from featureRow.Events, populated lazily and only for the selected
 // session (msgs.go, shell.go's loadSessionEvents). With nothing loaded yet it
-// simply omits the folded receipts and falls back to whatever a live
-// engine session already holds in memory.
+// simply omits it and falls back to whatever a live engine session already
+// holds in memory.
 
 // threadGutter is the space the thread keeps clear on its right, in
 // columns. The pane already insets the surface from the left; without a
-// matching gutter the folded receipts' rules, the session boundary and
-// the input all ran flush into the terminal edge, so the page read as
+// matching gutter the block rules and the input all ran flush into the terminal edge, so the page read as
 // pinned on one side and floating on the other. Reserving it here rather
 // than trimming afterwards means each block lays itself out inside the
 // width it will actually occupy.
@@ -63,12 +54,6 @@ const (
 // is the design's own spacing, and it is what "generous padding" (§6.2)
 // buys here.
 const headerGap = "   "
-
-// stageJoin separates the stages in the strip. The bare rule the strip
-// used ran the names into each other, so it read as one hyphenated word
-// rather than a row of stops with the current one lit; padding the rule
-// gives each name air without spending a glyph on it.
-const stageJoin = " ─ "
 
 // cardPageChrome reports how many of the session page's rows go to chrome
 // rather than to the thread: the crumb above it, and below it the blank
@@ -155,14 +140,13 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	// The order is the order it yields in: composeThread trims the head to
 	// a prefix, so whatever must survive a short terminal has to come
 	// first. That is the session's own identity — being told which session you
-	// are deciding about is worth more than the strip, the spec line or
+	// are deciding about is worth more than the type line, the spec line or
 	// the spacing around them.
 	buildHead := func(sep int) []string {
 		var head []string
 		for i, l := range threadHeader(s, m, r, inner) {
-			// a row between the session's title and its stage strip: they are two
-			// different questions — which session is this, and how far along is it
-			// — and stacked flush they read as one block of small print.
+			// a row between the session's title and its type line: stacked
+			// flush they read as one block of small print.
 			if i > 0 {
 				head = append(head, make([]string, sep)...)
 			}
@@ -178,7 +162,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	}
 	head := buildHead(sep)
 	// headMin is head with its own sep-gated separators — the leading
-	// blank and the one between the identity line and the strip — given
+	// blank and the one between the identity line and the type line — given
 	// up. composeThread falls back to it, and to decisionMin/footMin
 	// below, whenever the full layout does not fit at h, which is what
 	// keeps the rail from being sacrificed just to buy back the air sep
@@ -190,10 +174,10 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 
 	// --- body: the conversation, scrollable ---
 	var body []string
-	// bodyEventAt tags each row of body with the r.Events index that
-	// rendered it, or -1 — add's and blank's own rows are always -1, and
-	// the live stage block below overwrites its own span with whatever
-	// liveStageBlock reported. A resize (BG-057) reads it to find which
+	// bodyEventAt tags each row of body with the history item (or tool
+	// call) that rendered it, or -1 — add's and blank's
+	// own rows are always -1, and the history block below overwrites its
+	// own span with whatever historyBlock reported. A resize (BG-057) reads it to find which
 	// event the reader was looking at before the reflow and put it back
 	// at the top of the window afterwards, since threadScroll alone is
 	// just a row count with no memory of what it was pointing at.
@@ -201,69 +185,13 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	add := func(str string) { body = append(body, clip(str)); bodyEventAt = append(bodyEventAt, -1) }
 	blank := func() { body = append(body, ""); bodyEventAt = append(bodyEventAt, -1) }
 
-	segs := threadfold.Segments(r.Events)
-	// Computed once from the session's whole event log rather than once per
-	// line: stageEventLine only ever sees the one event it is asked to
-	// render, and it needs this set to tell an answered decision_open
-	// (render nothing — DESIGN §6.3) from one superseded before anyone
-	// answered it (render a trace — DESIGN §10.18). A session's history can
-	// hold many decision_open rows, so re-deriving the set inside the
-	// per-line renderer would redo the same scan of r.Events once per
-	// line for no reason.
-	answered := threadfold.AnsweredDecisions(r.Events)
-	if len(segs) > 1 {
-		spend := threadfold.SpendByStage(r.StageSpend)
-		// how many segments each stage folds to a receipt for — the review
-		// →fix loop can bounce a session through fix four times, and a stage
-		// with more than one segment can only trust its own stage_exit
-		// payload for its spend (threadfold.ReceiptCredits says why).
-		folded := segs[:len(segs)-1]
-		counts := make(map[domain.Stage]int, len(folded))
-		for _, seg := range folded {
-			counts[seg.Stage]++
-		}
-		// What each stage spent that no segment claims — the figure a
-		// receipt with none of its own falls back to (threadfold.Unclaimed
-		// says why).
-		unclaimed, unknown := threadfold.Unclaimed(spend, folded)
-		// Roles that spent on a stage without ever being a session of it:
-		// the scribe's check discovery and its baseline, and the backend's
-		// own side-model. They hold a feature rather than a Session, so
-		// they fold to no segment and got no line — and discovery is the
-		// single largest thing most sessions buy (95 to 148 credits on the
-		// lxd autopilot drive, 14–25% of each session). The page a person
-		// reads to ask "what did this cost me and on what" could not
-		// explain 39% of one session's bill, most of it this.
-		sessionless := threadfold.SessionlessSpend(r.StageSpend, folded)
-		printed := map[domain.Stage]bool{}
-		for _, seg := range folded {
-			if !printed[seg.Stage] {
-				printed[seg.Stage] = true
-				for _, row := range sessionless[seg.Stage] {
-					add(sessionlessReceiptLine(s, row, inner))
-				}
-			}
-			add(foldedReceiptLine(s, seg, spend, counts[seg.Stage],
-				threadfold.Remainder(seg, unclaimed, unknown), inner))
-			// The decisions a loop made inside the stage are pulled back
-			// out of the fold and printed under the receipt they came from
-			// (stretch.go's stretchDecisionLine), in log order.
-			for _, ev := range seg.Events {
-				if l := stretchDecisionLine(s, ev, inner-2); l != "" {
-					add("  " + l)
-				}
-			}
-		}
-		blank()
-	}
-
-	if ls, evAt := m.liveStageBlock(s, segs, inner, answered); len(ls) > 0 {
+	// A retired session's old conversation, drawn plainly from the same
+	// fold the page reads (threadfold.Items).
+	if hl, at := m.historyBlock(s, r.Events, inner); len(hl) > 0 {
 		base := len(body)
-		for i, l := range ls {
+		for i, l := range hl {
 			add(l)
-			if i < len(evAt) {
-				bodyEventAt[base+i] = evAt[i]
-			}
+			bodyEventAt[base+i] = at[i]
 		}
 		blank()
 	}
@@ -279,8 +207,8 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	// The session's consult exchange, if any — appended after the live
-	// stage block, not interleaved with it: the two are logically
+	// The session's consult exchange, if any — appended after the
+	// history block, not interleaved with it: the two are logically
 	// separate conversations a line addresses one at a time (arming
 	// decides which), so this always renders last regardless of which
 	// side started more recently (History, Chosen approach).
@@ -291,10 +219,9 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	// todo is exactly the stage where "what is this session about"
-	// is the whole question — with nothing run yet there is no receipt,
-	// live stage or decision to fill the body either, so without this it
-	// was ~25 blank rows between the stage strip and the composer.
+	// with nothing run yet there is no conversation or decision to fill
+	// the body, so without this it was ~25 blank rows between the head
+	// and the composer.
 	if len(body) == 0 {
 		add(threadEmptyLine(s, f))
 	}
@@ -678,88 +605,23 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 	badges := func() string { return budget }
 
 	room := max(inner-ansi.StringWidth(id)-1-ansi.StringWidth(badges()), 0)
-	strip := stageStrip(s, f, inner)
-	return []string{id + " " + ansi.Truncate(title, room, "…") + badges(), strip}
+	return []string{id + " " + ansi.Truncate(title, room, "…") + badges(), typeLine(s, f)}
 }
 
-// stageStrip renders every stage of this session's own workflow in order,
-// picking the current one out with its StagePill.
-//
-// The strip windows itself around the current stage rather than trusting
-// the page's generic right-side clip: a plain left-to-right join truncates
-// from the right, and threadfold.StageSequence always runs todo→done, so "cut from
-// the right" and "cut the stages closest to done" are the same operation —
-// exactly wrong, since a session spends the second half of its life in those
-// stages. The lit stage is the one thing this row exists to show, so it is
-// the last thing dropped, never the first: try the full sequence, then a
-// window of the lit stage plus one neighbour either side, then the lit
-// stage alone, then a positional summary, and only once none of those
-// fit either, the bare pill — which relies on the page's clip to cut it
-// down, the same generic right-side truncation this function otherwise
-// exists to route around, but is safe here because the pill's own text
-// is always its first (and often only) content.
-func stageStrip(s *theme.Styles, f domain.Session, width int) string {
-	// A freeform session is in no sequence (DESIGN §19), so there is no
-	// position to draw: the five stages faint with none of them lit would
-	// say the session is somewhere in the workflow, which is the one thing
-	// that is not true of it. Its branch goes here instead — the fact a
-	// reader of this row actually wants, since it is what they will check
-	// out, and the closest thing a freeform session has to "how far along".
+// typeLine is the row under a session's title: "session" for a session
+// or an agent, and for a row of a retired kind what it was and that it is
+// read-only — no stage: nothing runs it through one any more.
+func typeLine(s *theme.Styles, f domain.Session) string {
 	if f.IsFreeform() {
-		pill := s.StagePill(f.Stage).Render("session")
-		return pill
+		return s.Pill.Render("session")
 	}
-	seq := threadfold.StageSequence()
-	cur := 0
-	for i, st := range seq {
-		if st == f.Stage {
-			cur = i
-			break
-		}
-	}
-
-	window := func(lo, hi int) string {
-		parts := make([]string, 0, hi-lo+3)
-		if lo > 0 {
-			parts = append(parts, s.Faint.Render("…"))
-		}
-		for i := lo; i <= hi; i++ {
-			if seq[i] == f.Stage {
-				parts = append(parts, s.StagePill(seq[i]).Render(string(seq[i])))
-			} else {
-				parts = append(parts, s.Faint.Render(string(seq[i])))
-			}
-		}
-		if hi < len(seq)-1 {
-			parts = append(parts, s.Faint.Render("…"))
-		}
-		return strings.Join(parts, s.Faint.Render(stageJoin))
-	}
-
-	fits := func(str string) bool { return width <= 0 || ansi.StringWidth(str) <= width }
-
-	if full := window(0, len(seq)-1); fits(full) {
-		return full
-	}
-	if near := window(max(cur-1, 0), min(cur+1, len(seq)-1)); fits(near) {
-		return near
-	}
-	if lit := window(cur, cur); fits(lit) {
-		return lit
-	}
-	pill := s.StagePill(f.Stage).Render(string(f.Stage))
-	if positional := pill + s.Faint.Render(" · "+itoa(cur+1)+" of "+itoa(len(seq))); fits(positional) {
-		return positional
-	}
-	return pill
+	return s.Pill.Render("retired "+strings.ToLower(f.TypeName())) + s.Faint.Render(" · read-only")
 }
 
 // threadEmptyLine is the body's one line when nothing else fills it: a
 // session's own one-liner from the creation form, or a plain admission that
 // no session has run yet. It only ever shows up alongside an absent
-// pinned spec line (todo has no natural section to pin), which is why
-// the body cannot just stay empty — todo is the one stage where a
-// reader has nothing else on the page telling them what the session is.
+// pinned spec line, which is why the body cannot just stay empty.
 func threadEmptyLine(s *theme.Styles, f domain.Session) string {
 	if f.OneLiner != "" {
 		return s.Base.Render(f.OneLiner)
@@ -767,98 +629,86 @@ func threadEmptyLine(s *theme.Styles, f domain.Session) string {
 	return s.Faint.Render("nothing has run yet")
 }
 
-// foldedReceiptLine renders one finished stage session as the single
-// line folding really means: stage, role, turn count, spend, and the
-// outcome marker with the time it closed.
-func foldedReceiptLine(s *theme.Styles, seg threadfold.Segment, spend map[domain.Stage]float64, stageSegs int, remainder float64, w int) string {
-	turns := seg.Turns()
-	// no chevron: a folded receipt used to unfold either through
-	// Shell.expandedStages or the transcript view (t), and neither exists
-	// any more — the thread is the only view there is, so the glyph would
-	// promise an expansion this line can no longer deliver.
-	head := string(seg.Stage)
-	if seg.Role != "" {
-		head += " · " + seg.Role
-	}
-	// A stage with no message turns says nothing about them: "0 turns" is
-	// a count of a thing that did not happen, and a plan stage that only
-	// wrote and critiqued an artifact has none. The clause earns its
-	// place only when there is a conversation to count.
-	if turns > 0 {
-		head += " · " + itoa(turns) + " turn"
-		if turns > 1 {
-			head += "s"
-		}
-	}
-	// which figure a receipt trusts, and why the per-session one wins over
-	// the stage rollup, is threadfold.ReceiptCredits' to say.
-	if credits := threadfold.ReceiptCredits(seg, spend, stageSegs, remainder); credits > 0 {
-		head += " · " + domain.FormatDollars(credits)
-	}
-	// an open segment keeps the neutral mark; a finished one's is
-	// threadfold's Outcome, keyed on the role that ran it.
-	mark := eventMarker(s, seg.Outcome())
-	ts := ""
-	if !seg.ExitAt.IsZero() {
-		ts = seg.ExitAt.Format("15:04")
-	} else if !seg.EnterAt.IsZero() {
-		// The interactive stages (brainstorm, spec, triage, diagnose,
-		// shape) never earn a stage_exit on an ordinary approval — Advance
-		// tears the session down via Drop without recording one — so
-		// seg.ExitAt stays zero forever for them. Falling back to when the
-		// segment opened, labeled as a start rather than an end, keeps
-		// every row in this chronological column placeable in time.
-		ts = "from " + seg.EnterAt.Format("15:04")
-	}
-	tail := mark + s.Faint.Render(ts)
-	fill := max(w-ansi.StringWidth(head)-ansi.StringWidth(ts)-4, 1)
-	return s.Faint.Render(head+" ") + s.Separator.Render(strings.Repeat("─", fill)) + " " + tail
-}
-
-// liveStageBlock is the thread's most recent stage: a session-boundary
-// rule naming the stage, role, model and "fresh context" — every stage
-// session starts one, since the spec (not a transcript) is what carries
-// context between stages, so the label is never conditional — then that
-// stage's whole conversation, from the last reconstructed segment of the
-// event log, so a session between runs still shows what its last session
-// did. evAt tags each returned line with the index (into r.Events) of the
-// event that rendered it, or -1 for a line that belongs to no single
-// event (a boundary rule, a period's own rule, blanks). A resize (BG-057)
-// uses it to find whichever event was at the top of the scrolled window
-// before the reflow, so it can ask for that same event again after.
-func (m *Shell) liveStageBlock(s *theme.Styles, segs []threadfold.Segment, w int, answered map[string]bool) (lines []string, evAt []int) {
-	if len(segs) == 0 {
-		return nil, nil
-	}
-	last := segs[len(segs)-1]
-	lines = []string{boundaryRule(s, string(last.Stage), last.Role, last.Model, last.EnterAt, w), ""}
-	// pad fills evAt up to len(lines) with idx, so every append above can
-	// stay exactly as it was and the tagging happens as a single extra
-	// call afterwards instead of touching each one.
-	pad := func(idx int) {
-		for len(evAt) < len(lines) {
-			evAt = append(evAt, idx)
-		}
-	}
-	pad(-1)
-	// the whole session, not the last few events: capping this to a recent
-	// tail was how the (now-gone) transcript view earned its keep, and
-	// without it the cap just hid history with no way back to it. The body
-	// region scrolls (pgup/pgdn, maxThreadScroll), so a long session is
-	// still reachable — it just does not require a second view to see.
-	for k, ev := range last.Events {
-		idx := last.EvIdx[k]
-		if dl := stretchDecisionLine(s, ev, w-2); dl != "" {
-			lines = append(lines, "  "+dl)
-			pad(idx)
+// historyBlock is a retired session's old conversation: a rule, then
+// every item threadfold.Items folds its log to — messages, tool calls and
+// one plain line per ask, park or pause — but its consult turns, which
+// consultBlock draws. at tags each returned line with the item (and, in a
+// tool group, the call) that rendered it, or -1 for the rule and its blank. A resize
+// (BG-057) uses it to find whichever item was at the top of the scrolled
+// window before the reflow, so it can ask for that same item again after.
+func (m *Shell) historyBlock(s *theme.Styles, events []state.SessionEvent, w int) (lines []string, at []int) {
+	for i, it := range threadfold.Items(events) {
+		if it.Via == threadfold.ViaConsult {
 			continue
 		}
-		for _, l := range stageEventLines(s, ev, w, m.threadOutputs, last.Role, answered) {
-			lines = append(lines, "  "+l)
+		if len(lines) == 0 {
+			lines = append(lines, boundaryRule(s, "history", "", "", it.At, w), "")
+			at = append(at, -1, -1)
 		}
-		pad(idx)
+		if it.T != threadfold.ItemTools {
+			for _, l := range historyItemLines(s, it, w-2, m.threadOutputs) {
+				lines = append(lines, "  "+l)
+				at = append(at, i*historyCallSlots)
+			}
+			continue
+		}
+		// a tool group is tagged call by call, so a resize can put back the
+		// very call that was at the top, not the head of a long group
+		for j, c := range it.Tools {
+			one := it
+			one.Tools = []threadfold.ToolCall{c}
+			for _, l := range historyItemLines(s, one, w-2, m.threadOutputs) {
+				lines = append(lines, "  "+l)
+				at = append(at, i*historyCallSlots+min(j, historyCallSlots-1))
+			}
+		}
 	}
-	return lines, evAt
+	return lines, at
+}
+
+// historyCallSlots spaces historyBlock's tags so each call of a tool group
+// has a tag of its own: item i's calls are tagged i*historyCallSlots + j.
+const historyCallSlots = 1 << 16
+
+// historyItemLines renders one history item as lines: a turn as its
+// author's label over its wrapped text, the way the live transcript draws
+// one (transcript.go); a tool group as a line per call, with a failed
+// call's output beneath it (everything with alt+o); a note as one line.
+func historyItemLines(s *theme.Styles, it threadfold.Item, w int, showOutput bool) []string {
+	switch it.T {
+	case threadfold.ItemMessage, threadfold.ItemYou:
+		body := s.Subtle
+		if it.T == threadfold.ItemYou {
+			body = s.Base
+		}
+		label := it.Author
+		if !it.At.IsZero() {
+			label += "  " + it.At.Format("15:04")
+		}
+		out := []string{s.Faint.Render(label)}
+		for _, l := range strings.Split(wrapText(it.Text, max(w-4, 8)), "\n") {
+			out = append(out, "  "+body.Render(l))
+		}
+		return out
+	case threadfold.ItemTools:
+		var out []string
+		for _, c := range it.Tools {
+			out = append(out, subagentIndent(s, c.Parent)+eventMarker(s, c.Status)+toolLineView(s, c.Label, max(w-4-subagentIndentW(c.Parent), 8)))
+			if c.Output != "" {
+				status := engine.ToolPending
+				switch c.Status {
+				case state.StatusOK:
+					status = engine.ToolOK
+				case state.StatusFail:
+					status = engine.ToolFail
+				}
+				out = append(out, toolOutputLines(s, status, c.Output, w+2, showOutput)...)
+			}
+		}
+		return out
+	default:
+		return []string{eventMarker(s, "") + s.Subtle.Render(ansi.Truncate(it.Text, max(w, 8), "…"))}
+	}
 }
 
 // consultBlock renders the session's consult exchange, if any, as its own
@@ -1079,9 +929,9 @@ func consultCaption(s *theme.Styles, snap engine.Snapshot, mode string, w int) s
 	return s.Warning.Render(head) + s.Separator.Render(strings.Repeat("┄", fill))
 }
 
-// boundaryRule is the live stage's session-boundary line: stage, role,
-// model and "fresh context", dash-filled to w with the time it began on
-// the right.
+// boundaryRule is a block's head rule: its label (and the role and model
+// that spoke, with "fresh context", where one is named), dash-filled to w
+// with the time it began on the right.
 func boundaryRule(s *theme.Styles, stage, role, model string, at time.Time, w int) string {
 	label := stage
 	if role != "" {
@@ -1116,170 +966,8 @@ func boundaryRule(s *theme.Styles, stage, role, model string, at time.Time, w in
 	return s.Faint.Render(head + strings.Repeat("─", fill) + tail)
 }
 
-// stageEventLines renders one logged session event as lines, the event-log
-// counterpart to a live session's transcript (transcript.go): one line
-// for most events, plus the captured output beneath a tool call — a
-// failure's tail always, everything with alt+o. The single-line
-// stageEventLine stays for the collapse-into-history ask/gate lines,
-// which are one row by contract (DESIGN §6.3).
-//
-// A blank line from stageEventLine means the event is deliberately
-// invisible here — an answered decision_open, which has already
-// collapsed into the gate/ask row that answers it (DESIGN §6.3) — and
-// that must cost the body no row at all, not a blank one: this is what
-// tells the caller to drop the event entirely rather than forwarding a
-// one-element slice holding an empty string, which liveStageBlock would
-// otherwise indent into a visible blank line.
-func stageEventLines(s *theme.Styles, ev state.SessionEvent, w int, showOutput bool, role string, answered map[string]bool) []string {
-	line := stageEventLine(s, ev, w, role, answered)
-	if line == "" {
-		return nil
-	}
-	// EventMessage's arm above returns several newline-joined rows (a
-	// label row plus one per wrapped body line); splitting here, rather
-	// than forwarding it as one slice element, is what lets the caller's
-	// per-event indent (thread.go's stretchRender) land on every row
-	// instead of only the first. Every other kind renders a single line
-	// with no embedded newline, so this is a no-op for them.
-	lines := strings.Split(line, "\n")
-	if ev.Kind != state.EventTool || ev.Output == "" {
-		return lines
-	}
-	status := engine.ToolPending
-	switch ev.Status {
-	case state.StatusOK:
-		status = engine.ToolOK
-	case state.StatusFail:
-		status = engine.ToolFail
-	}
-	return append(lines, toolOutputLines(s, status, ev.Output, w, showOutput)...)
-}
-
-// stageEventLine renders one logged session event as a single line, the
-// event-log counterpart to a live session's tool ticker (transcript.go's
-// transcriptLines).
-//
-// answered is the set of decision ids this session's log has already
-// answered (threadfold.AnsweredDecisions, computed once per render in threadRender
-// and threaded down through liveStageBlock/stageEventLines) — it is what
-// the EventDecisionOpen case below needs to tell an answered decision
-// from a superseded one.
-func stageEventLine(s *theme.Styles, ev state.SessionEvent, w int, role string, answered map[string]bool) string {
-	switch ev.Kind {
-	case state.EventTool:
-		var p state.ToolPayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		status := ev.Status
-		tool := p.Tool
-		if tool == "" {
-			tool, _, _ = strings.Cut(strings.TrimSpace(p.Label), "  ")
-		}
-		if status == "" && threadfold.WatchTool(tool) {
-			status = threadfold.StatusWatching
-		}
-		return subagentIndent(s, p.Parent) + eventMarker(s, status) + toolLineView(s, sanitize(p.Label), max(w-6-subagentIndentW(p.Parent), 8))
-	case state.EventMessage:
-		var p threadfold.MessagePayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		// who said it decides the weight, the same way the live
-		// transcript does (transcript.go): rendering every logged turn at
-		// one faint weight made a replayed conversation unreadable next
-		// to the live one it is the history of.
-		body := s.Subtle
-		switch p.Author {
-		case string(engine.AuthorUser):
-			body = s.Base
-		case string(engine.AuthorSystem):
-			body = s.Subtle
-		}
-		// Full match to live (transcriptLines, transcript.go): the label
-		// gets its own row and every wrapped line of the body is
-		// indented under it, newline-joined so stageEventLines can split
-		// it back into rows the caller indents individually. wrapText
-		// only breaks long lines into more rows — it never truncates —
-		// so a message that needs more rows than fit in one still shows
-		// every line instead of losing whatever crossed a single width
-		// budget.
-		rows := strings.Split(wrapText(sanitize(p.Content), max(w-6, 8)), "\n")
-		out := make([]string, 0, len(rows)+1)
-		label := threadfold.AuthorLabel(p.Author, role)
-		if !ev.At.IsZero() {
-			label += "  " + ev.At.Format("15:04")
-		}
-		out = append(out, s.Faint.Render(label))
-		for _, l := range rows {
-			out = append(out, "  "+body.Render(l))
-		}
-		return strings.Join(out, "\n")
-	case state.EventAsk:
-		var p state.AskPayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		return s.Success.Render("✓ ") + s.Subtle.Render(ansi.Truncate(threadfold.AskLine(p), max(w-2, 8), "…"))
-	case state.EventGate:
-		var p state.GatePayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		return s.Success.Render("✓ ") + s.Subtle.Render(ansi.Truncate(threadfold.GateLine(p), max(w-2, 8), "…"))
-	case state.EventPark:
-		var p state.ParkPayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		// the sentence, and why Detail wins over the reason code, is
-		// threadfold.ParkLine's.
-		return eventMarker(s, "") + s.Subtle.Render(ansi.Truncate(threadfold.ParkLine(p), max(w-2, 8), "…"))
-	case state.EventPause:
-		var p state.PausePayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		return eventMarker(s, "") + s.Subtle.Render(ansi.Truncate(threadfold.PauseLine(p), max(w-2, 8), "…"))
-	case state.EventRebase:
-		var p state.RebasePayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		return s.Success.Render("✓ ") + s.Subtle.Render(ansi.Truncate(threadfold.RebaseLine(p), max(w-2, 8), "…"))
-	case state.EventPublish:
-		var p state.PublishPayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		return s.Success.Render("⇡ ") + s.Subtle.Render(ansi.Truncate(threadfold.PublishLine(p), max(w-2, 8), "…"))
-	case state.EventDecisionOpen:
-		var p state.DecisionPayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		if answered[p.ID] {
-			// DESIGN §6.3: an answered decision collapses into its answer,
-			// and that answer is the gate or ask event already rendered
-			// beside this one, correlated by DecisionPayload.ID (see the
-			// doc comments on GatePayload.ID and AskPayload.ID in
-			// state/sessionevents.go). A row for the question and a row for
-			// its answer would say one stop twice, so the question's own
-			// row renders nothing at all once it has one.
-			return ""
-		}
-		// DESIGN §10.18: nothing may block a session without leaving a row.
-		// A decision that was opened and then superseded — a later run
-		// raised a different decision before a human got to this one —
-		// was never answered, so it has no gate/ask row to collapse into.
-		// The pinned open-decision control only ever shows the *current*
-		// decision, so without this line a superseded-but-unanswered
-		// decision would have no trace anywhere in the session's history.
-		return s.Faint.Render(ansi.Truncate(threadfold.SupersededLine(p), max(w-2, 8), "…"))
-	case state.EventAutopilot:
-		var p state.AutopilotPayload
-		_ = json.Unmarshal([]byte(ev.Payload), &p)
-		if p.Event != "" {
-			// a took-over/handed-back boundary of a legacy autopilot
-			// period: the thread draws nothing for it
-			return ""
-		}
-		// Event == "" is appendAutopilotEvent's shape (state/sessionevents.go):
-		// every SetGateApproval mode change, human or driver, gets a row
-		// here regardless of whether the session is under autopilot at all —
-		// this is not a boundary crossing, just the stored mode changing to
-		// p.Mode, and it renders as exactly that one fact (threadfold.ModeLine
-		// says how an old spelling reads).
-		return eventMarker(s, "") + s.Subtle.Render(ansi.Truncate(threadfold.ModeLine(p), max(w-2, 8), "…"))
-	default:
-		return s.Faint.Render(ev.Kind)
-	}
-}
-
 // eventMarker is toolMarker's (transcript.go) counterpart for a logged
-// event's stored status string rather than a live engine.ToolStatus.
+// call's stored status string rather than a live engine.ToolStatus.
 func eventMarker(s *theme.Styles, status string) string {
 	switch status {
 	case state.StatusOK:
@@ -1291,23 +979,4 @@ func eventMarker(s *theme.Styles, status string) string {
 	default:
 		return s.Faint.Render("· ")
 	}
-}
-
-// sessionlessReceiptLine draws one of those rows the way a folded session
-// receipt is drawn, named by what it is rather than by its role: "checks"
-// for the scribe's discovery and baseline, "backend" for a backend's own
-// side model. The role alone would tell a reader nothing — nobody asked
-// for a scribe.
-func sessionlessReceiptLine(s *theme.Styles, row state.StageSpend, w int) string {
-	what := row.Role
-	switch row.Role {
-	case string(agent.RoleScribe):
-		what = "checks · discovery and baseline"
-	case string(agent.RoleHelper):
-		what = "backend's own side model"
-	}
-	head := string(row.Stage) + " · " + what +
-		" · " + domain.FormatDollars(row.Credits)
-	fill := max(w-ansi.StringWidth(head)-2, 1)
-	return s.Faint.Render(head+" ") + s.Separator.Render(strings.Repeat("─", fill))
 }

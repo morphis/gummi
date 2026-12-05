@@ -18,41 +18,47 @@
   ],
   "rows": [
     {
-      "id": "FD-012",
-      "kind": "feature",
-      "type": "Feature",
+      "id": "FF-012",
+      "kind": "freeform",
+      "type": "Session",
       "title": "Dark mode",
-      "stage": "plan",
       "status": "needs",
       "needs": {
-        "kind": "gate",
-        "color": "warn",
-        "question": "Approve the design?"
+        "kind": "question",
+        "color": "info",
+        "question": "Persist where?",
+        "word": "question"
       },
       "spend": 12.3,
       "envelope": 2000
     },
     {
-      "id": "BG-003",
-      "kind": "bug",
-      "type": "Bug",
+      "id": "FF-003",
+      "kind": "freeform",
+      "type": "Session",
       "title": "Crash on empty workspace",
-      "stage": "implement",
       "status": "running",
       "running": {
         "verb": "editing workspace.go"
       },
       "spend": 3,
-      "envelope": 500,
-      "severity": "high"
+      "envelope": 500
+    },
+    {
+      "id": "FF-004",
+      "kind": "freeform",
+      "type": "Session",
+      "title": "Closed thing",
+      "status": "done",
+      "spend": 0,
+      "envelope": 0
     },
     {
       "id": "FD-001",
       "kind": "feature",
       "type": "Feature",
       "title": "Landed thing",
-      "stage": "done",
-      "status": "done",
+      "status": "retired",
       "spend": 0,
       "envelope": 0
     },
@@ -61,7 +67,6 @@
       "kind": "freeform",
       "type": "Agent",
       "title": "Watch the nightly CI",
-      "stage": "open",
       "status": "idle",
       "spend": 0,
       "envelope": 0,

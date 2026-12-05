@@ -14,8 +14,6 @@ import (
 type attnKind string
 
 const (
-	// attnGate: an autonomous stage finished and awaits your decision.
-	attnGate = attnKind(decisions.LaneGate)
 	// attnFailure: a session errored.
 	attnFailure = attnKind(decisions.LaneFailure)
 	// attnQuestion: the agent asked something and is waiting.
@@ -29,10 +27,6 @@ type attnItem struct {
 	Session domain.SessionID
 	Kind    attnKind
 	Text    string
-	// Escalated marks a gate an automatic loop gave up on (round cap,
-	// unclear verdict) rather than finished clean, so surfaces can tint
-	// it as needs-you instead of ready-to-approve.
-	Escalated bool
 	// At is when the item's decision was raised: a seeded item takes the
 	// durable decision_open record's own timestamp; a live-raised item is
 	// stamped by put/seed with the shared clock the moment it lands. It is

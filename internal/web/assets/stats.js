@@ -1,13 +1,13 @@
 // stats.js — the Stats tab: the session's run as sessionrun folds it (the same
 // fold as the TUI's run tab): what it cost,
-// where it went, how much was rework, where the hours went, what the session
-// did with its hands and settled with its judgment, and every pass.
+// where it went, where the hours went, what the session did with its hands
+// and where it stopped for someone, and every pass.
 //
 // The honesty rules carry over from the terminal: a missing record says
 // so in words rather than rendering zero, and a section with nothing to
 // say does not render at all.
 
-import { h, append, cr, dur, ctxMeter, plural, stageVar } from './dom.js?v=__ASSET_V__'
+import { h, append, cr, dur, ctxMeter, plural } from './dom.js?v=__ASSET_V__'
 import { get, sessionPath } from './api.js?v=__ASSET_V__'
 
 export const statsTab = {
@@ -19,13 +19,13 @@ export const statsTab = {
   render
 }
 
-const isSession = (s) => s?.stage === 'open' || s?.kind === 'freeform'
+const isSession = (s) => s?.kind === 'freeform'
 
-// hasRecord is the tab's offer rule, the run tab's own: the stage is past
-// todo, or there is spend — decomposition books the counter at ingest,
-// before any pass exists, and a session that has spent must still be offered
-// the tab that answers the spend.
-const hasRecord = (s) => (s.stage && s.stage !== 'todo') || (s.money?.credits || 0) > 0 || (s.money?.estimated || 0) > 0
+// hasRecord is the tab's offer rule for a retired row: it ran a pass, or
+// there is spend — decomposition books the counter at ingest, before any
+// pass exists, and a row that has spent must still be offered the tab
+// that answers the spend.
+const hasRecord = (s) => (s.passes || []).length > 0 || (s.money?.credits || 0) > 0 || (s.money?.estimated || 0) > 0
 
 function render (pane, entry, ctx) {
   const s = entry.data
@@ -39,7 +39,7 @@ function render (pane, entry, ctx) {
   // from the passes and stay absent rather than printed as zeroes on a
   // session whose record holds the money alone.
   if (!ps.length && !m.credits && !m.estimated) {
-    pane.append(h('div', { class: 'empty', testid: 'stats-none' }, h('b', null, 'Nothing has run yet'), 'Passes and what they cost appear here once a stage starts.'))
+    pane.append(h('div', { class: 'empty', testid: 'stats-none' }, h('b', null, 'Nothing has run yet'), 'Passes and what they cost appear here once it runs.'))
     return
   }
   const sect = h('div', { class: 'sect', testid: 'stats' })
@@ -50,14 +50,12 @@ function render (pane, entry, ctx) {
       h('div', { class: 'tiles' },
         tile(cr(m.credits), '', env ? `spent of ${cr(env)} budget` : 'spent', 'stats-spent'),
         tile(String(ps.filter(p => p.credits > 0 || p.turns > 0).length), '', 'agent passes', 'stats-passes'),
-        tile(cr(m.rework), '', 'rework', 'stats-rework'),
         tile(dur(c.agentMs), '', 'agent time'),
         tile(dur(c.onYouMs), '', 'waiting on you')),
       h('div', { class: 'tablewrap', tabindex: '0', role: 'region', 'aria-label': 'Passes' }, passesTable(ps, max)))
   }
   append(sect, [
     moneyBars(m),
-    redoBlock(ps, m),
     clockSection(c),
     handsSection(s),
     judgmentSection(s),
@@ -69,12 +67,11 @@ function render (pane, entry, ctx) {
 
 function passesTable (ps, max) {
   return h('table', { class: 'passes', testid: 'stats-table' },
-    h('thead', null, h('tr', null, h('th', null, 'pass'), h('th', null, 'role'), h('th', null, 'model'), h('th', { class: 'num' }, 'cost'), h('th', { class: 'barc' }, h('span', { class: 'sr-only' }, 'share')), h('th', { class: 'num' }, 'time'), h('th', { class: 'num' }, 'tokens'), h('th', null, 'context'))),
-    h('tbody', null, ps.map(p => h('tr', { class: p.redo && 'rework', style: { '--sc': stageVar(p.stage) } },
-      h('td', null, [p.stage, p.flavor && p.flavor !== 'work' ? p.flavor : null].filter(Boolean).join(' · ')),
-      h('td', null, p.role || '—'),
+    h('thead', null, h('tr', null, h('th', null, 'pass'), h('th', null, 'model'), h('th', { class: 'num' }, 'cost'), h('th', { class: 'barc' }, h('span', { class: 'sr-only' }, 'share')), h('th', { class: 'num' }, 'time'), h('th', { class: 'num' }, 'tokens'), h('th', null, 'context'))),
+    h('tbody', null, ps.map((p, i) => h('tr', null,
+      h('td', null, `#${i + 1}` + (p.turns ? ` · ${plural(p.turns, 'turn')}` : '')),
       h('td', { class: 'mono' }, p.model || '—'),
-      h('td', { class: 'num' }, p.credits ? cr(p.credits) : '—'),
+      h('td', { class: 'num' }, p.credits ? cr(p.credits) + (p.reconstructed ? ' ~' : '') : '—'),
       h('td', { class: 'barc' }, h('div', { class: 'b', style: { '--w': ((p.credits || 0) / max * 100) + '%' } })),
       h('td', { class: 'num' }, p.ended ? dur(new Date(p.ended) - new Date(p.started)) : 'running'),
       h('td', { class: 'num' }, tokenText(p.tokens)),
@@ -104,105 +101,42 @@ function tokenText (t) {
 
 // ---- where the money went ----
 
-// moneyBars is "where it went": by stage (its stage colour), by role and
-// by model (one neutral series), drawn only when the fold holds buckets,
-// with the estimated mark where it stands and the spend no pass holds
-// named rather than left for a reader to find by summing the rows short.
+// moneyBars is "where it went": the spend by model, drawn only when the
+// fold holds buckets, with the estimated mark where it stands and the
+// spend no pass holds named rather than left for a reader to find by
+// summing the rows short.
 function moneyBars (m) {
-  const groups = [
-    bucketBars(m.byStage, m.credits, (name) => stageVar(name), 'stats-bars-stage'),
-    bucketBars(m.byRole, m.credits, null, 'stats-bars-role'),
-    bucketBars(m.byModel, m.credits, null, 'stats-bars-model')
-  ].filter(Boolean)
+  const bars = bucketBars(m.byModel, m.credits, 'stats-bars-model')
   const notes = [
     m.estimated > 0
       ? h('p', { class: 'foot-note warn' }, `~${cr(m.estimated)} estimated`, ' — not yet settled by the provider')
       : null,
     m.elsewhere > 0
-      ? h('p', { class: 'foot-note' }, `${cr(m.elsewhere)} on turns that are not passes`,
-        (m.elsewhereBy || []).length ? ' — ' + m.elsewhereBy.map(b => `${b.name} ${cr(b.credits)}`).join(', ') : '')
+      ? h('p', { class: 'foot-note' }, `${cr(m.elsewhere)} on turns that are not passes`)
       : null
   ].filter(Boolean)
-  if (!groups.length && !notes.length) return null
-  // one breakdown at a time, behind a switch: three tables of the same
-  // money stacked up read as three different facts
-  const shown = groups.some(g => g.dataset.by === moneyBy) ? moneyBy : groups[0]?.dataset.by
-  const pick = (by, asked = true) => {
-    // only a press is a choice: a session with no such breakdown shows what
-    // it has without forgetting the one asked for
-    if (asked) moneyBy = by
-    for (const g of groups) g.hidden = g.dataset.by !== by
-    for (const b of sw?.children || []) { b.classList.toggle('on', b.dataset.by === by); b.setAttribute('aria-pressed', String(b.dataset.by === by)) }
-  }
-  const sw = groups.length > 1
-    ? h('span', { class: 'seg', role: 'group', 'aria-label': 'Break the spend down by', testid: 'stats-by' }, groups.map(g =>
-      h('button', { type: 'button', data: { by: g.dataset.by }, testid: `stats-by-${g.dataset.by}`, onclick: () => pick(g.dataset.by) }, g.dataset.by)))
-    : null
-  pick(shown, false)
+  if (!bars && !notes.length) return null
   return h('section', { class: 'sblock', testid: 'stats-bars', 'aria-label': 'Where the money went' },
-    h('h3', { class: 'shead' }, 'Where it went', sw),
-    groups, notes)
+    h('h3', { class: 'shead' }, 'Where it went'),
+    bars, notes)
 }
 
-// moneyBy is the breakdown last asked for: it holds across sessions
-let moneyBy = 'stage'
-
-// manyBuckets: a split has something to compare — two buckets that spent.
-export const manyBuckets = (list) => (list || []).filter(b => b.credits > 0).length > 1
-
-function bucketBars (list, total, colorOf, testid) {
+function bucketBars (list, total, testid) {
   if (!list || !list.length) return null
   const max = Math.max(...list.map(b => b.credits || 0), 0.0001)
-  return h('table', { class: 'passes bars', testid, data: { by: testid.split('-').pop() } },
-    h('tbody', null, list.map(b => h('tr', { style: { '--sc': colorOf ? colorOf(b.name) : null } },
+  return h('table', { class: 'passes bars', testid },
+    h('tbody', null, list.map(b => h('tr', null,
       h('th', { scope: 'row' }, b.name || '—'),
       h('td', { class: 'num' }, cr(b.credits)),
       h('td', { class: 'barc' }, h('div', { class: 'b', style: { '--w': ((b.credits || 0) / max * 100) + '%' } })),
       h('td', { class: 'num pct' }, total ? Math.round((b.credits || 0) / total * 100) + '%' : '')))))
 }
 
-// ---- the redo ----
-
-// redoBlock is the headline, and it earns its own block: a report that
-// makes you count rows to find the expensive mistake has buried its own
-// point. Each redone pass is named, and the one that cost more than the
-// first pass of the same work is flagged beside it. Absent entirely on a
-// session that never did anything twice.
-function redoBlock (ps, m) {
-  const redone = ps.filter(p => p.redo)
-  if (!redone.length) return null
-  // The first pass of each redone piece of work, so the comparison the
-  // block exists to make is on the page rather than in the reader's head.
-  const first = new Map()
-  for (const p of ps) {
-    const k = redoKey(p)
-    if (!first.has(k)) first.set(k, p)
-  }
-  return h('section', { class: 'sblock', testid: 'stats-redo', 'aria-label': 'The redo' },
-    h('h3', { class: 'shead' }, 'The redo'),
-    h('ul', { class: 'redolist' }, redone.map(p => {
-      const f = first.get(redoKey(p))
-      return h('li', null,
-        h('span', { class: 'what' }, [p.stage, p.role].filter(Boolean).join(' · ')),
-        h('span', { class: 'why' }, p.redoReason || 'repeated'),
-        p.turns ? h('span', null, plural(p.turns, 'turn')) : null,
-        h('span', null, p.ended ? dur(+new Date(p.ended) - +new Date(p.started)) : 'running'),
-        h('span', { class: 'num' }, cr(p.credits) + (p.reconstructed ? ' ~' : '')),
-        f && p.credits > f.credits && f.credits > 0 ? h('span', { class: 'dearer' }, '← cost more than the first') : null)
-    })),
-    h('p', { class: 'foot-note' }, `${cr(m.rework)} of ${cr(m.credits)} was work already done (${Math.round((m.rework || 0) / (m.credits || 1) * 100)}%).`),
-    m.corrected > 0 && m.reproved > 0
-      ? h('p', { class: 'foot-note' }, `${cr(m.corrected)} corrected after a verdict · ${cr(m.reproved)} re-proved over a new base.`)
-      : null)
-}
-
-const redoKey = (p) => `${p.stage}\u0000${p.role || ''}\u0000${p.flavor || ''}`
-
 // ---- the clock ----
 
 // clockSection is where the hours went: one part-to-whole bar over agent
 // working, waiting on you and nothing running (the fleet's pattern), a
-// key of the segments that are there, and the distances the session ran.
+// key of the segments that are there, and the session's elapsed time.
 // Drawn only when the session has measured life to account for.
 function clockSection (c) {
   if (!(c.elapsedMs > 0)) return null
@@ -214,10 +148,8 @@ function clockSection (c) {
   const pct = (ms) => ms / c.elapsedMs * 100
   const segs = parts.filter(p => p.ms > 0)
   const lines = [
-    h('p', { class: 'skv' }, 'elapsed ', h('b', null, dur(c.elapsedMs))),
-    c.toFirstGateMs > 0 ? h('p', { class: 'skv' }, 'to first gate ', h('b', null, dur(c.toFirstGateMs))) : null,
-    c.toVerifiedMs > 0 ? h('p', { class: 'skv' }, 'to verified ', h('b', null, dur(c.toVerifiedMs))) : null
-  ].filter(Boolean)
+    h('p', { class: 'skv' }, 'elapsed ', h('b', null, dur(c.elapsedMs)))
+  ]
   return h('section', { class: 'sblock', testid: 'stats-clock', 'aria-label': 'Where the hours went' },
     h('h3', { class: 'shead' }, 'The clock', h('span', null, `${dur(c.elapsedMs)} of session time`)),
     h('div', { class: 'stack', role: 'img', 'aria-label': segs.map(p => `${p.label} ${dur(p.ms)}`).join(', ') },
@@ -285,14 +217,13 @@ function handsSection (s) {
 
 // ---- its judgment ----
 
-// judgmentSection is what the session decided, and who decided it: the gates
-// and asks split by who answered, and every time it stopped and waited.
+// judgmentSection is where the session stopped for someone: its asks split
+// by who answered, and every time it stopped and waited.
 function judgmentSection (s) {
   const j = s.judgment
   if (!j) return null
   const parks = j.parks || []
   const lines = []
-  if (j.gates?.total) lines.push(h('li', { testid: 'stats-gates' }, h('b', null, plural(j.gates.total, 'gate')), ` — ${j.gates.byYou} you, ${j.gates.byMachine} machine`))
   if (j.asks?.total) lines.push(h('li', { testid: 'stats-asks' }, h('b', null, plural(j.asks.total, 'ask')), ` — ${j.asks.byYou} you, ${j.asks.byMachine} autopilot`))
   if (!lines.length && !parks.length) return null
   return h('section', { class: 'sblock', testid: 'stats-judgment', 'aria-label': 'Its judgment' },
@@ -318,7 +249,7 @@ function envelopeLine (s) {
 
 // session draws a session's run: it works in turns, not stage passes, so
 // there is no pass table and hands and judgment never render — what it
-// spent, against its envelope, on which models, and by stage and role.
+// spent, against its envelope, and on which models.
 function session (pane, s, ctx) {
   const m = s.money || {}
   if (!m.credits) {
@@ -328,11 +259,6 @@ function session (pane, s, ctx) {
   const env = s.envelope?.credits
   const models = (m.byModel || []).filter(b => b.credits > 0)
   const max = Math.max(...models.map(b => b.credits), 0.1)
-  const bars = [
-    // a session has one stage, open: a split by stage says only 100% of it
-    manyBuckets(m.byStage) ? bucketBars(m.byStage.filter(b => b.credits > 0), m.credits, (name) => stageVar(name), 'stats-bars-stage') : null,
-    bucketBars((m.byRole || []).filter(b => b.credits > 0), m.credits, null, 'stats-bars-role')
-  ].filter(Boolean)
   pane.append(h('div', { class: 'sect', testid: 'stats' },
     h('div', { class: 'tiles' },
       tile(cr(m.credits), '', env ? `spent of ${cr(env)} budget` : 'spent', 'stats-spent'),
@@ -345,9 +271,6 @@ function session (pane, s, ctx) {
           h('td', { class: 'mono' }, b.name || '—'),
           h('td', { class: 'num' }, cr(b.credits)),
           h('td', { class: 'barc' }, h('div', { class: 'b', style: { '--w': (b.credits / max * 100) + '%' } })))))))
-      : null,
-    bars.length
-      ? h('section', { class: 'sblock', testid: 'stats-bars', 'aria-label': 'Where the money went' }, h('h3', { class: 'shead' }, 'Where it went'), bars)
       : null,
     envelopeLine(s)))
 }

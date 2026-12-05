@@ -27,17 +27,11 @@ import (
 // It is a tab and not a section of the thread for the same reason the
 // artifact and the diff are tabs (sessiontabs.go): reading is what you do
 // before answering, and a reading surface offered among the answers is a
-// row the reader has to rule out every visit. And it is a tab rather than
-// part of the session's closing block because the most useful thing it says
-// — that this session has already spent 43% of its credits doing something
-// twice — is only worth knowing while the session is still running.
+// row the reader has to rule out every visit.
 //
-// Two rules govern what it draws. The redo gets a block of its own rather
-// than a column in a table of eleven passes, because a report that makes
-// you count rows to find the expensive mistake has buried its own
-// headline; and where a backend cannot report something, the surface says
-// so in the sentence where the number would have been, rather than
-// rendering an empty list as a quiet zero.
+// Where a backend cannot report something, the surface says so in the
+// sentence where the number would have been, rather than rendering an
+// empty list as a quiet zero.
 
 // statsView is the mounted run tab.
 type statsView struct {
@@ -143,11 +137,11 @@ func statsLines(s *theme.Styles, r sessionrun.Run, w int) []string {
 	clip := func(text string) string { return ansi.Truncate(text, max(w-1, 10), "…") }
 
 	add(" " + s.SessionTitle.Render(clip(r.ID.Ref()+"  "+r.Title)))
-	head := string(r.Stage)
-	if len(r.Passes) > 0 {
-		head += fmt.Sprintf(" · %d session%s", len(r.Passes), plural(len(r.Passes)))
+	if n := len(r.Passes); n == 1 {
+		add(" " + s.Muted.Render("1 pass"))
+	} else if n > 1 {
+		add(" " + s.Muted.Render(fmt.Sprintf("%d passes", n)))
 	}
-	add(" " + s.Muted.Render(clip(head)))
 	if len(r.Passes) == 0 {
 		// A session with no passes usually has not run. A freeform session is the
 		// exception: nothing mirrors a stage enter for it because it enters
@@ -157,9 +151,9 @@ func statsLines(s *theme.Styles, r sessionrun.Run, w int) []string {
 		// it must not give.
 		//
 		// What is known without passes is the money (the rollup rows are
-		// filed per stage/role/model regardless) and the envelope. The
-		// clock, the rework split and the hands are all derived from passes,
-		// so they are left out rather than printed as zeroes.
+		// filed per model regardless) and the envelope. The clock and the
+		// hands are derived from passes, so they are left out rather than
+		// printed as zeroes.
 		if r.Money.Credits == 0 && r.Money.Estimated == 0 {
 			add("")
 			add(" " + s.Subtle.Render("nothing has run on this session yet"))
@@ -171,7 +165,6 @@ func statsLines(s *theme.Styles, r sessionrun.Run, w int) []string {
 	}
 
 	out = append(out, statsMoneyLines(s, r, clip)...)
-	out = append(out, statsRedoLines(s, r, clip)...)
 	out = append(out, statsClockLines(s, r)...)
 	out = append(out, statsHandsLines(s, r, clip)...)
 	out = append(out, statsEnvelopeLines(s, r)...)
@@ -181,9 +174,9 @@ func statsLines(s *theme.Styles, r sessionrun.Run, w int) []string {
 func statsMoneyLines(s *theme.Styles, r sessionrun.Run, clip func(string) string) []string {
 	out := statsHeading(s, "where it went")
 	add := func(line string) { out = append(out, line) }
-	for _, b := range r.Money.ByStage {
+	for _, b := range r.Money.ByModel {
 		add(clip(fmt.Sprintf("  %-11s %s %9s  %3.0f%%",
-			b.Name, s.Info.Render(statsBar(b.Credits, r.Money.Credits)),
+			clipPlain(b.Name, 11), s.Info.Render(statsBar(b.Credits, r.Money.Credits)),
 			usd(b.Credits), share(b.Credits, r.Money.Credits)*100)))
 	}
 	add(clip(fmt.Sprintf("  %-11s %s %9s",
@@ -194,66 +187,11 @@ func statsMoneyLines(s *theme.Styles, r sessionrun.Run, clip func(string) string
 		add("  " + s.Warning.Render("~"+usd(r.Money.Estimated)+" estimated") +
 			" " + s.Faint.Render("— not yet settled by the provider"))
 	}
-	if r.Money.Rework > 0 {
-		add("  " + s.Info.Render("█") + s.Muted.Render(" first pass "+usd(r.Money.FirstPass)) +
-			"   " + s.Warning.Render("█") +
-			s.Muted.Render(fmt.Sprintf(" redone %s (%.0f%%)",
-				usd(r.Money.Rework), r.Money.ReworkShare()*100)))
-	}
 	// Spend no pass holds, named here rather than left for a reader to
-	// find by adding the pass list up and coming out short.
-	if r.Money.Elsewhere > 0 {
-		var by []string
-		for _, b := range r.Money.ElsewhereBy {
-			by = append(by, b.Name+" "+usd(b.Credits))
-		}
-		add("  " + s.Muted.Render(fmt.Sprintf("%s on turns that are not passes — %s",
-			usd(r.Money.Elsewhere), strings.Join(by, ", "))))
-	}
-	return out
-}
-
-// statsRedoLines is the headline, and it earns its own block: a run report
-// that makes you count rows to find the expensive mistake has buried its
-// own point. It is absent entirely on a session that never did anything
-// twice, which is most of them.
-func statsRedoLines(s *theme.Styles, r sessionrun.Run, clip func(string) string) []string {
-	var redone []sessionrun.Pass
-	for _, p := range r.Passes {
-		if p.Redo {
-			redone = append(redone, p)
-		}
-	}
-	if len(redone) == 0 {
-		return nil
-	}
-	out := statsHeading(s, "the redo")
-	// The first pass of each redone piece of work, so the comparison the
-	// block exists to make is on the page rather than in the reader's head.
-	first := map[string]sessionrun.Pass{}
-	for _, p := range r.Passes {
-		k := string(p.Stage) + "\x00" + p.Role + "\x00" + p.Flavor
-		if _, seen := first[k]; !seen {
-			first[k] = p
-		}
-	}
-	for _, p := range redone {
-		line := fmt.Sprintf("  %s · %s · %s · %d turn%s · %s · %s%s",
-			p.Stage, p.Role, p.RedoReason, p.Turns, plural(p.Turns),
-			shortDur(p.Duration()), usd(p.Credits), reconMark(p))
-		k := string(p.Stage) + "\x00" + p.Role + "\x00" + p.Flavor
-		if f, ok := first[k]; ok && p.Credits > f.Credits && f.Credits > 0 {
-			line += "  ← cost more than the first"
-		}
-		out = append(out, clip(s.Warning.Render(line)))
-	}
-	out = append(out, clip(s.Muted.Render(fmt.Sprintf(
-		"  %s of %s was work already done (%.0f%%)",
-		usd(r.Money.Rework), usd(r.Money.Credits), r.Money.ReworkShare()*100))))
-	if r.Money.Reproved > 0 && r.Money.Corrected > 0 {
-		out = append(out, clip(s.Faint.Render(fmt.Sprintf(
-			"  %s corrected after a verdict · %s re-proved over a new base",
-			usd(r.Money.Corrected), usd(r.Money.Reproved)))))
+	// find by adding the passes up and coming out short. A run with no
+	// passes spent all of it so, and the sentence would say nothing.
+	if r.Money.Elsewhere > 0 && len(r.Passes) > 0 {
+		add("  " + s.Muted.Render(usd(r.Money.Elsewhere)+" on turns that are not passes"))
 	}
 	return out
 }
@@ -274,9 +212,6 @@ func statsClockLines(s *theme.Styles, r sessionrun.Run) []string {
 			s.Muted.Render(fmt.Sprintf("(%.0f%%)", r.Clock.IdleShare()*100))))
 	}
 	out = append(out, fmt.Sprintf("  %-15s %10s", "elapsed", shortDur(r.Clock.Elapsed)))
-	if r.Clock.ToVerified > 0 {
-		out = append(out, s.Faint.Render(fmt.Sprintf("  %-15s %10s", "to verified", shortDur(r.Clock.ToVerified))))
-	}
 	return out
 }
 
@@ -326,8 +261,6 @@ func statsHandsLines(s *theme.Styles, r sessionrun.Run, clip func(string) string
 		}
 		add(line)
 	}
-	add(fmt.Sprintf("  %-15s %d — %d you, %d machine", "gates",
-		r.Judgment.Gates.Total, r.Judgment.Gates.ByYou, r.Judgment.Gates.ByMachine))
 	add(fmt.Sprintf("  %-15s %d — %d you, %d autopilot", "asks",
 		r.Judgment.Asks.Total, r.Judgment.Asks.ByYou, r.Judgment.Asks.ByMachine))
 	for _, p := range r.Judgment.Parks {
@@ -355,7 +288,7 @@ func statsEnvelopeLines(s *theme.Styles, r sessionrun.Run) []string {
 	return out
 }
 
-// statsBar draws a proportional magnitude bar. One hue for every stage:
+// statsBar draws a proportional magnitude bar. One hue for every share:
 // these are shares of one total, not different kinds of thing, so the
 // form that fits is magnitude, and magnitude needs no palette.
 func statsBar(v, total float64) string {
@@ -377,18 +310,6 @@ func share(v, total float64) float64 {
 		return 0
 	}
 	return v / total
-}
-
-// reconMark flags a figure read off a pass's stage_exit rather than
-// measured per usage sample — the only figure a session that ran before the
-// session key has. It is printed rather than hidden because a
-// reconstruction that looks like a measurement is the one thing a ledger
-// must never be.
-func reconMark(p sessionrun.Pass) string {
-	if p.Reconstructed {
-		return " ~"
-	}
-	return ""
 }
 
 // shortDur renders a span the way a person reads one.

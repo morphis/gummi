@@ -113,18 +113,18 @@ func TestDispatcherFilter(t *testing.T) {
 	narrow := filepath.Join(dir, "narrow.log")
 	d := New([]Hook{
 		{Run: `echo "$1" >> ` + all},
-		{Run: `echo "$1" >> ` + narrow, Events: []string{EventGateWaiting}},
+		{Run: `echo "$1" >> ` + narrow, Events: []string{EventAskWaiting}},
 	}, dir, nil)
 	defer d.Close()
 
 	d.Observe(state.SessionEvent{Session: "FD-001", Stage: "todo", Kind: state.EventCreated, At: time.Now()})
 	d.Observe(state.SessionEvent{
 		Session: "FD-001", Stage: "todo", Kind: state.EventDecisionOpen, At: time.Now(),
-		Payload: mustJSON(t, state.DecisionPayload{ID: "d-1", Kind: state.DecisionKindGate, Question: "approve?"}),
+		Payload: mustJSON(t, state.DecisionPayload{ID: "d-1", Kind: state.DecisionKindAsk, Question: "which?"}),
 	})
 
-	if got := readLine(t, narrow); got != EventGateWaiting {
-		t.Errorf("narrow hook saw %q, want only %q", got, EventGateWaiting)
+	if got := readLine(t, narrow); got != EventAskWaiting {
+		t.Errorf("narrow hook saw %q, want only %q", got, EventAskWaiting)
 	}
 	b, _ := os.ReadFile(all)
 	if lines := strings.Count(strings.TrimSpace(string(b)), "\n") + 1; lines != 2 {
@@ -138,11 +138,9 @@ func TestTranslateMapsDecisionKinds(t *testing.T) {
 		kind string
 		want string
 	}{
-		{state.DecisionKindGate, EventGateWaiting},
 		{state.DecisionKindAsk, EventAskWaiting},
 		{state.DecisionKindBudget, EventBudgetGone},
-		{state.DecisionKindVerify, EventSessionFailed},
-		{state.DecisionKindConflict, EventSessionFailed},
+		{state.DecisionKindFailure, EventSessionFailed},
 		{state.DecisionKindIdle, EventSessionFailed},
 	}
 	for _, c := range cases {
@@ -163,18 +161,10 @@ func TestTranslateMapsDecisionKinds(t *testing.T) {
 	}
 }
 
-func TestTranslateGateAndPark(t *testing.T) {
+func TestTranslatePark(t *testing.T) {
 	d := &Dispatcher{}
-	gp, _ := json.Marshal(state.GatePayload{From: "verify", To: "done", Actor: "auto"})
-	p, ok := d.translate(state.SessionEvent{
-		Session: "FD-003", Kind: state.EventGate, Payload: string(gp), At: time.Now(),
-	})
-	if !ok || p.Event != EventStageEnter || p.From != "verify" || p.To != "done" || p.Actor != "auto" {
-		t.Errorf("gate → %+v ok=%v", p, ok)
-	}
-
 	pp, _ := json.Marshal(state.ParkPayload{Reason: "gave-up", Detail: "rounds exhausted"})
-	p, ok = d.translate(state.SessionEvent{
+	p, ok := d.translate(state.SessionEvent{
 		Session: "FD-003", Kind: state.EventPark, Payload: string(pp), At: time.Now(),
 	})
 	if !ok || p.Event != EventSessionParked || p.Reason != "gave-up" || p.Detail != "rounds exhausted" {
@@ -192,7 +182,7 @@ func TestTranslateSyntheticsAndSkipsNarration(t *testing.T) {
 	if !ok || p.Event != EventSessionVerified {
 		t.Errorf("verified → %+v ok=%v", p, ok)
 	}
-	for _, kind := range []string{state.EventMessage, state.EventTool, state.EventToolResult, state.EventStageEnter, state.EventAsk, state.EventAutopilot} {
+	for _, kind := range []string{state.EventMessage, state.EventTool, state.EventToolResult, state.EventStageEnter, state.EventGate, state.EventAsk, state.EventAutopilot} {
 		if _, ok := d.translate(state.SessionEvent{Kind: kind, At: time.Now()}); ok {
 			t.Errorf("kind %q reported as hookable", kind)
 		}

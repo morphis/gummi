@@ -234,7 +234,7 @@ const (
 // those two get an explicit handed-back row. (Everything else here
 // deliberately closes late rather than not at all.)
 //
-// Mode records which stop (domain.GateAttended or domain.GateAutopilot) was in
+// Mode records which stop ("attended" or "autopilot") was in
 // force when it took over, because the same session can be handed over
 // twice under different modes and this row is the only place that
 // distinction survives.

@@ -23,7 +23,7 @@ func TestSessionModelsShape(t *testing.T) {
 			Recent: []SessionModel{{Backend: "opencode", Model: "openai/gpt-5"}},
 		},
 		Session: Session{
-			Row:     Row{ID: "FF-003", Kind: "freeform", Type: "Session", Title: "Tidy the help text", Stage: "open", Status: StatusRunning, Spend: 12, Envelope: 150},
+			Row:     Row{ID: "FF-003", Kind: "freeform", Type: "Session", Title: "Tidy the help text", Status: StatusRunning, Spend: 12, Envelope: 150},
 			Actions: []Action{{ID: "model", Label: "model", Needs: ActionNeedsModel, Default: "opencode openai/gpt-5"}},
 			Model:   &SessionModel{Backend: "opencode", Model: "openai/gpt-5"},
 		},

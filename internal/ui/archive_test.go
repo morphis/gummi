@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
@@ -16,20 +15,18 @@ import (
 // settledRow builds a done session that closed `ago` before now.
 func settledRow(id domain.SessionID, ago time.Duration, landed bool) sessionRow {
 	return sessionRow{
-		F: domain.Session{ID: id, Stage: domain.StageDone, LandedSHA: "abc123"},
-		History: []state.TransitionRecord{{
-			From: domain.StageVerify, To: domain.StageDone, At: time.Now().Add(-ago),
-		}},
+		F:        domain.Session{ID: id, Kind: domain.KindFreeform, Stage: domain.StageDone},
+		ClosedAt: time.Now().Add(-ago),
 	}
 }
 
 func TestArchiveFoldsWhatSettledEarlier(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.rows = []sessionRow{
-		{F: domain.Session{ID: "FD-001", Stage: domain.StageImplement}},
-		settledRow("FD-002", time.Hour, false),
-		settledRow("FD-003", 72*time.Hour, false),
-		settledRow("FD-004", 96*time.Hour, true),
+		{F: domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}},
+		settledRow("FF-002", time.Hour, false),
+		settledRow("FF-003", 72*time.Hour, false),
+		settledRow("FF-004", 96*time.Hour, true),
 	}
 
 	if got := m.archiveCount(); got != 2 {
@@ -52,9 +49,9 @@ func TestArchiveFoldsWhatSettledEarlier(t *testing.T) {
 func TestArchiveHeaderCarriesTheCleanupAsk(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.rows = []sessionRow{
-		settledRow("FD-003", 72*time.Hour, true),
-		settledRow("FD-004", 96*time.Hour, true),
-		settledRow("FD-005", 96*time.Hour, false),
+		settledRow("FF-003", 72*time.Hour, true),
+		settledRow("FF-004", 96*time.Hour, true),
+		settledRow("FF-005", 96*time.Hour, false),
 	}
 	line := m.archiveLine()
 	for _, want := range []string{"EARLIER", "3 sessions", "f opens"} {
@@ -72,7 +69,7 @@ func TestArchiveHeaderCarriesTheCleanupAsk(t *testing.T) {
 // qualifier only earns its place once something is folded behind it.
 func TestDoneHeadingStaysPlainWithoutAnArchive(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []sessionRow{settledRow("FD-002", time.Hour, false)}
+	m.rows = []sessionRow{settledRow("FF-002", time.Hour, false)}
 	if got := m.groupOf(m.rows[0], m.archiveCount() > 0); got != "DONE" {
 		t.Fatalf("group = %q, want DONE", got)
 	}
@@ -80,7 +77,7 @@ func TestDoneHeadingStaysPlainWithoutAnArchive(t *testing.T) {
 		t.Fatalf("no archive, no line: %q", m.archiveLine())
 	}
 
-	m.rows = append(m.rows, settledRow("FD-003", 96*time.Hour, false))
+	m.rows = append(m.rows, settledRow("FF-003", 96*time.Hour, false))
 	if got := m.groupOf(m.rows[0], m.archiveCount() > 0); got != "DONE · today" {
 		t.Fatalf("group = %q, want DONE · today", got)
 	}
@@ -89,7 +86,7 @@ func TestDoneHeadingStaysPlainWithoutAnArchive(t *testing.T) {
 // A done session the archive cannot date must never be swallowed.
 func TestUndatableSessionStaysVisible(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.rows = []sessionRow{{F: domain.Session{ID: "FD-009", Stage: domain.StageDone}}}
+	m.rows = []sessionRow{{F: domain.Session{ID: "FF-009", Kind: domain.KindFreeform, Stage: domain.StageDone}}}
 	if m.archived(m.rows[0]) {
 		t.Fatal("a done session with no closing edge on record was folded away")
 	}
@@ -100,13 +97,42 @@ func TestUndatableSessionStaysVisible(t *testing.T) {
 func TestClosingTheArchiveMovesTheCursorOut(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.rows = []sessionRow{
-		{F: domain.Session{ID: "FD-001", Stage: domain.StageImplement}},
-		settledRow("FD-003", 96*time.Hour, false),
+		{F: domain.Session{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}},
+		settledRow("FF-003", 96*time.Hour, false),
 	}
 	m.toggleArchive() // open
 	m.sel = 1         // inside it
 	m.toggleArchive() // close
 	if m.archived(m.rows[m.sel]) {
 		t.Fatalf("selection %d is on a row nothing renders", m.sel)
+	}
+}
+
+// A row of a retired kind is in the retired group whatever stage it was
+// left at — a done one included — and never folds into the archive.
+func TestARetiredRowSitsInTheRetiredGroup(t *testing.T) {
+	m := NewShell(theme.GummiDark(), "v0-test")
+	m.rows = []sessionRow{
+		{F: domain.Session{ID: "FD-001", Kind: domain.KindFeature, Stage: domain.StageVerify}},
+		{F: domain.Session{ID: "BG-002", Kind: domain.KindBug, Stage: domain.StageDone}, ClosedAt: time.Now().Add(-96 * time.Hour)},
+		{F: domain.Session{ID: "FF-003", Kind: domain.KindFreeform, Stage: domain.StageOpen}},
+	}
+	for _, i := range []int{0, 1} {
+		if got := m.groupOf(m.rows[i], true); got != "RETIRED" {
+			t.Errorf("%s: group = %q, want RETIRED", m.rows[i].F.ID, got)
+		}
+		if m.archived(m.rows[i]) {
+			t.Errorf("%s: a retired row was folded into the archive", m.rows[i].F.ID)
+		}
+	}
+	if got := m.groupOf(m.rows[2], true); got != "OPEN" {
+		t.Errorf("an open session's group = %q, want OPEN", got)
+	}
+	// open first, retired last
+	if order := m.displayOrder(); len(order) != 3 || order[0] != 2 {
+		t.Errorf("order = %v, want the open session first and the retired rows after", order)
+	}
+	if got := m.workspaceCounts(); got != "1 open · 2 retired" {
+		t.Errorf("counts = %q, want 1 open · 2 retired", got)
 	}
 }

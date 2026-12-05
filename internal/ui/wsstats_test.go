@@ -52,7 +52,7 @@ func wsExit(credits float64) string {
 }
 
 func wsDecision(id string) string {
-	b, _ := json.Marshal(state.DecisionPayload{ID: id, Kind: state.DecisionKindGate, Question: "land it?"})
+	b, _ := json.Marshal(state.DecisionPayload{ID: id, Kind: "gate", Question: "land it?"})
 	return string(b)
 }
 
@@ -67,7 +67,7 @@ func wsTestReport() *fleetrun.Report {
 		wsTestEvent(ran, domain.StageImplement, state.EventStageEnter, wsEnter("implementer"), wsTestBase),
 		wsTestEvent(ran, domain.StageImplement, state.EventStageExit, wsExit(42), wsTestBase.Add(2*time.Hour)),
 	)
-	ran.LandedAt = wsTestBase.Add(3 * time.Hour)
+	ran.ClosedAt = wsTestBase.Add(3 * time.Hour)
 	ran.Run = sessionrun.Report(sessionrun.Input{Session: ran.Session, Events: ran.Events})
 
 	parked := wsTestSession(2, "csv export")
@@ -82,7 +82,7 @@ func wsTestReport() *fleetrun.Report {
 		Window:   w,
 		Sessions: []fleetrun.Session{ran, parked},
 		Rows: []fleetrun.AllTimeRow{
-			{Session: ran.Session, Landed: true},
+			{Session: ran.Session},
 			{Session: parked.Session},
 		},
 	})
@@ -120,8 +120,8 @@ func TestTheStatsTabDrawsTheTimeline(t *testing.T) {
 	if strings.Contains(out, "▒ on you") {
 		t.Errorf("legend promises a wait the blocks overpaint:\n%s", out)
 	}
-	if !strings.Contains(out, "✔ landed") {
-		t.Errorf("legend lost the landing mark it drew:\n%s", out)
+	if !strings.Contains(out, "✔ closed") {
+		t.Errorf("legend lost the closed mark it drew:\n%s", out)
 	}
 }
 

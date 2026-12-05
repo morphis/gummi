@@ -14,7 +14,7 @@ func TestAttentionRingsOncePerSession(t *testing.T) {
 	m.SetNotifier(notify.New(notify.Bell, &buf))
 
 	// a new alert rings
-	m.raiseAttention("FD-001", attnGate, "review & advance")
+	m.raiseAttention("FD-001", attnQuestion, "review & advance")
 	if buf.String() != "\a" {
 		t.Fatalf("new attention rang %q, want one BEL", buf.String())
 	}
@@ -37,7 +37,7 @@ func TestAttentionRingsOncePerSession(t *testing.T) {
 func TestAttentionNoNotifierIsSafe(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "test")
 	// no SetNotifier → nil notifier must not panic
-	m.raiseAttention("FD-001", attnGate, "x")
+	m.raiseAttention("FD-001", attnQuestion, "x")
 	if m.inbox.len() != 1 {
 		t.Errorf("attention not recorded without a notifier")
 	}

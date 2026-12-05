@@ -63,7 +63,7 @@ export function initDecision (c) {
   // and the highlight goes back to its first answer as the TUI's cursor
   // does: a row chosen for one question is never enter's answer to the next.
   // A decision is a different one when its ref changes, and also when its
-  // against token does: a gate keeps its ref while another viewer's answer
+  // against token does: a decision keeps its ref while another viewer's answer
   // ("stop here" parks it) swaps its answer set and revision under the
   // page, and the token names both
   let ref = null
@@ -282,17 +282,16 @@ function drawDecision (box) {
     box.append(confirmEl(false) || '')
     return
   }
-  const stage = state.session.stage
   const offline = state.conn !== 'live'
   box.append(h('section', {
     class: ['decision', offline && 'paused', answering && 'sending', brief(d) && 'brief'],
-    style: { '--dc': decisionColor(d, stage) },
+    style: { '--dc': decisionColor(d) },
     'aria-label': 'Open decision',
     'aria-busy': answering ? 'true' : null,
     testid: 'decision',
     data: { kind: d.kind, ref: d.ref }
   },
-  h('header', null, decisionWord(d, stage),
+  h('header', null, decisionWord(d),
     h('span', { class: 'more' },
       state.session.decisionsMore ? h('span', { testid: 'decision-more' }, `${state.session.decisionsMore} more after this`) : null,
       // what the answer is given against, as one token: the sentence
@@ -345,7 +344,7 @@ function needsLine (nx) {
 function nextChip (nx) {
   return h('button', {
     class: 'nextup', type: 'button', testid: 'nextup',
-    style: { '--dc': needsColor(nx.needs, nx.stage) },
+    style: { '--dc': needsColor(nx.needs) },
     onclick: () => ctx.select(nx.id)
   }, h('span', { class: 'dotc' }), h('span', { class: 'nl' }, h('b', null, sessionName(nx.id)), ` also needs you${needsLine(nx) ? ' · ' + needsLine(nx) : ''}`),
   h('span', { class: 'go' }, 'Open ', h('kbd', null, 'n')))
@@ -376,15 +375,15 @@ function drawMdec (box) {
   clear(box)
   if (!show) return
   if (!d) {
-    if (nx) box.style.setProperty('--dc', needsColor(nx.needs, nx.stage))
+    if (nx) box.style.setProperty('--dc', needsColor(nx.needs))
     box.classList.remove('open', 'lead')
     box.append(noteEl(true) || '', confirmEl(true) || '', nx ? h('div', { class: 'mnext' }, nextChip(nx)) : '')
     return
   }
-  box.style.setProperty('--dc', decisionColor(d, state.session.stage))
+  box.style.setProperty('--dc', decisionColor(d))
   box.classList.toggle('open', state.mdecOpen)
   box.append(h('button', { class: 'sum', type: 'button', testid: 'mdec-toggle', 'aria-expanded': String(state.mdecOpen), onclick: () => set({ mdecOpen: !state.mdecOpen }) },
-    h('span', { class: 'k' }, decisionWord(d, state.session.stage)),
+    h('span', { class: 'k' }, decisionWord(d)),
     h('span', { class: 'q' }, d.question),
     h('span', { class: 'chev', 'aria-hidden': 'true' }, '▴')))
   // the lead answer is one press from a document too; the rest open above

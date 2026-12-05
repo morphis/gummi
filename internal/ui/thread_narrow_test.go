@@ -1,88 +1,15 @@
 package ui
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
 
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/state"
 )
-
-// foldedStagesShell is a session page whose thread carries several finished
-// sessions above its current stage — the shape every real session has after
-// a few runs, and the one no golden covered until this file. The design
-// stage ran three times (a conversation, a rewrite, then a re-run), and
-// the last of those deliberately records no message turns: an artifact
-// written and critiqued has no conversation to count, and its receipt
-// must say nothing about turns rather than "0 turns".
-func foldedStagesShell(t *testing.T, w, h int) *Shell {
-	t.Helper()
-	m := populatedShell(w, h)
-	m.sel = 1 // FD-042, at implement
-	id := m.rows[m.sel].F.ID
-	at := time.Date(2026, 8, 1, 12, 4, 0, 0, time.UTC)
-	enter := func(role string) string {
-		p, _ := json.Marshal(map[string]string{"role": role, "model": "claude-sonnet"})
-		return string(p)
-	}
-	exit, _ := json.Marshal(map[string]any{"verdict": "pass"})
-	msg := func(author, content string) string {
-		p, _ := json.Marshal(map[string]string{"author": author, "content": content})
-		return string(p)
-	}
-	m.sessionEvents[id] = []state.SessionEvent{
-		{Kind: state.EventStageEnter, Stage: domain.StagePlan, At: at, Payload: enter("architect")},
-		{Kind: state.EventMessage, Stage: domain.StagePlan, At: at, Payload: msg("user", "where should it live?")},
-		{Kind: state.EventMessage, Stage: domain.StagePlan, At: at, Payload: msg("architect", "at the theme layer.")},
-		{Kind: state.EventStageExit, Stage: domain.StagePlan, At: at.Add(7 * time.Minute), Payload: string(exit)},
-
-		{Kind: state.EventStageEnter, Stage: domain.StagePlan, At: at.Add(8 * time.Minute), Payload: enter("architect")},
-		{Kind: state.EventMessage, Stage: domain.StagePlan, At: at.Add(8 * time.Minute), Payload: msg("architect", "spec written.")},
-		{Kind: state.EventStageExit, Stage: domain.StagePlan, At: at.Add(11 * time.Minute), Payload: string(exit)},
-
-		// a design run with no message turns at all: the receipt must not
-		// claim "0 turns"
-		{Kind: state.EventStageEnter, Stage: domain.StagePlan, At: at.Add(12 * time.Minute), Payload: enter("architect")},
-		{Kind: state.EventStageExit, Stage: domain.StagePlan, At: at.Add(15 * time.Minute), Payload: string(exit)},
-
-		{Kind: state.EventStageEnter, Stage: domain.StageImplement, At: at.Add(16 * time.Minute), Payload: enter("implementer")},
-	}
-	m.sessionOpen = true
-	return m
-}
-
-// TestFoldedStagesGolden is the review surface for a session's folded
-// history: several finished stages, each one row, above the stage that is
-// still open. Nothing covered this before — every prior golden showed at
-// most the pinned spec line's own ⌄.
-func TestFoldedStagesGolden(t *testing.T) {
-	m := foldedStagesShell(t, 100, 30)
-	model, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
-	golden.RequireEqual(t, []byte(model.(*Shell).View().Content))
-}
-
-// TestFoldedReceiptOmitsZeroTurns: a stage that recorded no message turns
-// says nothing about turns. "0 turns" counts a thing that did not happen,
-// and a plan stage that only wrote and critiqued an artifact has none.
-func TestFoldedReceiptOmitsZeroTurns(t *testing.T) {
-	m := foldedStagesShell(t, 100, 30)
-	view := ansi.Strip(m.threadView(100, 30))
-	if strings.Contains(view, "0 turns") {
-		t.Errorf("a turnless stage claimed \"0 turns\":\n%s", view)
-	}
-	if !strings.Contains(view, "2 turns") {
-		t.Errorf("the brainstorm's two turns were not counted:\n%s", view)
-	}
-	if !strings.Contains(view, "1 turn") || strings.Contains(view, "1 turns") {
-		t.Errorf("a single turn was not rendered in the singular:\n%s", view)
-	}
-}
 
 // TestThreadNarrowDecisionGolden is the 36×9 frame — the width the design
 // says the thread is actually driven at, and one no golden covered. What
@@ -185,21 +112,26 @@ func TestSessionPageChromeYieldsInOrder(t *testing.T) {
 	}
 }
 
-// TestStageStripDoesNotReturnBelowWhereItYielded is BG-050: composeThread
+// TestTypeLineDoesNotReturnBelowWhereItYielded is BG-050: composeThread
 // used to cut the head to a raw prefix once it overflowed its budget, and
 // that prefix cut could land between the two blanks sep switches on
-// together — sacrificing the strip to pay for rows that carry no content
-// at all. Shrinking further then dropped sep back to zero, the head's own
-// budget shrank back under it, and the strip reappeared below the height
-// it had just yielded at. Chrome must shed monotonically: once a height
-// drops the strip, every shorter height must keep it dropped.
-func TestStageStripDoesNotReturnBelowWhereItYielded(t *testing.T) {
+// together — sacrificing the head's second row to pay for rows that carry
+// no content at all. Shrinking further then dropped sep back to zero, the
+// head's own budget shrank back under it, and the row reappeared below
+// the height it had just yielded at. Chrome must shed monotonically: once
+// a height drops the type line, every shorter height must keep it dropped.
+func TestTypeLineDoesNotReturnBelowWhereItYielded(t *testing.T) {
 	m := askWorkspace(t)
 	dropped := -1
 	for h := 20; h >= 8; h-- {
 		model, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: h})
 		m = model.(*Shell)
-		present := strings.Contains(ansi.Strip(m.View().Content), stageJoin)
+		present := false
+		for _, l := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+			if strings.TrimSpace(l) == "session" {
+				present = true
+			}
+		}
 		if !present {
 			if dropped < 0 {
 				dropped = h
@@ -207,7 +139,7 @@ func TestStageStripDoesNotReturnBelowWhereItYielded(t *testing.T) {
 			continue
 		}
 		if dropped >= 0 {
-			t.Fatalf("h=%d: stage strip reappeared after being dropped at h=%d", h, dropped)
+			t.Fatalf("h=%d: type line reappeared after being dropped at h=%d", h, dropped)
 		}
 	}
 }

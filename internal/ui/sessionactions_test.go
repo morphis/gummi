@@ -206,7 +206,7 @@ func TestSessionActionListViewAccountsForEveryRow(t *testing.T) {
 		for _, width := range []int{40, 100} {
 			t.Run(fmt.Sprintf("%s/%d", tt.name, width), func(t *testing.T) {
 				l := newSessionActionList(sessionActionsFor(tt.in, tt.row))
-				newSessionActionsDialog("FD-042", l, func(int, bool) {}, func(sessionAction) tea.Cmd { return nil })
+				newSessionActionsDialog("FF-042", l, func(int, bool) {}, func(sessionAction) tea.Cmd { return nil })
 				assertRenderedActionCount(t, l, width, 8)
 			})
 		}
@@ -276,14 +276,14 @@ func TestBG053ExplainerFollowsHighlightedRowNotFooter(t *testing.T) {
 func TestSessionActionsDialogWideGolden(t *testing.T) {
 	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, freeformBusy: true}
 	l := newSessionActionList(sessionActionsFor(in, freeformRow(42, "json export", true)))
-	d := newSessionActionsDialog("FD-042", l, func(int, bool) {}, func(sessionAction) tea.Cmd { return nil })
+	d := newSessionActionsDialog("FF-042", l, func(int, bool) {}, func(sessionAction) tea.Cmd { return nil })
 	golden.RequireEqual(t, []byte(d.View(theme.New(theme.GummiDark()), 100, 16)))
 }
 
 func TestSessionActionsDialogNarrowGolden(t *testing.T) {
 	in := nextInput{stage: domain.StagePlan, kind: domain.KindFeature}
 	l := newSessionActionList(sessionActionsFor(in, mkSessionRow(domain.KindFeature, domain.StagePlan, false, true)))
-	d := newSessionActionsDialog("FD-042", l, func(int, bool) {}, func(sessionAction) tea.Cmd { return nil })
+	d := newSessionActionsDialog("FF-042", l, func(int, bool) {}, func(sessionAction) tea.Cmd { return nil })
 	golden.RequireEqual(t, []byte(d.View(theme.New(theme.GummiDark()), 40, 16)))
 }
 

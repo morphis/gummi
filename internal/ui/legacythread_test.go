@@ -13,13 +13,13 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// stretchThread is a legacy session whose design stage ran on autopilot,
+// stretchThread is a retired session whose design stage ran on autopilot,
 // which then parked at implement — and where a person came back and
 // started talking.
 func stretchThread(t *testing.T) *Shell {
 	t.Helper()
 	m := populatedShell(100, 34)
-	m.sel = 1
+	m.sel = 4 // FD-044, the retired feature
 	id := m.rows[m.sel].F.ID
 
 	base := time.Date(2026, 8, 1, 23, 40, 0, 0, time.UTC)
@@ -35,7 +35,7 @@ func stretchThread(t *testing.T) *Shell {
 	}
 
 	m.sessionEvents[id] = []state.SessionEvent{
-		evTookOver(domain.GateAutopilot, tt(0)),
+		evTookOver("autopilot", tt(0)),
 		evGate(domain.StageTodo, domain.StagePlan, state.ActorAutopilot, tt(1)),
 
 		{Kind: state.EventStageEnter, Stage: domain.StagePlan, At: tt(1), Payload: enter("architect")},
@@ -54,29 +54,21 @@ func stretchThread(t *testing.T) *Shell {
 	return m
 }
 
-// TestLegacyCardKeepsTheActorsOwnName: a legacy session's unattended
-// crossings keep the name of whatever actually made them.
-func TestLegacySessionKeepsTheActorsOwnName(t *testing.T) {
-	m := populatedShell(100, 30)
-	m.sel = 1
-	id := m.rows[m.sel].F.ID
-	base := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
-	enter, _ := json.Marshal(map[string]string{"role": "reviewer"})
-	exit, _ := json.Marshal(map[string]any{"verdict": "pass"})
-	m.sessionEvents[id] = []state.SessionEvent{
-		{Kind: state.EventStageEnter, Stage: domain.StageImplement, At: base, Payload: string(enter)},
-		evGate(domain.StageImplement, domain.StageVerify, "review", base.Add(time.Minute)),
-		{Kind: state.EventStageExit, Stage: domain.StageImplement, At: base.Add(2 * time.Minute), Payload: string(exit)},
-		{Kind: state.EventStageEnter, Stage: domain.StageVerify, At: base.Add(3 * time.Minute), Payload: string(enter)},
+// TestARetiredHistoryDrawsNoStageMachinery: an old session's stages,
+// gate crossings and mode changes are not drawn — only what was said and
+// done, and one plain line per ask and park.
+func TestARetiredHistoryDrawsNoStageMachinery(t *testing.T) {
+	m := stretchThread(t)
+	out := ansi.Strip(m.threadView(96, 60))
+	for _, gone := range []string{"plan · architect", "fresh context", "crossed", "took over", "→ implement"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("a retired history still draws %q:\n%s", gone, out)
+		}
 	}
-	m.sessionOpen = true
-	out := ansi.Strip(m.threadView(96, 30))
-
-	if strings.Contains(out, "autopilot took over") {
-		t.Errorf("a session nobody handed over grew a period:\n%s", out)
-	}
-	if !strings.Contains(out, "review crossed implement → verify") {
-		t.Errorf("the loop's own crossing lost its name:\n%s", out)
+	for _, kept := range []string{"spec written.", "autopilot answered “q?” — stream rows, don't buffer", "parked — implement finished, review it", "hold on, I want to look at the diff first"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("a retired history lost %q:\n%s", kept, out)
+		}
 	}
 }
 
@@ -115,17 +107,14 @@ func TestLastSeenMsgMergesMarkMadeDuringLoad(t *testing.T) {
 	}
 }
 
-// TestStretchThreadGolden pins how such a session's history reads: its
-// receipts, the decisions pulled out of them with their stamps aligned,
-// and the conversation after.
+// TestStretchThreadGolden pins how such a session's history reads: one
+// plain list of what was said and done.
 func TestStretchThreadGolden(t *testing.T) {
 	m := stretchThread(t)
 	golden.RequireEqual(t, []byte(ansi.Strip(m.threadView(96, 34))))
 }
 
-// TestStretchNarrowGolden is the same session at 56 columns: the stamped
-// decision lines choose between padding to the right margin and
-// dropping the stamp entirely.
+// TestStretchNarrowGolden is the same session at 56 columns.
 func TestStretchNarrowGolden(t *testing.T) {
 	m := stretchThread(t)
 	golden.RequireEqual(t, []byte(ansi.Strip(m.threadView(56, 34))))
@@ -138,7 +127,7 @@ func evTookOver(mode string, t time.Time) state.SessionEvent {
 }
 
 func evGate(from, to domain.Stage, actor string, t time.Time) state.SessionEvent {
-	p, _ := json.Marshal(state.GatePayload{From: string(from), To: string(to), Actor: actor})
+	p, _ := json.Marshal(map[string]string{"from": string(from), "to": string(to), "actor": actor})
 	return state.SessionEvent{Kind: state.EventGate, Stage: from, At: t, Payload: string(p)}
 }
 

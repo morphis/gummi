@@ -58,7 +58,7 @@ test('a slash command completes and runs', async ({ pairedPage: page, server, ap
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('decision-confirm')).toBeVisible();
   await page.getByTestId('decision-confirm-yes').click();
-  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.stage, { timeout: 30_000 }).toBe('done');
+  await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.status, { timeout: 30_000 }).toBe('done');
 });
 
 // A word naming nothing still opens the menu — and never strands the line

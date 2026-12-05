@@ -45,12 +45,13 @@ request once).
 |---|---|
 | `rail` | the rail landmark |
 | `rail-filter` | filter box |
-| `rail-kinds`, `rail-kind-<TAG>` | kind chips (`all`, `FD`, `BG`, `RS`, `FF`, `GL`, `AG` for agents) |
+| `rail-kind-<TAG>`, `rail-status-<status>`, `rail-show-spend` | the filter menu's entries: a kind present on the rail (`FF`; `FD`, `BG`, `RS`, `GL` only for retired rows), a status group, what a row adds |
 | `rail-sessions` | the scrolling list |
-| `rail-group-<status>` | `needs`, `running`, `paused`, `idle`, `todo`, `done` |
-| `rail-row-<ID>` | a session row; `data-status`, `aria-current="true"` when open. It shows the session's number (`#12`), never its id |
+| `rail-group-<status>` | `needs`, `running`, `watching`, `paused`, `idle`, `done`, `retired` (last: every row of a retired kind, read-only) |
+| `rail-row-<ID>` | a session row; `data-status` (`retired` on a row of a retired kind), `aria-current="true"` when open. It shows the session's number (`#12`), never its id |
 | `rail-row-type-<ID>` | what kind of session the row is, in a word (Feature, Bug, Research, Goal, Session, Agent) |
-| `rail-more-done`, `rail-empty` | "Show all N" closed ("+N" on the compact rail); no sessions / no match |
+| `rail-row-word-<ID>` | the row's status in a word (`closed`, `retired`, what it needs or is doing; empty on an open idle session) |
+| `rail-more-done`, `rail-more-retired`, `rail-empty` | "Show all N" closed / retired ("+N" on the compact rail); no sessions / no match |
 | `rail-filtered` | compact rail only: a filter still applies; opens the full rail |
 | `rail-foot`, `rail-new-session`, `rail-new`, `rail-fleet`, `rail-more` | foot buttons (`rail-new-session` opens a session draft, `rail-new`, behind the button's arrow, the new-session form) |
 | `rail-group-agents` | the agents' own group, above the status groups |
@@ -64,9 +65,9 @@ request once).
 
 ## Session head
 
-`session-head`, `session-kind` (the type word; `data-kind` = `FD` | `BG` | `RS` | `GL` | `FF` | `AG`),
-`session-id` (shows the session's number, `#12`; `data-id` = its id — read the id from there), `session-title`, `session-stages`,
-`stage-<stage>` (a past stage jumps to it in the thread),
+`session-head`, `session-kind` (the type word; `data-kind` = `FF`, or `FD` | `BG` | `RS` | `GL` on a retired row),
+`session-id` (shows the session's number, `#12`; `data-id` = its id — read the id from there), `session-title`,
+`session-closed` (a closed session's tag), `session-retired` (a row of a retired kind: read-only, in place of any stage),
 `session-spend`, `session-context` (context-window meter, shown once the running
 session reports a limit), `session-error`, `session-actions` (menu),
 `session-actions-menu`, `action-<id>` (menu item), `action-btn-<id>` (pause/resume
@@ -84,10 +85,8 @@ dialog), `action-confirm`, `action-cancel`.
 | `conversation` | the centre landmark |
 | `thread` | the scroller |
 | `thread-items` | the polite live region holding items |
-| `stage-group-<stage>` | a stage segment (`<details>`; `open` when unfolded; the current one has class `cur`) |
-| `thread-item` | an item without a more specific id; `data-key`, `data-type` on every item |
-| `receipt`, `verify` (`verify-avatar` its avatar), `check-<name>`, `activity` (a run of tool calls, open while it is being added to and folded after; `activity-last` the step its folded line ends on), `thread-decision`, `thread-consult` (a consult question or answer, where it was asked) | item kinds |
-| `verify-no-checks` | a verify item's head when gummi had no gummi-checks to run (never "all passed") |
+| `thread-item` | an item without a more specific id (a `note`: one plain line of a retired row's history); `data-key`, `data-type` on every item |
+| `reply`, `bubble`, `activity` (a run of tool calls, open while it is being added to and folded after; `activity-last` the step its folded line ends on), `thread-consult` (a consult question or answer, where it was asked) | item kinds |
 | `thread-loading`, `thread-empty`, `thread-unavailable`, `thread-error` | empty states |
 | `thread-live` | the live block's container |
 | `live`, `live-streaming`, `live-interrupted`, `live-consult`, `live-consult-head`, `live-consult-notice`, `live-freeform`, `live-freeform-head`, `live-freeform-earlier` | live block parts |
@@ -132,11 +131,11 @@ markdown; nothing written yet reads as a placeholder), `memory-none`
 (why a session has none — the answer for a session of the retired kinds).
 
 Stats: `stats`, `stats-spent`, `stats-left` (a session's), `stats-passes`,
-`stats-rework`, `stats-models` (a session's), `stats-table`, `stats-none`,
-`stats-bars` (`-stage`, `-role`, `-model`), `stats-redo`, `stats-clock`
+`stats-models` (a session's), `stats-table`, `stats-none`,
+`stats-bars` (`stats-bars-model`), `stats-clock`
 (`-agent`, `-you`, `-idle`, its segments), `stats-hands`, `stats-tools`,
 `stats-no-tools` (the backend reports no tool calls), `stats-checks`,
-`stats-judgment` (`stats-gates`, `stats-asks`), `stats-envelope`.
+`stats-judgment` (`stats-asks`), `stats-envelope`.
 
 ## Phone (≤ 760px)
 
@@ -216,12 +215,12 @@ Doctor (`doctor`): `doctor-ready` (`data-ready`), `doctor-rerun`,
 Fleet stats (`fleet`): `fleet`, `fleet-window` (the window switch),
 `fleet-window-24h` / `-7d` / `-30d` / `-all`
 (`aria-pressed`), `fleet-span`, `fleet-headline`, `fleet-spent`, `fleet-tokens`, `fleet-busiest`,
-`fleet-estimated`, `fleet-alltime`, `fleet-rework`, `fleet-lanes`,
-`fleet-clock`, `fleet-clock-agent` / `-you` / `-idle`, `fleet-by-stage`,
-`fleet-stage-bars`, `fleet-by-model`, `fleet-model-bars`, `fleet-timeline`,
+`fleet-estimated`, `fleet-alltime`, `fleet-lanes`,
+`fleet-clock`, `fleet-clock-agent` / `-you` / `-idle`,
+`fleet-by-model`, `fleet-model-bars`, `fleet-timeline`,
 `fleet-timeline-scroll`, `fleet-legend`, `fleet-lane-<ID>` (marks inside:
-`.blk.st-<stage>` a session, `.open` still running; `.wait` / `.wait.open`
-on you; `.gate`; `.land`), `fleet-lane-curator` (the skill curator's
+`.blk` a run, `.open` still running; `.wait` / `.wait.open`
+on you; `.closed` where the session was closed), `fleet-lane-curator` (the skill curator's
 lane, above the sessions'; `.blk.cur` a run), `fleet-curator-spent`,
 `fleet-tip`, `fleet-empty`, `fleet-error`.
 New session (`view-newsession`): `newsession-loading`, `newsession-form`,

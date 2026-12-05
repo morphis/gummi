@@ -42,20 +42,13 @@ func TestCloseFreeformIsTheOnlyWayOutOfStageOpen(t *testing.T) {
 	if got.Stage != domain.StageDone {
 		t.Errorf("stored stage = %q, want %q", got.Stage, domain.StageDone)
 	}
-	// The session's own history records the crossing, so a freeform ending is
-	// as auditable as any other.
-	ts, err := s.History(ctx, f.ID)
+	// The close is recorded, so a session's ending can be dated.
+	at, err := s.ClosedAt(ctx, f.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var found bool
-	for _, tr := range ts {
-		if tr.From == domain.StageOpen && tr.To == domain.StageDone {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("no open → done transition recorded: %+v", ts)
+	if at.IsZero() || !at.Equal(closed.UpdatedAt) {
+		t.Errorf("ClosedAt = %v, want the close's own time %v", at, closed.UpdatedAt)
 	}
 	// Closing again is a no-op rather than an error: a landing and a
 	// hand-off can both reach it.

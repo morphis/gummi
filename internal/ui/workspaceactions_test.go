@@ -82,7 +82,7 @@ func TestActionFocusResetsOnAttentionJump(t *testing.T) {
 	m.actionFocused = true
 	m.actionCursor = 3
 	for _, r := range m.rows {
-		m.inbox.add(r.F.ID, attnGate, "gate")
+		m.inbox.add(r.F.ID, attnQuestion, "gate")
 	}
 	m.setTab(TabInbox)
 	m.inboxSel = 0

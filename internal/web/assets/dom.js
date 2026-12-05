@@ -96,10 +96,6 @@ export function icon (name) {
 }
 
 // ---- shared words ----
-export const STAGES = ['todo', 'plan', 'implement', 'verify', 'done']
-export const GLYPH = { todo: '○', plan: '●', implement: '●', verify: '◐', done: '✔', open: '◆' }
-export const ROLE = { plan: 'architect', implement: 'implementer', verify: 'verify', open: 'session' }
-
 // kindTag is a session's kind as a short key (FD, BG, RS, FF, GL): what the
 // rail's kind filter and its test ids are keyed on. It is read from the
 // session's kind, never from its id. A person reads typeName instead.
@@ -138,44 +134,32 @@ export function sessionName (id) {
 }
 
 // needsColor maps a needs-you entry to the colour token it is tinted with.
-export function needsColor (needs, stage) {
-  if (!needs) return 'var(--accent)'
-  switch (needs.color) {
+export function needsColor (needs) {
+  switch (needs?.color) {
     case 'err': return 'var(--err)'
     case 'warn': return 'var(--warn)'
-    case 'info': return 'var(--accent)'
-    // a clean gate is not a warning: it takes its stage's hue
-    case 'ok': return stageVar(stage)
-    default: return stageVar(stage)
+    default: return 'var(--accent)'
   }
 }
 
-export function stageVar (stage) {
-  return { todo: 'var(--s-todo)', plan: 'var(--s-plan)', implement: 'var(--s-impl)', verify: 'var(--s-verify)', done: 'var(--s-done)', open: 'var(--s-open)' }[stage] || 'var(--accent)'
-}
-
-export function needsWord (needs, stage) {
+export function needsWord (needs) {
   if (!needs) return ''
   // the server says the word; the kind is only a fallback for an older one
   if (needs.word) return needs.word
   switch (needs.kind) {
-    case 'gate': return stage === 'plan' ? 'design gate' : `${stage} gate`
     case 'question': return 'question'
-    case 'failure': return stage === 'verify' ? 'verify failed' : 'failed'
+    case 'failure': return 'failed'
     case 'budget': return 'budget'
     default: return needs.kind
   }
 }
 
-export function decisionWord (d, stage) {
-  // the server says the word (a verify decision may be a pass or a
-  // failure, an idle session may be working); the kind is only a fallback
+export function decisionWord (d) {
+  // the server says the word (an idle session may be working); the kind is
+  // only a fallback
   if (d.word) return d.word
   switch (d.kind) {
-    case 'gate': return stage === 'plan' ? 'design gate' : `${stage} gate`
     case 'ask': return 'question'
-    case 'verify': return 'verify failed'
-    case 'conflict': return 'conflict'
     case 'budget': return 'envelope spent'
     case 'idle': return 'idle'
     case 'confirm': return 'confirm'
@@ -183,11 +167,9 @@ export function decisionWord (d, stage) {
   }
 }
 
-export function decisionColor (d, stage) {
-  if (d.tone) return needsColor({ color: d.tone }, stage)
+export function decisionColor (d) {
+  if (d.tone) return needsColor({ color: d.tone })
   switch (d.kind) {
-    case 'gate': return stageVar(stage)
-    case 'verify': case 'conflict': return 'var(--err)'
     case 'budget': case 'confirm': return 'var(--warn)'
     case 'idle': return 'var(--fg3)'
     default: return 'var(--accent)'

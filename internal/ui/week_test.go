@@ -19,8 +19,8 @@ func TestWeekGroupsByEndingNotByCount(t *testing.T) {
 			domain.EndingLanded:    2,
 			domain.EndingHandedOff: 1,
 		},
-		Spend:  31.8,
-		Rework: 6, Redone: 4, Open: 1,
+		Spend: 31.8,
+		Open:  1,
 		Sessions: []weekSession{
 			{ID: "FD-107", Title: "drop reason", Ending: domain.EndingLanded, Commit: "9f2c1ab4d5e6f7", Spend: 9.62},
 			{ID: "FD-104", Title: "scratch tree", Ending: domain.EndingHandedOff, Spend: 1.2},
@@ -33,7 +33,6 @@ func TestWeekGroupsByEndingNotByCount(t *testing.T) {
 	for _, want := range []string{
 		"landed", "handed off",
 		"branches kept, nothing merged",
-		"6 rounds across 4 sessions",
 		"still in flight",
 		"costliest", "#107",
 		"9f2c1ab4d5e6",

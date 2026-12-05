@@ -10,7 +10,7 @@ import (
 )
 
 // Another process writing to the store — a session minted from the CLI, a
-// run beside the workspace that stopped at its gate — reaches the workspace on
+// run beside the workspace that stopped on a question — reaches the workspace on
 // the next probe, rows and needs-you queue alike, without a restart.
 func TestACommitByAnotherProcessReachesTheWorkspace(t *testing.T) {
 	m, _ := chatWorkspace(t, agent.NewFake("ok"))
@@ -26,11 +26,11 @@ func TestACommitByAnotherProcessReachesTheWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer other.Close()
-	f := domain.Session{ID: "FD-002", Num: 2, Title: "Made elsewhere", Slug: "made-elsewhere", Stage: domain.StagePlan}
+	f := domain.Session{ID: "FF-002", Num: 2, Kind: domain.KindFreeform, Title: "Made elsewhere", Slug: "made-elsewhere", Stage: domain.StageOpen}
 	if err := other.CreateSession(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
-	if err := other.OpenDecision(ctx, f.ID, domain.StagePlan, state.DecisionPayload{ID: "gate-elsewhere", Kind: state.DecisionKindGate, Question: "plan is ready for your decision"}, fixedTime); err != nil {
+	if err := other.OpenDecision(ctx, f.ID, domain.StageOpen, state.DecisionPayload{ID: "ask-elsewhere", Kind: state.DecisionKindAsk, Question: "which table?"}, fixedTime); err != nil {
 		t.Fatal(err)
 	}
 
@@ -39,6 +39,6 @@ func TestACommitByAnotherProcessReachesTheWorkspace(t *testing.T) {
 		t.Fatal("a session another process made never reached the workspace")
 	}
 	if _, needs := m.inbox.get(f.ID); !needs {
-		t.Error("the gate another process raised is not in the needs-you queue")
+		t.Error("the question another process raised is not in the needs-you queue")
 	}
 }

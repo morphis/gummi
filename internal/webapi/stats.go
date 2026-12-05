@@ -2,14 +2,13 @@ package webapi
 
 import "time"
 
-// CardStats is GET /api/sessions/{id}/stats: the session's run as cardrun
+// SessionStats is GET /api/sessions/{id}/stats: the session's run as sessionrun
 // reports it — the same fold the TUI's run tab reads,
 // so the two cannot disagree about what a session cost.
 type SessionStats struct {
 	ID       string       `json:"id"`
 	Title    string       `json:"title"`
 	Kind     string       `json:"kind"`
-	Stage    string       `json:"stage"`
 	Passes   []StatPass   `json:"passes"`
 	Money    StatMoney    `json:"money"`
 	Clock    StatClock    `json:"clock"`
@@ -19,11 +18,8 @@ type SessionStats struct {
 	Envelope StatEnvelope `json:"envelope"`
 }
 
-// StatPass is one pass: a stage run by one role.
+// StatPass is one pass: one conversation the session's record brackets.
 type StatPass struct {
-	Stage   string    `json:"stage"`
-	Role    string    `json:"role"`
-	Flavor  string    `json:"flavor,omitempty"`
 	Model   string    `json:"model,omitempty"`
 	Started time.Time `json:"started"`
 	// Ended is absent while the pass is still open.
@@ -34,7 +30,6 @@ type StatPass struct {
 	ToolFails   int       `json:"toolFails"`
 	Credits     float64   `json:"credits"`
 	Estimated   float64   `json:"estimated,omitempty"`
-	Verdict     string    `json:"verdict,omitempty"`
 	// Tokens is what the pass spent in tokens — the grain Credits is the
 	// sum of. Absent when the backend reported no token figures.
 	Tokens Tokens `json:"tokens,omitzero"`
@@ -42,29 +37,20 @@ type StatPass struct {
 	// context window; absent when the backend never reported occupancy.
 	ContextPeak  int64 `json:"contextPeak,omitempty"`
 	ContextLimit int64 `json:"contextLimit,omitempty"`
-	// Redo marks work the session had already done; RedoReason is
-	// "corrected" or "reproved".
-	Redo          bool   `json:"redo,omitempty"`
-	RedoReason    string `json:"redoReason,omitempty"`
-	Reconstructed bool   `json:"reconstructed,omitempty"`
+	// Reconstructed marks Credits as read off the pass's own exit record
+	// rather than measured per usage sample.
+	Reconstructed bool `json:"reconstructed,omitempty"`
 }
 
 // StatMoney is where the credits went.
 type StatMoney struct {
 	Credits   float64 `json:"credits"`
 	Estimated float64 `json:"estimated"`
-	FirstPass float64 `json:"firstPass"`
-	Rework    float64 `json:"rework"`
-	Corrected float64 `json:"corrected"`
-	Reproved  float64 `json:"reproved"`
-	// Elsewhere is what no pass accounts for (a goal's lead, a one-shot,
-	// a decomposition), and ElsewhereBy names it by role — so the pass
-	// rows plus this come to Credits, the figure the workspace prints.
-	Elsewhere   float64  `json:"elsewhere"`
-	ElsewhereBy []Bucket `json:"elsewhereBy,omitempty"`
-	ByStage     []Bucket `json:"byStage"`
-	ByRole      []Bucket `json:"byRole"`
-	ByModel     []Bucket `json:"byModel"`
+	// Elsewhere is what no pass accounts for (a session's own turns, a
+	// one-shot, a decomposition) — so the pass rows plus this come to
+	// Credits, the figure the workspace prints.
+	Elsewhere float64  `json:"elsewhere"`
+	ByModel   []Bucket `json:"byModel"`
 }
 
 // Bucket is one named share of a total.
@@ -79,11 +65,6 @@ type StatClock struct {
 	OnYouMs   int64 `json:"onYouMs"`
 	IdleMs    int64 `json:"idleMs"`
 	ElapsedMs int64 `json:"elapsedMs"`
-	// ToFirstGateMs is how long until the session first crossed a design
-	// gate, and ToVerifiedMs until its verify stage first passed; absent
-	// until it has happened.
-	ToFirstGateMs int64 `json:"toFirstGateMs,omitempty"`
-	ToVerifiedMs  int64 `json:"toVerifiedMs,omitempty"`
 }
 
 // StatHands is what the session did, as against what it decided.
@@ -125,10 +106,10 @@ type StatCheckRun struct {
 	Excused bool `json:"excused,omitempty"`
 }
 
-// StatJudgment is what the session decided, and who decided it.
+// StatJudgment is where the session stopped for someone: the questions it
+// asked, split by who answered them, and every time it parked.
 type StatJudgment struct {
-	Gates StatAnswered `json:"gates"`
-	Asks  StatAnswered `json:"asks"`
+	Asks StatAnswered `json:"asks"`
 	// Parks is every time the session stopped and waited for someone. The
 	// ones the workspace process quit made are already out — the fold leaves
 	// them off, and the projection does not re-filter.
@@ -162,10 +143,6 @@ type Fleet struct {
 	To        time.Time `json:"to"`
 	Credits   float64   `json:"credits"`
 	Estimated float64   `json:"estimated"`
-	Rework    float64   `json:"rework"`
-	Corrected float64   `json:"corrected"`
-	Reproved  float64   `json:"reproved"`
-	ByStage   []Bucket  `json:"byStage"`
 	ByModel   []Bucket  `json:"byModel"`
 	AgentMs   int64     `json:"agentMs"`
 	OnYouMs   int64     `json:"onYouMs"`
@@ -180,7 +157,7 @@ type Fleet struct {
 	// absent when nothing ran.
 	Busiest *Busiest `json:"busiest,omitempty"`
 	Lanes   []Lane   `json:"lanes"`
-	// AllTimeCredits and AllTimeCards are the ledger beyond the window.
+	// AllTimeCredits and AllTimeSessions are the ledger beyond the window.
 	AllTimeCredits  float64 `json:"allTimeCredits"`
 	AllTimeSessions int     `json:"allTimeSessions"`
 	// Curator is the skill curator's lane and spend (DESIGN §23.4): beside
@@ -224,27 +201,23 @@ type Lane struct {
 	Kind    string  `json:"kind"`
 	Ending  string  `json:"ending,omitempty"`
 	Credits float64 `json:"credits"`
-	Redo    float64 `json:"redo,omitempty"`
 	// Tokens is what the lane's window passes spent, charged on the same
 	// rule as Credits.
 	Tokens  Tokens `json:"tokens"`
 	Running bool   `json:"running,omitempty"`
-	// Note is the one-line diagnosis of why the lane cost what it did
-	// ("sent back once after a verdict"); empty on a lane merely costly.
-	Note string `json:"note,omitempty"`
 	// OpenWaitFrom is when the decision the session still waits on was
 	// raised, when one is open.
-	OpenWaitFrom time.Time   `json:"openWaitFrom,omitzero"`
-	Blocks       []Span      `json:"blocks"`
-	Waits        []Span      `json:"waits,omitempty"`
-	Gates        []time.Time `json:"gates,omitempty"`
-	LandedAt     time.Time   `json:"landedAt,omitzero"`
+	OpenWaitFrom time.Time `json:"openWaitFrom,omitzero"`
+	Blocks       []Span    `json:"blocks"`
+	Waits        []Span    `json:"waits,omitempty"`
+	// ClosedAt is when the session was closed, when that fell inside the
+	// window.
+	ClosedAt time.Time `json:"closedAt,omitzero"`
 }
 
-// Span is one stretch on a lane: a stage session (Stage set) or a wait.
+// Span is one stretch on a lane: a run of the session, or a wait. An open
+// span has no To.
 type Span struct {
-	From  time.Time `json:"from"`
-	To    time.Time `json:"to,omitzero"`
-	Stage string    `json:"stage,omitempty"`
-	Role  string    `json:"role,omitempty"`
+	From time.Time `json:"from"`
+	To   time.Time `json:"to,omitzero"`
 }

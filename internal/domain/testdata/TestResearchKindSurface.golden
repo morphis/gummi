@@ -3,4 +3,3 @@ id: RS-007
 prefix: RS
 artifact: .gummi/research/RS-007-my-topic.md
 stages: plan plan
-superstate: in progress

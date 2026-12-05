@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -700,43 +699,6 @@ func TestThreadEscDisarmsFreeFormBeforeLeaving(t *testing.T) {
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.sessionOpen {
 		t.Fatal("esc with nothing pending should leave the session page")
-	}
-}
-
-// TestOpenThreadNeverExpandsAFoldedReceipt: t used to toggle a transcript
-// view that laid every stage segment's events out in the body; that view
-// is gone (the thread is the conversation), so a finished stage stays
-// folded to its one receipt line no matter how many times t is pressed —
-// all that is left of openTranscript's old job is opening the page.
-func TestOpenThreadNeverExpandsAFoldedReceipt(t *testing.T) {
-	m := populatedShell(100, 30)
-	id := m.rows[m.sel].F.ID
-	at := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
-	enter, _ := json.Marshal(map[string]string{"role": "architect", "model": "m"})
-	exit, _ := json.Marshal(map[string]any{"verdict": "pass"})
-	// a finished design stage carries a real conversation; the implement
-	// stage is the open (current) one
-	m.sessionEvents[id] = []state.SessionEvent{
-		{Kind: state.EventStageEnter, Stage: domain.StagePlan, At: at, Payload: string(enter)},
-		{
-			Kind: state.EventMessage, Stage: domain.StagePlan, At: at,
-			Payload: `{"author":"architect","content":"persist per-device, sync later"}`,
-		},
-		{Kind: state.EventStageExit, Stage: domain.StagePlan, At: at, Payload: string(exit)},
-		{Kind: state.EventStageEnter, Stage: domain.StageImplement, At: at, Payload: string(enter)},
-	}
-	for i := 0; i < 2; i++ {
-		m.openThread(m.rows[m.sel].F)
-		if !m.sessionOpen {
-			t.Fatal("t did not open the session page")
-		}
-		view := ansi.Strip(m.threadView(100, 30))
-		if strings.Contains(view, "persist per-device, sync later") {
-			t.Errorf("folded receipt exposed its conversation with no expanded view left to reach it:\n%s", view)
-		}
-		if !strings.Contains(view, "plan ·") {
-			t.Errorf("thread view missing the folded plan receipt:\n%s", view)
-		}
 	}
 }
 

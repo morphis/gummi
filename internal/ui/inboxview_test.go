@@ -11,8 +11,8 @@ import (
 
 func TestInboxTabGolden(t *testing.T) {
 	m := populatedShell(120, 34)
-	m.inbox.add("FD-042", attnGate, "implement finished — review & advance")
-	m.inbox.add("FD-049", attnFailure, "provider rate-limited")
+	m.inbox.add("FF-042", attnQuestion, "implement finished — review & advance")
+	m.inbox.add("FF-049", attnFailure, "provider rate-limited")
 	m.setTab(TabInbox)
 	golden.RequireEqual(t, []byte(m.View().Content))
 }
@@ -28,8 +28,8 @@ func TestInboxTabEmptyGolden(t *testing.T) {
 
 func TestInboxTabMoveSelection(t *testing.T) {
 	m := populatedShell(100, 30)
-	m.inbox.add("FD-044", attnGate, "review ready")
-	m.inbox.add("FD-047", attnQuestion, "which approach?")
+	m.inbox.add("FD-044", attnQuestion, "review ready")
+	m.inbox.add("FF-047", attnQuestion, "which approach?")
 	m.setTab(TabInbox)
 	if m.inboxSel != 0 {
 		t.Fatalf("inboxSel = %d, want 0 on open", m.inboxSel)
@@ -55,7 +55,7 @@ func TestInboxTabMoveSelection(t *testing.T) {
 
 func TestInboxTabEnterJumpsToSession(t *testing.T) {
 	m := populatedShell(100, 30)
-	m.inbox.add("FD-044", attnGate, "review ready")
+	m.inbox.add("FD-044", attnQuestion, "review ready")
 	m.setTab(TabInbox)
 	m.inboxSel = 0
 	m.inboxKey("enter")
@@ -89,21 +89,21 @@ func TestInboxViewOldestFirst(t *testing.T) {
 	older := time.Date(2026, 8, 30, 8, 0, 0, 0, time.UTC)
 	// added newer-first, so a naive insertion-order render would get this
 	// backwards
-	m.inbox.seed(attnItem{Session: "FD-042", Kind: attnGate, Text: "implement finished", At: newer})
-	m.inbox.seed(attnItem{Session: "FD-049", Kind: attnFailure, Text: "provider rate-limited", At: older})
+	m.inbox.seed(attnItem{Session: "FF-042", Kind: attnQuestion, Text: "implement finished", At: newer})
+	m.inbox.seed(attnItem{Session: "FF-049", Kind: attnFailure, Text: "provider rate-limited", At: older})
 	m.setTab(TabInbox)
 	view := ansi.Strip(m.inboxView(120, 34))
 	iOlder := strings.Index(view, "auth fix")
 	iNewer := strings.Index(view, "dark mode")
 	if iOlder == -1 || iNewer == -1 || iOlder > iNewer {
-		t.Fatalf("expected the older item (FD-049) before the newer one (FD-042):\n%s", view)
+		t.Fatalf("expected the older item (FF-049) before the newer one (FF-042):\n%s", view)
 	}
 }
 
 func TestInboxTabDismiss(t *testing.T) {
 	m := populatedShell(100, 30)
-	m.inbox.add("FD-044", attnGate, "review ready")
-	m.inbox.add("FD-047", attnQuestion, "which approach?")
+	m.inbox.add("FD-044", attnQuestion, "review ready")
+	m.inbox.add("FF-047", attnQuestion, "which approach?")
 	m.setTab(TabInbox)
 	m.inboxSel = 0
 	m.inboxKey("x")
@@ -113,7 +113,7 @@ func TestInboxTabDismiss(t *testing.T) {
 	if m.tab != TabInbox {
 		t.Fatal("dismissing should not leave the inbox tab")
 	}
-	if got := m.inbox.list()[0].Session; got != "FD-047" {
+	if got := m.inbox.list()[0].Session; got != "FF-047" {
 		t.Fatalf("wrong item survived dismissal: %s", got)
 	}
 }
@@ -122,8 +122,8 @@ func TestInboxTabDismissClampsSelection(t *testing.T) {
 	// dismissing the last row must not leave the cursor pointing past the
 	// end of the shrunk queue.
 	m := populatedShell(100, 30)
-	m.inbox.add("FD-044", attnGate, "review ready")
-	m.inbox.add("FD-047", attnQuestion, "which approach?")
+	m.inbox.add("FD-044", attnQuestion, "review ready")
+	m.inbox.add("FF-047", attnQuestion, "which approach?")
 	m.setTab(TabInbox)
 	m.inboxSel = 1
 	m.inboxKey("x")
@@ -135,7 +135,7 @@ func TestInboxTabDismissClampsSelection(t *testing.T) {
 func TestInboxTabTopUpOnlyBudgetItems(t *testing.T) {
 	m := populatedShell(100, 30)
 	m.inbox.add("FD-044", attnBudget, "verify hit its budget")
-	m.inbox.add("FD-047", attnGate, "review ready")
+	m.inbox.add("FF-047", attnQuestion, "review ready")
 	m.setTab(TabInbox)
 
 	// u on the non-budget item (index 1) is a no-op.
@@ -152,14 +152,14 @@ func TestInboxTabTopUpOnlyBudgetItems(t *testing.T) {
 	if m.inbox.len() != 1 {
 		t.Fatalf("u on the budget item did not clear it: len = %d", m.inbox.len())
 	}
-	if got := m.inbox.list()[0].Session; got != "FD-047" {
+	if got := m.inbox.list()[0].Session; got != "FF-047" {
 		t.Fatalf("wrong item survived top-up: %s", got)
 	}
 }
 
 func TestInboxTabBindingsAnswerHelp(t *testing.T) {
 	m := populatedShell(100, 30)
-	m.inbox.add("FD-044", attnGate, "review ready")
+	m.inbox.add("FD-044", attnQuestion, "review ready")
 	m.setTab(TabInbox)
 	name, bs := m.activeSurface()
 	if name != "inbox" {

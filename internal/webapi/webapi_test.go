@@ -30,17 +30,18 @@ func TestWorkspaceShape(t *testing.T) {
 		Viewers: []Viewer{{Person: "Simon", Device: "iPhone · Safari", DeviceID: "a1b2c3d4", Since: at}},
 		Rows: []Row{
 			{
-				ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "plan", Status: StatusNeeds,
-				Needs: &RowNeeds{Kind: NeedsGate, Color: "warn", Question: "Approve the design?"},
+				ID: "FF-012", Kind: "freeform", Type: "Session", Title: "Dark mode", Status: StatusNeeds,
+				Needs: &RowNeeds{Kind: NeedsQuestion, Color: "info", Question: "Persist where?", Word: "question"},
 				Spend: 12.3, Envelope: 2000,
 			},
 			{
-				ID: "BG-003", Kind: "bug", Type: "Bug", Title: "Crash on empty workspace", Stage: "implement", Status: StatusRunning,
+				ID: "FF-003", Kind: "freeform", Type: "Session", Title: "Crash on empty workspace", Status: StatusRunning,
 				Running: &RowRunning{Verb: "editing workspace.go"},
-				Spend:   3, Envelope: 500, Severity: "high",
+				Spend:   3, Envelope: 500,
 			},
-			{ID: "FD-001", Kind: "feature", Type: "Feature", Title: "Landed thing", Stage: "done", Status: StatusDone},
-			{ID: "FF-020", Kind: "freeform", Type: "Agent", Title: "Watch the nightly CI", Stage: "open", Status: StatusIdle, Dispatched: 2, MayStartSessions: true},
+			{ID: "FF-004", Kind: "freeform", Type: "Session", Title: "Closed thing", Status: StatusDone},
+			{ID: "FD-001", Kind: "feature", Type: "Feature", Title: "Landed thing", Status: StatusRetired},
+			{ID: "FF-020", Kind: "freeform", Type: "Agent", Title: "Watch the nightly CI", Status: StatusIdle, Dispatched: 2, MayStartSessions: true},
 		},
 		EventID: "1760000000000042",
 	}))
@@ -48,13 +49,13 @@ func TestWorkspaceShape(t *testing.T) {
 
 func TestSessionShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Session{
-		Row: Row{ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "plan", Status: StatusNeeds, Spend: 12.3, Envelope: 2000},
+		Row: Row{ID: "FF-012", Kind: "freeform", Type: "Session", Title: "Dark mode", Status: StatusNeeds, Spend: 12.3, Envelope: 2000},
 		Decision: &Decision{
-			Ref: "d-41", Kind: DecisionGate, Question: "Approve the design?", Anchor: AnchorThread,
-			Against: Against{Token: "d-41@3f2a1bc", Label: "spec 3f2a1bc"},
+			Ref: "ask:d-41", Kind: DecisionAsk, Question: "Persist where?", Word: "question", Tone: "info", Anchor: AnchorThread,
+			Against: Against{Token: "ask:d-41", Label: "the agent's question"},
 			Options: []Option{
-				{ID: "advance", Label: "Approve, move to implement", Words: false},
-				{ID: "changes", Label: "Ask for changes", Words: true, Relabel: "Send back with note"},
+				{ID: "0", Label: "per-device", Words: false},
+				{ID: "chat", Label: "Chat about this", Words: true, Chat: true},
 			},
 		},
 		DecisionsMore: 1,
@@ -63,23 +64,23 @@ func TestSessionShape(t *testing.T) {
 			{ID: "topup", Label: "Raise the envelope", Needs: ActionNeedsNumber, Default: "2000"},
 			{ID: "delete", Label: "Delete the session", Danger: true, Needs: ActionNeedsConfirm},
 		},
-		Composer: Composer{Says: "asks the architect, without interrupting", Route: RouteConsult},
-		Files:    &Files{Dir: "/repo/.gummi/worktrees/FD-012", URL: "/files/FD-012/k3y/"},
+		Composer: Composer{Says: "a turn for this session's agent — it works in the workspace", Route: RouteFreeform},
+		Files:    &Files{Dir: "/repo", URL: "/files/FF-012/k3y/"},
 	}))
 }
 
 func TestThreadShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Thread{
 		Items: []Item{
-			{Key: "stage-1", Seq: 1, T: ItemStage, Time: at, Stage: "plan", Role: "architect", Model: "gpt-5", Flavor: "work"},
-			{Key: "tools-3", Seq: 4, T: ItemTools, Time: at, Tools: []ToolCall{{Tool: "read", Label: "read workspace.go", Status: "ok", Ms: 12}}},
-			{Key: "msg-5", Seq: 5, T: ItemMessage, Time: at, Text: "The plan is **ready**."},
-			{Key: "rcpt-6", Seq: 6, T: ItemReceipt, Time: at, Receipt: &Receipt{Kind: "gate", OK: true, Text: "design approved", By: "Simon"}, Supersedes: []string{"ev:5"}},
-			{Key: "rcpt-7", Seq: 7, T: ItemReceipt, Time: at, Receipt: &Receipt{Kind: "park", Text: "Simon parked it", By: "Simon"}},
-			{Key: "verify-9", Seq: 9, T: ItemVerify, Time: at, Checks: []CheckRun{{Name: "build", Cmd: "go build ./...", OK: false, Ms: 900, Output: "boom"}}},
+			{Key: "act:tools-3", Seq: 4, T: ItemActivity, Time: at, Items: []Item{
+				{Key: "tools-3", Seq: 4, T: ItemTools, Time: at, Tools: []ToolCall{{Tool: "read", Label: "read workspace.go", Status: "ok", Ms: 12}}},
+			}},
+			{Key: "msg-5", Seq: 5, T: ItemMessage, Time: at, Author: "agent", Text: "The plan is **ready**."},
+			{Key: "you-6", Seq: 6, T: ItemYou, Time: at, Author: "you", By: "Simon", Via: "answer", Text: "per-device"},
+			{Key: "note-7", Seq: 7, T: ItemNote, Time: at, Text: "Simon parked it"},
 		},
 		Live:    &Live{Busy: true, Verb: "asking"},
-		LastSeq: 9,
+		LastSeq: 7,
 	}))
 }
 
@@ -254,7 +255,7 @@ func TestWriteShapes(t *testing.T) {
 	}{
 		Answer: AnswerRequest{Ref: "d-41", Option: "0", Against: "d-41#0de111d3", Confirm: "c1a2b3c4d5e6f7a8b9c0d1e2"},
 		Send: SendResponse{Route: RouteMenu, Session: Session{
-			Row: Row{ID: "FF-012", Kind: "freeform", Type: "Session", Title: "Dark mode", Stage: "open", Status: StatusNeeds},
+			Row: Row{ID: "FF-012", Kind: "freeform", Type: "Session", Title: "Dark mode", Status: StatusNeeds},
 			Decision: &Decision{
 				Ref: "d-41", Kind: DecisionAsk, Question: "Store the theme per device?",
 				Anchor: AnchorThread, Against: Against{Token: "d-41#0de111d3"},

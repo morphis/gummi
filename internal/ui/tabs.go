@@ -92,27 +92,17 @@ func (m *Shell) nextTab() tea.Cmd {
 	return m.gotoTab(defs[(int(m.tab)+1)%len(defs)].id)
 }
 
-// tabBadge names the small marker a tab wears next to its label, and
-// whether it should read as an alert — one function so the bar and its
-// tests agree on exactly what a badge means, rather than each caller
-// reaching into m.inbox or the agent view on its own.
-func (m *Shell) tabBadge(t Tab) (text string, alert bool) {
-	switch t {
-	case TabInbox:
-		n := m.inbox.len()
-		if n == 0 {
-			return "", false
+// tabBadge names the small marker a tab wears next to its label — one
+// function so the bar and its tests agree on exactly what a badge means,
+// rather than each caller reaching into m.inbox or the agent view on its
+// own.
+func (m *Shell) tabBadge(t Tab) string {
+	if t == TabInbox {
+		if n := m.inbox.len(); n > 0 {
+			return "✉" + strconv.Itoa(n)
 		}
-		for _, it := range m.inbox.list() {
-			if it.Kind == attnGate {
-				alert = true
-				break
-			}
-		}
-		return "✉" + strconv.Itoa(n), alert
-	default:
-		return "", false
 	}
+	return ""
 }
 
 // tabBarView renders the one-line tab bar: the gummi wordmark pill
@@ -131,12 +121,8 @@ func (m *Shell) tabBarView(w int) string {
 			text = s.BandText
 		}
 		seg := " " + text.Render(td.label)
-		if badge, alert := m.tabBadge(td.id); badge != "" {
-			bstyle := text
-			if alert {
-				bstyle = s.Warning
-			}
-			seg += " " + bstyle.Render(badge)
+		if badge := m.tabBadge(td.id); badge != "" {
+			seg += " " + text.Render(badge)
 		}
 		seg += " "
 		if active {
