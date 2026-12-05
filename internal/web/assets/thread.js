@@ -245,7 +245,7 @@ function agentHead (model, time) {
   return h('div', { class: 'agent-head', testid: 'agent-head' },
     h('span', { class: 'ag', 'aria-hidden': 'true' }, icon('agent')),
     h('b', null, 'Agent'),
-    h('span', null, [modelName(model), time ? clock(time) : 'now'].filter(Boolean).join(' · ')))
+    h('span', { class: 'awhen' }, modelName(model) ? h('em', { class: 'amodel' }, `${modelName(model)} · `) : null, time ? clock(time) : 'now'))
 }
 
 // replyFoot is the line under an agent's reply.

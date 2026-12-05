@@ -209,7 +209,9 @@ function phoneBody () {
   const lanes = spent(cur)
   const h0 = hero()
   const alerts = lanes.map(near).filter(Boolean)
-  const shown = all ? lanes : lanes.slice(0, SHOWN)
+  // a session with its own alert above is not listed twice
+  const listed = lanes.filter(l => !alerts.slice(0, 2).some(r => r.id === l.id))
+  const shown = all ? listed : listed.slice(0, SHOWN)
   return [
     h('div', { class: 'hero2', testid: 'spend-kpi-period' }, h('div', { class: 'd' }, h0.label), h('div', { class: 'v' }, h0.value), h('div', { class: 'd' }, h0.detail), bars(chart.byDay || [], 'mini')),
     ...alerts.slice(0, 2).map(r => h('div', { class: 'alert', testid: `spend-alert-${r.id}` }, h('i'),
@@ -222,6 +224,6 @@ function phoneBody () {
         h('span', { class: 't' }, l.title), h('b', null, cr(l.credits)), budgetCell(l),
         h('span', { class: 'm2' }, [m, kind ? plural(l.blocks.length, 'run') : words.toLowerCase()].filter(Boolean).join(' · ')))
     })),
-    lanes.length > shown.length ? h('button', { type: 'button', class: 'more-done', testid: 'spend-more', onclick: () => { all = true; render() } }, `${lanes.length - shown.length} more sessions`) : null
+    listed.length > shown.length ? h('button', { type: 'button', class: 'more-done', testid: 'spend-more', onclick: () => { all = true; render() } }, `${listed.length - shown.length} more sessions`) : null
   ].filter(Boolean)
 }
