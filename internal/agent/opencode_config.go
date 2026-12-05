@@ -44,8 +44,7 @@ import (
 //
 // Note that opencode's shell (`bash`) tool is deliberately NOT caged here:
 // its policy is command-string based rather than path based, so a real cage
-// requires process-level confinement, which is out of scope for this feature
-// (see FD-014 sandbox mode). opencode strips // comments from its JSON config,
+// requires process-level confinement, which gummi does not provide. opencode strips // comments from its JSON config,
 // so this note lives in the Go source only.
 // openDirs are the places outside the working directory a session is sent to
 // write: the session's scratch directory (SessionOpts.ScratchDir), which the
@@ -84,8 +83,7 @@ func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extr
 		"external_directory": external,
 	}
 	// A ReadOnly session (a consult): pin edit and write to "deny" outright
-	// so opencode's file tools are structurally absent regardless of the
-	// operator's sandbox mode, while read (and external_directory, above)
+	// so opencode's file tools are structurally absent, while read (and external_directory, above)
 	// stay open.
 	if readOnly {
 		perm["edit"] = "deny"

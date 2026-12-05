@@ -109,7 +109,6 @@ export class Workspace {
       [
         '# gummi e2e workspace',
         'permissions: allow-all',
-        'sandbox: off',
         '# every session on the scripted agent (GUMMI_AGENT_CMD)',
         'agent:',
         '  backend: headless',

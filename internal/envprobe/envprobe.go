@@ -1,11 +1,8 @@
 // Package envprobe runs operator-configured environment prerequisite probes.
 //
 // The commands come from .gummi/config.yaml (the Env map), not from an agent-
-// authored artifact. That ownership difference matters for sandbox policy:
-// unlike agent-authored gummi-checks, which the engine does not auto-run in
-// guarded mode, env probes run in all sandbox modes including guarded. The
-// probe source is operator config from outside the worktree; only the working
-// directory is the session's worktree.
+// authored artifact, so they run in every permission mode, guarded too. Their
+// working directory is the workspace root.
 //
 // Probes run fresh on every `gummi doctor` run — no cache, no TTL. Each probe is bounded by a compiled-in 60s cap; a hung probe
 // is killed by process group so it cannot orphan children.

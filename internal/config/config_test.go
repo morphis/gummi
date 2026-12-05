@@ -59,34 +59,23 @@ func TestTemplateParses(t *testing.T) {
 	}
 }
 
-func TestLoadSandbox(t *testing.T) {
+// TestAStaleSandboxKeyIsIgnored: a config.yaml written while gummi still
+// had a sandbox mode loads, and the key is simply unread.
+func TestAStaleSandboxKeyIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("permissions: allow-all\nsandbox: enforce\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("permissions: guarded\nsandbox: enforce\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load(p)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a stale sandbox key must not fail the load: %v", err)
 	}
-	if c.Sandbox != "enforce" {
-		t.Errorf("sandbox = %q, want enforce", c.Sandbox)
-	}
-}
-
-func TestLoadRejectsBadSandbox(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("sandbox: enfrce\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(p); err == nil {
-		t.Error("unknown sandbox mode should error at load")
+	if c.Permissions != "guarded" {
+		t.Errorf("permissions = %q, want guarded: the other keys still load", c.Permissions)
 	}
 }
 
-// TestLoadIgnoresRetiredRepoKeys: a config.yaml written when gummi managed
-// repositories still loads; its repo, repos and discover keys are ignored.
 func TestLoadIgnoresRetiredRepoKeys(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
@@ -236,10 +225,10 @@ func TestLoadLayeredScalarPrecedence(t *testing.T) {
 	dir := t.TempDir()
 	userPath := filepath.Join(dir, "user.yaml")
 	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("permissions: guarded\nsandbox: off\n"), 0o600); err != nil {
+	if err := os.WriteFile(userPath, []byte("permissions: guarded\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(wsPath, []byte("permissions: allow-all\nsandbox: enforce\n"), 0o600); err != nil {
+	if err := os.WriteFile(wsPath, []byte("permissions: allow-all\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	merged, sources, err := LoadLayered(userPath, wsPath)
@@ -249,14 +238,8 @@ func TestLoadLayeredScalarPrecedence(t *testing.T) {
 	if merged.Permissions != "allow-all" {
 		t.Errorf("permissions = %q, want allow-all", merged.Permissions)
 	}
-	if merged.Sandbox != "enforce" {
-		t.Errorf("sandbox = %q, want enforce", merged.Sandbox)
-	}
 	if sources["permissions"] != wsPath {
 		t.Errorf("permissions source = %q, want %q", sources["permissions"], wsPath)
-	}
-	if sources["sandbox"] != wsPath {
-		t.Errorf("sandbox source = %q, want %q", sources["sandbox"], wsPath)
 	}
 }
 
@@ -267,7 +250,7 @@ func TestLoadLayeredUserScalarUsedWhenWorkspaceUnset(t *testing.T) {
 	if err := os.WriteFile(userPath, []byte("permissions: guarded\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(wsPath, []byte("sandbox: enforce\n"), 0o600); err != nil {
+	if err := os.WriteFile(wsPath, []byte("instructions: [/x.md]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	merged, sources, err := LoadLayered(userPath, wsPath)
@@ -277,8 +260,8 @@ func TestLoadLayeredUserScalarUsedWhenWorkspaceUnset(t *testing.T) {
 	if merged.Permissions != "guarded" || sources["permissions"] != userPath {
 		t.Errorf("permissions = %q source %q, want guarded from %q", merged.Permissions, sources["permissions"], userPath)
 	}
-	if merged.Sandbox != "enforce" || sources["sandbox"] != wsPath {
-		t.Errorf("sandbox = %q source %q, want enforce from %q", merged.Sandbox, sources["sandbox"], wsPath)
+	if sources["instructions"] != wsPath {
+		t.Errorf("instructions source = %q, want %q", sources["instructions"], wsPath)
 	}
 }
 
@@ -292,7 +275,7 @@ func TestLoadLayeredDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"permissions", "sandbox", "instructions"} {
+	for _, key := range []string{"permissions", "instructions"} {
 		if sources[key] != "default" {
 			t.Errorf("%s source = %q, want default", key, sources[key])
 		}
@@ -467,15 +450,15 @@ func TestLoadLayeredHooksConcat(t *testing.T) {
 func TestAStaleAutopilotLanesKeyIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("sandbox: warn\nautopilot_lanes: 2\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("permissions: guarded\nautopilot_lanes: 2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load(p)
 	if err != nil {
 		t.Fatalf("a stale autopilot_lanes key must not fail the load: %v", err)
 	}
-	if c.Sandbox != "warn" {
-		t.Errorf("sandbox = %q, want warn: the other keys still load", c.Sandbox)
+	if c.Permissions != "guarded" {
+		t.Errorf("permissions = %q, want guarded: the other keys still load", c.Permissions)
 	}
 }
 

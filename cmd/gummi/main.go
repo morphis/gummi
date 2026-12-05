@@ -217,7 +217,6 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 	// Loaded before buildAgents so a guarded/backend mismatch is caught
 	// before any backend process starts.
 	perm := agent.PermissionAllowAll
-	var sandboxMode string
 	var instructions []string
 	var curator *config.Curator
 	triage := true
@@ -234,7 +233,6 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		if cfg.Guarded() {
 			perm = agent.PermissionGuarded
 		}
-		sandboxMode = cfg.Sandbox
 		instructions = cfg.Instructions
 		curator = cfg.Curator
 		triage = cfg.TriageOn()
@@ -271,7 +269,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		Agents: agents, Store: store, Workspace: ws,
 		Backend: backend, Model: model, Persist: true,
 		StageBudget: sessionBudget, TurnReserve: turnReserve,
-		Permission: perm, Sandbox: sandboxMode, Instructions: instructions,
+		Permission: perm, Instructions: instructions,
 		Curator: curator, Triage: triage,
 		// A session may run on any installed agent, not only the default
 		// (DESIGN §19.8); this is how the workspace starts one it did not launch.

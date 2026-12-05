@@ -19,7 +19,6 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/envprobe"
-	"github.com/morphis/gummi/internal/sandbox"
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui"
@@ -27,7 +26,7 @@ import (
 
 // runDoctor implements `gummi doctor [--json] [--deep]` (DESIGN §5, G1): a
 // read-only readiness checklist — workspace, config, default agent and
-// model, auth, sandbox, skills, envelope, lock, plus the default model's
+// model, auth, write cage, skills, envelope, lock, plus the default model's
 // reachability under --deep — printed as text, or as JSON for a script or
 // CI step to read. It constructs no engine/agent and holds no lock beyond a
 // momentary probe, so it is safe to run while a session is live. It reports; it never repairs auth or writes
@@ -172,8 +171,9 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	// doctor never makes the pack.
 	checks = append(checks, skillPackChecks(context.Background(), wsCfg, ws, []string{def})...)
 
-	// sandbox — the resolved mode, and a coverage gap on the default backend.
-	checks = append(checks, sandboxChecks(wsCfg, def)...)
+	// write-cage — how far the default backend confines its own file writes.
+	c, _ := agent.CapabilitiesFor(def)
+	checks = append(checks, writeCageCheck(def, c))
 
 	// guarded — when permissions: guarded is set, whether the default
 	// backend can honor it.
@@ -617,36 +617,12 @@ func envChecks(cfg config.Config, dir string) []doctorCheck {
 	return checks
 }
 
-// sandboxChecks reports the workspace's resolved sandbox mode against the
-// default backend, from the static agent.CapabilitiesFor view rather than
-// a live adapter, so doctor never constructs an engine or backend. enforce
-// with a coverage gap fails; everything else reports ok with the mode.
-func sandboxChecks(cfg config.Config, def string) []doctorCheck {
-	c, _ := agent.CapabilitiesFor(def)
-	caps := map[string]agent.Capabilities{def: c}
-	res := sandbox.Resolve(sandbox.Mode(cfg.Sandbox), []string{def}, caps)
-	detail := "mode=" + string(res.Mode)
-	sb := doctorCheck{Name: "sandbox", Status: statusOK, Detail: detail}
-	if res.Mode == sandbox.ModeEnforce && len(res.Gaps) > 0 {
-		sb = doctorCheck{
-			Name:        "sandbox",
-			Status:      statusFail,
-			Detail:      detail + " — no tool coverage on " + def,
-			Remediation: "run sessions on a backend that reaches gummi's tools (ClientTools or MCPTools), or lower sandbox to warn/off",
-		}
-	}
-	return []doctorCheck{sb, writeCageCheck(def, c)}
-}
-
 // writeCageCheck reports how far the default backend confines its own
 // file writes — the fact an operator needs before picking it, not after a
 // run goes wrong.
 //
-// It exists because "sandbox: enforce" reads like a promise it does not
-// make. That mode refuses backends without tool coverage; it confines
-// nothing. What actually keeps a session's writes in the workspace is the
-// backend's own file-tool policy,
-// and that varies: claude and opencode pin their file tools to the
+// What keeps a session's writes in the workspace is the backend's own
+// file-tool policy, and that varies: claude and opencode pin their file tools to the
 // session's working directory, while copilot and headless are
 // merely started there. A session on the second tier is held to the
 // workspace by the prompt alone.
@@ -734,8 +710,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 		switch key {
 		case "permissions":
 			value = cfg.Permissions
-		case "sandbox":
-			value = cfg.Sandbox
 		case "instructions":
 			value = strings.Join(cfg.Instructions, ", ")
 		}
@@ -747,7 +721,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 	}
 
 	render("permissions")
-	render("sandbox")
 	render("instructions")
 
 	var envKeys []string

@@ -186,9 +186,9 @@ const commandFileMax = 64 << 10
 
 // resolveCommandRefs is what gummi does with a command's "@path" and
 // "!`cmd`". A file the worktree holds is inlined, read through a root so
-// a reference cannot reach outside the branch. A shell line is never run
-// here: gummi would be running the branch's code outside the agent's
-// sandbox and permission mode, so the agent is asked to run it instead,
+// a reference cannot reach outside the workspace. A shell line is never run
+// here: gummi would be running the workspace's code outside the agent's
+// permission mode, so the agent is asked to run it instead,
 // under the same confinement as anything else it runs.
 func resolveCommandRefs(workDir, body string) string {
 	var cmds []string

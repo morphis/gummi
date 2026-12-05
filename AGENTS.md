@@ -78,12 +78,12 @@ domain → state → engine → ui, with agent as a leaf service.
 | `fleetrun` | Pure fold at the workspace scale: every session's run → the stats tab's report. Reuses `sessionrun` per session. |
 | `skillpack` | The workspace skill pack (DESIGN §23): `.gummi/skills`, its curator's writes, a session's staged changes and their delivery to claude, copilot and opencode. |
 | `firstrun` | Pure rules of the first-run setup: which agents are usable, the preselected model, and the `agent:` block it writes. |
-| `config` | Loads `.gummi/config.yaml` (permissions, the default agent, sandbox, triage, hooks, co-authors). |
+| `config` | Loads `.gummi/config.yaml` (permissions, the default agent, triage, hooks, co-authors). |
 | `notify` | Terminal bell / desktop notification on needs-attention. |
 | `hooks` | Runs `hooks:` scripts when the workspace changes. |
 | `atomicfile` | Crash-safe file writes. |
 | `attachment` | The content-addressed store for images a person attaches through the web page, under `.gummi/attachments`, keyed by the sha256 of their bytes. |
-| `envprobe` | Runs the person-configured environment prerequisite probes (`config.yaml`'s `env:` map), in every sandbox mode. |
+| `envprobe` | Runs the person-configured environment prerequisite probes (`config.yaml`'s `env:` map), in every permission mode. |
 | `gitenv` | Carries git configuration in this process's environment (`GIT_CONFIG_COUNT/KEY/VALUE`), inherited by every process gummi starts; nothing is written to a repository. Each user owns a named set of entries. |
 | `gummidir` | Where a workspace keeps its gummi directory: `<root>/.gummi`, or the directory `$GUMMI_DIR` names. A leaf every other package asks. |
 | `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache in a session's scratch directory) without following links. Use it for any per-session directory an agent may have built in. |
@@ -91,7 +91,6 @@ domain → state → engine → ui, with agent as a leaf service.
 | `term` | A person's own shell on a pty in the workspace, for the web face's Terminal tab (`gummi web --terminal`). Not an agent surface and not sandboxed; `web/routes_term.go` decides who may open one (DESIGN §20.5). |
 | `gittest` | Blank-imported by every test package that builds a git repository in a `t.TempDir`: switches off git's detached auto-maintenance, which otherwise outlives the command a test ran and fails the TempDir cleanup. |
 | `ui` | The Bubbletea TUI: workspace, session thread, inbox, dialogs; `web*.go` is what the web page is told, `bridge.go` how its writes reach the workspace, `allowance.go` the agent's start-sessions switch. |
-| `sandbox` | Resolves effective confinement (`enforce`/`warn`/`off`) from config and backend capabilities; shared by engine refusal and `doctor`. |
 | `web` | `gummi web`: serves the workspace to a browser as a page of its own (DESIGN §20). Holds no workspace: it asks the TUI's model, run headless behind `ui.Bridge`, for every read and write. Pairing and device tokens (`pair.go`), same-origin and auth (`auth.go`), the SSE hub (`hub.go`), one `routes_*.go` per area, and the page itself under `assets/` (plain ES modules, no build step, strict CSP — no inline script or style). |
 | `web/push` | Web Push from the host with the standard library alone. |
 | `webapi` | The JSON contract between `internal/web` and its page: types only, golden-tested shapes. Change a shape here first. |

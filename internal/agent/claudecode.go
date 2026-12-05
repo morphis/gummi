@@ -225,7 +225,7 @@ func (c *ClaudeCode) NewSession(_ context.Context, opts SessionOpts) (Session, e
 	// A ReadOnly research session runs in the main checkout with no
 	// worktree and no write cage to fall back on: drop --permission-mode
 	// acceptEdits (no auto-approved edits in cwd) so the deny is enforced
-	// by the tool surface itself, never by the operator's sandbox choice.
+	// by the tool surface itself, never by an operator setting.
 	if !opts.ReadOnly {
 		args = append(args, "--permission-mode", "acceptEdits")
 	}

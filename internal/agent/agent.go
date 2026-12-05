@@ -184,8 +184,7 @@ type SessionOpts struct {
 	// ReadOnly marks a session that must never mutate the workspace: a
 	// consult, triage, the objective auditor, the curator.
 	// The adapter enforces it structurally — stripping every mutating
-	// tool — independent of sandbox resolution, so enforce/warn/off
-	// cannot re-arm write access. Backends without ReadOnlyEnforce in
+	// tool — so no setting can re-arm write access. Backends without ReadOnlyEnforce in
 	// their Capabilities must refuse a ReadOnly session rather than run
 	// it read-write; the engine also gates on the capability before
 	// constructing one.
@@ -257,8 +256,7 @@ type Capabilities struct {
 	MCPTools bool
 	// ReadOnlyEnforce reports that the backend can structurally strip its
 	// native write tools for a ReadOnly session (SessionOpts.ReadOnly), so
-	// the read-only guarantee does not depend on the operator's sandbox
-	// choice. Backends without it must refuse a ReadOnly session rather
+	// the read-only guarantee does not depend on any operator setting. Backends without it must refuse a ReadOnly session rather
 	// than silently run read-write.
 	ReadOnlyEnforce bool
 	// WriteCage reports how far the backend confines its own file writes

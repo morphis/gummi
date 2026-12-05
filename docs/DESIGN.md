@@ -2205,6 +2205,15 @@ Decided in the design interview (2026-07-03):
     conversation a session holds with its backend is a
     **conversation**. Older sections still say card and board; read
     them as session and workspace.
+36. **No sandbox mode**, decided 2026-12-05. The `sandbox:` setting
+    (enforce, warn, off) refused a backend without tool coverage and
+    confined nothing; since the stage engine went nothing read it. It is
+    gone, with `internal/sandbox` and doctor's sandbox line, and an old
+    config's key is ignored. What confines a session's writes is its
+    backend's own file-tool policy (doctor's `write-cage` line), and no
+    backend confines the shell: gummi assumes it runs where that is
+    acceptable (§4.4). This **supersedes** decision 33's and §4.4's
+    sandbox mode.
 
 Still open:
 

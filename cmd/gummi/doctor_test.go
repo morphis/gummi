@@ -251,7 +251,7 @@ func TestDoctorWorkspaceInAnyDirectory(t *testing.T) {
 }
 
 // writeConfig writes a config.yaml under the repo's .gummi dir so tests can
-// set the workspace sandbox default doctor judges.
+// set the workspace settings doctor judges.
 func writeConfig(t *testing.T, repo, body string) {
 	t.Helper()
 	dir := filepath.Join(repo, ".gummi")
@@ -735,16 +735,6 @@ func TestProbeCacheExpired(t *testing.T) {
 	}
 	if c.Status != statusFail {
 		t.Fatalf("reach = %+v, want fail", c)
-	}
-}
-
-func TestDoctorSandboxFail(t *testing.T) {
-	clearDoctorEnv(t)
-	unreg := agent.RegisterCapabilities("uncovered", agent.Capabilities{})
-	defer unreg()
-	c := checkByName(doctorReport{Checks: sandboxChecks(config.Config{Sandbox: "enforce"}, "uncovered")}, "sandbox")
-	if c.Status != statusFail || !strings.Contains(c.Detail, "uncovered") {
-		t.Fatalf("sandbox = %+v, want a fail naming uncovered", c)
 	}
 }
 

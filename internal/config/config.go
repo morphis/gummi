@@ -1,5 +1,5 @@
 // Package config loads .gummi/config.yaml — the workspace's gummi
-// settings: the permission and sandbox modes, the default agent,
+// settings: the permission mode, the default agent,
 // environment probes, instructions, hooks, co-authors and the skill
 // curator.
 package config
@@ -32,14 +32,6 @@ type Config struct {
 	// writes it; absent, the engine's default backend runs on its own
 	// default model.
 	Agent *AgentDefault `yaml:"agent"`
-	// Sandbox is the workspace-wide tool-coverage refusal: "enforce",
-	// "warn", or "off". Empty means the built-in "warn". Only
-	// "enforce" does anything; warn and off both let a run start. It does
-	// NOT confine writes: what keeps a session's writes inside the
-	// workspace is the backend's own file-tool policy (agent.WriteCage), and no
-	// backend confines the shell at all. See DESIGN §4.4 for what each
-	// layer actually guarantees.
-	Sandbox string `yaml:"sandbox"`
 	// Triage is whether a session minted from a sentence is named by a
 	// cheap read of its first request before its agent hears it: "on" (the
 	// default, empty) or "off". The read runs on the session's own model
@@ -234,11 +226,6 @@ func Load(path string) (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("%s: permissions must be \"allow-all\" or \"guarded\", got %q", path, c.Permissions)
 	}
-	switch c.Sandbox {
-	case "", "enforce", "warn", "off":
-	default:
-		return Config{}, fmt.Errorf("%s: sandbox must be \"enforce\", \"warn\", or \"off\", got %q", path, c.Sandbox)
-	}
 	switch c.Triage {
 	case "", "on", "off":
 	default:
@@ -312,7 +299,7 @@ func UserConfigPath() (string, error) {
 // LoadLayered loads the user-level and workspace config files and returns a
 // merged Config plus a source map describing which file supplied each value.
 // A missing user config is treated as an empty Config. The returned map has
-// one entry per top-level field: "permissions", "sandbox",
+// one entry per top-level field: "permissions",
 // "instructions", and "env.<name>" for each
 // distinct env key. Scalar fields that are unset in both files use the
 // literal "default". Instructions list both contributing paths when both
@@ -363,16 +350,6 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["permissions"] = userPath
 	} else {
 		sources["permissions"] = "default"
-	}
-
-	if ws.Sandbox != "" {
-		merged.Sandbox = ws.Sandbox
-		sources["sandbox"] = workspacePath
-	} else if user.Sandbox != "" {
-		merged.Sandbox = user.Sandbox
-		sources["sandbox"] = userPath
-	} else {
-		sources["sandbox"] = "default"
 	}
 
 	if ws.Triage != "" {
@@ -463,11 +440,6 @@ const Template = `# gummi configuration. See docs/CONFIGURATION.md.
 
 # permissions: allow-all (default) or guarded.
 permissions: allow-all
-
-# sandbox: enforce|warn|off — the tool-coverage guarantee a session is
-# held to (default warn). enforce refuses to start a session on a backend
-# without tool coverage; warn and off let it start anyway.
-# sandbox: warn
 
 # coauthors: — people named in a Co-authored-by trailer on every commit
 # made in this workspace, each written "Name <email>". A commit-msg hook

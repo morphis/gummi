@@ -61,10 +61,6 @@ type Config struct {
 	SessionLocks *state.SessionLocks
 	Model        string
 	Permission   agent.Permission
-	// Sandbox is the workspace-wide confinement mode (enforce|warn|off),
-	// taken from .gummi/config.yaml. Empty means the built-in default
-	// (warn).
-	Sandbox string
 	// Persist writes session transcripts to Store so they survive a
 	// restart (Restore reloads them).
 	Persist bool
