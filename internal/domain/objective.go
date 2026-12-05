@@ -28,10 +28,6 @@ type Objective struct {
 	StuckStreak int
 	// Note is the last thing the auditor (or the check) said.
 	Note string
-	// BaseRev is the branch tip when it was set, "" when the session had
-	// no worktree yet; the audit's commits and diffstat are measured from
-	// it.
-	BaseRev string
 	// SetAt is when it was set; SetBy is who set it (state.PersonActor).
 	SetAt time.Time
 	SetBy string

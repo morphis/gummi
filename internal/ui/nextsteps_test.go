@@ -7,7 +7,6 @@ import (
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // keysOf flattens a suggestion list to its key sequence for compact
@@ -22,9 +21,9 @@ func keysOf(acts []nextAction) string {
 
 func TestNextActionsCarryTheirWords(t *testing.T) {
 	for _, in := range []nextInput{
-		{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true},
-		{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true, freeformBusy: true},
-		{stage: domain.StageVerify, kind: domain.KindFeature, hasWorktree: true},
+		{stage: domain.StageOpen, kind: domain.KindFreeform},
+		{stage: domain.StageOpen, kind: domain.KindFreeform, freeformBusy: true},
+		{stage: domain.StageVerify, kind: domain.KindFeature},
 	} {
 		for _, a := range nextActions(in) {
 			if a.id == "" || a.label == "" || a.why == "" || a.detail == "" {
@@ -64,16 +63,13 @@ func TestNextActionsByState(t *testing.T) {
 	}{
 		// A closed card answers with its follow-up, a keyless row.
 		{"a closed session offers its follow-up", nextInput{stage: domain.StageDone, kind: ff}, ""},
-		{"a fresh session has nothing to close yet", nextInput{stage: domain.StageOpen, kind: ff}, ""},
-		{"a session with work closes", nextInput{stage: domain.StageOpen, kind: ff, hasWorktree: true}, "h"},
-		{"a turn in flight is stopped", nextInput{stage: domain.StageOpen, kind: ff, hasWorktree: true, freeformBusy: true}, "p"},
-		{"a question is answered", nextInput{stage: domain.StageOpen, kind: ff, hasWorktree: true, attn: attnQuestion}, "enter"},
-		{"a failure is settled", nextInput{stage: domain.StageOpen, kind: ff, hasWorktree: true, attn: attnFailure}, ""},
-		{"a budget stop tops up", nextInput{stage: domain.StageOpen, kind: ff, hasWorktree: true, attn: attnBudget}, ""},
-		{"an agent closes", nextInput{stage: domain.StageOpen, kind: ff, home: true, mainCheckout: true}, "h"},
-		{"a main-checkout session closes", nextInput{stage: domain.StageOpen, kind: ff, mainCheckout: true}, "h"},
+		{"an idle session closes", nextInput{stage: domain.StageOpen, kind: ff}, "h"},
+		{"a turn in flight is stopped", nextInput{stage: domain.StageOpen, kind: ff, freeformBusy: true}, "p"},
+		{"a question is answered", nextInput{stage: domain.StageOpen, kind: ff, attn: attnQuestion}, "enter"},
+		{"a failure is settled", nextInput{stage: domain.StageOpen, kind: ff, attn: attnFailure}, ""},
+		{"a budget stop tops up", nextInput{stage: domain.StageOpen, kind: ff, attn: attnBudget}, ""},
 		// a retired workflow card is never run again, and has no answers
-		{"a retired card has nothing to do", nextInput{stage: domain.StageImplement, kind: feat, hasWorktree: true}, ""},
+		{"a retired card has nothing to do", nextInput{stage: domain.StageImplement, kind: feat}, ""},
 	}
 	for _, c := range cases {
 		if got := keysOf(nextActions(c.in)); got != c.want {
@@ -97,11 +93,6 @@ func TestNextInputForAssembly(t *testing.T) {
 	want := nextInput{
 		stage: domain.StageOpen, kind: domain.KindFreeform,
 		attn: attnQuestion, attnText: "persist where?",
-		// an unattached Shell answers with the default base name
-		base: worktree.DefaultBaseBranchName,
-		// branch comes from the card's own record: the close row names
-		// the branch it keeps.
-		branch: row.F.BranchName(),
 		ending: row.F.Ending(false),
 	}
 	// names is the board's lookup, a func: present, and not comparable.

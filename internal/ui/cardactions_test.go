@@ -23,19 +23,16 @@ func idsOf(acts []cardAction) string {
 	return strings.Join(ids, " ")
 }
 
-// cardRow builds a minimal featureRow for a given kind/stage/landed/
-// worktree combination — the bits cardActionsFor actually reads.
-func cardRow(kind domain.Kind, stage domain.Stage, _, hasWorktree bool) featureRow {
-	return featureRow{
-		F:           domain.Feature{Kind: kind, Stage: stage},
-		HasWorktree: hasWorktree,
-	}
+// cardRow builds a minimal featureRow for a given kind/stage — the bits
+// cardActionsFor actually reads.
+func cardRow(kind domain.Kind, stage domain.Stage, _, _ bool) featureRow {
+	return featureRow{F: domain.Feature{Kind: kind, Stage: stage}}
 }
 
 func TestCardActionsForOrdering(t *testing.T) {
 	// A session with work on its branch: the answer set ranks close, which
 	// the action list promotes ahead of its folded tail.
-	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true}
+	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform}
 	r := freeformRow(12, "drop the leaked pty fd", true)
 
 	acts := cardActionsFor(in, r)
@@ -66,7 +63,7 @@ func TestCardActionsForFoldsTheTail(t *testing.T) {
 	// The whole point of the fold: a mid-flow card offers a dozen-odd
 	// actions, and only the handful nextActions ranks earn a row before
 	// you ask for the rest.
-	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true}
+	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform}
 	r := freeformRow(12, "drop the leaked pty fd", true)
 
 	acts := cardActionsFor(in, r)
@@ -103,28 +100,6 @@ func TestCardActionsForShortTailStaysUnfolded(t *testing.T) {
 	l := newCardActionList(acts)
 	if len(foldedOnly(acts, true)) == 0 && l.Len() != len(acts) {
 		t.Fatalf("unfolded list grew a fold row: %d rows for %d actions", l.Len(), len(acts))
-	}
-}
-
-func TestCardActionsForNoWorktreeExcludesDiff(t *testing.T) {
-	in := nextInput{stage: domain.StageImplement, kind: domain.KindFeature}
-	r := cardRow(domain.KindFeature, domain.StageImplement, false, false)
-	acts := cardActionsFor(in, r)
-	for _, a := range acts {
-		if a.id == "attach" {
-			t.Error("attach should not be offered without a worktree")
-		}
-	}
-	// diff is gated on the card carrying a branch, which is
-	// independent of featureRow.HasWorktree — todo/interactive stages
-	// exclude it regardless of worktree presence.
-	in2 := nextInput{stage: domain.StageTodo, kind: domain.KindFeature}
-	r2 := cardRow(domain.KindFeature, domain.StageTodo, false, false)
-	acts2 := cardActionsFor(in2, r2)
-	for _, a := range acts2 {
-		if a.id == "diff" {
-			t.Error("diff should not be offered before a worktree stage exists")
-		}
 	}
 }
 
@@ -218,12 +193,12 @@ func TestCardActionListViewAccountsForEveryRow(t *testing.T) {
 	}{
 		{
 			name: "mid-turn",
-			in:   nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true, freeformBusy: true},
+			in:   nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, freeformBusy: true},
 			row:  freeformRow(42, "json export", true),
 		},
 		{
 			name: "retired",
-			in:   nextInput{stage: domain.StagePlan, kind: domain.KindFeature, hasWorktree: true},
+			in:   nextInput{stage: domain.StagePlan, kind: domain.KindFeature},
 			row:  cardRow(domain.KindFeature, domain.StagePlan, false, true),
 		},
 	}
@@ -299,14 +274,14 @@ func TestBG053ExplainerFollowsHighlightedRowNotFooter(t *testing.T) {
 }
 
 func TestCardActionsDialogWideGolden(t *testing.T) {
-	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true, freeformBusy: true}
+	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, freeformBusy: true}
 	l := newCardActionList(cardActionsFor(in, freeformRow(42, "json export", true)))
 	d := newCardActionsDialog("FD-042", l, func(int, bool) {}, func(cardAction) tea.Cmd { return nil })
 	golden.RequireEqual(t, []byte(d.View(theme.New(theme.GummiDark()), 100, 16)))
 }
 
 func TestCardActionsDialogNarrowGolden(t *testing.T) {
-	in := nextInput{stage: domain.StagePlan, kind: domain.KindFeature, hasWorktree: true}
+	in := nextInput{stage: domain.StagePlan, kind: domain.KindFeature}
 	l := newCardActionList(cardActionsFor(in, cardRow(domain.KindFeature, domain.StagePlan, false, true)))
 	d := newCardActionsDialog("FD-042", l, func(int, bool) {}, func(cardAction) tea.Cmd { return nil })
 	golden.RequireEqual(t, []byte(d.View(theme.New(theme.GummiDark()), 40, 16)))
@@ -338,7 +313,7 @@ func TestCardActionListViewUnfocusedKeepsMarker(t *testing.T) {
 func TestCardActionsForSessionState(t *testing.T) {
 	r := freeformRow(12, "drop the leaked pty fd", true)
 	for _, busy := range []bool{false, true} {
-		in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true, freeformBusy: busy}
+		in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, freeformBusy: busy}
 		var gotPause bool
 		for _, a := range cardActionsFor(in, r) {
 			if a.id == "pause" {
@@ -354,7 +329,7 @@ func TestCardActionsForSessionState(t *testing.T) {
 func TestCardActionsForDangerLast(t *testing.T) {
 	// delete is danger:true: it sorts after every non-danger action of
 	// its tier.
-	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true}
+	in := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform}
 	acts := cardActionsFor(in, freeformRow(12, "drop the leaked pty fd", true))
 	if len(acts) == 0 || acts[len(acts)-1].id != "delete" {
 		t.Fatalf("expected delete last, got %q", idsOf(acts))

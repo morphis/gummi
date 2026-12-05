@@ -32,7 +32,6 @@ func foreignRow(id domain.FeatureID, stage domain.Stage) featureRow {
 func TestCardActionsWithholdWritesOnForeignDrive(t *testing.T) {
 	in := nextInput{stage: domain.StageImplement, kind: domain.KindFeature}
 	r := foreignRow("FD-200", domain.StageImplement)
-	r.HasWorktree = true
 
 	for _, a := range cardActionsFor(in, r) {
 		if a.id == expandID {
@@ -89,7 +88,7 @@ func TestCardActionsWatchAtAnyStage(t *testing.T) {
 // board would answer a key it does not advertise.
 func TestForeignBlockedKeysMatchWithheldActions(t *testing.T) {
 	in := nextInput{stage: domain.StageImplement, kind: domain.KindFeature}
-	local := featureRow{F: domain.Feature{ID: "FD-203", Kind: domain.KindFeature, Stage: domain.StageImplement}, HasWorktree: true}
+	local := featureRow{F: domain.Feature{ID: "FD-203", Kind: domain.KindFeature, Stage: domain.StageImplement}}
 
 	for _, a := range cardActionsFor(in, local) {
 		if a.id == expandID || a.key == "" {
@@ -124,7 +123,7 @@ func TestBoardRowBadgesForeignDrive(t *testing.T) {
 // turn or answer the question the run's owner will answer.
 func TestWatchRendersInThread(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 	f := domain.Feature{ID: "FD-205", Stage: domain.StageImplement, Title: "watched"}
 
 	w, err := livelog.Create(ws.LiveFile(f.ID), livelog.Record{
@@ -174,7 +173,7 @@ func TestWatchRendersInThread(t *testing.T) {
 // opens many watches does not leak a poller per card.
 func TestStopFollowCancelsTail(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 	f := domain.Feature{ID: "FD-206", Stage: domain.StageImplement}
 	w, err := livelog.Create(ws.LiveFile(f.ID), livelog.Record{Feature: string(f.ID)})
 	if err != nil {
@@ -223,7 +222,7 @@ func TestApplyForeignReportsChange(t *testing.T) {
 // driving its own card is not "driven elsewhere".
 func TestForeignDriverIgnoresOwnPID(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 	w, err := livelog.Create(ws.LiveFile("FD-209"), livelog.Record{Feature: "FD-209"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -285,7 +284,7 @@ func TestEventCardCreatedReloadsRows(t *testing.T) {
 // instead.
 func TestCardLockedRefusesForeignHeldCard(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 	m := &Shell{locks: state.NewCardLocks(ws)}
 
 	foreign, err := state.AcquireLock(ws.CardLockFile("FD-300"))
@@ -316,7 +315,7 @@ func TestCardLockedRefusesForeignHeldCard(t *testing.T) {
 // itself — the deadlock a naive per-verb flock would cause.
 func TestCardLockedJoinsThisProcessHold(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 	locks := state.NewCardLocks(ws)
 	m := &Shell{locks: locks}
 

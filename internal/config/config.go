@@ -1,8 +1,7 @@
-// Package config loads .gummi/config.yaml — the repo-controlled gummi
-// settings: the permission and sandbox modes, the managed repositories,
+// Package config loads .gummi/config.yaml — the workspace's gummi
+// settings: the permission and sandbox modes, the default agent,
 // environment probes, instructions, hooks, co-authors and the skill
-// curator. A workflow run's checks live in its spec's done-when items, not
-// here.
+// curator.
 package config
 
 import (
@@ -10,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -38,8 +36,8 @@ type Config struct {
 	// Sandbox is the workspace-wide tool-coverage refusal: "enforce",
 	// "warn", or "off". Empty means the built-in "warn". Only
 	// "enforce" does anything; warn and off both let a run start. It does
-	// NOT confine writes: what keeps a role's writes inside its worktree
-	// is the backend's own file-tool policy (agent.WriteCage), and no
+	// NOT confine writes: what keeps a session's writes inside the
+	// workspace is the backend's own file-tool policy (agent.WriteCage), and no
 	// backend confines the shell at all. See DESIGN §4.4 for what each
 	// layer actually guarantees.
 	Sandbox string `yaml:"sandbox"`
@@ -48,24 +46,6 @@ type Config struct {
 	// default, empty) or "off". The read runs on the session's own model
 	// and is charged to the card.
 	Triage string `yaml:"triage"`
-	// Repo is the git repository root gummi manages, when it is not the
-	// workspace root. Empty = the workspace root (the sibling layout, where
-	// .gummi and .git share a directory). A nested repo is named relative
-	// to the workspace root (e.g. "git/lxd").
-	Repo string `yaml:"repo"`
-	// Repos maps a selectable name to a git repository path relative to
-	// the workspace root. Cards may name any of these; the empty name means
-	// the default repo when one is set (Repo), and is invalid when Repo is
-	// absent and Repos is set. Each value must resolve inside the workspace
-	// and be a git toplevel (enforced by ResolveRepos).
-	Repos map[string]string `yaml:"repos"`
-	// Discover lists globs, relative to the workspace root, whose git
-	// checkouts join the selectable set under their folder name, rescanned
-	// whenever a name is asked for that the set does not hold yet. Like
-	// Repos it leaves the workspace with no default; the two combine, a
-	// pinned name winning. With no Repo, Repos or Discover and a workspace
-	// root that is not itself a checkout, DefaultDiscover is scanned.
-	Discover []string `yaml:"discover"`
 	// Env is the operator-configured environment prerequisite map. Each
 	// entry names a prerequisite that may be referenced by [env: <name>]
 	// tags in a verification plan; gummi probes each entry's Probe command
@@ -369,7 +349,7 @@ func UserConfigPath() (string, error) {
 // merged Config plus a source map describing which file supplied each value.
 // A missing user config is treated as an empty Config. The returned map has
 // one entry per top-level field: "permissions", "sandbox",
-// "repo", "repos", "instructions", and "env.<name>" for each
+// "instructions", and "env.<name>" for each
 // distinct env key. Scalar fields that are unset in both files use the
 // literal "default". Instructions list both contributing paths when both
 // files supply entries.
@@ -390,20 +370,11 @@ func LoadLayered(userPath, workspacePath string) (Config, map[string]string, err
 }
 
 // merge applies the per-field layering rules and returns the merged Config
-// alongside a source map for doctor to render. Repo/Repos are workspace-only:
-// if the user file sets either, merge returns an error.
+// alongside a source map for doctor to render. The workspace-only keys
+// (name, curator) are an error in the user file.
 func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]string, error) {
-	if user.Repo != "" {
-		return Config{}, nil, fmt.Errorf("%s: repo is workspace-only and cannot be set in the user config", userPath)
-	}
-	if len(user.Repos) > 0 {
-		return Config{}, nil, fmt.Errorf("%s: repos is workspace-only and cannot be set in the user config", userPath)
-	}
 	if user.Name != "" {
 		return Config{}, nil, fmt.Errorf("%s: name is workspace-only and cannot be set in the user config", userPath)
-	}
-	if len(user.Discover) > 0 {
-		return Config{}, nil, fmt.Errorf("%s: discover is workspace-only and cannot be set in the user config", userPath)
 	}
 	if user.Curator != nil {
 		return Config{}, nil, fmt.Errorf("%s: curator is workspace-only and cannot be set in the user config", userPath)
@@ -458,27 +429,6 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["agent"] = userPath
 	} else {
 		sources["agent"] = "default"
-	}
-
-	if ws.Repo != "" {
-		merged.Repo = ws.Repo
-		sources["repo"] = workspacePath
-	} else {
-		sources["repo"] = "default"
-	}
-
-	if len(ws.Repos) > 0 {
-		merged.Repos = ws.Repos
-		sources["repos"] = workspacePath
-	} else {
-		sources["repos"] = "default"
-	}
-
-	if len(ws.Discover) > 0 {
-		merged.Discover = ws.Discover
-		sources["discover"] = workspacePath
-	} else {
-		sources["discover"] = "default"
 	}
 
 	merged.Env = make(map[string]EnvPrereq, len(user.Env)+len(ws.Env))
@@ -549,158 +499,6 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 	return merged, sources, nil
 }
 
-// NamedRepo is one selectable named repository: a configured name and its
-// resolved absolute root (joined against the workspace root).
-type NamedRepo struct {
-	Name string
-	Root string
-}
-
-// ResolveRepos resolves the workspace's selectable repository set from ws
-// (the workspace root) and the config. It returns the default repo root
-// (the `repo:` key when set) and the ordered list of named repositories
-// (sorted by name, deterministic). Every configured root must resolve to a
-// directory inside the workspace and be the top of a git repository; a
-// violation is a resolution-time error naming the offending repo.
-//
-// The default root is empty when `repos:` is configured with no `repo:` key:
-// there is no default at all, so a card must name one of the configured
-// repos and the workspace root is never validated as a git toplevel (in the
-// natural multi-repo layout it is a parent directory of checkouts, not a
-// repo itself). An absent `repo:`/`repos:` yields exactly the workspace
-// root as the sole (default) repository, so upgrading needs no config edit.
-func ResolveRepos(ws string, c Config) (defaultRoot string, named []NamedRepo, err error) {
-	set, err := ResolveRepoSet(ws, c)
-	return set.Default, set.Named, err
-}
-
-// ResolveRepoSet is ResolveRepos with discovery's leftovers: alongside the
-// default and the named set it reports the folder names discovery could
-// not hand out (RepoSet.Ambiguous). Discovery runs when `discover:` is set,
-// or when nothing is configured and the workspace root is not itself a
-// checkout; an implicit scan that finds nothing is the same error an
-// unconfigured non-checkout root always was.
-func ResolveRepoSet(ws string, c Config) (RepoSet, error) {
-	// Setting both `repo:` and `repos:` is a config error: they are two
-	// ways to define the default repository, and composing them would need
-	// rules for whether (and under what name) the `repo:` path joins the
-	// selectable set. Erroring keeps one source of truth and fails at load
-	// rather than letting the default repository shift silently. `discover:`
-	// is a third way to define the set, so it is refused beside `repo:` too.
-	if c.Repo != "" && len(c.Repos) > 0 {
-		return RepoSet{}, fmt.Errorf("config error: set either `repo:` or `repos:`, not both (got repo:%q and repos:{%s})", c.Repo, strings.Join(sortedKeys(c.Repos), ", "))
-	}
-	if c.Repo != "" && len(c.Discover) > 0 {
-		return RepoSet{}, fmt.Errorf("config error: set either `repo:` or `discover:`, not both (got repo:%q)", c.Repo)
-	}
-	abs, err := filepath.Abs(ws)
-	if err != nil {
-		return RepoSet{}, err
-	}
-	patterns := c.Discover
-	if c.Repo == "" && len(c.Repos) == 0 && len(patterns) == 0 && !isGitRoot(abs) {
-		patterns = DefaultDiscover
-	}
-	def, pinned, err := resolvePinned(abs, c, len(patterns) > 0)
-	if err != nil {
-		return RepoSet{}, err
-	}
-	set := RepoSet{Default: def, Named: pinned}
-	if len(patterns) == 0 {
-		return set, nil
-	}
-	found, err := discoverRepos(abs, patterns)
-	if err != nil {
-		return RepoSet{}, err
-	}
-	discovered, ambiguous := nameDiscovered(found, pinned)
-	if len(c.Repos) == 0 && len(c.Discover) == 0 && len(discovered) == 0 && len(ambiguous) == 0 {
-		return RepoSet{}, fmt.Errorf("config error: repo %q at %s is not the root of a git repository, and no checkout was found under it; configure a git toplevel inside the workspace", "", abs)
-	}
-	set.Named = append(set.Named, discovered...)
-	sort.Slice(set.Named, func(i, j int) bool { return set.Named[i].Name < set.Named[j].Name })
-	set.Ambiguous = ambiguous
-	return set, nil
-}
-
-// resolvePinned resolves the `repo:` and `repos:` keys. discovering marks a
-// workspace whose set discovery fills, which has no default of its own.
-func resolvePinned(ws string, c Config, discovering bool) (defaultRoot string, named []NamedRepo, err error) {
-	resolve := func(rel string) (string, error) {
-		var root string
-		if rel == "" {
-			root = ws
-		} else if filepath.IsAbs(rel) {
-			root = filepath.Clean(rel)
-		} else {
-			root = filepath.Clean(filepath.Join(ws, rel))
-		}
-		if !withinWorkspace(ws, root) {
-			return "", fmt.Errorf("config error: repo %q escapes the workspace %s; every managed repository must be the workspace root or a subdirectory of it", rel, ws)
-		}
-		if !isGitRoot(root) {
-			return "", fmt.Errorf("config error: repo %q at %s is not the root of a git repository; configure a git toplevel inside the workspace", rel, root)
-		}
-		return root, nil
-	}
-	if c.Repo != "" {
-		defaultRoot, err = resolve(c.Repo)
-		if err != nil {
-			return "", nil, err
-		}
-	} else if len(c.Repos) == 0 && !discovering {
-		// No repo: and no repos: — the workspace root is the sole default,
-		// so a single-repo upgrade needs no config edit.
-		defaultRoot, err = resolve("")
-		if err != nil {
-			return "", nil, err
-		}
-	}
-	// repos: configured with no repo: — no default at all: a card must name
-	// a configured repo, and the workspace root (a mere parent of checkouts
-	// in the multi-repo layout) is never validated as a git toplevel.
-	names := make([]string, 0, len(c.Repos))
-	for name := range c.Repos {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		root, rerr := resolve(c.Repos[name])
-		if rerr != nil {
-			return "", nil, fmt.Errorf("config error: repos.%s: %w", name, rerr)
-		}
-		named = append(named, NamedRepo{Name: name, Root: root})
-	}
-	return defaultRoot, named, nil
-}
-
-// withinWorkspace reports whether root is the workspace or a descendant of
-// it.
-func withinWorkspace(ws, root string) bool {
-	rel, err := filepath.Rel(ws, root)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// sortedKeys returns the config's repo keys in deterministic order, for
-// stable error messages and the ordered named-repo list.
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-// isGitRoot reports whether dir is the top of a git working tree: .git is
-// a directory in a normal checkout and a gitdir-pointer file in worktrees
-// and submodules; both are valid repo roots. This mirrors the check
-// state.Init performs for the default repo.
-func isGitRoot(dir string) bool {
-	fi, err := os.Stat(filepath.Join(dir, ".git"))
-	return err == nil && (fi.IsDir() || !fi.IsDir())
-}
-
 // Template is the starter config.yaml written into a new workspace.
 const Template = `# gummi configuration. See docs/CONFIGURATION.md.
 
@@ -732,41 +530,6 @@ permissions: allow-all
 # here. Every path must be absolute.
 # instructions:
 #   - /home/you/.config/gummi/instructions.md
-
-# Which git repository (or repositories) gummi manages. Set AT MOST ONE of
-# repo: and repos: — setting both is a config error, because each defines
-# the managed set and composing them would leave the default ambiguous.
-#
-# repo: <path> — the single repository gummi manages, when .gummi does not
-# sit at its root. A path relative to the workspace root (e.g. git/lxd),
-# which must be the workspace root or a subdirectory of it. Omit it when
-# .gummi and .git share a directory — that is the default, and a
-# single-repo workspace needs no repo config at all.
-# repo: git/lxd
-#
-# repos: — several selectable repositories instead of one, each a path
-# relative to the workspace root. A single entry is allowed: the creation
-# dialogs then name it rather than asking. A workspace with repos: has NO
-# default repository: every card names one of these, and the workspace root
-# is never managed (in this layout it is just the parent of the checkouts).
-# The creation dialogs make you pick before they will create a card, the
-# board's o key retargets a card that has no worktree yet, and
-# run takes --repo <name>.
-# repos:
-#   lxd: git/lxd
-#   incus: git/incus
-#
-# discover: — globs relative to the workspace root; every git checkout they
-# match joins the selectable set under its folder name, and a name gummi
-# does not know yet triggers a rescan, so a fresh clone is usable without
-# a restart. It combines with repos: (a pinned name wins) and, like repos:,
-# leaves the workspace with no default. Two checkouts sharing a folder name
-# get neither: pin one under repos: to name it. Hidden directories, linked
-# worktrees and submodules are never matched. When repo:, repos: and
-# discover: are all absent and the workspace root is not itself a
-# checkout, gummi scans ["*", "*/*"].
-# discover:
-#   - git/*
 
 # hooks: — scripts run when the board changes (the notification surface
 # beside GUMMI_NOTIFY's bell/desktop). Each entry is a shell command line

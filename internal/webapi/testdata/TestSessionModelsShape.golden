@@ -39,7 +39,6 @@
     "status": "running",
     "spend": 12,
     "envelope": 150,
-    "branch": "ff/003-tidy-the-help-text",
     "decisionsMore": 0,
     "actions": [
       {

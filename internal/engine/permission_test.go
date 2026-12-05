@@ -39,9 +39,9 @@ type permissionAnswers interface {
 // request id and the turn continues.
 func TestPermissionBecomesCardDecision(t *testing.T) {
 	ag := permissionFake()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	e := New(Config{
-		Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m",
+		Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m",
 		Permission: agent.PermissionGuarded,
 	})
 	t.Cleanup(func() { e.Close() })

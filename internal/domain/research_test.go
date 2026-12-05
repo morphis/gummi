@@ -46,9 +46,6 @@ func TestResearchArtifactPath(t *testing.T) {
 	if got := f.ArtifactPath(); got != ".gummi/research/RS-007-my-topic.md" {
 		t.Errorf("research ArtifactPath = %q", got)
 	}
-	if got := f.BranchName(); got != "gummi/RS-007-my-topic" {
-		t.Errorf("research BranchName = %q", got)
-	}
 }
 
 func TestResearchValidate(t *testing.T) {

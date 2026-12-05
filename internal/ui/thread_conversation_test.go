@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,7 +18,6 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // agentWorkspace builds a shell wired to a real workspace and a
@@ -58,7 +55,7 @@ func sessionWorkspace(t *testing.T, ag agent.Agent) (*Shell, *engine.Engine) {
 	ctx := context.Background()
 	f := &domain.Feature{
 		ID: sessionID, Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
-		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind, CreatedAt: fixedTime, UpdatedAt: fixedTime,
+		Stage: domain.StageOpen, CreatedAt: fixedTime, UpdatedAt: fixedTime,
 		Budget: domain.Budget{Envelope: DefaultEnvelopeCredits},
 	}
 	if err := m.store.CreateFeature(ctx, f); err != nil {
@@ -95,23 +92,8 @@ func engineWorkspace(t *testing.T, ag agent.Agent, opts ...func(*engine.Config))
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(a ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", root}, a...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
 
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,12 +102,7 @@ func engineWorkspace(t *testing.T, ag agent.Agent, opts ...func(*engine.Config))
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := worktree.WrapSingle(wt)
-	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Pool: pool, Workspace: ws, Model: "fake-model"}
+	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "fake-model"}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -134,7 +111,7 @@ func engineWorkspace(t *testing.T, ag agent.Agent, opts ...func(*engine.Config))
 
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.now = func() time.Time { return fixedTime }
-	m.Attach(store, pool, ws)
+	m.Attach(store, ws)
 	m.AttachEngine(eng)
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = model.(*Shell)

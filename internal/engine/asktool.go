@@ -214,6 +214,8 @@ func (e *Engine) handleClientTool(s *Session, tc *agent.ToolCall) {
 		e.handleWatchTool(s, tc)
 	case memoryReadToolName, memoryWriteToolName:
 		e.handleMemoryTool(s, tc)
+	case pastSearchToolName:
+		e.handlePastSearch(s, tc)
 	case scheduleProposeToolName, sessionStartToolName, sessionListToolName, sessionStatusToolName,
 		sessionSendToolName, sessionStopToolName, sessionCloseToolName, sessionAnswerToolName, sessionEscalateToolName:
 		e.handleAgentTool(s, tc)

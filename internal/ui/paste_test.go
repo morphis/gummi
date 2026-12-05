@@ -36,6 +36,7 @@ func TestPasteIntoFeatureForm(t *testing.T) {
 	// the message, and the cursor goes back to the composer with it
 	m.cardOpen = false
 	m = openSessionForm(t, m)
+	m.draft.models = true // the model chip, as a board with an engine offers it
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	if !m.draft.chips || m.draft.chip == chipBudget {
 		t.Fatalf("shift+tab focused chips=%v chip=%d, want a setting that takes no text", m.draft.chips, m.draft.chip)

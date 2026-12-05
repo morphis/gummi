@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/morphis/gummi/internal/worktree"
+	"github.com/morphis/gummi/internal/coauthor"
 )
 
 // A session that writes commits is told the hook adds the workspace's
@@ -15,18 +15,18 @@ func TestCoAuthorHint(t *testing.T) {
 		t.Fatalf("hint with no co-authors = %q", h)
 	}
 	list := []string{"Ada Lovelace <ada@example.com>", "Grace Hopper <grace@example.com>"}
-	_ = worktree.UseCoAuthors(list)
+	_ = coauthor.UseCoAuthors(list)
 	t.Cleanup(func() {
-		worktree.UseCoAuthorHooks("", "")
-		_ = worktree.UseCoAuthors(nil)
+		coauthor.UseCoAuthorHooks("", "")
+		_ = coauthor.UseCoAuthors(nil)
 	})
 	// with no hook to add them, a session is not told that one does
 	if h := coAuthorHint(); h != "" {
 		t.Fatalf("hint with no hook = %q", h)
 	}
 	root := t.TempDir()
-	worktree.UseCoAuthorHooks(filepath.Join(root, "hooks"), root)
-	if err := worktree.UseCoAuthors(list); err != nil {
+	coauthor.UseCoAuthorHooks(filepath.Join(root, "hooks"), root)
+	if err := coauthor.UseCoAuthors(list); err != nil {
 		t.Fatal(err)
 	}
 	h := coAuthorHint()

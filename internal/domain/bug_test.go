@@ -52,9 +52,6 @@ func TestBugValidateAndPaths(t *testing.T) {
 	if got := b.ArtifactPath(); got != ".gummi/bugs/BG-007-crash-on-empty-input.md" {
 		t.Errorf("bug ArtifactPath = %q", got)
 	}
-	if got := b.BranchName(); got != "gummi/BG-007-crash-on-empty-input" {
-		t.Errorf("bug BranchName = %q", got)
-	}
 
 	// a bug ID with a feature kind (or vice versa) is a corrupt row.
 	mismatch := &Feature{ID: "BG-007", Num: 7, Kind: KindFeature, Title: "x", Slug: "x", Stage: StageTodo}

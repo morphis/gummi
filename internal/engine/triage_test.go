@@ -35,8 +35,8 @@ func triageSessionTitled(t *testing.T, on bool, verdict, title string) (ff *Free
 		work = append(work, msg)
 		return []agent.Event{{Kind: agent.EventMessage, Text: "on it"}, {Kind: agent.EventIdle}}
 	}}
-	ws, store, wt := newRepo(t)
-	e = New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Triage: on})
+	ws, store := newRepo(t)
+	e = New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Triage: on})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(1, title)
 	createFeature(t, store, f)
@@ -67,9 +67,9 @@ func TestTriageSkipsShortLinesAndCommands(t *testing.T) {
 }
 
 // TestTriageNamesTheSession: a session titled with its first request is
-// renamed after triage's NAME line before its agent hears that request,
-// and its branch moves to the name's words; the agent is told its new
-// branch and the thread says so. A title anyone chose stays.
+// renamed after triage's NAME line before its agent hears that request;
+// the agent hears the request as it was and the thread says the session
+// was named. A title anyone chose stays.
 func TestTriageNamesTheSession(t *testing.T) {
 	ctx := context.Background()
 	ff, e, worked, _ := triageSessionTitled(t, true, "TRIAGE: here — small\nNAME: Session spec states", domain.DeriveTitle(bigAsk))
@@ -78,16 +78,11 @@ func TestTriageNamesTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Title != "Session spec states" || f.BranchName() != "ff/session-spec-states" || f.OneLiner != bigAsk {
-		t.Fatalf("the session is %q on %s (one-liner %q)", f.Title, f.BranchName(), f.OneLiner)
+	if f.Title != "Session spec states" || f.Slug != "session-spec-states" || f.OneLiner != bigAsk {
+		t.Fatalf("the session is %q, slug %q (one-liner %q)", f.Title, f.Slug, f.OneLiner)
 	}
-	was := freeformCard(1, domain.DeriveTitle(bigAsk))
-	wt, _ := e.mgr(ctx, &f)
-	if !wt.HasBranch(ctx, "ff/session-spec-states") || wt.HasBranch(ctx, was.BranchName()) {
-		t.Fatal("the branch did not move")
-	}
-	if w := worked(); len(w) != 1 || !strings.HasPrefix(w[0], `(gummi named this session "Session spec states": its branch is now ff/session-spec-states`) {
-		t.Fatalf("the agent was sent %q", w)
+	if w := worked(); len(w) != 1 || w[0] != bigAsk {
+		t.Fatalf("the agent was sent %q, want the request as it was", w)
 	}
 	if tr := transcriptOf(ff); !strings.Contains(tr, "|tool:gummi named this session|") {
 		t.Fatalf("the thread reads %s", tr)

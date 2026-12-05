@@ -70,39 +70,6 @@ func TestFeatureByExternalRef(t *testing.T) {
 // the card's CONTRACT (its artifact template, its stage hints) — that is
 // covered where those live, not here.
 
-// TestStoreRoundTripsRepo: the repo column round-trips; an empty value
-// (the default) reads back empty, and a named repo persists.
-func TestStoreRoundTripsRepo(t *testing.T) {
-	s := openStore(t)
-	ctx := context.Background()
-
-	b := bug(7, "Repo drift", "")
-	b.Repo = "lxd"
-	if err := s.CreateFeature(ctx, b); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.GetFeature(ctx, b.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Repo != "lxd" {
-		t.Errorf("repo = %q, want lxd", got.Repo)
-	}
-
-	// a card created with no repo (a legacy row) reads back empty.
-	d := bug(8, "No repo", "")
-	if err := s.CreateFeature(ctx, d); err != nil {
-		t.Fatal(err)
-	}
-	got2, err := s.GetFeature(ctx, d.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got2.Repo != "" {
-		t.Errorf("repo = %q, want empty default", got2.Repo)
-	}
-}
-
 // A card is named by its number alone, with or without the "#" a person
 // reads it with; its canonical id and an external ref still resolve, and a
 // ref that happens to be a number keeps naming its own card when another

@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -19,7 +17,6 @@ import (
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // changeLog collects what a Shell reports through its change hook.
@@ -85,21 +82,7 @@ func headlessBoardWith(t *testing.T, ag agent.Agent, feats []domain.Feature, tun
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(a ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", root}, a...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,12 +91,7 @@ func headlessBoardWith(t *testing.T, ag agent.Agent, feats []domain.Feature, tun
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := worktree.WrapSingle(wt)
-	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Pool: pool, Workspace: ws, Model: "fake-model", Persist: true}
+	cfg := engine.Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "fake-model", Persist: true}
 	if tune != nil {
 		tune(&cfg)
 	}
@@ -127,7 +105,7 @@ func headlessBoardWith(t *testing.T, ag agent.Agent, feats []domain.Feature, tun
 	}
 
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, pool, ws)
+	m.Attach(store, ws)
 	m.AttachEngine(eng)
 	m.SetCopilotHint(false)
 	m.SetMotion(false)
@@ -166,7 +144,7 @@ func waitBoard(t *testing.T, b *Bridge, ok func(webapi.Board) bool) webapi.Board
 func TestHeadlessShellReactsToEngineEvents(t *testing.T) {
 	sess := domain.Feature{
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
-		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind,
+		Stage: domain.StageOpen,
 	}
 	b, log, eng, f, out := headlessBoardFor(t, agent.NewFake("on it"), sess)
 
@@ -195,7 +173,7 @@ func TestHeadlessShellReactsToEngineEvents(t *testing.T) {
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd { card, ok = m.WebCard("FF-001"); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if !ok || card.Title != "Dark mode" || card.Branch == "" {
+	if !ok || card.Title != "Dark mode" {
 		t.Errorf("card = %+v (ok %v), want the head of FF-001", card, ok)
 	}
 	b.Stop()

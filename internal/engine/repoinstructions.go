@@ -96,7 +96,7 @@ func buildRepoInstructionsCard(root string) string {
 		cap := min(budget, maxRepoInstructionFile)
 		body, cut := clipLines(body, cap)
 		if cut {
-			body += fmt.Sprintf("\n\n[…%s continues — open it in the worktree for the rest]", name)
+			body += fmt.Sprintf("\n\n[…%s continues — open it in the workspace for the rest]", name)
 		}
 		quoted = append(quoted, fmt.Sprintf("--- %s ---\n%s", name, body))
 		names = append(names, name)
@@ -105,10 +105,10 @@ func buildRepoInstructionsCard(root string) string {
 	if len(quoted) == 0 {
 		return ""
 	}
-	header := fmt.Sprintf("This repository's own instructions (%s), quoted in full below so you "+
+	header := fmt.Sprintf("This workspace's own instructions (%s), quoted in full below so you "+
 		"do not have to go and find them. They govern craft — build commands, style, commit "+
 		"format, test and review conventions — and where they name another file for a detail "+
-		"(a commit-format table, a list of generated files), that file is in this worktree and "+
+		"(a commit-format table, a list of generated files), that file is in this workspace and "+
 		"you can open it. gummi still governs process; see the precedence rule in these hints.",
 		strings.Join(names, ", "))
 	return header + "\n\n" + strings.Join(quoted, "\n\n")

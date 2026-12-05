@@ -15,9 +15,9 @@ import (
 // headless drives of the same card.
 func lockingEngine(t *testing.T, ag agent.Agent) (*Engine, state.Workspace) {
 	t.Helper()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	e := New(Config{
-		Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws,
+		Agents: singleAgent(ag), Store: store, Workspace: ws,
 		Model:     "fake-model",
 		CardLocks: state.NewCardLocks(ws),
 	})

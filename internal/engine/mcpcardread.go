@@ -10,7 +10,6 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // mcpNonce returns a short random hex string distinguishing one unix-socket
@@ -36,22 +35,6 @@ func (e *Engine) resolveFeature(ctx context.Context, idOrRef string) (domain.Fea
 	return e.cfg.Store.ResolveFeature(ctx, idOrRef)
 }
 
-// workspaceBranchState collapses the worktree pool's branch queries into
-// one word, exactly like cmd/gummi/status.go's branchState (unreachable
-// from here for the same package-main reason resolveFeature is). A nil
-// pool (an engine wired without one, e.g. a bare unit test) reads as
-// "none" rather than panicking.
-func workspaceBranchState(ctx context.Context, pool *worktree.Pool, f *domain.Feature) string {
-	if pool == nil {
-		return "none"
-	}
-	exists, err := pool.BranchExists(ctx, f)
-	if err != nil || !exists {
-		return "none"
-	}
-	return "created"
-}
-
 // cardIDArgs is the {"id": "..."} argument shape the card read handlers
 // below take. A consult session never lets a caller fill it: its tool
 // schemas carry no id, and dispatchConsultTool forces the bound card's in.
@@ -65,8 +48,6 @@ type cardStatusItem struct {
 	Kind         string  `json:"kind"`
 	Title        string  `json:"title"`
 	Stage        string  `json:"stage"`
-	Branch       string  `json:"branch"`
-	BranchState  string  `json:"branch_state"`
 	SpendCredits float64 `json:"spend_credits"`
 	Envelope     int     `json:"envelope"`
 	Verified     bool    `json:"verified"`
@@ -78,8 +59,8 @@ type cardStatusItem struct {
 	Ending domain.Ending `json:"ending,omitempty"`
 }
 
-// cardStatus answers card_status: a JSON snapshot of the card's stage, branch,
-// spend and open diff comments.
+// cardStatus answers card_status: a JSON snapshot of the card's stage and
+// spend.
 func (e *Engine) cardStatus(ctx context.Context, args json.RawMessage) (string, error) {
 	var a cardIDArgs
 	if err := json.Unmarshal(args, &a); err != nil || a.ID == "" {
@@ -93,10 +74,8 @@ func (e *Engine) cardStatus(ctx context.Context, args json.RawMessage) (string, 
 	if kind == "" {
 		kind = domain.KindFeature
 	}
-	bs := workspaceBranchState(ctx, e.pool, &f)
 	item := cardStatusItem{
 		ID: string(f.ID), Kind: string(kind), Title: f.Title, Stage: string(f.Stage),
-		Branch: f.BranchName(), BranchState: bs,
 		SpendCredits: f.Spend.Credits, Envelope: f.Budget.Envelope,
 		Verified: !f.VerifiedAt.IsZero(),
 		Ending:   f.Ending(false),
@@ -122,7 +101,7 @@ func consultTools() []agent.ToolDef {
 func consultStatusTool() agent.ToolDef {
 	return agent.ToolDef{
 		Name: cardStatusToolName,
-		Description: "Read-only snapshot of this card: stage, branch state, spend/budget and " +
+		Description: "Read-only snapshot of this card: stage, spend/budget and " +
 			"verified/done flags. Returns a JSON object. Always answers for the one card " +
 			"this conversation is bound to — there is no id to name a different one.",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{}},

@@ -6,7 +6,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -24,7 +23,7 @@ func row(num int, title string, stage domain.Stage, _ string, wt bool) featureRo
 		ID: id, Num: num, Title: title, Slug: slug, Stage: stage,
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
-	return featureRow{F: f, HasWorktree: wt}
+	return featureRow{F: f}
 }
 
 // populatedShell builds a detached shell with a representative board.
@@ -119,61 +118,6 @@ func TestConfirmOverlay(t *testing.T) {
 		onConfirm: func() tea.Cmd { return nil },
 	})
 	golden.RequireEqual(t, []byte(m.View().Content))
-}
-
-// boardLine returns the rendered board line that carries id.
-func boardLine(t *testing.T, content, id string) string {
-	t.Helper()
-	for _, line := range strings.Split(content, "\n") {
-		if strings.Contains(line, id) {
-			return line
-		}
-	}
-	t.Fatalf("no board line carries %s:\n%s", id, content)
-	return ""
-}
-
-// TestBoardRepoChip: on a board that spans repos, a card in a named repo
-// carries a repo chip right after its id, and a default-repo card renders
-// none (the default is implicit).
-func TestBoardRepoChip(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	m.now = func() time.Time { return fixedTime }
-	named := row(51, "rate limits", domain.StageTodo, "thrifty", false)
-	named.F.Repo = "lxd"
-	def := row(52, "plain feature", domain.StageTodo, "thrifty", false)
-	m.rows = []featureRow{named, def}
-	model, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
-	m = model.(*Shell)
-	content := ansi.Strip(m.View().Content)
-	chipped := boardLine(t, content, "rate limits")
-	if !strings.Contains(chipped, " lxd ") {
-		t.Fatalf("a named-repo card should carry its repo chip:\n%s", chipped)
-	}
-	if strings.Index(chipped, " lxd ") > strings.Index(chipped, "rate limits") {
-		t.Errorf("the repo chip should sit before the title, in its fixed column:\n%s", chipped)
-	}
-	plain := boardLine(t, content, "plain feature")
-	if strings.Contains(plain, "lxd") {
-		t.Errorf("a default-repo card should carry no repo chip:\n%s", plain)
-	}
-}
-
-// TestBoardRepoChipSingleRepo: a board whose cards all share one repo (or
-// all sit in the default) has nothing to tell apart, so it shows no chip.
-func TestBoardRepoChipSingleRepo(t *testing.T) {
-	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	m.now = func() time.Time { return fixedTime }
-	a := row(51, "rate limits", domain.StageTodo, "thrifty", false)
-	a.F.Repo = "lxd"
-	b := row(52, "retry budget", domain.StageTodo, "thrifty", false)
-	b.F.Repo = "lxd"
-	m.rows = []featureRow{a, b}
-	model, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 10})
-	m = model.(*Shell)
-	if content := ansi.Strip(m.View().Content); strings.Contains(content, " lxd ") {
-		t.Errorf("a board that spans one repo should show no repo chip:\n%s", content)
-	}
 }
 
 // TestNeedsAttention: the board's lookup agrees with attnIcon's own

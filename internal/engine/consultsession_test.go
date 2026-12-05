@@ -73,8 +73,8 @@ func TestConsultToolScopedToBoundCard(t *testing.T) {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "done"}, {Kind: agent.EventIdle}}
 	}}
 	ag.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -226,8 +226,8 @@ func TestConsultSpendPersistedCapExempt(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -321,8 +321,8 @@ func TestConsultIdleTimeoutRespawnsWithCarryOver(t *testing.T) {
 // Close) returns — no goroutine leak.
 func TestEngineCloseStopsConsultSessions(t *testing.T) {
 	ag := agent.NewFake("hi")
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	f := freeformCard(5, "closing time")
 
 	c, err := e.OpenConsult(context.Background(), f)
@@ -376,8 +376,8 @@ func TestSessionTakesImagesChecksTheConsultPath(t *testing.T) {
 		ag := agent.NewFake("ack")
 		ag.Caps.Images = images
 		unregister := agent.RegisterCapabilities("fake", ag.Caps)
-		ws, store, wt := newRepo(t)
-		e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+		ws, store := newRepo(t)
+		e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 		t.Cleanup(func() { e.Close() })
 
 		f := freeformCard(7, "why does the sync flake")
@@ -404,12 +404,12 @@ func TestSessionTakesImagesChecksTheConsultPath(t *testing.T) {
 	// a goal: no turn for it to take
 	gid, _ := domain.NewID(domain.KindGoal, 1)
 	g := domain.Feature{ID: gid, Num: 1, Kind: domain.KindGoal, Title: "an objective", Slug: "an-objective", Stage: domain.StagePlan, CreatedAt: time.Now(), UpdatedAt: time.Now()}
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	createFeature(t, store, g)
 	if e.SessionTakesImages(ctx, g.ID) {
@@ -418,7 +418,7 @@ func TestSessionTakesImagesChecksTheConsultPath(t *testing.T) {
 }
 
 // TestConsultReadOnlyWhereTheBackendCanEnforceIt: a consult runs in the
-// main checkout with no worktree of its own, so on a backend that can
+// shared workspace, so on a backend that can
 // strip its write tools (ReadOnlyEnforce) it is spawned ReadOnly — and
 // still gets its card tools over MCP. On a backend that cannot, it still
 // opens, read-write, and carries the notice the faces show beside it

@@ -17,7 +17,6 @@ import (
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/threadfold"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // The card's documents for the web face: its thread, spec, diff, pull
@@ -52,9 +51,7 @@ func invalid(format string, a ...any) error { return &InvalidError{Msg: fmt.Spri
 // WebDocs is one card's documents, as captured from the model.
 type WebDocs struct {
 	f     domain.Feature
-	base  string
 	store *state.Store
-	pool  *worktree.Pool
 	ws    state.Workspace
 	now   func() time.Time
 	live  *webapi.Live
@@ -81,11 +78,11 @@ func (m *Shell) WebDocs(id string) (*WebDocs, error) {
 
 // webDocsFor captures row r's documents.
 func (m *Shell) webDocsFor(r featureRow) (*WebDocs, error) {
-	if !m.attached() || m.store == nil || m.wt == nil {
+	if !m.attached() || m.store == nil || m.ws.Root == "" {
 		return nil, ErrDetached
 	}
 	d := &WebDocs{
-		f: r.F, base: m.baseBranch(r.F), store: m.store, pool: m.wt, ws: m.ws,
+		f: r.F, store: m.store, ws: m.ws,
 		now: m.now, locks: m.locks, busy: m.webCardBusy(r.F.ID) || m.cardBusy(r),
 		eng: m.engine,
 	}
@@ -187,7 +184,7 @@ func webItem(it threadfold.Item) webapi.Item {
 // ------------------------------------------------------------------ spec
 
 func (d *WebDocs) rel(path string) string {
-	if r, err := filepath.Rel(d.pool.Root(), path); err == nil {
+	if r, err := filepath.Rel(d.ws.Root, path); err == nil {
 		return filepath.ToSlash(r)
 	}
 	return path
@@ -252,57 +249,34 @@ func (d *WebDocs) memoryDoc(path string) (webapi.MemoryDoc, error) {
 
 // ----------------------------------------------------------------- files
 
-// FilesDir is the card's worktree, the one directory the page may open
-// files from (webapi.Files); ok is false while it has none.
-func (d *WebDocs) FilesDir(ctx context.Context) (string, bool) {
-	return filesDir(ctx, d.pool, d.f)
+// FilesDir is the workspace, the one directory the page may open files
+// from (webapi.Files); ok is false for a card that works in none.
+func (d *WebDocs) FilesDir(_ context.Context) (string, bool) {
+	return filesDir(d.ws, d.f)
 }
 
 // TermDir is where a shell in the card opens (the web face's Terminal
-// tab): its worktree or home when it has one, else the directory an open
-// session's next turn would work in, made now when create is set. Without
-// create a session's directory that is not there yet reads "", nil: one
-// can be made.
-func (d *WebDocs) TermDir(ctx context.Context, create bool) (string, error) {
-	if dir, ok := filesDir(ctx, d.pool, d.f); ok {
+// tab): the workspace, for an open session. create is kept for the
+// route's shape; nothing is made.
+func (d *WebDocs) TermDir(_ context.Context, _ bool) (string, error) {
+	if dir, ok := filesDir(d.ws, d.f); ok && termMakeable(d.f) {
 		return dir, nil
 	}
-	if !termMakeable(d.f) {
-		return "", refuse(WebNotFound, d.f.Name()+" has no worktree on the machine hosting the board")
-	}
-	if !create {
-		return "", nil
-	}
-	if d.eng == nil {
-		return "", ErrDetached
-	}
-	return d.eng.WorkDir(ctx, d.f)
+	return "", refuse(WebNotFound, d.f.Name()+" is not an open session")
 }
 
-// termMakeable is whether a card with no directory on disk may have one
-// made for a shell: an open session, which would make it on its next turn
-// anyway.
+// termMakeable is whether a card may have a shell opened in it: an open
+// session.
 func termMakeable(f domain.Feature) bool {
 	return f.IsFreeform() && !f.IsChild() && f.Stage != domain.StageDone
 }
 
-// filesDir is a card's branch worktree when it exists, or an agent's
-// home. A research card's scratch tree is left out: it is a throwaway
-// checkout, not the card's.
-func filesDir(ctx context.Context, pool *worktree.Pool, f domain.Feature) (string, bool) {
-	if pool == nil || f.Kind == domain.KindResearch {
+// filesDir is the workspace for a session; a retired card works in none.
+func filesDir(ws state.Workspace, f domain.Feature) (string, bool) {
+	if ws.Root == "" || !f.IsFreeform() || f.IsChild() {
 		return "", false
 	}
-	if f.Home {
-		// an agent's files are its home's, once a turn has made it:
-		// looking is not what creates one
-		return pool.HomeIfMade(&f)
-	}
-	if ok, err := pool.Exists(ctx, &f); err != nil || !ok {
-		return "", false
-	}
-	dir, err := pool.Path(&f)
-	return dir, err == nil
+	return ws.Root, true
 }
 
 // ----------------------------------------------------------------- stats

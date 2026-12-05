@@ -22,8 +22,8 @@ func TestConsultTurnsAreRecordedOnTheCard(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := feature(4, "asked at todo", domain.StageTodo)

@@ -205,7 +205,7 @@ func TestDispatcherEnrichesFromFeatures(t *testing.T) {
 	feats := stubFeatures{{
 		f: domain.Feature{
 			ID: "BG-007", Num: 7, Kind: domain.KindBug, Title: "Crash on empty input",
-			Slug: "crash-on-empty-input", Stage: domain.StageImplement, BranchScheme: domain.BranchSchemeKind,
+			Slug: "crash-on-empty-input", Stage: domain.StageImplement,
 		},
 	}}
 	d := New([]Hook{{Run: `cat > ` + out}}, dir, feats)
@@ -221,7 +221,7 @@ func TestDispatcherEnrichesFromFeatures(t *testing.T) {
 	if err := json.Unmarshal(body, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Title != "Crash on empty input" || p.CardKind != string(domain.KindBug) || p.Branch != "bug/crash-on-empty-input" {
+	if p.Title != "Crash on empty input" || p.CardKind != string(domain.KindBug) || p.Stage != "implement" {
 		t.Errorf("enrichment missing: %+v", p)
 	}
 }
@@ -310,34 +310,9 @@ func TestDispatcherCloseDrainsQueue(t *testing.T) {
 func TestNilDispatcherInert(t *testing.T) {
 	var d *Dispatcher
 	d.Observe(state.CardEvent{Kind: state.EventCreated, At: time.Now()})
-	d.Merged(&domain.Feature{ID: "FD-001"}, "abc")
 	d.Close()
 	if d.Dropped() != 0 {
 		t.Error("nil dispatcher dropped something impossible")
-	}
-}
-
-func TestMergedPayload(t *testing.T) {
-	dir := t.TempDir()
-	out := filepath.Join(dir, "body.json")
-	d := New([]Hook{{Run: `cat > ` + out}}, dir, nil)
-	defer d.Close()
-
-	d.Merged(&domain.Feature{
-		ID: "FD-009", Num: 9, Kind: domain.KindFeature, Title: "Dark mode",
-		Slug: "dark-mode", Stage: domain.StageDone, BranchScheme: domain.BranchSchemeKind,
-	}, "abc123")
-
-	var p Payload
-	body := waitFor(t, func() []byte {
-		b, _ := os.ReadFile(out)
-		return b
-	}, "body.json")
-	if err := json.Unmarshal(body, &p); err != nil {
-		t.Fatal(err)
-	}
-	if p.Event != EventCardMerged || p.ID != "FD-009" || p.Branch != "feat/dark-mode" || p.Commit != "abc123" {
-		t.Errorf("merged payload = %+v", p)
 	}
 }
 
@@ -463,35 +438,6 @@ func TestCleanRunReportsNothing(t *testing.T) {
 	d.Close()
 	if got := summary.String(); got != "" {
 		t.Errorf("a clean run printed %q, want silence", got)
-	}
-}
-
-// TestPayloadCarriesRepo pins the multi-repo field: the script's cwd is
-// always the workspace root, so the payload is what says which managed
-// repository the card's branch lives in.
-func TestPayloadCarriesRepo(t *testing.T) {
-	dir := t.TempDir()
-	out := filepath.Join(dir, "body.json")
-	feats := stubFeatures{{
-		f: domain.Feature{
-			ID: "FD-011", Num: 11, Kind: domain.KindFeature, Title: "Multi",
-			Slug: "multi", Stage: domain.StageVerify, Repo: "lxd", BranchScheme: domain.BranchSchemeKind,
-		},
-	}}
-	d := New([]Hook{{Run: `cat > ` + out}}, dir, feats)
-	defer d.Close()
-
-	d.Observe(state.CardEvent{Feature: "FD-011", Stage: "verify", Kind: state.EventVerified, At: time.Now()})
-
-	var p Payload
-	if err := json.Unmarshal(waitFor(t, func() []byte {
-		b, _ := os.ReadFile(out)
-		return b
-	}, "body.json"), &p); err != nil {
-		t.Fatal(err)
-	}
-	if p.Repo != "lxd" || p.Event != EventCardVerified {
-		t.Errorf("payload = %+v, want card.verified carrying repo lxd", p)
 	}
 }
 

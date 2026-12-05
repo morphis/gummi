@@ -40,8 +40,8 @@ func TestBG093AStageThatNeverStartedKeepsItsOwnHeading(t *testing.T) {
 
 	ctx := context.Background()
 	m := populatedShell(140, 40)
-	ws, store, wt := uiRepo(t)
-	m.Attach(store, wt, ws)
+	ws, store := uiRepo(t)
+	m.Attach(store, ws)
 
 	f := mkFeature(t, store, 5, "quota accounting", domain.StageVerify)
 	m.rows = []featureRow{{F: f}}

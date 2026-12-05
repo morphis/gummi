@@ -27,8 +27,7 @@ func freeformCard(num int, title string) domain.Feature {
 	return domain.Feature{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug,
 		Stage: domain.StageOpen, Budget: domain.Budget{Envelope: 400},
-		BranchScheme: domain.BranchSchemeKind,
-		CreatedAt:    now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	}
 }
 
@@ -47,52 +46,6 @@ func waitFreeformIdle(t *testing.T, ff *FreeformSession) {
 	}
 }
 
-// TestAFreeformTurnDoesNotCommit: every commit on a freeform card's branch
-// is one somebody meant. A turn ending is not a reason to commit, so what
-// the turn wrote is in the card's worktree, on its branch's checkout, and
-// still uncommitted.
-func TestAFreeformTurnDoesNotCommit(t *testing.T) {
-	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, _ string) []agent.Event {
-		// write into the session's own cwd, which must be the card's
-		// worktree — the freeform card's "gets its worktree/branch" half
-		if err := os.WriteFile(filepath.Join(opts.WorkDir, "sketch.txt"), []byte("hand-rolled\n"), 0o600); err != nil {
-			t.Error(err)
-		}
-		return []agent.Event{{Kind: agent.EventMessage, Text: "wrote it"}, {Kind: agent.EventIdle}}
-	}}
-	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-	t.Cleanup(func() { e.Close() })
-	ctx := context.Background()
-
-	f := freeformCard(1, "poke at the pty leak")
-	createFeature(t, store, f)
-
-	ff, err := e.OpenFreeform(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ff.Send(ctx, "drop the leaked fd"); err != nil {
-		t.Fatal(err)
-	}
-	waitFreeformIdle(t, ff)
-
-	tree := filepath.Join(ws.Root, f.WorktreePath())
-	if _, err := os.Stat(filepath.Join(tree, "sketch.txt")); err != nil {
-		t.Fatalf("the turn's file is not in the card's worktree: %v", err)
-	}
-	if got := strings.TrimSpace(gitOut(t, tree, "rev-parse", "--abbrev-ref", "HEAD")); got != f.BranchName() {
-		t.Errorf("worktree is on %s, want the card's branch %s", got, f.BranchName())
-	}
-	if out := gitOut(t, tree, "status", "--porcelain"); !strings.Contains(out, "sketch.txt") {
-		t.Errorf("the turn's file was committed, want it left in the worktree:\n%s", out)
-	}
-	if log := gitOut(t, tree, "log", "--oneline", "--no-decorate", "--grep=checkpoint"); strings.TrimSpace(log) != "" {
-		t.Errorf("a checkpoint was committed after the turn:\n%s", log)
-	}
-}
-
 // TestSessionTakesImagesChecksFreeformToo: a freeform card's session is
 // never in e.live (OpenFreeform's doc comment), so SessionTakesImages —
 // what the web composer's attach control reads — must still find it
@@ -107,8 +60,8 @@ func TestSessionTakesImagesChecksFreeformToo(t *testing.T) {
 		ag := agent.NewFake("ack")
 		ag.Caps.Images = images
 		unregister := agent.RegisterCapabilities("fake", ag.Caps)
-		ws, store, wt := newRepo(t)
-		e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+		ws, store := newRepo(t)
+		e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 		f := freeformCard(1, "poke at the attachments")
 		createFeature(t, store, f)
 
@@ -131,8 +84,8 @@ func TestSessionTakesImagesChecksFreeformToo(t *testing.T) {
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(2, "landed already")
 	f.Stage = domain.StageDone
@@ -147,8 +100,8 @@ func TestSessionTakesImagesChecksFreeformToo(t *testing.T) {
 // is would go and look for a file that does not exist.
 func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 	r := recordingAgent()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -161,8 +114,8 @@ func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 	if opts.ArtifactPath != "" {
 		t.Errorf("freeform session was given an artifact at %q", opts.ArtifactPath)
 	}
-	if want := filepath.Join(ws.Root, f.WorktreePath()); opts.WorkDir != want {
-		t.Errorf("WorkDir = %q, want the card's worktree %q", opts.WorkDir, want)
+	if opts.WorkDir != ws.Root {
+		t.Errorf("WorkDir = %q, want the workspace %q", opts.WorkDir, ws.Root)
 	}
 	// The envelope is the one floor it keeps, so the cap must be real.
 	if opts.MaxCredits <= 0 {
@@ -179,12 +132,12 @@ func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 
 // TestOpenFreeformIsIdempotentPerCard: one session per card, so a second
 // caller (the diff surface sending comments while the card page is open)
-// reaches the session that holds the worktree rather than spawning a
+// reaches the session that holds the card rather than spawning a
 // second writer into it.
 func TestOpenFreeformIsIdempotentPerCard(t *testing.T) {
 	r := recordingAgent()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -217,13 +170,13 @@ func TestOpenFreeformIsIdempotentPerCard(t *testing.T) {
 // echo in the session's own live transcript.
 func TestAFreeformSendTurnRefusedImagesNotRecorded(t *testing.T) {
 	ctx := context.Background()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	ag.RefuseImages = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
 	f := freeformCard(4, "image refusal")
@@ -261,8 +214,8 @@ func TestAFreeformSendTurnRefusedImagesNotRecorded(t *testing.T) {
 // second way to run that card which skips all three.
 func TestAFreeformSessionRefusesACardInTheWorkflow(t *testing.T) {
 	r := recordingAgent()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	f := feature(9, "a real feature", domain.StageImplement)
@@ -276,14 +229,13 @@ func TestAFreeformSessionRefusesACardInTheWorkflow(t *testing.T) {
 }
 
 // TestAFreeformCardHoldsItsCardLock: the hold spans the conversation, not
-// one turn — between two turns the worktree holds uncommitted work and the
-// branch holds commits nothing has reviewed, and a landing arriving in
-// that window is what the lock excludes. Dropping it is Close's job.
+// one turn — a second gummi driving the same card between two turns is
+// what the lock excludes. Dropping it is Close's job.
 func TestAFreeformCardHoldsItsCardLock(t *testing.T) {
 	r := recordingAgent()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	e := New(Config{
-		Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m",
+		Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m",
 		CardLocks: state.NewCardLocks(ws),
 	})
 	t.Cleanup(func() { e.Close() })
@@ -333,8 +285,8 @@ func TestAFreeformCardsToolSurfaceIsAskOnly(t *testing.T) {
 func TestAFreeformCardCarriesOnAfterATopUp(t *testing.T) {
 	ag := agent.NewFake("ok")
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -412,11 +364,11 @@ func setEnvelope(t *testing.T, store *state.Store, id domain.FeatureID, to int) 
 // wins", and a freeform card has none of those — so on such a card that
 // paragraph contradicts, in the same prompt, its own contract saying there
 // is no gate and no verdict. What must survive is the half that is true of
-// every card: never land it yourself, never run a second gummi.
+// every card: never run a second gummi.
 func TestAFreeformSessionIsNotToldTheWorkflowGovernsIt(t *testing.T) {
 	r := recordingAgent()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	f := freeformCard(9, "no contradictions")
@@ -430,19 +382,18 @@ func TestAFreeformSessionIsNotToldTheWorkflowGovernsIt(t *testing.T) {
 			t.Errorf("a freeform session is told %q, which is not true of it:\n%s", forbidden, hints)
 		}
 	}
-	for _, want := range []string{"never merge this branch into its base unless the person asks you to", "never run another gummi"} {
+	for _, want := range []string{"never run another gummi"} {
 		if !strings.Contains(hints, want) {
 			t.Errorf("the freeform precedence hint drops %q, which holds on every card", want)
 		}
 	}
 }
 
-// TestInterruptingAFreeformTurnLeavesWhatItWroteUncommitted: a turn a reader stops
-// has still written whatever it wrote before being stopped, and on a
-// freeform card nothing else will commit it — the idle that normally does
-// never arrives for a turn the backend abandoned. The pty drive found the
-// stop unreachable at all; this pins both halves of it.
-func TestInterruptingAFreeformTurnLeavesWhatItWroteUncommitted(t *testing.T) {
+// TestInterruptingAFreeformTurnLeavesWhatItWrote: a turn a reader stops
+// has still written whatever it wrote before being stopped, and it stays
+// in the workspace. The pty drive found the stop unreachable at all; this
+// pins it, and that the conversation goes on after it.
+func TestInterruptingAFreeformTurnLeavesWhatItWrote(t *testing.T) {
 	var interrupted, wrote atomic.Bool
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, _ string) []agent.Event {
 		// Only the turn that gets stopped writes: the closing turn's
@@ -457,8 +408,8 @@ func TestInterruptingAFreeformTurnLeavesWhatItWroteUncommitted(t *testing.T) {
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
 	ag.OnInterrupt = func() { interrupted.Store(true) }
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -478,8 +429,7 @@ func TestInterruptingAFreeformTurnLeavesWhatItWroteUncommitted(t *testing.T) {
 	// have actually written something before stopping it — otherwise the
 	// test asserts on a file that did not exist yet, and only loses that
 	// race under load.
-	tree := filepath.Join(ws.Root, f.WorktreePath())
-	waitForFile(t, filepath.Join(tree, "half.txt"))
+	waitForFile(t, filepath.Join(ws.Root, "half.txt"))
 	if err := e.InterruptFreeform(ctx, f.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -489,8 +439,8 @@ func TestInterruptingAFreeformTurnLeavesWhatItWroteUncommitted(t *testing.T) {
 	if ff.Snapshot().Busy {
 		t.Error("the session still reports itself busy after the stop")
 	}
-	if out := gitOut(t, tree, "status", "--porcelain"); !strings.Contains(out, "half.txt") {
-		t.Errorf("the interrupted turn's work was committed, want it left in the worktree:\n%s", out)
+	if _, err := os.Stat(filepath.Join(ws.Root, "half.txt")); err != nil {
+		t.Errorf("the interrupted turn's work is gone from the workspace: %v", err)
 	}
 	// And the conversation survives the stop: the backend is kept, so the
 	// next turn continues rather than starting a new session.
@@ -509,8 +459,8 @@ func TestALongFreeformTurnOutlivesTheIdleTimeout(t *testing.T) {
 		return []agent.Event{{Kind: agent.EventTextDelta, Text: "working"}}
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	e.freeformIdleTimeout = 10 * time.Millisecond
 	ctx := context.Background()
@@ -534,40 +484,6 @@ func TestALongFreeformTurnOutlivesTheIdleTimeout(t *testing.T) {
 	}
 	if !ff.Snapshot().Busy {
 		t.Error("the session no longer reports the turn in flight")
-	}
-}
-
-// TestAFreeformCardsWorktreeIsLeftAloneOnShutdown: a board quitting
-// mid-turn commits nothing on a freeform card's behalf. What the turn wrote
-// stays in the worktree, uncommitted, for somebody to commit on purpose.
-func TestAFreeformCardsWorktreeIsLeftAloneOnShutdown(t *testing.T) {
-	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, _ string) []agent.Event {
-		if err := os.WriteFile(filepath.Join(opts.WorkDir, "inflight.txt"), []byte("x\n"), 0o600); err != nil {
-			t.Error(err)
-		}
-		return []agent.Event{{Kind: agent.EventTextDelta, Text: "still going"}}
-	}}
-	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
-	ctx := context.Background()
-
-	f := freeformCard(14, "quit on me")
-	createFeature(t, store, f)
-	ff, err := e.OpenFreeform(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ff.Send(ctx, "go slowly"); err != nil {
-		t.Fatal(err)
-	}
-	tree := filepath.Join(ws.Root, f.WorktreePath())
-	waitForFile(t, filepath.Join(tree, "inflight.txt"))
-	if err := e.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if out := gitOut(t, tree, "status", "--porcelain"); !strings.Contains(out, "inflight.txt") {
-		t.Errorf("the shutdown committed the in-flight turn's work, want it left in the worktree:\n%s", out)
 	}
 }
 
@@ -597,7 +513,7 @@ func waitForFile(t *testing.T, path string) {
 //
 // It drives two engines over one store, which is what a board restart is.
 func TestAFreeformConversationSurvivesARestart(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ctx := context.Background()
 	f := freeformCard(20, "remember me")
 	createFeature(t, store, f)
@@ -606,7 +522,7 @@ func TestAFreeformConversationSurvivesARestart(t *testing.T) {
 	first := agent.NewFake("Added pty.go — the fd is still leaked on the error path.")
 	first.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
 	e1 := New(Config{
-		Agents: singleAgent(first), Store: store, Worktrees: wt, Workspace: ws,
+		Agents: singleAgent(first), Store: store, Workspace: ws,
 		Model: "m", Persist: true,
 	})
 	ff, err := e1.OpenFreeform(ctx, f)
@@ -625,7 +541,7 @@ func TestAFreeformConversationSurvivesARestart(t *testing.T) {
 	second := recordingAgent()
 	second.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true} // no Resume: a BYOK backend
 	e2 := New(Config{
-		Agents: singleAgent(second), Store: store, Worktrees: wt, Workspace: ws,
+		Agents: singleAgent(second), Store: store, Workspace: ws,
 		Model: "m", Persist: true,
 	})
 	t.Cleanup(func() { e2.Close() })
@@ -775,8 +691,8 @@ func TestAFreeformTurnShowsItsThinking(t *testing.T) {
 		}
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "poke at the pty leak")
@@ -812,8 +728,8 @@ func TestAnOpenWatchKeepsTheBackendUp(t *testing.T) {
 		}
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	e.freeformIdleTimeout = 20 * time.Millisecond
 	ctx := context.Background()
@@ -854,8 +770,8 @@ func TestAnOpenWatchIsListedUntilItSettles(t *testing.T) {
 		}
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "watch the build")
@@ -902,8 +818,8 @@ func TestAFreeformTurnSentMidTurnIsQueued(t *testing.T) {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "ok"}, {Kind: agent.EventIdle}}
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "fix the leak")
@@ -964,8 +880,8 @@ func TestAFreeformTurnSentMidTurnIsQueued(t *testing.T) {
 // it, and goes once it ends.
 func TestATurnTheBackendStartsItselfIsBusy(t *testing.T) {
 	ag := &agent.Fake{}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "watch the build")
@@ -1023,8 +939,8 @@ func TestATurnTheBackendStartsItselfIsBusy(t *testing.T) {
 // showing an open question that was already answered in the thread.
 func TestAFreeformLineWhileAskOpenIsRefusedNotTurned(t *testing.T) {
 	ag := agent.NewFake("ack")
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -1064,8 +980,8 @@ func TestAFreeformLineWhileAskOpenIsRefusedNotTurned(t *testing.T) {
 // prose and the agent was never told what was decided.
 func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 	ag := agent.NewFake("ack")
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -1112,7 +1028,7 @@ func TestTheFreeformContractPromisesNoCeremony(t *testing.T) {
 	f := freeformCard(11, "no ceremony")
 	hint := freeformContractHint(f, "/tmp/wt")
 	// The conversation is the record: no document to write besides it.
-	if !strings.Contains(hint, "the conversation you\nare in is the whole of its record") {
+	if !strings.Contains(hint, "conversation you are in is the whole of its record") {
 		t.Errorf("the freeform contract never says the conversation is the record:\n%s", hint)
 	}
 	// What it must never carry is the verdict grammar itself: a session
@@ -1120,7 +1036,7 @@ func TestTheFreeformContractPromisesNoCeremony(t *testing.T) {
 	if strings.Contains(hint, "VERDICT:") {
 		t.Errorf("the freeform contract shows the verdict grammar:\n%s", hint)
 	}
-	for _, want := range []string{string(f.ID), f.BranchName(), "/tmp/wt", "committed"} {
+	for _, want := range []string{string(f.ID), "/tmp/wt", "no branch, no worktree"} {
 		if !strings.Contains(hint, want) {
 			t.Errorf("the freeform contract never names %q — the session has no other way to learn it:\n%s", want, hint)
 		}

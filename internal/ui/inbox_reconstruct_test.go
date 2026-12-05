@@ -2,8 +2,6 @@ package ui
 
 import (
 	"context"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,35 +10,17 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
-// uiRepo wires a throwaway repo, store, and worktree manager for tests
-// that need direct store access (chatWorkspace hides the store).
-func uiRepo(t *testing.T) (state.Workspace, *state.Store, *worktree.Pool) {
+// uiRepo wires a throwaway workspace and store for tests that need
+// direct store access (chatWorkspace hides the store).
+func uiRepo(t *testing.T) (state.Workspace, *state.Store) {
 	t.Helper()
-	root := t.TempDir()
-	root, err := filepath.EvalSymlinks(root)
+	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(a ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", root}, a...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +29,7 @@ func uiRepo(t *testing.T) (state.Workspace, *state.Store, *worktree.Pool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ws, store, worktree.WrapSingle(wt)
+	return ws, store
 }
 
 func mkFeature(t *testing.T, store *state.Store, num int, title string, stage domain.Stage) domain.Feature {
@@ -72,10 +48,10 @@ func mkFeature(t *testing.T, store *state.Store, num int, title string, stage do
 // concise card title with the full text kept as the one-liner, so the
 // title slot isn't the whole first line (the drive's F12 finding).
 func TestCreateFeatureDerivesTitle(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.now = func() time.Time { return time.Date(2026, 7, 14, 0, 0, 0, 0, time.UTC) }
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 
 	long := "Add a healthz endpoint. It returns status and version so the load balancer can check liveness."
 	if msg := m.createCard(formResult{Desc: long})(); msg != nil {

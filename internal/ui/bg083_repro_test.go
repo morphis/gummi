@@ -52,8 +52,8 @@ func TestBG083EverySuperStateHasItsOwnGlyph(t *testing.T) {
 // surface it was seen on: the board row a research card actually draws.
 func TestBG083ResearchCardRowShowsItsGlyph(t *testing.T) {
 	m := populatedShell(140, 40)
-	ws, store, wt := uiRepo(t)
-	m.Attach(store, wt, ws)
+	ws, store := uiRepo(t)
+	m.Attach(store, ws)
 
 	f := mkFeature(t, store, 6, "a topic being investigated", domain.StagePlan)
 	f.Kind = domain.KindResearch

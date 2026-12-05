@@ -2,10 +2,6 @@
   "name": "east",
   "repo": "gummi",
   "maxName": 40,
-  "identity": {
-    "name": "Ada Lovelace",
-    "email": "ada@example.com"
-  },
   "coAuthors": [
     "Grace Hopper \u003cgrace@example.com\u003e"
   ],

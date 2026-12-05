@@ -23,7 +23,7 @@ var doctorCmd = &cobra.Command{
 // runCmd implements `gummi run "<prompt>"`: one session, driven to its end
 // with no person at the keyboard.
 var runCmd = &cobra.Command{
-	Use:   `run --envelope <dollars> [--backend name] [--model id] [--repo name] [--base branch] [--ref id] [--timeout d] [--verbose] [--format text|jsonl] [--jsonl file] "<prompt>"`,
+	Use:   `run --envelope <dollars> [--backend name] [--model id] [--ref id] [--timeout d] [--verbose] [--format text|jsonl] [--jsonl file] "<prompt>"`,
 	Short: "Run one session from a prompt, unattended, streaming NDJSON (for evals and CI)",
 	Long: `Run mints a session from the prompt and drives it to its end with no one at
 the keyboard. A question is answered on your behalf with its recommended
@@ -96,8 +96,6 @@ func bindRunFlags(fs *pflag.FlagSet) {
 	fs.String("envelope", "", "the session's budget in dollars (required; falls back to GUMMI_ENVELOPE)")
 	fs.String("backend", "", "the agent the session runs on: copilot, claude, opencode or headless (default: the workspace's)")
 	fs.String("model", "", "the model the session runs on (default: the workspace's, else the agent's own)")
-	fs.String("repo", "", "the configured repository the session works in (default: the workspace's)")
-	fs.String("base", "", "the branch the session's work forks from (default: what the repository has checked out)")
 	fs.String("ref", "", "an external id kept on the session and echoed on the created line (an eval case, a CI job)")
 	fs.Duration("timeout", defaultRunTimeout, "stop when nothing has happened for this long (0: never)")
 	fs.Bool("verbose", false, "add the session's tool-call activity lines to the stream")
@@ -119,7 +117,7 @@ func bindWebFlags(fs *pflag.FlagSet) {
 	fs.Bool("ts-tls", false, "serve HTTPS on 443 with a tailnet certificate (with --tailscale; needs MagicDNS and HTTPS enabled for the tailnet)")
 	fs.Bool("verbose", false, "log the tailnet node's own messages (with --tailscale)")
 	fs.Bool("no-pairing", false, "serve without pairing, to anything that can reach the listener (refused unless every listener is loopback)")
-	fs.Bool("terminal", false, "give paired devices a Terminal tab: a shell in each card's worktree, running as you (refused with --no-pairing)")
+	fs.Bool("terminal", false, "give paired devices a Terminal tab: a shell in the workspace, running as you (refused with --no-pairing)")
 }
 
 func bindWebPairFlags(fs *pflag.FlagSet) {

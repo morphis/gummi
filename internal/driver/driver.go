@@ -41,11 +41,6 @@ type Options struct {
 	// empty is the workspace default.
 	Backend string
 	Model   string
-	// Repo and Base place the session: a configured `repos:` name ("" for
-	// the workspace default) and the branch its work forks from ("" for
-	// what the repository has checked out).
-	Repo string
-	Base string
 	// Ref is an external correlation id, persisted on the card and echoed
 	// on the created line: an eval's case id, a CI job's.
 	Ref string
@@ -154,18 +149,14 @@ func (d *Driver) Run(ctx context.Context, prompt string) (Outcome, error) {
 	f, err := cardmint.Mint(ctx, d.store, d.ws, cardmint.Input{
 		Description: prompt, Envelope: d.opts.Envelope,
 		SessionBackend: d.opts.Backend, SessionModel: d.opts.Model,
-		Repo: d.opts.Repo, RequireRepo: d.eng.RequireRepo, Base: d.opts.Base,
 		ExternalRef: d.opts.Ref,
-		// the same prompt run again, an eval's next pass, takes the next
-		// free title rather than failing on the last one's
-		Unattended: true,
 	})
 	if err != nil {
 		return d.fail(ctx, "", err)
 	}
 	d.out.Emit(createdEvent{
 		Event: "created", ID: string(f.ID), Ref: d.opts.Ref, Title: f.Title,
-		Branch: f.BranchName(), Envelope: f.Budget.Envelope,
+		Envelope: f.Budget.Envelope,
 	})
 	ff, err := d.eng.OpenFreeform(ctx, f)
 	if err != nil {
@@ -305,7 +296,7 @@ func (d *Driver) stream(id domain.FeatureID, snap engine.Snapshot) {
 func (d *Driver) done(ctx context.Context, id domain.FeatureID) Outcome {
 	f, _ := d.store.GetFeature(ctx, id)
 	d.out.Emit(doneEvent{
-		Event: "done", ID: string(id), Status: string(StatusDone), Branch: f.BranchName(), Spent: d.eng.SessionPoolSpent(ctx, f),
+		Event: "done", ID: string(id), Status: string(StatusDone), Spent: d.eng.SessionPoolSpent(ctx, f),
 	})
 	return Outcome{Status: StatusDone, ID: id}
 }

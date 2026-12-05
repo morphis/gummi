@@ -20,7 +20,6 @@ func settledRow(id domain.FeatureID, ago time.Duration, landed bool) featureRow 
 		History: []state.TransitionRecord{{
 			From: domain.StageVerify, To: domain.StageDone, At: time.Now().Add(-ago),
 		}},
-		HasWorktree: landed,
 	}
 }
 

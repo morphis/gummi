@@ -14,8 +14,8 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// cardForm is the model of a new session: what it asks, where it runs,
-// what it forks from, its budget and profile, and the one set of rules
+// cardForm is the model of a new session: what it asks, its name and its
+// budget, and the one set of rules
 // that refuses or creates it (submit). It draws nothing and reads no
 // keys: the terminal's draft in the board pane (sessiondraft.go) and the
 // web page's create (webcreate.go's webFill) both drive it, so the two
@@ -32,37 +32,11 @@ type cardForm struct {
 	// the workspace's default.
 	sessionBackend, sessionModel string
 
-	repo repoPicker
-
 	// name is the session's title when the person gives it one before it
 	// starts; empty, the text's first line is the title.
 	name textinput.Model
 	text textarea.Model
 	env  textinput.Model
-
-	// base is the branch the card's work forks from, and baseCands the
-	// branches the chosen repo actually has. An empty base means "what
-	// the checkout has out", which is the default and what every card
-	// did before bases were selectable.
-	base       string
-	baseCands  []string
-	baseCursor int
-	// checkedOut and branchesOf are the board's per-repo branch facts
-	// (setRepoData), kept so a repo picked by hand offers its own branches.
-	checkedOut map[string]string
-	branchesOf map[string][]string
-	// mainCheckout is the freeform kind's "runs in" choice: the session
-	// works in the repository's main checkout instead of its own worktree
-	// — no branch cut, no worktree created, nothing isolated. Selecting
-	// it clears the fork-from row, which names a branch such a
-	// session does not have; moving the kind row off freeform clears it,
-	// because the row that sets it goes with the kind.
-	mainCheckout bool
-	// home is the row's third cell: an agent, working in a home of its
-	// own (domain.Feature.Home). It is set with mainCheckout, never
-	// without it — the home is the checkout the agent runs in — so every
-	// rule above about a session with no branch holds for it unasked.
-	home bool
 
 	// focus names the setting a refusal is about (a cardStop), so the
 	// draft can move its own cursor there (sessionDraft.syncFocus)
@@ -75,19 +49,14 @@ type cardForm struct {
 // The settings a refusal can name (cardForm.focus), so a face can move
 // its cursor to the one that needs changing.
 const (
-	cardStopRepo = iota
-	cardStopName
+	cardStopName = iota
 	cardStopText
 	cardStopEnvelope
-	cardStopBase
 )
 
-// newCardForm builds the model of a new session (an agent is the
-// session's "where" choice). repos and hasDefault shape the repository
-// setting as in every other creation dialog;
-// lastRepo preselects the repo chosen last time this session (a name
-// that is not configured is ignored); defaultEnvelope prefills the budget.
-func newCardForm(repos []string, hasDefault bool, lastRepo string, defaultEnvelope int, onSubmit func(formResult) tea.Cmd) *cardForm {
+// newCardForm builds the model of a new session; defaultEnvelope prefills
+// the budget.
+func newCardForm(defaultEnvelope int, onSubmit func(formResult) tea.Cmd) *cardForm {
 	text := textarea.New()
 	text.CharLimit = threadInputCharLimit
 	text.ShowLineNumbers = false
@@ -102,23 +71,10 @@ func newCardForm(repos []string, hasDefault bool, lastRepo string, defaultEnvelo
 	env.CharLimit = 12
 	env.SetValue(domain.DollarsInput(defaultEnvelope))
 
-	repo := newRepoPicker(repos, hasDefault)
-	for i, name := range repo.options() {
-		if lastRepo != "" && name == lastRepo && repo.multi() {
-			repo.idx = i
-		}
-	}
 	d := &cardForm{
-		repo: repo,
 		name: name, text: text, env: env,
+		focus:    cardStopText,
 		onSubmit: onSubmit,
-	}
-	// the repository is the one field with no default, so a form that
-	// still needs one opens on it; everything else opens in the text.
-	if d.asksRepo() && d.repo.needsChoice() {
-		d.focus = cardStopRepo
-	} else {
-		d.focus = cardStopText
 	}
 	d.text.Placeholder = cardPlaceholder
 	return d
@@ -131,25 +87,8 @@ const cardPlaceholder = "Say what you want done. The first line is the title, un
 // Text is the box's current content.
 func (d *cardForm) Text() string { return d.text.Value() }
 
-// asksRepo reports whether the dialog has a repository to ask for: only
-// in a workspace with more than one.
-func (d *cardForm) asksRepo() bool {
-	// an agent is in no repository, so a workspace of several asks none
-	return d.repo.multi() && !d.home
-}
-
-// formRepo is the repository the card is created in: the chosen one.
-func (d *cardForm) formRepo() string {
-	return d.repo.name()
-}
-
 // submit validates and fires onSubmit.
 func (d *cardForm) submit() (bool, tea.Cmd) {
-	if d.asksRepo() && d.repo.needsChoice() {
-		d.errText = repoUnchosenErr
-		d.focus = cardStopRepo
-		return false, nil
-	}
 	desc := strings.TrimSpace(d.text.Value())
 	if desc == "" {
 		d.errText = "description must not be empty"
@@ -175,10 +114,7 @@ func (d *cardForm) submit() (bool, tea.Cmd) {
 	}
 	res := formResult{
 		Desc: desc, Name: d.named(), Envelope: env,
-		Repo:           d.formRepo(),
-		Base:           d.base,
 		SessionBackend: d.sessionBackend, SessionModel: d.sessionModel,
-		MainCheckout: d.mainCheckout, Home: d.home,
 	}
 	if d.onSubmit == nil {
 		return true, nil
@@ -191,13 +127,10 @@ func (d *cardForm) submit() (bool, tea.Cmd) {
 const cardLabelW = 9 // "becomes" plus two spaces, the widest label
 
 // A row of options is a horizontal list, and its length is the
-// workspace's to decide: its `repos:` names. On one
-// line that list set the dialog's own width — a frame is as wide as its
-// widest line no matter how wide the terminal is — so a workspace with a
-// handful of repositories opened a new-card dialog wider than the
-// screen, and the overlay clipped whatever hung off the edge (including,
-// past a certain count, the options themselves and the box's right
-// border). Rows that can grow that way fold instead (choiceRowLines):
+// caller's to decide. On one line that list set the dialog's own width —
+// a frame is as wide as its widest line no matter how wide the terminal
+// is — so a long list opened a dialog wider than the screen, and the
+// overlay clipped whatever hung off the edge. Rows that can grow that way fold instead (choiceRowLines):
 // as many lines as they need, then windowed around the selection.
 const (
 	// choiceSep is the gap between two options laid out side by side.
@@ -380,121 +313,6 @@ func (d *cardForm) title() string {
 	return title
 }
 
-// --- base and stack ------------------------------------------------------
-
-// setBaseCands installs the branches the chosen repo has, with cur (the
-// branch it currently has out) first so the row opens on the default.
-// A repo with one branch offers no choice and the row is not a stop.
-func (d *cardForm) setBaseCands(branches []string, cur string) {
-	d.baseCands = branches
-	d.baseCursor = 0
-	for i, b := range branches {
-		if b == cur {
-			d.baseCursor = i
-			break
-		}
-	}
-	// The default is "whatever the checkout has out", which is stored as
-	// an empty base rather than as the branch's name: a card that named
-	// the branch explicitly would keep forking from it after the reader
-	// moved the checkout on, which is not what "the default" means.
-	d.base = ""
-}
-
-// baseChoices are the row's cells: the default first, then each branch.
-func (d *cardForm) baseChoices() []string {
-	out := make([]string, 0, len(d.baseCands)+1)
-	out = append(out, "checked-out")
-	return append(out, d.baseCands...)
-}
-
-// baseIdx is the selected cell of baseChoices.
-func (d *cardForm) baseIdx() int {
-	if d.base == "" {
-		return 0
-	}
-	for i, b := range d.baseCands {
-		if b == d.base {
-			return i + 1
-		}
-	}
-	return 0
-}
-
-// whereIdx is the selected cell of whereChoices.
-func (d *cardForm) whereIdx() int {
-	switch {
-	case d.home:
-		return 2
-	case d.mainCheckout:
-		return 1
-	}
-	return 0
-}
-
-// cycleWhere moves the "runs in" row. The main checkout has no branch,
-// so moving onto it clears the fork-from row — a base names a branch
-// this session will never have, and the readout above stops showing it
-// the same frame. Moving back restores
-// nothing: the rows open on their defaults, as a fresh form would.
-func (d *cardForm) cycleWhere(dir int) {
-	n := len(d.whereChoices())
-	i := (d.whereIdx() + dir) % n
-	if i < 0 {
-		i += n
-	}
-	d.mainCheckout, d.home = i >= 1, i == 2
-	if d.mainCheckout {
-		d.base = ""
-	}
-}
-
-// setRepoData hands the form the board's branch facts (each repo's checked-out
-// branch and its branch list) and offers the selected repo's base candidates.
-func (d *cardForm) setRepoData(checkedOut map[string]string, branches map[string][]string) {
-	d.checkedOut, d.branchesOf = checkedOut, branches
-	d.setBaseCands(branches[d.repo.name()], checkedOut[d.repo.name()])
-}
-
-// moveRepo runs move, a change of the repo row made by hand, and when it
-// lands on a different repo offers that repo's own branches. Choosing the
-// repo already selected leaves the base row as it was.
-func (d *cardForm) moveRepo(move func()) {
-	before := d.repo.name()
-	move()
-	if d.repo.name() != before {
-		d.setRepoData(d.checkedOut, d.branchesOf)
-	}
-}
-
-// setRepoChoices re-offers the repositories after a rescan (repoChoices). The
-// base cursor stays on the branch it was on when that branch still exists,
-// and an explicit base the user chose is kept.
-func (d *cardForm) setRepoChoices(names []string, base map[string]string, branches map[string][]string) {
-	prev := ""
-	if d.baseCursor < len(d.baseCands) {
-		prev = d.baseCands[d.baseCursor]
-	}
-	explicit := d.base
-	d.repo.rechoose(names)
-	d.setRepoData(base, branches)
-	for i, b := range d.baseCands {
-		if b == prev {
-			d.baseCursor = i
-			break
-		}
-	}
-	d.base = explicit
-}
-
-// digitKey returns 1–9 for a bare digit key, else 0.
-func digitKey(key tea.KeyPressMsg) int {
-	if key.Mod != 0 || len(key.Text) != 1 || key.Text[0] < '1' || key.Text[0] > '9' {
-		return 0
-	}
-	return int(key.Text[0] - '0')
-}
-
 func cardLabel(s *theme.Styles, label string) string {
 	return "  " + s.Faint.Render(fmt.Sprintf("%-*s", cardLabelW, label))
 }
@@ -517,12 +335,4 @@ func foldedRow(s *theme.Styles, prefix string, indent int, cells []string, sel, 
 		rows[i] = strings.Repeat(" ", indent) + ln
 	}
 	return rows
-}
-
-// whereChoices is the "runs in" row's cells: the card's own worktree,
-// which is what nearly every session wants and what every card minted
-// before the choice existed got, then the main checkout, then an agent,
-// in no repository at all.
-func (d *cardForm) whereChoices() []string {
-	return []string{"its own worktree", "the main checkout", "an agent"}
 }

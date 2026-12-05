@@ -40,7 +40,6 @@ func TestClosedCardRaisesItsOwnDecision(t *testing.T) {
 	row := m.rows[m.sel]
 	row.F.Stage = domain.StageDone
 	row.F.LandedSHA = "9f2c1ab4d5e6f7a8b9c0"
-	row.HasWorktree = true
 
 	d := m.openDecision(row)
 	if d == nil {

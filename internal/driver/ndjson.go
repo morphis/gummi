@@ -77,7 +77,6 @@ type createdEvent struct {
 	ID       string `json:"id"`
 	Ref      string `json:"ref,omitempty"`
 	Title    string `json:"title,omitempty"`
-	Branch   string `json:"branch,omitempty"`
 	Envelope int    `json:"envelope"`
 }
 
@@ -112,7 +111,6 @@ type doneEvent struct {
 	Event  string  `json:"event"`
 	ID     string  `json:"id"`
 	Status string  `json:"status"`
-	Branch string  `json:"branch,omitempty"`
 	Spent  float64 `json:"spent_credits"`
 }
 

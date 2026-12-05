@@ -12,21 +12,26 @@ import (
 )
 
 // An agent names a file it wrote by its absolute path; the card's head
-// tells a paired device where that worktree is served, and the file comes
+// tells a paired device where the workspace is served, and the file comes
 // back sandboxed, with no cookie, from that URL alone.
-func TestFilesServesTheWorktreeSandboxed(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
+func TestFilesServesTheWorkspaceSandboxed(t *testing.T) {
+	b := newSessionDocsBoard(t, agent.NewFake("ok"))
 	writeFile(t, filepath.Join(b.wt, "mockup", "page.html"), "<h1>mockup</h1>")
-	writeFile(t, filepath.Join(b.root, "secret.txt"), "outside")
-	if err := os.Symlink(filepath.Join(b.root, "secret.txt"), filepath.Join(b.wt, "escape.txt")); err != nil {
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(outside, "secret.txt"), "outside")
+	if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(b.wt, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+	// a link inside the workspace pointing into gummi's own directory
+	if err := os.Symlink(filepath.Join(".gummi", "state"), filepath.Join(b.wt, "state-link")); err != nil {
 		t.Fatal(err)
 	}
 
 	var c webapi.Card
-	if st := b.get("/api/cards/FD-001", &c); st != http.StatusOK {
+	if st := b.get("/api/cards/FF-001", &c); st != http.StatusOK {
 		t.Fatalf("card = %d", st)
 	}
-	if c.Files == nil || c.Files.Dir != b.wt || c.Files.URL != b.srv.filesURL("FD-001") {
+	if c.Files == nil || c.Files.Dir != b.wt || c.Files.URL != b.srv.filesURL("FF-001") {
 		t.Fatalf("card files = %+v, want dir %q", c.Files, b.wt)
 	}
 
@@ -57,13 +62,16 @@ func TestFilesServesTheWorktreeSandboxed(t *testing.T) {
 	}
 
 	for name, path := range map[string]string{
-		"wrong key":        "/files/FD-001/nope/mockup/page.html",
-		"another card's":   b.srv.filesURL("FD-002") + "mockup/page.html",
-		"a directory":      c.Files.URL + "mockup",
-		"a symlink out":    c.Files.URL + "escape.txt",
-		"dot-dot":          c.Files.URL + "..%2fsecret.txt",
-		"git's own":        c.Files.URL + ".git",
-		"a file not there": c.Files.URL + "nope.html",
+		"wrong key":         "/files/FF-001/nope/mockup/page.html",
+		"another card's":    b.srv.filesURL("FD-002") + "mockup/page.html",
+		"a directory":       c.Files.URL + "mockup",
+		"a symlink out":     c.Files.URL + "escape.txt",
+		"dot-dot":           c.Files.URL + "..%2fsecret.txt",
+		"git's own":         c.Files.URL + ".git",
+		"gummi's own":       c.Files.URL + ".gummi/state/gummi.db",
+		"gummi's dir":       c.Files.URL + ".gummi",
+		"a link into gummi": c.Files.URL + "state-link/gummi.db",
+		"a file not there":  c.Files.URL + "nope.html",
 	} {
 		if code, _, body := get(path); code == http.StatusOK {
 			t.Errorf("%s: %s = 200 %q", name, path, body)

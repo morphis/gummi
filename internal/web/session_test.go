@@ -195,7 +195,4 @@ func TestASessionIsRenamedFromItsMenu(t *testing.T) {
 			t.Fatalf("the session is still %q", h.feature(s.ID).Title)
 		}
 	}
-	if f := h.feature(s.ID); f.BranchName() != "ff/retry-sync-timeout" {
-		t.Errorf("the branch is %s", f.BranchName())
-	}
 }

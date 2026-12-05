@@ -26,7 +26,7 @@ func TestAProjectCommandOnAFreeformCardIsATurn(t *testing.T) {
 	}
 	dir := ff.WorkDir()
 	if dir == "" {
-		t.Fatal("the freeform session reports no worktree")
+		t.Fatal("the freeform session reports no working directory")
 	}
 	p := filepath.Join(dir, ".claude", "commands", "review.md")
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {

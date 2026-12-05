@@ -103,22 +103,10 @@ func composerPlaceholder(k domain.Kind) string {
 	return placeholderText
 }
 
-// freeformPlaceholderText is the composer's placeholder on a freeform
-// card. It advertises no verb and no inventory, because the ones this
-// surface is built around — approve, send it back, cross the gate — are
-// exactly what such a card does not have. What it does have is a turn, a
-// diff and its actions — landing among them — so those are what it names.
-// Not "m to land": while the composer holds the keyboard m is a letter.
-const freeformPlaceholderText = "say what to do next — it works on its own branch; alt+d reads the diff, ↑ for actions"
-
-// freeformMainPlaceholderText is the same promise for a session minted
-// into the main checkout: there is no branch to land, so the line names
-// what the work actually is there — loose, until the person commits it.
-// agentPlaceholderText is the same promise for an agent, which has no
-// diff to review and nothing to land.
-const agentPlaceholderText = "say what to do next"
-
-const freeformMainPlaceholderText = "say what to do next — it works in the main checkout, uncommitted; alt+d to review the loose changes"
+// freeformPlaceholderText is the composer's placeholder on a session. It
+// advertises no verb vocabulary: what a session has is a turn and its
+// actions, so those are what it names.
+const freeformPlaceholderText = "say what to do next — ↑ for actions"
 
 // drivenAbroadPlaceholderText is the composer's placeholder on a card
 // another gummi process is driving: no verb vocabulary reaches it (this
@@ -1061,7 +1049,7 @@ func (m *Shell) rewindFreeform(r featureRow) {
 	m.rewound[r.F.ID] = text
 	m.threadInput.SetValue(text)
 	m.threadInput.CursorEnd()
-	m.notice = noticeMsg{text: r.F.Name() + ": rewound to before your last message — edit and send it, or alt+z to go further back. The branch keeps its commits.", id: r.F.ID}
+	m.notice = noticeMsg{text: r.F.Name() + ": rewound to before your last message — edit and send it, or alt+z to go further back. What it changed in the workspace stays.", id: r.F.ID}
 }
 
 // unqueueFreeform takes the newest line still waiting for a freeform
@@ -1155,10 +1143,6 @@ type consultSentMsg struct {
 func (m *Shell) inputBlock(_ *theme.Styles, r featureRow, w int) string {
 	if r.DrivenAbroad {
 		m.threadInput.Placeholder = drivenAbroadPlaceholderText
-	} else if r.F.IsFreeform() && r.F.Home {
-		m.threadInput.Placeholder = agentPlaceholderText
-	} else if r.F.IsFreeform() && r.F.MainCheckout {
-		m.threadInput.Placeholder = freeformMainPlaceholderText
 	} else {
 		// up reaches the inventory whether or not a decision is pinned
 		// above the line (F11), so the placeholder no longer has to pick
@@ -1295,7 +1279,7 @@ func (m *Shell) threadInputBindings() []binding {
 		if ff := m.engine.Freeform(r.F.ID); ff != nil && len(ff.Queued()) > 0 {
 			unqueue = []binding{{key: "alt+u", label: "unqueue", help: "take the newest queued line back into the empty composer, before the agent hears it", bar: true}}
 		} else if ff != nil && !ff.Busy() && len(ff.Snapshot().Transcript) > 0 {
-			unqueue = []binding{{key: "alt+z", label: "rewind", help: "take the conversation back to before your last message and put it in the composer to edit; again to go further back. The branch keeps its commits"}}
+			unqueue = []binding{{key: "alt+z", label: "rewind", help: "take the conversation back to before your last message and put it in the composer to edit; again to go further back. What it changed in the workspace stays"}}
 		}
 	}
 	bs := append(unqueue, []binding{

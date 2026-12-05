@@ -209,22 +209,8 @@ func (m *Shell) webCard(id domain.FeatureID) (webCardState, bool) {
 	// writes the store never hears of (freshness.go)
 	st := webCardState{f: r.F, card: webapi.Card{
 		Row:      m.webRow(r),
-		Branch:   r.F.BranchName(),
-		Base:     r.baseBranch(),
-		Adopted:  r.F.Adopted(),
 		OneLiner: r.F.OneLiner,
 	}}
-	if r.F.Kind == domain.KindResearch {
-		// a research card runs in a detached scratch tree and never gets
-		// a branch: naming one (and a base it would land "onto") is the
-		// head asserting a checkout that does not exist
-		st.card.Branch, st.card.Base, st.card.Scratch = "", "", true
-	}
-	if r.F.MainCheckout {
-		// a main-checkout session works in the repository's own checkout:
-		// no branch of its own, and nothing it would land onto
-		st.card.Branch, st.card.Base = "", ""
-	}
 	if od := m.webOpenDecision(r); od != nil {
 		dec := od.api
 		st.card.Decision, st.rev = &dec, od.rev
@@ -259,49 +245,17 @@ func (b *Bridge) Card(ctx context.Context, id string) (webapi.Card, error) {
 		return webapi.Card{}, refuse(WebNotFound, "no card "+id+" on this board")
 	}
 	c := st.card
-	if c.Decision != nil && st.rev != "" {
-		rev, label := m.webRevision(ctx, st.f, st.rev)
-		c.Decision.Against.Token += "@" + rev
-		c.Decision.Against.Label = label
-	} else if c.Decision != nil && c.Decision.Against.Label == "" {
+	if c.Decision != nil && c.Decision.Against.Label == "" {
 		c.Decision.Against.Label = "the card at " + c.Stage
 	}
 	c.DecisionsMore = m.webDecisionsMore(ctx, st.f.ID, c.Decision)
-	if dir, ok := filesDir(ctx, m.wt, st.f); ok {
+	if dir, ok := filesDir(m.ws, st.f); ok {
 		// the server, which holds the key, fills in the URL
 		c.Files = &webapi.Files{Dir: dir}
 	}
 	// the server, which knows whether it serves one, keeps this or drops it
 	c.Terminal = c.Files != nil || termMakeable(st.f)
 	return c, nil
-}
-
-// webRevision reads what a decision was raised on: the artifact's content
-// or the branch head. It does IO and runs off the loop; it touches only
-// the Shell's fixed wiring (store, pool, workspace).
-func (m *Shell) webRevision(ctx context.Context, f domain.Feature, rev string) (token, label string) {
-	switch rev {
-	case "branch":
-		if m.wt == nil {
-			return "none", "no branch"
-		}
-		var head string
-		mgr, err := m.wt.ManagerFor(ctx, &f)
-		if err == nil {
-			head, err = mgr.Head(ctx, &f)
-		}
-		if err != nil || head == "" {
-			return "none", "no branch yet"
-		}
-		if len(head) > 7 {
-			head = head[:7]
-		}
-		if f.MainCheckout {
-			return head, "main checkout at " + head
-		}
-		return head, f.BranchName() + " at " + head
-	}
-	return "", ""
 }
 
 // webDecisionsMore counts the card's other open decisions: the durable
@@ -440,7 +394,7 @@ func (m *Shell) webComposer(r featureRow, text string) webapi.Composer {
 			}
 		}
 	} else if word, ok := mentionWord(text); ok {
-		if dir, ok := filesDir(context.Background(), m.wt, r.F); ok {
+		if dir, ok := filesDir(m.ws, r.F); ok {
 			out.Completions = fileCompletions(dir, word)
 		}
 	}
@@ -584,18 +538,9 @@ func (m *Shell) webMessageRoute(r featureRow) (webapi.Route, string) {
 	return webapi.RouteConsult, "asks the card's consult agent — read-only, never steers"
 }
 
-// freeformTurnRoute says where a freeform turn goes, in the words of the
-// place it works: its own branch, or the main checkout it was minted
-// into (DESIGN §19) — where nothing is committed for it and the work
-// stays loose.
-func freeformTurnRoute(r featureRow) string {
-	if r.F.Home {
-		return "a turn for this agent"
-	}
-	if r.F.MainCheckout {
-		return "a turn for this card's agent — it works in the main checkout, uncommitted"
-	}
-	return "a turn for this card's agent — it works on the branch"
+// freeformTurnRoute says where a session's turn goes.
+func freeformTurnRoute(featureRow) string {
+	return "a turn for this card's agent — it works in the workspace"
 }
 
 // answerTo finds the answer the log holds to the decision ref names — an

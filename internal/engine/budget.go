@@ -29,10 +29,8 @@ func (e *Engine) sessionBudget(f domain.Feature, creditRate float64) float64 {
 	if f.Budget.Envelope > 0 {
 		cur := e.currentFeature(f)
 		spent := cur.Spend.CreditEquivalentAt(creditRate)
-		if cur.Home {
-			// an agent's sessions hold their envelopes out of its own
-			spent += e.childrenHeld(context.Background(), cur.ID)
-		}
+		// the sessions it started hold their envelopes out of its own
+		spent += e.childrenHeld(context.Background(), cur.ID)
 		b := cur.Budget.Remaining(spent)
 		if reserve := e.turnReserve(); b > 0 && b < reserve {
 			b = reserve
@@ -98,6 +96,6 @@ spend and stops the turn itself if it runs out; the person then decides
 whether to top it up. You cannot see your own spend, so do not estimate it,
 ration your work against it, or stop early on a guess about it. Work
 efficiently: prefer targeted reads over broad exploration, batch related
-edits, and avoid speculative refactors. Whatever the worktree holds when a
+edits, and avoid speculative refactors. Whatever the workspace holds when a
 turn ends is what the next turn starts from.`, domain.FormatDollars(budget))
 }

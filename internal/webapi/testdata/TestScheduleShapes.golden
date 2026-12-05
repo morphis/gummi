@@ -35,7 +35,6 @@
   "create": {
     "name": "nightly triage",
     "kind": "mint",
-    "repo": "gummi",
     "every": "1h",
     "timezone": "America/New_York",
     "prompt": "triage new issues",

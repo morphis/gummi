@@ -30,8 +30,8 @@ import (
 func TestBG069StageBoundaryRefreshesOpenThreadHistory(t *testing.T) {
 	ctx := context.Background()
 	m := populatedShell(120, 34)
-	ws, store, wt := uiRepo(t)
-	m.Attach(store, wt, ws)
+	ws, store := uiRepo(t)
+	m.Attach(store, ws)
 
 	f := mkFeature(t, store, 1, "warn across projects", domain.StagePlan)
 	m.rows = []featureRow{{F: f}}

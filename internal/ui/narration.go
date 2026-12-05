@@ -47,22 +47,19 @@ func endingSentence(in nextInput) string {
 	}
 	switch in.ending {
 	case domain.EndingLanded:
-		s := "Landed on " + in.landBase() + when
+		s := "Landed" + when
 		if in.commit != "" {
 			s += " as " + shortSHA(in.commit)
 		}
 		return s + "."
 	case domain.EndingHandedOff:
-		return "Handed off" + when + " — nothing landed, and " + in.keptBranch() + " is yours."
+		return "Handed off" + when + " — nothing landed."
 	}
 	// Done, with no ending any record can name: a card closed before the
 	// stamps existed, or a research card, which never had a branch to end
 	// one way or the other.
 	if in.kind == domain.KindResearch {
 		return "Closed" + when + ". A research card delivers its document, not a branch."
-	}
-	if in.kind == domain.KindFreeform && !in.mainCheckout && !in.home {
-		return "Closed" + when + " — its worktree is gone and " + in.keptBranch() + " is kept."
 	}
 	return "Closed" + when + "."
 }

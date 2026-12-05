@@ -101,14 +101,14 @@ func TestSendTurnRefusesWithoutImageCapability(t *testing.T) {
 
 func TestSendTurnImagesSurviveRestore(t *testing.T) {
 	ctx := context.Background()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	f := freeformCard(1, "Dark mode")
 	createFeature(t, store, f)
 	ag := agent.NewFake("ack")
 	ag.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	e := persistEngine(t, ag, ws, store, wt)
+	e := persistEngine(t, ag, ws, store)
 	attach(t, e, f)
 	waitFor(t, e, EventStarted)
 	waitTurn(t, e) // the kickoff turn (agent speaks first) completes
@@ -145,7 +145,7 @@ func TestSendTurnImagesSurviveRestore(t *testing.T) {
 // transcript.
 func TestConsultSendTurnRefusedImagesNotRecorded(t *testing.T) {
 	ctx := context.Background()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	f := freeformCard(1, "dark mode")
 	createFeature(t, store, f)
 	ag := agent.NewFake("ack")
@@ -153,7 +153,7 @@ func TestConsultSendTurnRefusedImagesNotRecorded(t *testing.T) {
 	ag.RefuseImages = true
 	unregister := agent.RegisterCapabilities("fake", ag.Caps)
 	defer unregister()
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
 	c, err := e.OpenConsult(ctx, f)

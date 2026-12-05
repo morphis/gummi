@@ -42,8 +42,8 @@ func TestBG077GateCrossingRefreshesOpenThreadHistory(t *testing.T) {
 		t.Helper()
 		ctx := context.Background()
 		m := populatedShell(120, 34)
-		ws, store, wt := uiRepo(t)
-		m.Attach(store, wt, ws)
+		ws, store := uiRepo(t)
+		m.Attach(store, ws)
 
 		f := mkFeature(t, store, 4, "file pull truncation", domain.StagePlan)
 		m.rows = []featureRow{{F: f}}

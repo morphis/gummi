@@ -126,8 +126,8 @@ func memoryWriteTool() agent.ToolDef {
 // session told only that it has a memory opens by reading it, paying a
 // tool call for what its own prompt already carries.
 const freeformMemoryHint = `You also have gummi's memory tools, memory_read and memory_write: this
-card's project memory, plain files under .gummi/memory/ — not in your
-worktree, so reach them only through the tools. What memory holds as
+card's project memory, plain files under .gummi/memory/ — gummi's own,
+so reach them only through the tools. What memory holds as
 this session starts is already in this prompt, so do not open with a
 memory_read: read a file only where it is shown truncated. Session memory —
 "memory" and "dead-ends" — is this card's own and yours to write: keep

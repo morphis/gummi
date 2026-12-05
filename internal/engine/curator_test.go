@@ -16,7 +16,6 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // curatorFake answers the curator's one session with script's tool calls,
@@ -46,8 +45,8 @@ func newCuratorFake(script []agent.Event) *curatorFake {
 
 func curatorEngine(t *testing.T, ag agent.Agent, c *config.Curator) *Engine {
 	t.Helper()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Curator: c})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Curator: c})
 	t.Cleanup(func() { e.Close() })
 	return e
 }
@@ -589,17 +588,16 @@ func TestCheckCuratorModel(t *testing.T) {
 	}
 }
 
-// The grounding lint reads the scoped repository's base branch.
-func TestMissingOnBase(t *testing.T) {
+// The grounding lint reads the workspace.
+func TestMissingInWorkspace(t *testing.T) {
 	ctx := context.Background()
-	ws, store, _ := newRepo(t)
-	pool, err := worktree.NewPool(ctx, ws.Root, ws.Root, nil, false)
-	if err != nil {
+	ws, store := newRepo(t)
+	if err := os.WriteFile(filepath.Join(ws.Root, "README.md"), []byte("x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Pool: pool, Workspace: ws})
+	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws})
 	t.Cleanup(func() { e.Close() })
-	got := e.missingOnBase(ctx, skillpack.ScopeDefault, []string{"README.md", "nope/x.go"})
+	got := e.missingInWorkspace(ctx, skillpack.ScopeDefault, []string{"README.md", "nope/x.go"})
 	if !slices.Equal(got, []string{"nope/x.go"}) {
 		t.Errorf("missing = %v, want only nope/x.go", got)
 	}

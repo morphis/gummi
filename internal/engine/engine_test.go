@@ -2,8 +2,6 @@ package engine
 
 import (
 	"context"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,7 +11,6 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // testWaitTimeout bounds the poll loops that wait for an engine event or
@@ -24,30 +21,16 @@ import (
 // own short windows.
 const testWaitTimeout = 30 * time.Second
 
-func newRepo(t *testing.T) (state.Workspace, *state.Store, *worktree.Manager) {
+// newRepo builds a throwaway workspace — a plain directory with .gummi in
+// it, no git — and its store.
+func newRepo(t *testing.T) (state.Workspace, *state.Store) {
 	t.Helper()
 	root := t.TempDir()
 	root, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,11 +39,7 @@ func newRepo(t *testing.T) (state.Workspace, *state.Store, *worktree.Manager) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ws, store, wt
+	return ws, store
 }
 
 func feature(num int, title string, stage domain.Stage) domain.Feature {
@@ -191,34 +170,26 @@ func attach(t *testing.T, e *Engine, f domain.Feature) *Session {
 // than one run construct New directly.
 func newEngine(t *testing.T, ag agent.Agent) *Engine {
 	t.Helper()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "fake-model"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "fake-model"})
 	t.Cleanup(func() { e.Close() })
 	return e
 }
 
-// withWorktree creates a feature's worktree so autonomous stages locate it.
-func withWorktree(t *testing.T, wt *worktree.Manager, f domain.Feature) {
-	t.Helper()
-	if _, err := wt.Create(context.Background(), &f); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestWorktreeStageLocatesWorktree(t *testing.T) {
-	ws, store, wt := newRepo(t)
+// TestSessionWorksInTheWorkspace: a session's agent runs in the workspace
+// root, the one directory every card shares.
+func TestSessionWorksInTheWorkspace(t *testing.T) {
+	ws, store := newRepo(t)
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	f := freeformCard(1, "impl me")
-	withWorktree(t, wt, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
-	wantDir := filepath.Join(wt.Root(), f.WorktreePath())
-	if rec.opts().WorkDir != wantDir {
-		t.Errorf("workdir = %s, want worktree %s", rec.opts().WorkDir, wantDir)
+	if rec.opts().WorkDir != ws.Root {
+		t.Errorf("workdir = %s, want the workspace %s", rec.opts().WorkDir, ws.Root)
 	}
 	if rec.opts().Role != agent.RoleImplementer {
 		t.Errorf("role = %s, want implementer", rec.opts().Role)
@@ -292,8 +263,8 @@ func TestNewAgentSessionAlwaysBindsMCPAndFeatureID(t *testing.T) {
 				mu.Unlock()
 				return []agent.Event{{Kind: agent.EventIdle}}
 			}}
-			ws, store, wt := newRepo(t)
-			e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+			ws, store := newRepo(t)
+			e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 			t.Cleanup(func() { e.Close() })
 
 			f := freeformCard(1, "x")
@@ -314,83 +285,6 @@ func TestNewAgentSessionAlwaysBindsMCPAndFeatureID(t *testing.T) {
 				t.Errorf("%s: SystemHints missing the session's tool hint", name)
 			}
 		})
-	}
-}
-
-// nestedRepo builds a workspace whose .gummi sits at ws while the git repo
-// lives in a nested subdirectory ws/git/lxd — the motivating layout.
-func nestedRepo(t *testing.T) (ws state.Workspace, store *state.Store, wt *worktree.Manager) {
-	t.Helper()
-	wsRoot := t.TempDir()
-	wsRoot, err := filepath.EvalSymlinks(wsRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo := filepath.Join(wsRoot, "git", "lxd")
-	if err := os.MkdirAll(repo, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-
-	ws, err = state.Init(wsRoot, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, err = state.OpenStore(ws.DBFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	wt, err = worktree.NewManager(context.Background(), wsRoot, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ws, store, wt
-}
-
-// TestNestedArtifactJoinsResolveUnderWorkspace locks in the engine's root
-// discipline: .gummi-relative artifact joins use the workspace root, while
-// the repo root is exposed separately for agent workdirs.
-func TestNestedArtifactJoinsResolveUnderWorkspace(t *testing.T) {
-	ws, store, wt := nestedRepo(t)
-	fake := agent.NewFake("")
-	eng := New(Config{
-		Agents: map[string]agent.Agent{"": fake, fake.Name(): fake},
-		Store:  store, Worktrees: wt, Workspace: ws,
-		Persist: true, Model: "test-model",
-	})
-	t.Cleanup(func() { eng.Close(); fake.Close() })
-
-	if got := wt.Root(); got != ws.Root {
-		t.Errorf("Worktrees.Root() = %q, want workspace root %q", got, ws.Root)
-	}
-	if got := wt.RepoRoot(); got != ws.RepoRoot {
-		t.Errorf("Worktrees.RepoRoot() = %q, want repo root %q", got, ws.RepoRoot)
-	}
-
-	f := feature(99, "Nested artifact", domain.StagePlan)
-	// the artifact workspace-home join must resolve under the workspace
-	// root, never the repo root.
-	got := filepath.Join(eng.cfg.Worktrees.Root(), f.ArtifactPath())
-	if !strings.HasPrefix(got, ws.Root+string(filepath.Separator)) {
-		t.Errorf("artifact join %q does not resolve under workspace root %q", got, ws.Root)
-	}
-	if strings.HasPrefix(got, ws.RepoRoot+string(filepath.Separator)) {
-		t.Errorf("artifact join %q resolves under the repo root; it must use the workspace root", got)
 	}
 }
 

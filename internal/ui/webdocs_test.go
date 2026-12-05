@@ -14,8 +14,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// docsWorkspace is a board with one feature card at implement, a
-// worktree cut for it and one committed file on its branch.
+// docsWorkspace is a board with one feature card at implement.
 func docsWorkspace(t *testing.T) (*WebDocs, *Shell, string) {
 	t.Helper()
 	m, root := newWorkspace(t)
@@ -28,10 +27,6 @@ func docsWorkspace(t *testing.T) (*WebDocs, *Shell, string) {
 	if err := m.store.CreateFeature(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.wt.Create(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-	commitWork(t, root, "FD-001")
 	m = pump(t, m, m.loadRows)
 	d, err := m.WebDocs("FD-001")
 	if err != nil {

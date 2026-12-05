@@ -3,8 +3,6 @@ package ui
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,7 +17,6 @@ import (
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // scheduleFormBoard is a board with a store and a claude agent that
@@ -43,23 +40,8 @@ func scheduleFormBoard(t *testing.T) *Shell {
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(a ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", root}, a...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
 
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,20 +50,15 @@ func scheduleFormBoard(t *testing.T) *Shell {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := worktree.WrapSingle(wt)
 	eng := engine.New(engine.Config{
-		Agents: singleAgent(named), Store: store, Pool: pool,
+		Agents: singleAgent(named), Store: store,
 		Workspace: ws, Backend: "claude", Model: "claude-sonnet-5-5",
 	})
 	t.Cleanup(func() { eng.Close() })
 
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.now = func() time.Time { return fixedTime }
-	m.Attach(store, pool, ws)
+	m.Attach(store, ws)
 	m.AttachEngine(eng)
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
 	m = model.(*Shell)
@@ -92,7 +69,7 @@ func scheduleFormBoard(t *testing.T) *Shell {
 		if err := store.CreateFeature(context.Background(), &f); err != nil {
 			t.Fatal(err)
 		}
-		m.rows = append(m.rows, featureRow{F: f, HasWorktree: true})
+		m.rows = append(m.rows, featureRow{F: f})
 	}
 	return m
 }
@@ -283,7 +260,7 @@ func TestTheScheduleDialogGatesKindRows(t *testing.T) {
 	if !d.kindIsHeartbeat() {
 		t.Fatal("right did not reach the heartbeat")
 	}
-	for _, stop := range []int{schedStopRepo, schedStopBackend, schedStopModel, schedStopEnvelope} {
+	for _, stop := range []int{schedStopBackend, schedStopModel, schedStopEnvelope} {
 		for _, live := range d.stops() {
 			if live == stop {
 				t.Errorf("a heartbeat's stops include %d", stop)

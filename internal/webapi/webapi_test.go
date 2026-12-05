@@ -24,7 +24,6 @@ func marshal(t *testing.T, v any) []byte {
 func TestBoardShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Board{
 		Repo:    "gummi",
-		Head:    "main",
 		Name:    "east",
 		Today:   Today{Spent: 41.5},
 		Counts:  Counts{Needs: 1, Running: 1},
@@ -42,7 +41,7 @@ func TestBoardShape(t *testing.T) {
 				Waits: []string{"FD-010"},
 			},
 			{ID: "FD-001", Kind: "feature", Type: "Feature", Title: "Landed thing", Stage: "done", Status: StatusDone},
-			{ID: "FF-020", Kind: "freeform", Type: "Agent", Title: "Watch the nightly CI", Stage: "open", Status: StatusIdle, Home: ".gummi/homes/FF-020", Dispatched: 2, MayStartSessions: true},
+			{ID: "FF-020", Kind: "freeform", Type: "Agent", Title: "Watch the nightly CI", Stage: "open", Status: StatusIdle, Dispatched: 2, MayStartSessions: true},
 		},
 		EventID: "1760000000000042",
 	}))
@@ -50,8 +49,7 @@ func TestBoardShape(t *testing.T) {
 
 func TestCardShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Card{
-		Row:    Row{ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "plan", Status: StatusNeeds, Spend: 12.3, Envelope: 2000},
-		Branch: "fd-012-dark-mode", Base: "main",
+		Row: Row{ID: "FD-012", Kind: "feature", Type: "Feature", Title: "Dark mode", Stage: "plan", Status: StatusNeeds, Spend: 12.3, Envelope: 2000},
 		Decision: &Decision{
 			Ref: "d-41", Kind: DecisionGate, Question: "Approve the design?", Anchor: AnchorThread,
 			Against: Against{Token: "d-41@3f2a1bc", Label: "spec 3f2a1bc"},
@@ -101,9 +99,6 @@ func TestAttachmentShapes(t *testing.T) {
 		Send: SendRequest{Text: "look at this", Attachments: []string{"ab12ef34"}},
 		CreateCard: CreateCardRequest{
 			Kind: "freeform", Title: "Dark mode", Attachments: []string{"ab12ef34"},
-			// the session's "runs in" choice: the main checkout, without a
-			// branch or worktree (DESIGN §19)
-			MainCheckout: true,
 		},
 		Composer: Composer{Says: "steers the implementer mid-turn", Route: RouteSteer, Images: true},
 		ThreadItem: Item{
@@ -205,8 +200,6 @@ func TestMemoryShape(t *testing.T) {
 func TestFormShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Form{
 		Kinds:    []Choice{{Value: "freeform", Label: "Session"}},
-		Repos:    []string{},
-		Branches: []string{"main", "feat/dark", "fd-001-wave", "stale"},
 		Envelope: 2000,
 		Sessions: SessionModels{Default: SessionModel{Backend: "copilot", Model: "gpt-5"}, Agents: []SessionAgent{}, Recent: []SessionModel{}},
 	}))
@@ -214,17 +207,13 @@ func TestFormShape(t *testing.T) {
 
 func TestSettingsShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Settings{
-		Name: "east", Repo: "gummi", MaxName: 40, Identity: Identity{Name: "Ada Lovelace", Email: "ada@example.com"},
+		Name: "east", Repo: "gummi", MaxName: 40,
 		CoAuthors: []string{"Grace Hopper <grace@example.com>"}, MaxCoAuthors: 10, Agent: SessionModel{Backend: "claude", Model: "sonnet"},
 	}))
 }
 
 func TestCoAuthorsRequestShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, CoAuthorsRequest{CoAuthors: []string{"Grace Hopper <grace@example.com>"}}))
-}
-
-func TestIdentityRequestShape(t *testing.T) {
-	golden.RequireEqual(t, marshal(t, IdentityRequest{Name: "Ada Lovelace", Email: "ada@example.com"}))
 }
 
 func TestAgentRequestShape(t *testing.T) {

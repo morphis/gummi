@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/morphis/gummi/internal/gummidir"
 	"github.com/morphis/gummi/internal/ui"
 )
 
@@ -65,7 +67,7 @@ func (s *Server) worktreeDir(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	dir, ok := d.FilesDir(r.Context())
 	if !ok {
-		writeError(w, http.StatusNotFound, id+" has no worktree")
+		writeError(w, http.StatusNotFound, id+" has no directory")
 		return "", false
 	}
 	return dir, true
@@ -84,13 +86,16 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rel = path.Clean("/" + rel)[1:]
-	if rel == "" || rel == ".git" || strings.HasPrefix(rel, ".git/") {
+	// the served directory is the workspace itself, so gummi's own
+	// directory — the state database, the paired devices' tokens, the
+	// config — sits inside it and is never a card's file
+	if rel == "" || underDir(rel, ".git") || underDir(rel, gummidir.Name) || inGummiDir(dir, rel) {
 		writeError(w, http.StatusNotFound, "no such file")
 		return
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		writeError(w, http.StatusNotFound, id+" has no worktree")
+		writeError(w, http.StatusNotFound, id+" has no directory")
 		return
 	}
 	defer func() { _ = root.Close() }()
@@ -109,4 +114,26 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", filesCSP)
 	h.Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+}
+
+// inGummiDir reports whether rel under dir resolves, through any link, to
+// gummi's own directory or inside it — a $GUMMI_DIR under the workspace
+// by another name, or a link pointing into it. An unresolvable path is
+// left to the open, which refuses it.
+func inGummiDir(dir, rel string) bool {
+	gd, err := filepath.EvalSymlinks(gummidir.Resolve(dir))
+	if err != nil {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(filepath.Join(dir, filepath.FromSlash(rel)))
+	if err != nil {
+		return false
+	}
+	r, err := filepath.Rel(gd, target)
+	return err == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
+}
+
+// underDir reports whether the slash path rel is dir or inside it.
+func underDir(rel, dir string) bool {
+	return rel == dir || strings.HasPrefix(rel, dir+"/")
 }

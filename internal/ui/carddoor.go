@@ -9,22 +9,13 @@ import (
 // The shell's side of the new-card door (cardform.go): building the
 // dialog from board state, and what happens once a card exists.
 
-// openCardForm builds the door with everything the board knows: its
-// repositories and the repo chosen last time. It does not push it.
+// openCardForm builds the door. It does not push it.
 func (m *Shell) openCardForm() *cardForm {
-	d := newCardForm(m.repoNames, m.repoHasDefault(), m.lastRepo, m.envelopePrefill(), m.createCard)
-	// Offer the branches the chosen repo actually has, with the one it
-	// currently has out marked as the default.
-	d.setRepoData(m.baseBranches, m.repoBranches)
-	return d
+	return newCardForm(m.envelopePrefill(), m.createCard)
 }
 
 // cardCreated is what the shell does once a card exists.
 func (m *Shell) cardCreated(msg cardCreatedMsg) tea.Cmd {
-	// an agent names no repository: it is not the one the next card wants
-	if !msg.f.Home {
-		m.lastRepo = msg.f.Repo
-	}
 	m.notice = noticeMsg{text: fmt.Sprintf("%s created", msg.f.Name())}
 	if msg.open {
 		m.openOnLoad = msg.f.ID

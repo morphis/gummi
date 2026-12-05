@@ -7,7 +7,6 @@ import (
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // The status bar answers "what keys exist"; this file answers "what
@@ -52,19 +51,6 @@ func nextStep(id, key, label, detail string) nextAction {
 type nextInput struct {
 	stage domain.Stage
 	kind  domain.Kind
-	// mainCheckout is a freeform card minted into the main checkout: no
-	// branch, no worktree, its turns loose in the checkout the person
-	// works in (DESIGN §19). It is what the answer set reads instead of
-	// hasWorktree — which is false for such a card by definition.
-	mainCheckout bool
-	// home is an agent (domain.Feature.Home): a main-checkout card whose
-	// checkout is its own home, with no diff a person reads and nothing
-	// a spec could continue.
-	home bool
-	// hasWorktree is whether the card's worktree exists on disk right
-	// now — the same question cardactions' own attach row asks, and the
-	// only thing that makes attaching a raw agent CLI possible.
-	hasWorktree bool
 
 	attn attnKind // "" when the feature has no attention item
 	// freeformBusy is the card's session mid-turn.
@@ -79,16 +65,6 @@ type nextInput struct {
 	// switch to another agent or model needs a backend to start, and
 	// without one the row would only ever refuse what it offered.
 	agentWired bool
-	// base is the branch this card forks from, resolved once at attach
-	// (Shell.baseBranch). Empty only in a test scaffold, where landBase
-	// falls back to the default name rather than emitting a sentence with
-	// a hole in it.
-	base string
-	// branch is the card's own git branch, carried for the one row whose
-	// whole point is what happens to it: closing keeps this, by name, so
-	// a reader about to go push something is not left to derive it. Empty
-	// only in a test scaffold, where keptBranch() says "the branch".
-	branch string
 
 	// --- what a finished card says about itself -------------------------
 	//
@@ -129,26 +105,6 @@ func (in nextInput) closed() bool {
 	return in.stage == domain.StageDone
 }
 
-// keptBranch names the branch a hand-off keeps, falling back to the
-// generic noun rather than emitting a sentence with a hole in it — the
-// same contract landBase() has for the trunk's name.
-func (in nextInput) keptBranch() string {
-	if in.branch == "" {
-		return "the branch"
-	}
-	return in.branch
-}
-
-// landBase names the branch a landing row merges onto. nextInput carries
-// it, so the row is built from the card's own repository rather than from
-// a literal that happens to be right most of the time.
-func (in nextInput) landBase() string {
-	if in.base == "" {
-		return worktree.DefaultBaseBranchName
-	}
-	return in.base
-}
-
 // doneAt is when the card reached done, from the transitions table — the
 // LAST such edge, because a card can be closed, adopted back and closed
 // again, and the ending on screen is the current one.
@@ -174,18 +130,13 @@ func doneAt(hist []state.TransitionRecord) time.Time {
 // state already held in memory.
 func (m *Shell) nextInputFor(r featureRow) nextInput {
 	in := nextInput{
-		stage:        r.F.Stage,
-		kind:         r.F.Kind,
-		mainCheckout: r.F.MainCheckout,
-		home:         r.F.Home,
-		hasWorktree:  r.HasWorktree,
-		base:         m.baseBranch(r.F),
-		branch:       r.F.BranchName(),
-		ending:       r.F.Ending(false),
-		commit:       r.F.LandedSHA,
-		spend:        r.F.Spend.Credits,
-		endedAt:      doneAt(r.History),
-		names:        m.cardName,
+		stage:   r.F.Stage,
+		kind:    r.F.Kind,
+		ending:  r.F.Ending(false),
+		commit:  r.F.LandedSHA,
+		spend:   r.F.Spend.Credits,
+		endedAt: doneAt(r.History),
+		names:   m.cardName,
 	}
 	if it, ok := m.inbox.get(r.F.ID); ok {
 		in.attn, in.attnText = it.Kind, it.Text
@@ -260,24 +211,12 @@ func stageAnswers(in nextInput) []nextAction {
 	// it out.
 	if in.freeformBusy {
 		return []nextAction{nextStep("pause", "p", "stop this turn",
-			"stop it mid-turn — whatever it has written stays in the worktree, uncommitted")}
+			"stop it mid-turn — whatever it has written stays in the workspace")}
 	}
 	// An idle session's one answer is its ending: the person says when
 	// the work is done (DESIGN §29).
-	switch {
-	case in.home:
-		return []nextAction{nextStep("close", "h", "close",
-			"close the agent — its home stays where it is, with everything in it")}
-	case in.mainCheckout:
-		return []nextAction{nextStep("close", "h", "close",
-			"close the session — its work stays loose in the main checkout, yours to commit")}
-	case !in.hasWorktree:
-		// before anything has run there is nothing to close: the
-		// composer's placeholder is what says how to start
-		return nil
-	}
 	return []nextAction{nextStep("close", "h", "close",
-		"close the session — its worktree is removed and "+in.keptBranch()+" is kept")}
+		"close the session — what it left in the workspace stays")}
 }
 
 // closedActions is the answer set for a card that has ended.
@@ -291,15 +230,19 @@ func closedActions(in nextInput) []nextAction {
 	// and the answer — a fresh bug card — was reachable only by pressing
 	// n and retyping context this card is already holding.
 	if in.kind != domain.KindGoal {
-		carries := "spec, branch and thread"
-		if in.kind == domain.KindFreeform {
-			// a session has no spec to carry
-			carries = "branch and thread"
-		}
-		out = append(out, nextStep("newbug", "", "start a follow-up session",
-			"a fresh session carrying this card's "+carries))
+		out = append(out, nextStep("newbug", "", "start a follow-up session", followUpDetail(in.kind)))
 	}
 	return out
+}
+
+// followUpDetail is what the follow-up row says it carries: the answer
+// set and the action inventory word it the same.
+func followUpDetail(k domain.Kind) string {
+	if k == domain.KindFreeform {
+		// a session has no spec to carry
+		return "a fresh session carrying this card's thread"
+	}
+	return "a fresh session carrying this card's spec and thread"
 }
 
 // answerIt is the row a pending ask_user gets in the workflow answer set.

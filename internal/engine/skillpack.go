@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -18,15 +17,14 @@ import (
 )
 
 // The workspace skill pack (DESIGN §23): delivered to every session at its
-// published revision, scoped by the session's repository, and counted as
-// sessions invoke it. The curator that writes it is curator.go.
+// published revision and counted as sessions invoke it. The curator that writes it is curator.go.
 
 // SkillPack returns the workspace's skill pack. It may not have been made
 // yet; Published is then "".
 func (e *Engine) SkillPack() *skillpack.Pack {
 	e.packOnce.Do(func() {
 		e.pack = skillpack.New(e.cfg.Workspace.GummiDir(), e.cfg.Workspace.StateDir())
-		e.pack.Missing = e.missingOnBase
+		e.pack.Missing = e.missingInWorkspace
 	})
 	return e.pack
 }
@@ -61,42 +59,28 @@ func (e *Engine) skillDirsFor(ctx context.Context, ag agent.Agent, f *domain.Fea
 	if dir, err = prefixed(dir); err != nil {
 		return dirs
 	}
-	return append(dirs, skillpack.DirsFor(dir, f.Repo)...)
+	return append(dirs, skillpack.DirsFor(dir, "")...)
 }
 
-// missingOnBase is the grounding lint's read (§23.3): which of paths the
-// base branch of the repository scope names lacks. A repository gummi
-// cannot reach says nothing is missing; the lint is advice, not a gate.
-func (e *Engine) missingOnBase(ctx context.Context, scope string, paths []string) []string {
-	if e.cfg.Pool == nil || len(paths) == 0 {
+// missingInWorkspace is the grounding lint's read (§23.3): which of paths
+// the workspace lacks. It is advice, not a gate.
+func (e *Engine) missingInWorkspace(_ context.Context, _ string, paths []string) []string {
+	root := e.cfg.Workspace.Root
+	if root == "" {
 		return nil
 	}
-	name := scope
-	if scope == skillpack.ScopeDefault {
-		name = ""
-	}
-	m, err := e.cfg.Pool.ManagerForName(ctx, name)
-	if err != nil || m == nil {
-		return nil
-	}
-	base := m.BaseBranch(ctx)
 	var missing []string
 	for _, p := range paths {
-		cmd := exec.CommandContext(ctx, "git", "-C", m.RepoRoot(), "cat-file", "-e", base+":"+p) //nolint:gosec // git, with a path from the skill and a branch gummi read
-		if cmd.Run() != nil {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(p))); err != nil {
 			missing = append(missing, p)
 		}
 	}
 	return missing
 }
 
-// PackRepos names the repositories a skill's scope may name.
-func (e *Engine) PackRepos() []string {
-	if e.cfg.Pool == nil {
-		return nil
-	}
-	return e.cfg.Pool.Names()
-}
+// PackRepos names the repositories a skill's scope may name: none, since
+// gummi keeps one workspace and no repositories of its own (DESIGN §30).
+func (e *Engine) PackRepos() []string { return nil }
 
 // skillUsage is the pack's use: a file of its own, counted as sessions
 // call a skill, because no log keeps a session's tool calls whole — a

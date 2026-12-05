@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,10 +12,7 @@ import (
 
 func TestEnsureWorkspaceReportsAFreshConfig(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	ws, fresh, err := seedWorkspace(dir, dir)
+	ws, fresh, err := seedWorkspace(dir)
 	if err != nil || !fresh {
 		t.Fatalf("first start: fresh=%v err=%v", fresh, err)
 	}
@@ -24,16 +20,13 @@ func TestEnsureWorkspaceReportsAFreshConfig(t *testing.T) {
 	if err != nil || len(seed) == 0 {
 		t.Fatalf("seed not written: %v", err)
 	}
-	if _, fresh, err = seedWorkspace(dir, dir); err != nil || fresh {
+	if _, fresh, err = seedWorkspace(dir); err != nil || fresh {
 		t.Errorf("second start: fresh=%v err=%v", fresh, err)
 	}
 
 	// a config.yaml a person wrote before the first start is left alone
 	other := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(other, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	w, err := state.Init(other, other)
+	w, err := state.Init(other)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +34,7 @@ func TestEnsureWorkspaceReportsAFreshConfig(t *testing.T) {
 	if err := os.WriteFile(w.ConfigFile(), mine, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, fresh, err = seedWorkspace(other, other); err != nil || fresh {
+	if _, fresh, err = seedWorkspace(other); err != nil || fresh {
 		t.Errorf("existing file: fresh=%v err=%v", fresh, err)
 	}
 	if got, _ := os.ReadFile(w.ConfigFile()); string(got) != string(mine) {
@@ -82,11 +75,11 @@ func TestNewEngineFromEnvBlocksGuardedMismatch(t *testing.T) {
 	t.Setenv("GUMMI_AGENT", "claude")
 	repo := gitRepo(t)
 	writeConfig(t, repo, "permissions: guarded\n")
-	ws, err := state.Open(repo, repo)
+	ws, err := state.Open(repo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng, _, _, err := engineFromEnv(nil, nil, ws)
+	eng, _, _, err := engineFromEnv(nil, ws)
 	if eng != nil {
 		t.Fatalf("eng = %v, want nil on a guarded/claude mismatch", eng)
 	}
@@ -96,11 +89,8 @@ func TestNewEngineFromEnvBlocksGuardedMismatch(t *testing.T) {
 }
 
 func TestEnsureWorkspaceLazyInit(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	ws, err := ensureWorkspace(dir, dir)
+	dir := t.TempDir() // any directory: a workspace needs no git repository
+	ws, err := ensureWorkspace(dir)
 	if err != nil {
 		t.Fatalf("ensureWorkspace: %v", err)
 	}
@@ -113,37 +103,11 @@ func TestEnsureWorkspaceLazyInit(t *testing.T) {
 	if err := os.WriteFile(ws.ConfigFile(), []byte("custom"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ensureWorkspace(dir, dir); err != nil {
+	if _, err := ensureWorkspace(dir); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(ws.ConfigFile()); string(b) != "custom" {
 		t.Error("ensureWorkspace clobbered an existing config.yaml")
-	}
-}
-
-func TestEnsureWorkspaceRejectsNonRepo(t *testing.T) {
-	if _, err := ensureWorkspace(t.TempDir(), t.TempDir()); err == nil {
-		t.Error("ensureWorkspace in a non-git dir should error")
-	}
-}
-
-func TestEnsureWorkspaceRefusesNested(t *testing.T) {
-	p := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(p, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	wt := filepath.Join(p, ".gummi", "worktrees", "FD-042")
-	if err := os.MkdirAll(wt, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(wt, ".git"), []byte("gitdir: ../.git/worktrees/FD-042\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ensureWorkspace(wt, wt); !errors.Is(err, state.ErrNestedInit) {
-		t.Fatalf("ensureWorkspace in nested worktree = %v, want ErrNestedInit", err)
-	}
-	if _, statErr := os.Stat(filepath.Join(wt, ".gummi")); !os.IsNotExist(statErr) {
-		t.Errorf("ensureWorkspace materialized nested .gummi: %v", statErr)
 	}
 }
 
@@ -256,43 +220,21 @@ func TestFallbackBackendNameGummiAgentWinsRegardlessOfPath(t *testing.T) {
 	}
 }
 
-func TestResolveRootsNested(t *testing.T) {
-	ws := t.TempDir()
-	writeConfig(t, ws, "repo: git/lxd\n")
-	// the resolver now validates each configured root is a git toplevel.
-	if err := os.MkdirAll(filepath.Join(ws, "git", "lxd", ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	gotWS, gotRepo, _, err := resolveAllRoots(ws)
-	if err != nil {
-		t.Fatalf("resolveAllRoots: %v", err)
-	}
-	if gotWS != ws {
-		t.Errorf("workspace root = %q, want %q", gotWS, ws)
-	}
-	if want := filepath.Join(ws, "git", "lxd"); gotRepo != want {
-		t.Errorf("repo root = %q, want %q", gotRepo, want)
-	}
-}
-
-func TestResolveRootsSiblingDefault(t *testing.T) {
+// TestResolveRoot: the workspace is the nearest directory at or above cwd
+// that holds a .gummi, else cwd itself.
+func TestResolveRoot(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o750); err != nil {
+	if got := resolveRoot(dir); got != dir {
+		t.Errorf("resolveRoot (no workspace yet) = %q, want %q", got, dir)
+	}
+	if _, err := state.Init(dir); err != nil {
 		t.Fatal(err)
 	}
-	gotWS, gotRepo, _, err := resolveAllRoots(dir)
-	if err != nil {
-		t.Fatalf("resolveAllRoots (no config): %v", err)
+	sub := filepath.Join(dir, "pkg", "foo")
+	if err := os.MkdirAll(sub, 0o750); err != nil {
+		t.Fatal(err)
 	}
-	if gotWS != dir || gotRepo != dir {
-		t.Errorf("roots = (%q, %q), want both %q", gotWS, gotRepo, dir)
-	}
-}
-
-func TestResolveRootsRejectsEscapingRepo(t *testing.T) {
-	ws := t.TempDir()
-	writeConfig(t, ws, "repo: ../outside\n")
-	if _, _, _, err := resolveAllRoots(ws); err == nil {
-		t.Fatal("resolveAllRoots accepted a repo escaping the workspace")
+	if got := resolveRoot(sub); got != dir {
+		t.Errorf("resolveRoot (below a workspace) = %q, want %q", got, dir)
 	}
 }

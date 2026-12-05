@@ -29,8 +29,7 @@
 //     line at Close, because a hook nobody can see failing is a hook
 //     nobody can fix.
 //   - Hooks fire where the event is committed. The store reports
-//     committed card events (parks, decisions, creations)
-//     and the worktree layer reports squash-merges; a hook therefore
+//     committed card events (parks, decisions, creations); a hook therefore
 //     fires from whichever process performed the write, exactly once per
 //     committed row (the store's own dedupe keys are honored — a
 //     decision re-raise that deduped to a no-op raises no hook).
@@ -73,8 +72,8 @@ const (
 	// EventCardParked: the card stopped and waits (reason/detail say why:
 	// needs-you, gave-up, blocked, quit).
 	EventCardParked = "card.parked"
-	// EventCardMerged: the card's branch was squash-merged onto its base;
-	// commit is the landed sha.
+	// EventCardMerged: a card's branch was landed. Never raised since gummi
+	// stopped landing branches; still accepted so an existing config loads.
 	EventCardMerged = "card.merged"
 	// EventGateWaiting: a workflow card blocked on a design-gate
 	// approval. Never raised since workflow cards were retired; still
@@ -133,7 +132,7 @@ func (h Hook) matches(ev string) bool {
 }
 
 // Features is the enrichment source the dispatcher reads to fill a
-// payload's card fields (kind, title, branch). *state.Store satisfies it.
+// payload's card fields (kind, title, stage). *state.Store satisfies it.
 type Features interface {
 	GetFeature(ctx context.Context, id domain.FeatureID) (domain.Feature, error)
 }
@@ -157,13 +156,6 @@ type Payload struct {
 	// Stage is the stage the event happened in (for stage.enter: the
 	// stage entered).
 	Stage string `json:"stage,omitempty"`
-	// Repo is the name of the managed repository the card belongs to, on
-	// a workspace that manages several ("" for the default one). The
-	// script's own cwd is always the workspace root, so this is what
-	// tells a multi-repo hook which tree the card's branch is in.
-	Repo string `json:"repo,omitempty"`
-	// Branch is the card's branch name, when it has one.
-	Branch string `json:"branch,omitempty"`
 	// At is the event's commit time (RFC3339).
 	At string `json:"at,omitempty"`
 	// From/To/Actor are stage.enter's edge and who crossed it.
@@ -182,8 +174,6 @@ type Payload struct {
 	// sentence the user was shown.
 	Reason string `json:"reason,omitempty"`
 	Detail string `json:"detail,omitempty"`
-	// Commit is card.merged's landed squash-commit sha.
-	Commit string `json:"commit,omitempty"`
 }
 
 // hookTimeout bounds one hook script's run. A hung script must never hold
@@ -281,27 +271,6 @@ func (d *Dispatcher) Observe(ev state.CardEvent) {
 		return
 	}
 	d.enqueue(p)
-}
-
-// Merged reports a squash-merge landing (the worktree layer's hook). f is
-// already enriched — the manager has it in hand — so no store read is
-// needed.
-func (d *Dispatcher) Merged(f *domain.Feature, commit string) {
-	if d == nil || f == nil {
-		return
-	}
-	d.enqueue(Payload{
-		Event:     EventCardMerged,
-		Workspace: d.ws,
-		ID:        string(f.ID),
-		CardKind:  string(f.Kind),
-		Title:     f.Title,
-		Branch:    f.BranchName(),
-		Stage:     string(f.Stage),
-		Repo:      f.Repo,
-		Commit:    commit,
-		At:        time.Now().UTC().Format(time.RFC3339),
-	})
 }
 
 // Close stops the dispatcher: it stops accepting work and drains what is
@@ -530,14 +499,8 @@ func (d *Dispatcher) enrich(p *Payload) {
 		if p.Title == "" {
 			p.Title = f.Title
 		}
-		if p.Branch == "" {
-			p.Branch = f.BranchName()
-		}
 		if p.Stage == "" {
 			p.Stage = string(f.Stage)
-		}
-		if p.Repo == "" {
-			p.Repo = f.Repo
 		}
 	}
 	p.Workspace = d.ws

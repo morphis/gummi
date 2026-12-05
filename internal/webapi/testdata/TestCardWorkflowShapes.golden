@@ -100,8 +100,7 @@
   ],
   "create": {
     "kind": "freeform",
-    "title": "Slow board",
-    "base": "main"
+    "title": "Slow board"
   },
   "board": {
     "repo": "gummi",

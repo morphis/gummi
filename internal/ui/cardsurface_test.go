@@ -87,29 +87,22 @@ func surfaceInputs() []nextInput {
 	attns := []attnKind{"", attnFailure, attnBudget, attnQuestion}
 	for _, stage := range []domain.Stage{domain.StageOpen, domain.StageDone} {
 		for _, attn := range attns {
-			for _, wt := range []bool{false, true} {
-				for _, busy := range []bool{false, true} {
-					out = append(out, nextInput{
-						stage: stage, kind: domain.KindFreeform, attn: attn,
-						hasWorktree: wt, freeformBusy: busy,
-					})
-				}
+			for _, busy := range []bool{false, true} {
+				out = append(out, nextInput{
+					stage: stage, kind: domain.KindFreeform, attn: attn,
+					freeformBusy: busy,
+				})
 			}
 		}
 	}
 	for _, kind := range []domain.Kind{domain.KindFeature, domain.KindBug, domain.KindResearch} {
 		for _, stage := range domain.Stages {
 			for _, attn := range attns {
-				for _, wt := range []bool{false, true} {
-					out = append(out, nextInput{stage: stage, kind: kind, attn: attn, hasWorktree: wt})
-				}
+				out = append(out, nextInput{stage: stage, kind: kind, attn: attn})
 			}
 		}
 	}
-	return append(out, []nextInput{
-		{stage: domain.StageOpen, kind: domain.KindFreeform, home: true, mainCheckout: true},
-		{stage: domain.StageOpen, kind: domain.KindFreeform, mainCheckout: true},
-	}...)
+	return out
 }
 
 // TestInvariantCompleteness — invariant 1. Every id the answer set can

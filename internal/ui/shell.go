@@ -5,11 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
-	"os"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -27,7 +24,6 @@ import (
 	"github.com/morphis/gummi/internal/ui/statusbar"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // Shell is gummi's top-level Bubble Tea model. It owns the screen
@@ -51,28 +47,10 @@ type Shell struct {
 
 	// workspace wiring (nil store means detached: splash only)
 	store *state.Store
-	wt    *worktree.Pool
-	// baseBranches names, per repo (the empty key is the workspace
-	// default), the branch that repo's main checkout has out — the branch
-	// a card lands on. Read in Attach and again by each repository read
-	// (installRepos): it is copy, it is wanted in render paths that must not
-	// shell out to git, and a trunk rarely changes under a running board.
-	// Read it through baseBranch, never directly — a missing entry has to
-	// answer with a name.
-	baseBranches map[string]string
-	ws           state.Workspace
+	ws    state.Workspace
 	// name is what this instance is called (config.yaml's name), "" when
 	// unnamed.
 	name string
-	// repoSeq issues the sequence numbers of repository reads (nextRepoSeq);
-	// repoInstalled is the newest one installed (installRepos). Both are
-	// what keep an older read from overwriting a newer one.
-	repoSeq atomic.Uint64
-	// repoMu guards baseBranches and repoBranches: installRepos writes them
-	// on the loop while loadRows, an off-loop read, resolves each card's
-	// trunk (repoBaseBranch).
-	repoMu        sync.RWMutex
-	repoInstalled uint64
 
 	rows []featureRow
 	// children are an old database's hidden child cards of the sessions on
@@ -177,10 +155,6 @@ type Shell struct {
 	// a follow-up question doesn't need retyping `ask`. Reset by blur,
 	// the same as threadFreeForm.
 	threadAsk bool
-	// repoBranches is each repo's local branch list, read beside
-	// baseBranches (installRepos) and for the same reason: the creation
-	// dialog's base row is rendered, and rendering may not run git.
-	repoBranches map[string][]string
 	// nestedRows are the sessions the last board frame drew under their
 	// agent (boardnest.go).
 	nestedRows map[domain.FeatureID]bool
@@ -273,11 +247,7 @@ type Shell struct {
 	consultSending map[domain.FeatureID]string
 	// rewound is the line alt+z last put back in a freeform card's composer:
 	// pressed again over it, rewind goes one message further back.
-	rewound   map[domain.FeatureID]string
-	repoNames []string // configured managed-repo names for the new-card dialog
-	// lastRepo is the repository the last card was created in: the
-	// new-card dialog's preselect.
-	lastRepo string
+	rewound  map[domain.FeatureID]string
 	envelope int              // default spend-plan envelope for new features (0 = none)
 	notifier *notify.Notifier // bell/desktop hook for needs-attention events
 	// attention hears the same transitions the bell does, with the card
@@ -363,179 +333,11 @@ func NewShell(t theme.Theme, version string) *Shell {
 	return m
 }
 
-// Attach wires the shell to a workspace: its store, worktree pool (one
-// manager per managed repository), and paths. Must be called before Run for
-// board functionality.
-func (m *Shell) Attach(store *state.Store, wt *worktree.Pool, ws state.Workspace) {
-	m.store, m.wt, m.ws = store, wt, ws
+// Attach wires the shell to a workspace: its store and paths. Must be
+// called before Run for board functionality.
+func (m *Shell) Attach(store *state.Store, ws state.Workspace) {
+	m.store, m.ws = store, ws
 	m.loadName()
-	m.resolveBaseBranches()
-}
-
-// repoSnapshot is one read of the workspace's repositories: the names a
-// discovered set holds, each repository's checked-out branch, and the
-// branches it has. seq orders reads: installRepos keeps only a snapshot
-// newer than the one it installed last, so a slow read cannot overwrite a
-// fresher one.
-type repoSnapshot struct {
-	seq        uint64
-	discovered bool // names are the pool's rescanned set; false keeps the board's own
-	names      []string
-	base       map[string]string
-	branches   map[string][]string
-}
-
-// readRepos rescans a discovered named set (Pool.Refresh, a no-op for a
-// fixed one; a failed rescan keeps the set the pool had), then reads every
-// repository's branches. The rescan comes first, so a clone it finds gets
-// its branches in the same snapshot. It runs git and walks the disk, so the
-// board's loop calls it only through an off-loop read (rescanRepos,
-// Bridge.RefreshRepos) — and once at Attach, before the loop runs.
-func readRepos(ctx context.Context, wt *worktree.Pool, seq uint64) repoSnapshot {
-	if err := wt.Refresh(); err != nil {
-		fmt.Fprintln(os.Stderr, "gummi: rescanning repositories:", err)
-	}
-	base, branches := readBranches(ctx, wt)
-	snap := repoSnapshot{seq: seq, base: base, branches: branches}
-	if wt.Discovering() {
-		snap.discovered, snap.names = true, wt.Names()
-	}
-	return snap
-}
-
-// nextRepoSeq issues the sequence number for a repository read. It is taken
-// when the read is dispatched, never when it lands.
-func (m *Shell) nextRepoSeq() uint64 { return m.repoSeq.Add(1) }
-
-// installRepos installs snap unless a newer snapshot is already in place,
-// and reports whether it did. Only then do the dialogs re-offer their
-// choices (setRepoChoices).
-func (m *Shell) installRepos(snap repoSnapshot) bool {
-	if snap.seq <= m.repoInstalled {
-		return false
-	}
-	m.repoInstalled = snap.seq
-	if snap.discovered {
-		m.repoNames = snap.names
-	}
-	m.repoMu.Lock()
-	m.baseBranches, m.repoBranches = snap.base, snap.branches
-	m.repoMu.Unlock()
-	return true
-}
-
-// resolveBaseBranches reads each configured repository's current branch
-// name and its branches, at attach. Every name a card can carry is
-// resolved here so baseBranch below is a map lookup: it is called from
-// render paths, and a render path may not run git. Later reads go through
-// rescanRepos, off the loop, so a board served for days still offers a
-// branch cut after launch to adopt or fork from. Attach's read rescans a
-// discovered set once more; that is harmless, since Attach has just built
-// the set, and a fixed set's rescan is a no-op.
-func (m *Shell) resolveBaseBranches() {
-	if m.wt == nil {
-		return
-	}
-	m.installRepos(readRepos(context.Background(), m.wt, m.nextRepoSeq()))
-}
-
-// rescanRepos returns the off-loop read of the repositories, answered as a
-// reposReadMsg, when the set is discovered; nil otherwise, so a fixed
-// workspace runs nothing. reopen, when set, is the card whose repository
-// picker should open once a clone is found (the set-repo verb with no
-// repositories known yet).
-func (m *Shell) rescanRepos(reopen domain.FeatureID) tea.Cmd {
-	if m.wt == nil || !m.wt.Discovering() {
-		return nil
-	}
-	wt, seq := m.wt, m.nextRepoSeq()
-	return func() tea.Msg {
-		return reposReadMsg{snap: readRepos(context.Background(), wt, seq), reopenPicker: reopen}
-	}
-}
-
-// reposReadMsg answers a rescanRepos read. reopenPicker names a card whose
-// repository picker to open when the set is now non-empty.
-type reposReadMsg struct {
-	snap         repoSnapshot
-	reopenPicker domain.FeatureID
-}
-
-// repoChoices is a dialog that offers repositories and their branches. A
-// rescan that installs a newer snapshot re-offers them through it.
-type repoChoices interface {
-	setRepoChoices(names []string, base map[string]string, branches map[string][]string)
-}
-
-// landRepos installs a rescan's snapshot and re-offers the choices of every
-// open dialog that offers repositories. A snapshot that is not newer than the
-// installed one changes nothing.
-func (m *Shell) landRepos(msg reposReadMsg) {
-	if !m.installRepos(msg.snap) {
-		return
-	}
-	for i := 0; i < m.Overlay.Len(); i++ {
-		if d, ok := m.Overlay.At(i).(repoChoices); ok {
-			d.setRepoChoices(m.repoNames, m.baseBranches, m.repoBranches)
-		}
-	}
-	for _, d := range []*sessionDraft{m.draft, m.draftKept} {
-		if d != nil {
-			d.form.setRepoChoices(m.repoNames, m.baseBranches, m.repoBranches)
-		}
-	}
-}
-
-// readBranches is what installRepos installs: each repository's
-// checked-out branch, and the branches it has. It runs git.
-func readBranches(ctx context.Context, wt *worktree.Pool) (map[string]string, map[string][]string) {
-	base := map[string]string{"": wt.BaseBranch(ctx, "")}
-	repo := map[string][]string{}
-	if mgr, err := wt.ManagerForName(ctx, ""); err == nil {
-		if branches, berr := mgr.ListBranches(ctx); berr == nil {
-			repo[""] = branches
-		}
-	}
-	for _, name := range wt.Names() {
-		base[name] = wt.BaseBranch(ctx, name)
-		if mgr, err := wt.ManagerForName(ctx, name); err == nil {
-			if branches, berr := mgr.ListBranches(ctx); berr == nil {
-				repo[name] = branches
-			}
-		}
-	}
-	return base, repo
-}
-
-// baseBranch names the branch f lands on, for prose. Every caller that
-// used to write the literal "main" goes through here.
-//
-// It answers with worktree.DefaultBaseBranchName for a card whose repo
-// resolved to nothing and for a Shell that was never attached (the test
-// scaffolds), so a sentence built from it is never missing a word.
-func (m *Shell) baseBranch(f domain.Feature) string {
-	if name := m.parentBranchOf(f); name != "" {
-		return name
-	}
-	if f.Base != "" {
-		return f.Base
-	}
-	return m.repoBaseBranch(f)
-}
-
-// repoBaseBranch is baseBranch's trunk half: the branch f's repository has
-// out, with no goal considered. Only the two callers that have already
-// answered the goal question for themselves reach it directly.
-func (m *Shell) repoBaseBranch(f domain.Feature) string {
-	m.repoMu.RLock()
-	defer m.repoMu.RUnlock()
-	if name, ok := m.baseBranches[f.Repo]; ok && name != "" {
-		return name
-	}
-	if name, ok := m.baseBranches[""]; ok && name != "" {
-		return name
-	}
-	return worktree.DefaultBaseBranchName
 }
 
 // rowIndex is the index of card id in m.rows, -1 when it is not loaded.
@@ -548,24 +350,9 @@ func (m *Shell) rowIndex(id domain.FeatureID) int {
 	return -1
 }
 
-// parentBranchOf names the branch f lands on when that is not its
-// repository's trunk: a card a freeform session created forks from and
-// lands on that card's branch while it is open (worktree.Pool.ManagerFor).
-// "" for every other card.
-func (m *Shell) parentBranchOf(f domain.Feature) string {
-	if f.ParentID == "" {
-		return ""
-	}
-	if i := m.rowIndex(f.ParentID); i >= 0 && m.rows[i].F.Stage != domain.StageDone {
-		return m.rows[i].F.BranchName()
-	}
-	return ""
-}
-
 // cardLocked runs fn holding the card's lock for its whole duration, so a
-// git verb this board runs can't interleave with a headless
-// run/resume/merge/clean of the same card (each of which takes the very
-// same lock). Holds inside this process are refcounted, so a verb on a
+// verb this board runs can't interleave with a headless run of the same
+// card (which takes the very same lock). Holds inside this process are refcounted, so a verb on a
 // card the board's own engine is already driving joins that hold instead
 // of refusing itself.
 //
@@ -622,22 +409,6 @@ func (m *Shell) noAgent(tail string) string {
 	}
 	return "no agent started: " + sanitize(m.engineWhy) +
 		" — fix that in the environment gummi runs in, then restart it"
-}
-
-// SetRepoNames sets the configured managed-repository names offered by the
-// new-feature and new-bug forms. Empty leaves only the workspace default.
-func (m *Shell) SetRepoNames(names []string) { m.repoNames = names }
-
-// repoHasDefault reports whether the workspace default repository
-// actually resolves (worktree.Pool.Known(""))  — false in a repos:-only
-// workspace with no `repo:` root. The creation dialogs' repo field uses
-// this so it never offers a "default" choice that would only fail later
-// at worktree creation (worktree/pool.go ManagerForName).
-func (m *Shell) repoHasDefault() bool {
-	if m.wt == nil {
-		return false
-	}
-	return m.wt.Known(m.wt.DefaultName())
 }
 
 // DefaultEnvelopeCredits is what the creation dialogs prefill when the
@@ -1198,21 +969,9 @@ func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// a web request's read or intent (bridge.go), run between two
 		// messages like any other; it reports its own changes.
 		cmd = req.run(m)
-	} else if rm, ok := msg.(reposReadMsg); ok {
-		m.landRepos(rm)
 	} else {
-		before := m.Overlay.Len()
 		model, cmd = m.update(msg)
 		m.emitChanges(msg)
-		// a dialog that offers repositories opened by this message asks for
-		// a rescan; it runs off the loop and re-offers the choices when it
-		// lands (rescanRepos), so the dialog is not behind a clone made
-		// since launch.
-		if m.Overlay.Len() > before {
-			if _, ok := m.Overlay.Top().(repoChoices); ok {
-				cmd = tea.Batch(cmd, m.rescanRepos(""))
-			}
-		}
 	}
 	if !m.spinning && m.spinnerActive() {
 		m.spinning = true
@@ -1772,13 +1531,6 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 		}
 	case "a":
 		if r, ok := m.selected(); ok {
-			// attach needs a worktree to attach into, so it takes the same
-			// refusal as the branch verbs rather than reaching resolveAttach
-			// and coming back with a worse one.
-			if n := branchVerbRefusal(r, "attach"); n != nil {
-				m.notice = *n
-				return nil
-			}
 			return m.attachRaw(r.F)
 		}
 	case "j", "down":
@@ -1835,7 +1587,7 @@ func (m *Shell) boardVerb(key string) tea.Cmd {
 	case "D":
 		if r, ok := m.selected(); ok {
 			f := r.F
-			detail := f.Title + " — removes worktree, branch, and record"
+			detail := f.Title + " — removes its record and thread"
 			m.Overlay.Push(&confirmDialog{
 				card:         f.ID,
 				id:           "confirm-delete",

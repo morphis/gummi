@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -15,17 +13,15 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
-// harness is one throwaway repository with a gummi workspace, and the
-// engine a `gummi run` process would build over it.
+// harness is one throwaway gummi workspace — a plain directory, no git —
+// and the engine a `gummi run` process would build over it.
 type harness struct {
 	t     *testing.T
 	root  string
 	ws    state.Workspace
 	store *state.Store
-	wt    *worktree.Manager
 	fake  *sessionFake
 	eng   *engine.Engine
 	buf   *bytes.Buffer
@@ -33,8 +29,12 @@ type harness struct {
 
 func newHarness(t *testing.T, fake *sessionFake) *harness {
 	t.Helper()
-	root := gitRepo(t)
-	ws, err := state.Init(root, root)
+	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +43,7 @@ func newHarness(t *testing.T, fake *sessionFake) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &harness{t: t, root: root, ws: ws, store: store, wt: wt, fake: fake, buf: &bytes.Buffer{}}
+	h := &harness{t: t, root: root, ws: ws, store: store, fake: fake, buf: &bytes.Buffer{}}
 	fake.h = h
 	h.newEngine()
 	t.Cleanup(func() { fake.Close() })
@@ -58,7 +54,7 @@ func newHarness(t *testing.T, fake *sessionFake) *harness {
 func (h *harness) newEngine() {
 	h.eng = engine.New(engine.Config{
 		Agents: map[string]agent.Agent{"": h.fake, h.fake.Name(): h.fake},
-		Store:  h.store, Worktrees: h.wt, Workspace: h.ws,
+		Store:  h.store, Workspace: h.ws,
 		Persist: true, Model: "test-model",
 	})
 	eng := h.eng
@@ -120,31 +116,6 @@ func (h *harness) last(kind string) map[string]any {
 		}
 	}
 	return nil
-}
-
-func gitRepo(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	root, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-	return root
 }
 
 // --- the fake agent -----------------------------------------------------

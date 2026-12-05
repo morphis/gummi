@@ -13,10 +13,8 @@ type Schedule struct {
 	// Kind is "mint" or "heartbeat"; "run" is an old database's workflow
 	// schedule, which is turned off at its next fire.
 	Kind string `json:"kind"`
-	// Target is the heartbeat's one freeform card; Repo the mint's
-	// configured repository, empty for the workspace default.
+	// Target is the heartbeat's one freeform card.
 	Target string `json:"target,omitempty"`
-	Repo   string `json:"repo,omitempty"`
 	// Cron is the canonical 5-field expression — presets compile before
 	// they are stored, so what a page shows and what fires agree.
 	Cron     string `json:"cron"`
@@ -68,7 +66,6 @@ type ScheduleRequest struct {
 	When     string `json:"when,omitempty"`
 	Kind     string `json:"kind,omitempty"`
 	Target   string `json:"target,omitempty"`
-	Repo     string `json:"repo,omitempty"`
 	Cron     string `json:"cron,omitempty"`
 	Every    string `json:"every,omitempty"`
 	Timezone string `json:"timezone,omitempty"`

@@ -9,7 +9,7 @@ import (
 func testLocks(t *testing.T) *CardLocks {
 	t.Helper()
 	dir := t.TempDir()
-	return NewCardLocks(Workspace{Root: dir, RepoRoot: dir})
+	return NewCardLocks(Workspace{Root: dir})
 }
 
 // Two holders inside one process share the card's flock: the second

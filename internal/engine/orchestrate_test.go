@@ -66,14 +66,13 @@ func (o *orchestraFake) waitTurn(t *testing.T, id domain.FeatureID, want string)
 	t.Fatalf("%s was never sent a turn holding %q; it was sent %q", id, want, o.turnsOf(id))
 }
 
-// orchestraEngine is an engine with one agent, FF-001, in a home of its
-// own with an envelope of $20.
+// orchestraEngine is an engine with one agent, FF-001 — a session that is
+// no child — with an envelope of $20.
 func orchestraEngine(t *testing.T) (*Engine, *orchestraFake, domain.Feature) {
 	t.Helper()
 	ag := newOrchestraFake()
 	e := newEngine(t, ag)
-	f := mainCheckoutCard(1, "keep CI green")
-	f.Home = true
+	f := freeformCard(1, "keep CI green")
 	f.Budget.Envelope = 20
 	createFeature(t, e.cfg.Store, f)
 	return e, ag, f
@@ -129,8 +128,8 @@ func TestAnAgentStartsASessionOnlyUnderTheAllowance(t *testing.T) {
 	if !strings.Contains(out, string(child.ID)) {
 		t.Errorf("the start says %q, want it to name %s", out, child.ID)
 	}
-	if child.Home || child.Budget.Envelope != 5 {
-		t.Errorf("the session is home=%v with an envelope of %d, want a repository session with 5", child.Home, child.Budget.Envelope)
+	if child.Budget.Envelope != 5 {
+		t.Errorf("the session has an envelope of %d, want 5", child.Budget.Envelope)
 	}
 	ag.waitTurn(t, child.ID, "fix the flaky test")
 
@@ -264,7 +263,7 @@ func TestAnAgentIsWokenWhenItsSessionEndsATurnAndCloses(t *testing.T) {
 	ag.waitTurn(t, agentCard.ID, "ended its turn")
 
 	out, err := e.sessionCloseText(ctx, agentCard, jsonArgs(t, map[string]string{"card": string(child.ID)}))
-	if err != nil || !strings.Contains(out, "stays") {
+	if err != nil || !strings.Contains(out, "closed "+string(child.ID)) {
 		t.Fatalf("closing the session = %q, %v", out, err)
 	}
 	ag.waitTurn(t, agentCard.ID, "closed, spent")

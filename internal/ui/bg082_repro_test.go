@@ -25,8 +25,8 @@ import (
 // even if its wording is missing.
 func TestBG082BoardCountsResearchCards(t *testing.T) {
 	m := populatedShell(140, 40)
-	ws, store, wt := uiRepo(t)
-	m.Attach(store, wt, ws)
+	ws, store := uiRepo(t)
+	m.Attach(store, ws)
 
 	todo := mkFeature(t, store, 1, "a backlog card", domain.StageTodo)
 	impl := mkFeature(t, store, 2, "a card being built", domain.StageImplement)

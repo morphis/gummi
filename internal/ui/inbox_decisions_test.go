@@ -15,7 +15,7 @@ import (
 // inbox item straight from the store, with no engine session — restored
 // or otherwise — behind it at all.
 func TestSeedInboxFromOpenGateDecision(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	f := mkFeature(t, store, 1, "needs review", domain.StageVerify)
 	at := time.Date(2026, 8, 30, 9, 0, 0, 0, time.UTC)
@@ -30,7 +30,7 @@ func TestSeedInboxFromOpenGateDecision(t *testing.T) {
 	}
 
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	m.seedInboxFromDecisions(decisions)
 
 	if m.inbox.len() != 1 {
@@ -57,7 +57,7 @@ func TestSeedInboxFromOpenGateDecision(t *testing.T) {
 // TestSeedInboxFromOpenAskDecision: an open ask decision seeds an
 // attnQuestion item.
 func TestSeedInboxFromOpenAskDecision(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	f := mkFeature(t, store, 1, "dark mode", domain.StagePlan)
 	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
@@ -71,7 +71,7 @@ func TestSeedInboxFromOpenAskDecision(t *testing.T) {
 	}
 
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	m.seedInboxFromDecisions(decisions)
 
 	it, ok := m.inbox.get(f.ID)
@@ -87,7 +87,7 @@ func TestSeedInboxFromOpenAskDecision(t *testing.T) {
 // attnBudget item — the only path back to the top-up key for a card
 // parked by a restart with no session at all.
 func TestSeedInboxFromOpenBudgetDecision(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	f := mkFeature(t, store, 1, "big feature", domain.StageImplement)
 	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
@@ -101,7 +101,7 @@ func TestSeedInboxFromOpenBudgetDecision(t *testing.T) {
 	}
 
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	m.seedInboxFromDecisions(decisions)
 
 	it, ok := m.inbox.get(f.ID)
@@ -115,7 +115,7 @@ func TestSeedInboxFromOpenBudgetDecision(t *testing.T) {
 // ranking rankOpenDecision applies (ask > budget > verify > gate > idle),
 // matching the card thread's own pinned control.
 func TestSeedInboxRanksBudgetOverGate(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	f := mkFeature(t, store, 1, "big feature", domain.StageImplement)
 	base := time.Date(2026, 8, 30, 9, 0, 0, 0, time.UTC)
@@ -138,7 +138,7 @@ func TestSeedInboxRanksBudgetOverGate(t *testing.T) {
 	}
 
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	m.seedInboxFromDecisions(decisions)
 
 	if m.inbox.len() != 1 {
@@ -155,7 +155,7 @@ func TestSeedInboxRanksBudgetOverGate(t *testing.T) {
 // learns what a headless run left waiting. The query needs a store, not
 // an engine — the session inference behind it is the part that needs one.
 func TestInitSeedsDecisionsWithoutAnEngine(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	f := mkFeature(t, store, 1, "parked by a headless run", domain.StagePlan)
 	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
@@ -166,7 +166,7 @@ func TestInitSeedsDecisionsWithoutAnEngine(t *testing.T) {
 	}
 
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws) // no AttachEngine: a board with no agent wired
+	m.Attach(store, ws) // no AttachEngine: a board with no agent wired
 	if m.engine != nil {
 		t.Fatal("fixture wired an engine; this test is about a board without one")
 	}
@@ -193,7 +193,7 @@ func TestInitSeedsDecisionsWithoutAnEngine(t *testing.T) {
 // card asks "plan is ready for your decision" over a critique that said
 // nothing.
 func TestSeedInboxKeepsAnEscalatedGateEscalated(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	f := mkFeature(t, store, 1, "why is it slow", domain.StagePlan)
 	if err := store.OpenDecision(ctx, f.ID, f.Stage, state.DecisionPayload{
@@ -208,7 +208,7 @@ func TestSeedInboxKeepsAnEscalatedGateEscalated(t *testing.T) {
 	}
 
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	m.seedInboxFromDecisions(decisions)
 
 	it, ok := m.inbox.get(f.ID)

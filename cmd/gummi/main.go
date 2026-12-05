@@ -1,5 +1,5 @@
 // Command gummi is a meta-harness for coding agents: it drives a fleet of
-// agents through a spec-driven workflow across git worktrees, from one TUI.
+// agents in one workspace, from one TUI.
 package main
 
 import (
@@ -20,13 +20,13 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/agentcli"
+	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/gummidir"
 	"github.com/morphis/gummi/internal/hooks"
 	"github.com/morphis/gummi/internal/notify"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // Version is the release version, injected via -ldflags at build time.
@@ -178,8 +178,8 @@ func quitOnHangup(p *tea.Program) func() {
 // With no engine, why says what stopped it, for the board to repeat when
 // a card is asked to run: the line on stderr is gone by then, and on a
 // web host was never in front of the person asking.
-func buildEngine(store *state.Store, pool *worktree.Pool, ws state.Workspace, locks *state.CardLocks) (_ *engine.Engine, cleanup func(), why string) {
-	eng, agents, why, err := engineFromEnv(store, pool, ws)
+func buildEngine(store *state.Store, ws state.Workspace, locks *state.CardLocks) (_ *engine.Engine, cleanup func(), why string) {
+	eng, agents, why, err := engineFromEnv(store, ws)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
 		why = err.Error()
@@ -211,7 +211,7 @@ func buildEngine(store *state.Store, pool *worktree.Pool, ws state.Workspace, lo
 // The error is non-nil only when permissions: guarded is paired with a
 // backend that can't honor it (agent.GuardedSupport); every other
 // nil-engine path keeps returning a nil error.
-func engineFromEnv(store *state.Store, pool *worktree.Pool, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, why string, _ error) {
+func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, why string, _ error) {
 	// Honor the repo's permission mode from config.yaml. Without this the
 	// parsed value was inert and "permissions: guarded" silently ran allow-all.
 	// Loaded before buildAgents so a guarded/backend mismatch is caught
@@ -268,7 +268,7 @@ func engineFromEnv(store *state.Store, pool *worktree.Pool, ws state.Workspace) 
 		}
 	}
 	eng := engine.New(engine.Config{
-		Agents: agents, Store: store, Pool: pool, Workspace: ws,
+		Agents: agents, Store: store, Workspace: ws,
 		Backend: backend, Model: model, Persist: true,
 		StageBudget: stageBudget, TurnReserve: turnReserve,
 		Permission: perm, Sandbox: sandboxMode, Instructions: instructions,
@@ -375,71 +375,18 @@ func defaultAgent(def *config.AgentDefault) (backend, model string) {
 	return defaultBackendName(), os.Getenv("GUMMI_MODEL")
 }
 
-// newPool builds the per-repository manager pool from the workspace root,
-// the default repo root, and the configured named roots, then keeps .gummi
-// out of each product repo's tracking (exclude + untrack-if-tracked) as
-// each manager is created — the default eagerly, named repos lazily on
-// first use. Exclusion is a no-op for a repo that does not contain .gummi,
-// and exclusion problems warn rather than block the launch.
-//
-// A workspace with no default repository has its named set rescanned
-// (worktree.Pool.SetDiscover): a `discover:` checkout cloned, or a `repos:`
-// entry added, after launch is reachable without a restart.
-func newPool(ctx context.Context, ws, defaultRoot string, named []worktree.NamedRepo, exclude bool) (*worktree.Pool, error) {
-	pool, err := worktree.NewPool(ctx, ws, defaultRoot, named, exclude)
-	if err != nil {
-		return pool, err
-	}
-	if defaultRoot != "" {
-		return pool, nil
-	}
-	if err := pool.SetDiscover(func() ([]worktree.NamedRepo, map[string][]string, error) {
-		set, err := loadRepoSet(ws)
-		if err != nil {
-			return nil, nil, err
-		}
-		return toNamedRepos(set.Named), set.Ambiguous, nil
-	}); err != nil {
-		return nil, err
-	}
-	return pool, nil
-}
-
-// loadRepoSet loads ws's layered config and resolves its repository set.
-func loadRepoSet(ws string) (config.RepoSet, error) {
-	userPath, err := config.UserConfigPath()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "gummi:", err)
-		userPath = ""
-	}
-	cfg, _, err := config.LoadLayered(userPath, filepath.Join(gummidir.Resolve(ws), "config.yaml"))
-	if err != nil {
-		return config.RepoSet{}, err
-	}
-	return config.ResolveRepoSet(ws, cfg)
-}
-
-func toNamedRepos(list []config.NamedRepo) []worktree.NamedRepo {
-	var named []worktree.NamedRepo
-	for _, n := range list {
-		named = append(named, worktree.NamedRepo{Name: n.Name, Root: n.Root})
-	}
-	return named
-}
-
 // ensureWorkspace returns the .gummi workspace at ws, creating it (and
-// scaffolding config.yaml) on first run. repo is the git
-// repository root gummi manages, validated by state.Init. Idempotent: an
-// existing workspace and its files are left untouched.
-func ensureWorkspace(ws, repo string) (state.Workspace, error) {
-	w, _, err := seedWorkspace(ws, repo)
+// scaffolding config.yaml) on first run. Idempotent: an existing
+// workspace and its files are left untouched.
+func ensureWorkspace(ws string) (state.Workspace, error) {
+	w, _, err := seedWorkspace(ws)
 	return w, err
 }
 
 // seedWorkspace is ensureWorkspace that also says whether this call wrote
 // config.yaml — the start the first-run wizard shows on.
-func seedWorkspace(ws, repo string) (_ state.Workspace, fresh bool, _ error) {
-	w, err := state.Init(ws, repo)
+func seedWorkspace(ws string) (_ state.Workspace, fresh bool, _ error) {
+	w, err := state.Init(ws)
 	if err != nil {
 		return state.Workspace{}, false, err
 	}
@@ -449,7 +396,7 @@ func seedWorkspace(ws, repo string) (_ state.Workspace, fresh bool, _ error) {
 		}
 		fresh = true
 	}
-	worktree.UseCoAuthorHooks(w.HooksDir(), w.Root)
+	coauthor.UseCoAuthorHooks(w.HooksDir(), w.Root)
 	useCoAuthors(w)
 	return w, fresh, nil
 }
@@ -466,10 +413,10 @@ func useCoAuthors(w state.Workspace) {
 	}
 	cfg, _, err := config.LoadLayered(userPath, w.ConfigFile())
 	if err != nil {
-		_ = worktree.UseCoAuthors(nil)
+		_ = coauthor.UseCoAuthors(nil)
 		return
 	}
-	_ = worktree.UseCoAuthors(cfg.CoAuthors)
+	_ = coauthor.UseCoAuthors(cfg.CoAuthors)
 }
 
 // findGummiRoot searches upward from dir (dir included) for the nearest
@@ -497,40 +444,23 @@ func findGummiRoot(dir string) (root string, ok bool) {
 
 // customGummiRoot is the workspace root when $GUMMI_DIR names the gummi
 // directory: no ancestor can be recognised by holding one, so the root is
-// the nearest enclosing git checkout, else dir itself. ok is false when
-// $GUMMI_DIR does not exist yet (a first run); the caller falls back to dir.
+// dir itself. ok is false when $GUMMI_DIR does not exist yet (a first
+// run); the caller falls back to dir.
 func customGummiRoot(dir string) (string, bool) {
 	if fi, err := os.Lstat(gummidir.Resolve(dir)); err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return "", false
 	}
-	for d := dir; ; d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
-			return d, true
-		}
-		if filepath.Dir(d) == d {
-			return dir, true
-		}
-	}
+	return dir, true
 }
 
-// resolveAllRoots resolves the workspace root (where .gummi lives), the
-// default managed repo root, and the ordered list of named repositories from
-// cwd. The workspace root is the nearest ancestor of cwd (cwd included) that
-// already has a .gummi directory, falling back to cwd itself when none
-// exists yet — the state the first board and doctor, which tolerate an
-// absent workspace, rely on. The repo roots come from
-// config.yaml's `repo:`, `repos:` and `discover:` keys, defaulting to the
-// workspace root — or to the checkouts under it when it is not one itself.
-// A configured root that escapes the workspace, or that is not a git
-// toplevel, is a resolution-time config error naming the offending repo.
-func resolveAllRoots(cwd string) (ws, defaultRoot string, named []worktree.NamedRepo, err error) {
-	ws = cwd
+// resolveRoot resolves the workspace from cwd: the nearest ancestor of
+// cwd (cwd included) that already has a .gummi directory, falling back to
+// cwd itself when none exists yet — the state the first board and doctor,
+// which tolerate an absent workspace, rely on. Any directory will do: a
+// git checkout or not (DESIGN §30).
+func resolveRoot(cwd string) string {
 	if found, ok := findGummiRoot(cwd); ok {
-		ws = found
+		return found
 	}
-	set, err := loadRepoSet(ws)
-	if err != nil {
-		return "", "", nil, err
-	}
-	return ws, set.Default, toNamedRepos(set.Named), nil
+	return cwd
 }

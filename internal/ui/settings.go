@@ -8,10 +8,10 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // settingsDialog is the settings overlay: the workspace's own knobs — the
@@ -204,7 +204,7 @@ func (d *settingsDialog) View(s *theme.Styles, w, h int) string {
 
 // openSettings pushes the settings dialog.
 func (m *Shell) openSettings() {
-	m.Overlay.Push(newSettingsDialog(m.name, worktree.CoAuthors(), m.setName, m.setCoAuthors, m.agentDefaultText(), m.setAgent))
+	m.Overlay.Push(newSettingsDialog(m.name, coauthor.CoAuthors(), m.setName, m.setCoAuthors, m.agentDefaultText(), m.setAgent))
 }
 
 // setName stores the instance name in the workspace config and shows it
@@ -240,7 +240,7 @@ func (m *Shell) setCoAuthors(list []string) error {
 	if c, _, err := config.LoadLayered(userPath, m.ws.ConfigFile()); err == nil {
 		list = c.CoAuthors
 	}
-	return worktree.UseCoAuthors(list)
+	return coauthor.UseCoAuthors(list)
 }
 
 // agentDefault is the workspace's default agent and model: the live

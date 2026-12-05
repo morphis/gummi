@@ -29,8 +29,8 @@ func objectiveSessionWith(t *testing.T, verdicts ...string) (e *Engine, ff *Free
 		work = append(work, msg)
 		return []agent.Event{{Kind: agent.EventMessage, Text: "worked on it"}, {Kind: agent.EventIdle}}
 	}}
-	ws, store, wt := newRepo(t)
-	e = New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e = New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(1, "tidy the parser")
 	createFeature(t, store, f)
@@ -196,8 +196,8 @@ func TestPauseAndResume(t *testing.T) {
 
 // TestAWorkflowCardRefusesAnObjectiveAtTheEngine: its stages already loop.
 func TestAWorkflowCardRefusesAnObjectiveAtTheEngine(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(&agent.Fake{}), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(&agent.Fake{}), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(1, "a feature")
 	f.ID, _ = domain.NewID(domain.KindFeature, 1)
@@ -232,11 +232,11 @@ func TestParseObjectiveArgs(t *testing.T) {
 // restart was never audited, so the board that comes back audits it
 // before it sends anything.
 func TestARestoredObjectiveIsAuditedOnce(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ctx := context.Background()
 	f := freeformCard(21, "outlive the board")
 	createFeature(t, store, f)
-	e1 := New(Config{Agents: singleAgent(agent.NewFake("half done")), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e1 := New(Config{Agents: singleAgent(agent.NewFake("half done")), Store: store, Workspace: ws, Model: "m", Persist: true})
 	ff, err := e1.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +259,7 @@ func TestARestoredObjectiveIsAuditedOnce(t *testing.T) {
 		mu.Unlock()
 		return []agent.Event{{Kind: agent.EventMessage, Text: "VERDICT: MET — it is finished"}, {Kind: agent.EventIdle}}
 	}}
-	e2 := New(Config{Agents: singleAgent(second), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e2 := New(Config{Agents: singleAgent(second), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e2.Close() })
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)

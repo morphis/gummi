@@ -46,13 +46,12 @@ func TestResumeSessionPathKeysOnFeatureRoleFlavor(t *testing.T) {
 // touches a durable transcript: it only rehydrates in-memory session
 // state from the store, so it must not call clearResumeTranscript.
 func TestRestoreDoesNotClearTranscript(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
 	f := freeformCard(1, "impl")
-	withWorktree(t, wt, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -120,14 +119,14 @@ func (a *resumeStubAgent) opts() agent.SessionOpts {
 // file — the durable transcript that makes restart-survival real,
 // not just a value stamped and never honored.
 func TestInteractiveReattachAfterRestartContinuesTranscript(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ctx := context.Background()
 
 	f := freeformCard(1, "Dark mode")
 	createFeature(t, store, f)
 
 	ag1 := &resumeStubAgent{Fake: agent.NewFake("Two approaches, per-device vs synced.")}
-	e1 := persistEngine(t, ag1, ws, store, wt)
+	e1 := persistEngine(t, ag1, ws, store)
 	attach(t, e1, f)
 	waitTurn(t, e1)
 	e1.Close()
@@ -142,7 +141,7 @@ func TestInteractiveReattachAfterRestartContinuesTranscript(t *testing.T) {
 	}
 
 	ag2 := &resumeStubAgent{Fake: agent.NewFake("x")}
-	e2 := persistEngine(t, ag2, ws, store, wt)
+	e2 := persistEngine(t, ag2, ws, store)
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}

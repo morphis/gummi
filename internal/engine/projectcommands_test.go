@@ -69,7 +69,7 @@ func TestProjectCommandExpansion(t *testing.T) {
 	}
 }
 
-// TestProjectCommandReferences: "@path" inlines a file the worktree holds
+// TestProjectCommandReferences: "@path" inlines a file the workspace holds
 // and nothing outside it; "!`cmd`" is never run by gummi, only handed to
 // the agent to run under its own confinement.
 func TestProjectCommandReferences(t *testing.T) {
@@ -92,10 +92,10 @@ func TestProjectCommandReferences(t *testing.T) {
 	got := expandProjectCommands(cmds, dir, "/check")
 
 	if !strings.Contains(got, "Contents of docs/STYLE.md:\n```\ntabs, not spaces\n```") {
-		t.Errorf("the worktree's file was not inlined:\n%s", got)
+		t.Errorf("the workspace's file was not inlined:\n%s", got)
 	}
 	if strings.Contains(got, "hush") || strings.Contains(got, "Contents of leak") || strings.Contains(got, "Contents of missing.md") {
-		t.Errorf("a reference outside the worktree, or to nothing, was inlined:\n%s", got)
+		t.Errorf("a reference outside the workspace, or to nothing, was inlined:\n%s", got)
 	}
 	if !strings.HasPrefix(got, "Before anything else, run these commands") || !strings.Contains(got, "- `touch "+marker+"`") ||
 		!strings.Contains(got, "given the output of `touch "+marker+"`.") {
@@ -114,8 +114,8 @@ func TestAFreeformTurnExpandsAProjectCommand(t *testing.T) {
 		heard = append(heard, msg)
 		return []agent.Event{{Kind: agent.EventMessage, Text: "ok"}, {Kind: agent.EventIdle}}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "tidy the parser")
@@ -158,8 +158,8 @@ func TestAFreeformTurnSendsABackendCommandAsTyped(t *testing.T) {
 		heard = append(heard, msg)
 		return []agent.Event{{Kind: agent.EventMessage, Text: "ok"}, {Kind: agent.EventIdle}}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "tidy the parser")

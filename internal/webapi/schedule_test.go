@@ -38,7 +38,7 @@ func TestScheduleShapes(t *testing.T) {
 			Enabled: false,
 		}}},
 		Create: ScheduleRequest{
-			Name: "nightly triage", Kind: "mint", Repo: "gummi", Every: "1h",
+			Name: "nightly triage", Kind: "mint", Every: "1h",
 			Timezone: "America/New_York", Prompt: "triage new issues",
 			Backend: "claude", Model: "claude-sonnet", Envelope: &envelope,
 		},

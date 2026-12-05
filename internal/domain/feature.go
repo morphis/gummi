@@ -109,46 +109,6 @@ func (k Kind) prefix() string {
 	return "FD" // KindFeature and the empty default
 }
 
-// Branch-name schemes. A card stores which one it was minted under, so
-// changing the default never renames an existing branch.
-const (
-	// BranchSchemeGummi is the original `gummi/<ID>-<slug>` spelling. It
-	// is the empty value so every card minted before schemes existed
-	// reads as this one with no backfill.
-	BranchSchemeGummi = ""
-	// BranchSchemeKind spells the branch with a prefix naming the kind of
-	// work — `feat/`, `bug/`, `goal/` — which is the convention most
-	// repos, changelog tools and PR templates already expect.
-	BranchSchemeKind = "kind"
-	// BranchSchemeAdopted means the card did not get a spelling at all:
-	// it was minted onto a branch that already existed (DESIGN §10 D22),
-	// and Branch holds that ref verbatim. It is the one scheme whose name
-	// is stored rather than derived, because there is nothing to derive it
-	// from — the branch was named by whoever cut it, which was not gummi.
-	BranchSchemeAdopted = "adopted"
-)
-
-// DefaultBranchScheme is what a newly minted card gets.
-const DefaultBranchScheme = BranchSchemeKind
-
-// branchPrefix is the branch-name prefix for a kind under
-// BranchSchemeKind. Research has no branch at all (it runs in a detached
-// scratch tree), so its value is never spelled onto a ref; it is defined
-// only so the function is total.
-func (k Kind) branchPrefix() string {
-	switch k {
-	case KindBug:
-		return "bug"
-	case KindResearch:
-		return "research"
-	case KindGoal:
-		return "goal"
-	case KindFreeform:
-		return "ff"
-	}
-	return "feat" // KindFeature and the empty default
-}
-
 // ArtifactNoun names the design artifact this kind of work item carries,
 // in the word the rest of that kind uses for it: a bug's report, a
 // research card's research document, a feature's spec. It lives here,
@@ -350,26 +310,6 @@ type Feature struct {
 	// fact of the data and not a convention of the readers.
 	SessionBackend string
 	SessionModel   string
-	// MainCheckout marks a freeform card whose session runs in the
-	// repository's main checkout instead of a worktree of its own (DESIGN
-	// §19): no branch is cut, no worktree is created, and its turns write
-	// straight into the checkout the person works in. It is mint-time-only
-	// and freeform-only — Validate refuses it on every other kind, and on
-	// a freeform card that carries a base, a branch or a stack position,
-	// all of which name a branch such a card does not have. Landing is
-	// not a thing it does: there is no branch to squash, its work stays
-	// loose in the checkout, and the person commits what they keep.
-	MainCheckout bool
-	// Home marks an agent: a freeform card that works in no repository of
-	// the person's at all, but in a home of its own (DESIGN §19.3d) — a
-	// directory under .gummi/homes that outlives its conversations, where
-	// it keeps what it builds for itself. gummi makes that directory a
-	// git repository and the card runs in its checkout, so a home card is
-	// a main-checkout card whose repository is its home: Validate demands
-	// MainCheckout with it and refuses a repository name, and everything
-	// a main-checkout card does without — a branch, a landing — an agent
-	// does without for the same reason.
-	Home bool
 	// ContinuedAs names the feature a freeform card's work went on as,
 	// once a spec was written from it (DESIGN §19.8). That feature's
 	// branch is cut from this card's, so it carries every commit here and
@@ -399,47 +339,7 @@ type Feature struct {
 	// unclassified bugs. It is a bug-only field (features created through
 	// normal channels never carry one) but lives on the card so the board
 	// can badge and sort by it without a join.
-	Severity Severity
-	// Repo is the configured name of the git repository this card belongs
-	// to, chosen at creation and changeable until the card cuts a worktree.
-	// Empty names the workspace's default repo (the `repo:` key when set,
-	// else the workspace root), so every pre-existing row needs no migration
-	// value. It is metadata for routing git operations; it never feeds a
-	// branch, worktree, or spec path.
-	Repo string
-	// Base is the git branch this card's work forks from and lands on,
-	// chosen at creation and changeable until the card cuts a worktree.
-	//
-	// Empty means "whatever the managed checkout has out" — which is what
-	// every card did before bases were selectable, so no pre-existing row
-	// needs a migration value and an empty base reproduces the old
-	// behavior exactly. A stacked card at a position above the bottom
-	// ignores this field: its base is the branch of the card below it,
-	// resolved live (see BranchScheme's note on why the scheme is stored
-	// but the branch name is not).
-	Base string
-	// BranchScheme is how this card's branch name was spelled when the
-	// card was minted. Empty is the original `gummi/<ID>-<slug>` scheme;
-	// BranchSchemeKind is the per-kind spelling (`feat/`, `bug/`, `goal/`).
-	//
-	// It is the scheme and not the rendered name because the name is
-	// derivable from (scheme, ID, slug) and a derivable fact gets a method
-	// — but the scheme in force at minting is NOT recoverable afterwards,
-	// since it changes with the default. Storing it is what lets the
-	// spelling change for new cards without renaming a branch that already
-	// exists in someone's checkout.
-	BranchScheme string
-	// Branch is the ref an ADOPTED card was minted onto, and is empty for
-	// every other card. It is the one branch name gummi stores rather than
-	// derives, for the reason BranchSchemeAdopted gives: an adopted branch
-	// was named by somebody else, so there is no (scheme, id, slug) to
-	// recover it from and the ref itself is the only record.
-	//
-	// It is also the field that makes "gummi did not cut this" a fact the
-	// code can ask about rather than a convention — Adopted() reads it, and
-	// the rules that keep custody from becoming ownership (never delete it,
-	// never rewrite it unasked) hang off that one question.
-	Branch    string
+	Severity  Severity
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	// VerifiedAt is stamped when the item's verify gate passes and its
@@ -514,9 +414,9 @@ func (f *Feature) kind() Kind {
 func (f *Feature) IsFreeform() bool { return f.kind() == KindFreeform }
 
 // TypeName is what kind of card this is in a person's words, said beside
-// its title on every face: Feature, Bug, Research, Goal, Session or Agent.
-// It is not Kind: a session and an agent are one kind (KindFreeform), told
-// apart by Home, and neither is called "freeform" where a person reads.
+// its title on every face: Feature, Bug, Research, Goal or Session.
+// It is not Kind: a session is never called "freeform" where a person
+// reads.
 func (f *Feature) TypeName() string {
 	switch f.kind() {
 	case KindBug:
@@ -526,9 +426,6 @@ func (f *Feature) TypeName() string {
 	case KindGoal:
 		return "Goal"
 	case KindFreeform:
-		if f.Home {
-			return "Agent"
-		}
 		return "Session"
 	}
 	return "Feature"
@@ -550,15 +447,6 @@ func (f *Feature) Name() string {
 		t = strings.TrimRight(string(r[:nameWidth-1]), " ") + "…"
 	}
 	return "“" + t + "”"
-}
-
-// CheckoutName is what a card that holds no branch works in, in the words
-// a sentence about it uses: an agent's home, or the main checkout.
-func (f *Feature) CheckoutName() string {
-	if f.Home {
-		return "its home"
-	}
-	return "the main checkout"
 }
 
 // ShortRev is a commit id cut to the length a sentence quotes it at.
@@ -615,60 +503,6 @@ func (f *Feature) Ending(landedOnBase bool) Ending {
 		return EndingHandedOff
 	}
 	return EndingNone
-}
-
-// BranchName is the feature's git branch — the ONE place a branch name is
-// constructed, and nothing anywhere parses one back. Worktrees are found
-// by path (worktree.Manager.List filters .gummi/worktrees/), branches by
-// this derived name, and drifted cards by walking store rows, so the
-// spelling is free to change without a migration.
-//
-// Which spelling a card gets is its stored BranchScheme, not the current
-// default: a card minted under the original scheme keeps
-// `gummi/FD-042-slug` for life, because its branch already exists in
-// checkouts this process cannot see. New cards get the per-kind spelling,
-// `bug/token-parser` — the kind of work and the label, and nothing else.
-//
-// The card id is deliberately absent from the new spelling. It was doing
-// two jobs there: naming the card, which the slug already does in the
-// words a reviewer reads, and guaranteeing uniqueness, which it did for
-// free. Dropping it gives up the second, so uniqueness is now checked
-// rather than structural: BranchTaken is asked at mint, before a card
-// exists that could never cut a branch, and worktree.Create's
-// already-exists refusal remains the backstop for a name git acquired by
-// some other route. The worktree path is still keyed by id
-// (.gummi/worktrees/FD-042), so two cards may safely share a slug as
-// long as they are in different repositories.
-// An adopted card is the exception to every sentence above: its name was
-// not constructed here and is not derivable, so BranchName hands back the
-// ref it was minted onto (see BranchSchemeAdopted).
-func (f *Feature) BranchName() string {
-	if f.BranchScheme == BranchSchemeAdopted {
-		return f.Branch
-	}
-	if f.IsChild() {
-		// a step works in its session's tree, and keeps no branch; an old
-		// crew's branches are left in the repository as they were
-		return ""
-	}
-	if f.BranchScheme == BranchSchemeKind {
-		return f.kind().branchPrefix() + "/" + f.Slug
-	}
-	return "gummi/" + string(f.ID) + "-" + f.Slug
-}
-
-// Adopted reports whether this card was minted onto a branch gummi did
-// not cut (DESIGN §10 D22). It is the question the custody rules ask:
-// cleanup must not delete this branch, and a rebase of it rewrites
-// history someone may already have pushed.
-func (f *Feature) Adopted() bool {
-	return f.BranchScheme == BranchSchemeAdopted
-}
-
-// WorktreePath is the feature's worktree directory relative to the
-// repo root: .gummi/worktrees/FD-042.
-func (f *Feature) WorktreePath() string {
-	return path.Join(".gummi", "worktrees", string(f.ID))
 }
 
 // SpecPath is the feature's spec file relative to the repo root:
@@ -762,32 +596,6 @@ func (f *Feature) Validate() error {
 	if f.ContinuedAs != "" && f.kind() != KindFreeform {
 		return fmt.Errorf("feature %s: only a freeform card is continued as a spec, not a %s", f.ID, f.kind())
 	}
-	// MainCheckout is a freeform-only property, and a main-checkout card
-	// has no branch to name: a base, a carried branch or a stack position
-	// on one is a mint that lost track of what it was making, and a reader
-	// of the row should not have to know to ignore any of the three.
-	if f.MainCheckout {
-		if f.kind() != KindFreeform {
-			return fmt.Errorf("feature %s: main checkout is a freeform card's, not a %s's", f.ID, f.kind())
-		}
-		if f.Base != "" {
-			return fmt.Errorf("feature %s: a main-checkout card forks from no branch, but names base %q", f.ID, f.Base)
-		}
-		if f.Branch != "" {
-			return fmt.Errorf("feature %s: a main-checkout card holds no branch, but carries %q", f.ID, f.Branch)
-		}
-	}
-	if f.Home {
-		if !f.MainCheckout {
-			return fmt.Errorf("feature %s: an agent runs in its home's own checkout, but is not marked main-checkout", f.ID)
-		}
-		if f.Repo != "" {
-			return fmt.Errorf("feature %s: an agent is in no repository, but names %q", f.ID, f.Repo)
-		}
-		if f.ParentID != "" {
-			return fmt.Errorf("feature %s: an agent is nobody's child card", f.ID)
-		}
-	}
 	if f.Budget.Envelope < 0 {
 		return fmt.Errorf("feature %s: negative budget", f.ID)
 	}
@@ -799,13 +607,6 @@ func (f *Feature) Validate() error {
 	// reader of a feature or a bug has to know to ignore.
 	if f.Mode != ModeSurvey && f.kind() != KindResearch {
 		return fmt.Errorf("feature %s: research mode %q on a %s card", f.ID, f.Mode, f.kind())
-	}
-	// Repo, when set, must be a plain configured name: no whitespace and no
-	// path separators, so it can never be mistaken for a path and can never
-	// smuggle a repo root outside the configured set. Empty is always legal
-	// (it names the workspace default).
-	if strings.TrimSpace(f.Repo) != f.Repo || strings.Contains(f.Repo, "/") || strings.Contains(f.Repo, "\\") {
-		return fmt.Errorf("feature %s: repo name %q is not a plain configured name", f.ID, f.Repo)
 	}
 	if err := f.validateParent(); err != nil {
 		return err
@@ -821,40 +622,6 @@ func (f *Feature) Validate() error {
 		if f.FoundBy == f.ID {
 			return fmt.Errorf("feature %s: found-by names the card itself", f.ID)
 		}
-	}
-	// Base, when set, must be a plain branch name. The check is the same
-	// shape as Repo's and for the same reason: this value is handed to git
-	// as a revision, so a leading dash (an option), whitespace, or a refspec
-	// separator must never reach it. Empty is always legal — it means "the
-	// managed checkout's HEAD", which is what every card did before bases
-	// were selectable.
-	if err := ValidateBaseBranch(f.Base); err != nil {
-		return fmt.Errorf("feature %s: %w", f.ID, err)
-	}
-	switch f.BranchScheme {
-	case BranchSchemeGummi, BranchSchemeKind:
-		if f.Branch != "" {
-			return fmt.Errorf("feature %s: carries a stored branch %q but its name is derived", f.ID, f.Branch)
-		}
-	case BranchSchemeAdopted:
-		if err := ValidateAdoptedBranch(f.Branch); err != nil {
-			return fmt.Errorf("feature %s: %w", f.ID, err)
-		}
-		// Adopting the branch the card lands on would put the implementer's
-		// commits straight onto it, with no diff to review and nothing to
-		// merge. It is the one adoption that is never a mistake worth
-		// tolerating, so it is refused at the domain edge rather than left
-		// to git.
-		if f.Base != "" && f.Branch == f.Base {
-			return fmt.Errorf("feature %s: cannot adopt %q — it is the branch this card lands on", f.ID, f.Branch)
-		}
-		// A research card runs in a detached scratch tree and never cuts or
-		// holds a branch, so there is nothing for it to adopt onto.
-		if f.kind() == KindResearch {
-			return fmt.Errorf("feature %s: a research card has no branch, so it cannot adopt one", f.ID)
-		}
-	default:
-		return fmt.Errorf("feature %s: unknown branch scheme %q", f.ID, f.BranchScheme)
 	}
 	return nil
 }
@@ -1063,25 +830,6 @@ var markFolds = strings.NewReplacer(
 
 func foldMarks(s string) string { return markFolds.Replace(s) }
 
-// SlugVariant is the nth alternative to a slug, for when the branch a
-// slug wants is already taken.
-//
-// It cannot be built by slugifying "<title> 2": a slug is capped at
-// maxSlugLen, and a title already at the cap truncates straight back to
-// the same string — so every "alternative" is the original, and a caller
-// looking for a free one concludes that all of them are taken. The room
-// for the suffix has to be made before the cap, not after.
-func SlugVariant(slug string, n int) (string, error) {
-	suffix := "-" + strconv.Itoa(n)
-	base := slug
-	base = cutSlug(base, maxSlugLen-len(suffix))
-	out := base + suffix
-	if err := ValidateSlug(out); err != nil {
-		return "", err
-	}
-	return out, nil
-}
-
 // ValidateSlug enforces the slug allowlist ([a-z0-9] with single
 // dashes). Everything that reaches a branch name, worktree path, or
 // spec filename must pass this.
@@ -1094,59 +842,6 @@ func ValidateSlug(s string) error {
 	}
 	if !slugRe.MatchString(s) {
 		return fmt.Errorf("slug %q contains characters outside [a-z0-9-]", s)
-	}
-	return nil
-}
-
-// ValidateBaseBranch checks a card's chosen base branch. Empty is legal
-// and means the managed checkout's HEAD.
-//
-// This value reaches git as a revision, so the rules are about what git
-// would do with it rather than about tidiness: a leading dash would be
-// read as an option, whitespace and the ref-format exclusions would make
-// it an invalid ref, and `..` / `@{` are revision syntax that would
-// resolve to something other than the branch the reader picked. The
-// allowlist is deliberately narrower than git's own: a base branch is
-// chosen from a list of local branches, never typed freehand, so nothing
-// legitimate is excluded.
-func ValidateBaseBranch(b string) error {
-	if b == "" {
-		return nil
-	}
-	return validateRefName("base branch", b)
-}
-
-// ValidateAdoptedBranch is ValidateBaseBranch's counterpart for the ref an
-// adopted card was minted onto. The rules are identical — the value is
-// handed to git as a revision either way — but empty is a failure rather
-// than a default: "whatever the checkout has out" is a sensible base and
-// a meaningless thing to adopt.
-func ValidateAdoptedBranch(b string) error {
-	if b == "" {
-		return fmt.Errorf("adopted branch is empty")
-	}
-	return validateRefName("adopted branch", b)
-}
-
-// validateRefName rejects the values that must never reach git as a
-// revision: a leading dash (git reads it as an option), whitespace,
-// refspec and revision syntax, and the characters git itself refuses in a
-// ref. label names the field so the error says which one was wrong.
-func validateRefName(label, b string) error {
-	if strings.TrimSpace(b) != b {
-		return fmt.Errorf("%s %q has surrounding whitespace", label, b)
-	}
-	if strings.HasPrefix(b, "-") {
-		return fmt.Errorf("%s %q starts with a dash", label, b)
-	}
-	if strings.HasPrefix(b, "/") || strings.HasSuffix(b, "/") || strings.HasSuffix(b, ".lock") {
-		return fmt.Errorf("%s %q is not a valid ref name", label, b)
-	}
-	if strings.Contains(b, "..") || strings.Contains(b, "@{") {
-		return fmt.Errorf("%s %q contains revision syntax", label, b)
-	}
-	if strings.ContainsAny(b, " \t\n\\~^:?*[") {
-		return fmt.Errorf("%s %q contains characters git refuses in a ref", label, b)
 	}
 	return nil
 }

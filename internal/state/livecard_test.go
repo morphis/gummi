@@ -19,7 +19,7 @@ import (
 // since the owning pid is alive and mid-advance, not gone.
 func TestForeignDriver_StageAdvanceGap(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 
 	owner := exec.CommandContext(context.Background(), "sleep", "30") // stand-in for the real owning process: alive, not us
 	if err := owner.Start(); err != nil {
@@ -53,7 +53,7 @@ func TestForeignDriver_StageAdvanceGap(t *testing.T) {
 // the pid just belongs to a process doing something else now.
 func TestForeignDriver_StoppedPastGrace(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 
 	owner := exec.CommandContext(context.Background(), "sleep", "30")
 	if err := owner.Start(); err != nil {
@@ -87,7 +87,7 @@ func TestForeignDriver_StoppedPastGrace(t *testing.T) {
 // itself says it is done.
 func TestForeignDriver_Busy(t *testing.T) {
 	dir := t.TempDir()
-	ws := state.Workspace{Root: dir, RepoRoot: dir}
+	ws := state.Workspace{Root: dir}
 
 	owner := exec.CommandContext(context.Background(), "sleep", "30")
 	if err := owner.Start(); err != nil {

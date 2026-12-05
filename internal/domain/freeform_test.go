@@ -14,8 +14,7 @@ func freeformCard(t *testing.T) Feature {
 	return Feature{
 		ID: id, Num: 12, Kind: KindFreeform, Title: "poke at the pty leak",
 		Slug: "poke-at-the-pty-leak", Stage: StageOpen,
-		BranchScheme: BranchSchemeKind,
-		CreatedAt:    time.Now(), UpdatedAt: time.Now(),
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
 }
 
@@ -61,10 +60,9 @@ func TestAFreeformCardHasNoArtifact(t *testing.T) {
 	}
 }
 
-// TestAFreeformCardsIDAndBranch pins the spellings, because both end up
-// somewhere permanent: the id in a commit subject, the branch in a
-// checkout someone else's tooling may see.
-func TestAFreeformCardsIDAndBranch(t *testing.T) {
+// TestAFreeformCardsID pins the id's spelling, because it ends up
+// somewhere permanent: the machine contract and the card's store key.
+func TestAFreeformCardsID(t *testing.T) {
 	ff := freeformCard(t)
 	if got := string(ff.ID); got != "FF-012" {
 		t.Errorf("id = %q, want FF-012", got)
@@ -74,9 +72,6 @@ func TestAFreeformCardsIDAndBranch(t *testing.T) {
 	}
 	if got := FeatureID("FF-012").Kind(); got != KindFreeform {
 		t.Errorf("FF-012 reads as kind %q", got)
-	}
-	if got := ff.BranchName(); got != "ff/poke-at-the-pty-leak" {
-		t.Errorf("branch = %q, want ff/poke-at-the-pty-leak", got)
 	}
 }
 

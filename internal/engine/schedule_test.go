@@ -37,14 +37,12 @@ func (ag *turnRecorder) sentTurns() []string {
 	return append([]string(nil), ag.sent...)
 }
 
-// scheduleEngine is twoRepoEngine over an agent the test chooses, so a
-// mint test can record what its fire delivered and can set the fake's
+// scheduleEngine is an engine over an agent the test chooses, so a mint
+// test can record what its fire delivered and can set the fake's
 // refusals between ticks.
 func scheduleEngine(t *testing.T, ag agent.Agent) *Engine {
 	t.Helper()
-	e := twoRepoEngine(t)
-	e.cfg.Agents = singleAgent(ag)
-	return e
+	return newEngine(t, ag)
 }
 
 func scheduleFixture(t *testing.T, store *state.Store, sc domain.Schedule, at time.Time) {
@@ -89,12 +87,17 @@ func lastUserTurn(t *testing.T, e *Engine, id domain.FeatureID) (string, string)
 	return "", ""
 }
 
-func mintSchedule(repo string) domain.Schedule {
+func mintSchedule() domain.Schedule {
 	return domain.Schedule{
 		ID: "nightly", Name: "nightly triage", Kind: domain.ScheduleMint,
-		Repo: repo, Cron: "0 * * * *", Prompt: "triage new issues", Envelope: 50,
+		Cron: "0 * * * *", Prompt: "triage new issues", Envelope: 50,
 	}
 }
+
+// unmintablePrompt is a prompt no card can be minted from: it names
+// nothing a title could be made of, so the mint refuses it before any
+// card exists.
+const unmintablePrompt = "???"
 
 func hourlyHeartbeat(target domain.FeatureID) domain.Schedule {
 	return domain.Schedule{
@@ -118,32 +121,10 @@ func nextDue(t *testing.T, store *state.Store, id domain.ScheduleID) time.Time {
 	return row.NextRun.Add(time.Minute)
 }
 
-// deleteCard takes a card off the board the way the board itself does:
-// its worktree and branch go with it, then the record. A missing-orphan
-// test needs the branch gone too, or the next mint refuses to cut the
-// same name.
+// deleteCard takes a card off the board: its record goes.
 func deleteCard(t *testing.T, e *Engine, id domain.FeatureID) error {
 	t.Helper()
-	ctx := context.Background()
-	f, err := e.cfg.Store.GetFeature(ctx, id)
-	if err != nil {
-		return err
-	}
-	wt, err := e.pool.ManagerFor(ctx, &f)
-	if err != nil {
-		return err
-	}
-	if ok, err := wt.Exists(ctx, &f); err == nil && ok {
-		if err := wt.Remove(ctx, &f, true); err != nil {
-			return err
-		}
-	}
-	if ok, err := wt.BranchExists(ctx, &f); err == nil && ok {
-		if err := wt.DeleteBranch(ctx, &f, true); err != nil {
-			return err
-		}
-	}
-	return e.cfg.Store.DeleteFeature(ctx, id)
+	return e.cfg.Store.DeleteFeature(context.Background(), id)
 }
 
 func TestScheduleTickHeartbeatDeliversOnce(t *testing.T) {
@@ -401,9 +382,9 @@ func TestScheduleTickDisabledFiresNothing(t *testing.T) {
 // the turn lands in the same conversation, not a fresh one.
 func TestScheduleTickHeartbeatReopensClosedSession(t *testing.T) {
 	ctx := context.Background()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ag1 := newTurnRecorder("before the restart")
-	e1 := New(Config{Agents: singleAgent(ag1), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e1 := New(Config{Agents: singleAgent(ag1), Store: store, Workspace: ws, Model: "m", Persist: true})
 	f := freeformCard(1, "long migration")
 	createFeature(t, store, f)
 	ff, err := e1.OpenFreeform(ctx, f)
@@ -417,7 +398,7 @@ func TestScheduleTickHeartbeatReopensClosedSession(t *testing.T) {
 	e1.Close()
 
 	ag2 := newTurnRecorder("after the restart")
-	e2 := New(Config{Agents: singleAgent(ag2), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e2 := New(Config{Agents: singleAgent(ag2), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e2.Close() })
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)
@@ -446,8 +427,7 @@ func TestScheduleTickMint(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("on it")
 	e := scheduleEngine(t, ag)
-	// twoRepoEngine wires no default repo: the schedule names "a".
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -468,12 +448,6 @@ func TestScheduleTickMint(t *testing.T) {
 	}
 	if f.Budget.Envelope != 50 {
 		t.Errorf("the minted card's envelope = %d, want the schedule's 50", f.Budget.Envelope)
-	}
-	if f.Repo != "a" {
-		t.Errorf("the minted card's repo = %q, want a", f.Repo)
-	}
-	if f.MainCheckout {
-		t.Error("a scheduled card must get its own worktree, not the main checkout")
 	}
 	row, _ := e.cfg.Store.Schedule(ctx, "nightly")
 	if row.LastCard != minted || row.OrphanCard != "" {
@@ -496,7 +470,7 @@ func TestScheduleTickMintBusyLastCardSkips(t *testing.T) {
 	}}
 	ag.Caps = agent.Capabilities{Resume: true, UsageEvents: true, Interrupt: true}
 	e := scheduleEngine(t, ag)
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -528,13 +502,12 @@ func TestScheduleTickMintBusyLastCardSkips(t *testing.T) {
 }
 
 // TestScheduleTickMintIdleLastCardMintsAgain: a cadence mints a card per
-// fire — the same description every time, with nobody present to retitle
-// a collision, so the second card takes the next free variant instead of
-// refusing to cut its branch.
+// fire — the same description every time — so an idle last card does not
+// stop the next fire minting a card of its own.
 func TestScheduleTickMintIdleLastCardMintsAgain(t *testing.T) {
 	ctx := context.Background()
 	e := scheduleEngine(t, newTurnRecorder("on it"))
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -555,20 +528,16 @@ func TestScheduleTickMintIdleLastCardMintsAgain(t *testing.T) {
 	if second == "" || second == first {
 		t.Fatalf("the second fire minted %q, want a new card", second)
 	}
-	a, _ := e.cfg.Store.GetFeature(ctx, first)
-	b, _ := e.cfg.Store.GetFeature(ctx, second)
-	if a.Slug == b.Slug {
-		t.Errorf("both cards take slug %q; the second must have a variant", a.Slug)
-	}
 }
 
-// TestScheduleTickMintUnconfiguredRepoFailed: a mint against a
-// repository the workspace does not configure records failed and mints
-// nothing — the schedule stays enabled for the next cadence.
-func TestScheduleTickMintUnconfiguredRepoFailed(t *testing.T) {
+// TestScheduleTickMintRefusedFailed: a mint the card minting refuses
+// records failed and mints nothing — the schedule stays enabled for the
+// next cadence.
+func TestScheduleTickMintRefusedFailed(t *testing.T) {
 	ctx := context.Background()
-	e := twoRepoEngine(t)
-	sc := mintSchedule("nowhere")
+	e := newEngine(t, agent.NewFake("ok"))
+	sc := mintSchedule()
+	sc.Prompt = unmintablePrompt
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -604,7 +573,7 @@ func TestScheduleMintOrphanIsRetriedNotDuplicated(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("on it")
 	e := scheduleEngine(t, ag)
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -679,7 +648,7 @@ func TestScheduleMintOrphanRefusedTwiceStaysOneCard(t *testing.T) {
 	ctx := context.Background()
 	refuse := &refusingAgent{Agent: newTurnRecorder("on it"), err: errors.New("sandbox: the session is confined")}
 	e := scheduleEngine(t, refuse)
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -714,7 +683,7 @@ func TestScheduleMintFailureBeforeMintDoesNotReuseLastCard(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("on it")
 	e := scheduleEngine(t, ag)
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -726,10 +695,10 @@ func TestScheduleMintFailureBeforeMintDoesNotReuseLastCard(t *testing.T) {
 	a := fires[0].Outcome.Card
 	waitFreeformIdle(t, e.Freeform(a))
 
-	// Fire 2: the definition is edited to name a repo the workspace does
-	// not configure — the real-world path is edit, re-enable, and the
-	// next fire fails before any mint.
-	sc.Repo = "nowhere"
+	// Fire 2: the definition is edited to a prompt no card can be minted
+	// from — the real-world path is edit, re-enable, and the next fire
+	// fails before any mint.
+	sc.Prompt = unmintablePrompt
 	if err := e.cfg.Store.UpdateScheduleDefinition(ctx, &sc); err != nil {
 		t.Fatal(err)
 	}
@@ -747,9 +716,9 @@ func TestScheduleMintFailureBeforeMintDoesNotReuseLastCard(t *testing.T) {
 		t.Fatalf("a pre-mint failure named orphan %q", fires[0].Outcome.Orphan)
 	}
 
-	// Fire 3: the repo is back; a fresh card is minted, and card A's
+	// Fire 3: the prompt is back; a fresh card is minted, and card A's
 	// conversation holds exactly its one opening turn.
-	sc.Repo = "a"
+	sc.Prompt = mintSchedule().Prompt
 	if err := e.cfg.Store.UpdateScheduleDefinition(ctx, &sc); err != nil {
 		t.Fatal(err)
 	}
@@ -785,7 +754,7 @@ func TestScheduleMintMissingOrphanMintsFresh(t *testing.T) {
 	ctx := context.Background()
 	ag := newTurnRecorder("on it")
 	e := scheduleEngine(t, ag)
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 
@@ -802,8 +771,7 @@ func TestScheduleMintMissingOrphanMintsFresh(t *testing.T) {
 		t.Fatal("the failed fire left no orphan behind")
 	}
 	refuse.release()
-	// The person deletes the orphaned card like any other: its worktree
-	// and branch go with it, then the record.
+	// The person deletes the orphaned card like any other.
 	if err := deleteCard(t, e, orphan); err != nil {
 		t.Fatal(err)
 	}
@@ -829,7 +797,7 @@ func TestScheduleMintClosedOrphanMintsFresh(t *testing.T) {
 	ctx := context.Background()
 	refuse := &refusingAgent{Agent: newTurnRecorder("on it"), err: errors.New("sandbox: the session is confined")}
 	e := scheduleEngine(t, refuse)
-	sc := mintSchedule("a")
+	sc := mintSchedule()
 	next := time.Date(2026, 10, 3, 10, 0, 0, 0, time.UTC)
 	scheduleFixture(t, e.cfg.Store, sc, next)
 

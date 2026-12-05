@@ -4,15 +4,6 @@ package webapi
 // and what else can be done to it.
 type Card struct {
 	Row
-	// Branch is the card's git branch; Base what it forks from and lands
-	// on. Adopted marks a branch gummi did not cut (DESIGN §10 D22).
-	Branch  string `json:"branch,omitempty"`
-	Base    string `json:"base,omitempty"`
-	Adopted bool   `json:"adopted,omitempty"`
-	// Scratch marks a card that works in a throwaway scratch tree and
-	// never gets a branch (a research card): Branch and Base are empty,
-	// because there is nothing to land and nowhere to land it.
-	Scratch bool `json:"scratch,omitempty"`
 	// OneLiner is the card's short summary.
 	OneLiner string `json:"oneLiner,omitempty"`
 	// Decision is the one open decision the page pins, ranked the way the

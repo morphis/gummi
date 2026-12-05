@@ -277,15 +277,6 @@ func (e *Engine) fireMint(ctx context.Context, s domain.Schedule) domain.Schedul
 		Envelope:       s.Envelope,
 		SessionBackend: s.Backend,
 		SessionModel:   s.Model,
-		Repo:           s.Repo,
-		RequireRepo:    e.RequireRepo,
-		// A scheduled card never runs in the checkout a person is using:
-		// it gets its own worktree and branch like any other card.
-		MainCheckout: false,
-		// A cadence mints the same description every fire, and there is
-		// nobody present to retitle a collision — the title takes the
-		// next free variant, the way a goal's cards do.
-		Unattended: true,
 	})
 	if err != nil {
 		// A failure before the mint leaves no card behind: the orphan

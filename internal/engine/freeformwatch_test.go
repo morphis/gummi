@@ -34,8 +34,8 @@ func TestAFreeformWatchReportsBackAsATurn(t *testing.T) {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "TestX failed; looking"}, {Kind: agent.EventIdle}}
 	}}
 	ag.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "fix the build")
@@ -107,8 +107,8 @@ func TestANativeWatchBackendIsNotOfferedGummis(t *testing.T) {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "ok"}, {Kind: agent.EventIdle}}
 	}}
 	ag.Caps = agent.Capabilities{ClientTools: true, NativeWatch: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(1, "fix the build")
 	createFeature(t, store, f)
@@ -130,8 +130,8 @@ func TestANativeWatchBackendIsNotOfferedGummis(t *testing.T) {
 func TestUnwatchStopsAWatch(t *testing.T) {
 	ag := &agent.Fake{}
 	ag.Caps = agent.Capabilities{ClientTools: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(1, "tail it")
 	createFeature(t, store, f)

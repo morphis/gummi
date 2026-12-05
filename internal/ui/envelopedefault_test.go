@@ -44,7 +44,7 @@ func TestPrefillLeavesEstimationModeIntact(t *testing.T) {
 // unit, in the draft's strip.
 func TestCreationDialogsPrefillDefaultEnvelope(t *testing.T) {
 	want := domain.DollarsInput(DefaultEnvelopeCredits)
-	if got := newCardForm(nil, true, "", DefaultEnvelopeCredits, nil).env.Value(); got != want {
+	if got := newCardForm(DefaultEnvelopeCredits, nil).env.Value(); got != want {
 		t.Errorf("the budget prefills %q, want %q", got, want)
 	}
 	m := populatedShell(100, 30)

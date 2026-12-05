@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -20,18 +18,16 @@ import (
 	"github.com/morphis/gummi/internal/ui"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // cardBoard is the server over a real board: a git repository with a
-// gummi workspace, a store, worktrees, and an engine on the fake agent —
+// gummi workspace, a store and an engine on the fake agent —
 // the board `gummi web` builds, minus the terminal.
 type cardBoard struct {
 	*harness
 	root  string
 	ws    state.Workspace
 	store *state.Store
-	pool  *worktree.Pool
 	eng   *engine.Engine
 	shell *ui.Shell
 	board *ui.Bridge
@@ -53,21 +49,7 @@ func newCardBoard(t *testing.T, ag agent.Agent, setup ...func(*ui.Shell) func(*O
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(a ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", root}, a...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,19 +58,14 @@ func newCardBoard(t *testing.T, ag agent.Agent, setup ...func(*ui.Shell) func(*O
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := worktree.WrapSingle(wt)
 	eng := engine.New(engine.Config{
 		Agents: map[string]agent.Agent{"": ag, ag.Name(): ag},
-		Store:  store, Pool: pool, Workspace: ws, Model: "fake-model", Persist: true,
+		Store:  store, Workspace: ws, Model: "fake-model", Persist: true,
 	})
 	t.Cleanup(func() { eng.Close() })
 
 	shell := ui.NewShell(theme.GummiDark(), "v0-test")
-	shell.Attach(store, pool, ws)
+	shell.Attach(store, ws)
 	shell.AttachEngine(eng)
 	shell.SetCopilotHint(false)
 	shell.SetMotion(false)
@@ -109,7 +86,7 @@ func newCardBoard(t *testing.T, ag agent.Agent, setup ...func(*ui.Shell) func(*O
 	go func() { _ = bridge.Run() }()
 	t.Cleanup(bridge.Stop)
 
-	bh := &cardBoard{root: root, ws: ws, store: store, pool: pool, eng: eng, shell: shell, board: bridge}
+	bh := &cardBoard{root: root, ws: ws, store: store, eng: eng, shell: shell, board: bridge}
 	bh.harness = newHarness(t, func(o *Options) {
 		o.Board = bridge
 		for _, m := range mutate {

@@ -161,7 +161,7 @@ type actionSpec struct {
 var promotedActions = map[string]bool{}
 
 // closeHelp is the one sentence the close verb wears everywhere.
-const closeHelp = "end the session — its worktree is removed and its branch kept"
+const closeHelp = "end the session — what it left in the workspace stays"
 
 // allowSessionsID is the agent's allowance to start sessions (DESIGN §29).
 const allowSessionsID = "allow-sessions"
@@ -177,7 +177,7 @@ func allowSessionsDetail(on bool) string {
 	if on {
 		return "take back the agent's standing allowance: session_start is refused until you give it again"
 	}
-	return "a standing allowance: the agent may start sessions in your repositories with session_start, each paid from its own budget"
+	return "a standing allowance: the agent may start sessions in the workspace with session_start, each paid from its own budget"
 }
 
 // foreignSafeActions are the actions that survive on a card this board
@@ -246,7 +246,7 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 		},
 		// a turn in flight is what p stops
 		{
-			"pause", "p", "stop this turn", "stop it mid-turn — whatever it has written stays in the worktree, uncommitted", false,
+			"pause", "p", "stop this turn", "stop it mid-turn — whatever it has written stays in the workspace", false,
 			in.freeformBusy,
 		},
 		{
@@ -284,22 +284,21 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 			in.attn == attnBudget,
 		},
 		{
-			"attach", "a", "attach", "open a terminal agent in this card's worktree", false,
-			r.HasWorktree,
+			"attach", "a", "attach", "open a terminal agent in the workspace", false,
+			freeform && !closed,
 		},
 		{
 			// Only the person can say when a session's work is finished,
-			// and saying so IS the ending (DESIGN §29): it goes to done,
-			// its worktree is removed and its branch kept. Never while a
-			// turn is writing the tree it would remove.
+			// and saying so IS the ending (DESIGN §29): it goes to done.
+			// Never while a turn is in flight.
 			"close", "h", "close", closeHelp, false,
 			freeform && !closed && !in.freeformBusy,
 		},
 		{
-			// a person's standing allowance (DESIGN §29): the agent's
+			// a person's standing allowance (DESIGN §30): the session's
 			// session_start then starts sessions with no confirm of its own
 			allowSessionsID, "", allowSessionsLabel(r.MayStartSessions), allowSessionsDetail(r.MayStartSessions), false,
-			r.F.Home && !closed && !r.watchOnly(),
+			freeform && !r.F.IsChild() && !closed && !r.watchOnly(),
 		},
 		{
 			// keyless like the other setting changes: it defines a
@@ -311,7 +310,7 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 		{
 			// keyless, like objective: the TUI hands it to the composer as
 			// /rename and the web page asks for the title (sessionname.go)
-			"rename", "", "rename…", "retitle the session — its branch takes the title's words too, unless it has been pushed", false,
+			"rename", "", "rename…", "retitle the session", false,
 			freeform && in.stage == domain.StageOpen && in.agentWired && !r.watchOnly() && !r.F.IsChild(),
 		},
 		{
@@ -335,11 +334,11 @@ func cardActionsFor(in nextInput, r featureRow) []cardAction {
 		// left. Keyless for the same reason duplicate is.
 		{
 			"newbug", "", "start a follow-up session",
-			"a fresh session carrying this card's spec, branch and thread", false,
+			followUpDetail(in.kind), false,
 			doneStage && in.kind != domain.KindGoal,
 		},
 		{
-			"delete", "D", "delete", "remove the worktree, branch, and record — irrecoverable", true,
+			"delete", "D", "delete", "remove its record and thread — irrecoverable; the workspace is left as it is", true,
 			true,
 		},
 	}

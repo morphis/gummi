@@ -106,18 +106,6 @@ func (m *Shell) needsAttention(r featureRow) (icon string, ok bool) {
 	return attnIcon(m.styles, it.Kind), true
 }
 
-// spansRepos reports whether the board's cards sit in more than one
-// repository, the default ("") counting as one of them. A board that does
-// not span repos shows no repo chips: there is nothing to tell apart.
-func (m *Shell) spansRepos() bool {
-	for _, r := range m.rows {
-		if r.F.Repo != m.rows[0].F.Repo {
-			return true
-		}
-	}
-	return false
-}
-
 // A board row leads with what kind of card it is, padded so titles line
 // up down the lane: typeNameWidth holds the widest domain.Feature.TypeName
 // ("Research"). The card's number is not on the row — a person finds a
@@ -217,10 +205,6 @@ func (m *Shell) cardLine(r featureRow, shortcut int, selected, paneFocused bool,
 		badge += " " + s.CardIDResearch.Render("dx")
 	}
 	title := s.CardTitle.Render(r.F.Title)
-	wtMark := ""
-	if r.HasWorktree {
-		wtMark = " " + faint.Render("⎇")
-	}
 	// an old database's landed card keeps its mark (Feature.LandedSHA)
 	landed := ""
 	if r.F.LandedSHA != "" {
@@ -254,20 +238,13 @@ func (m *Shell) cardLine(r featureRow, shortcut int, selected, paneFocused bool,
 	// with the card, went first. Budget instead: give the non-negotiable
 	// prefix and the title what they need, then shed the tail
 	// least-important-first until the row fits, landed surviving longest.
-	// a multi-repo board names each card's repository as a colored chip in
-	// a fixed column after the id, so the eye finds it in the same place on
-	// every row. The default repo is implicit and gets no chip.
-	repo := ""
-	if r.F.Repo != "" && m.spansRepos() {
-		repo = " " + s.Repo(r.F.Repo).Render(r.F.Repo)
-	}
 	nest := " "
 	if m.nestedRows[r.F.ID] {
 		nest = faint.Render("└")
 	}
-	prefix := cursor + num + nest + glyph + " " + id + repo + badge + " "
-	tail := func() string { return loop + wtMark + disp + landed + cost }
-	dropOrder := []*string{&cost, &wtMark, &disp, &landed}
+	prefix := cursor + num + nest + glyph + " " + id + badge + " "
+	tail := func() string { return loop + disp + landed + cost }
+	dropOrder := []*string{&cost, &disp, &landed}
 	for i := 0; i < len(dropOrder) && ansi.StringWidth(prefix+tail()) > w-8; i++ {
 		*dropOrder[i] = ""
 	}
@@ -300,10 +277,7 @@ func (m *Shell) cardLine(r featureRow, shortcut int, selected, paneFocused bool,
 func boardGlyphLegend() [][2]string {
 	return [][2]string{
 		{"● ✔", "a session open · done (○ ◐ mark a retired workflow card's stage)"},
-		{"⎇", "worktree present"},
 		{"✉ ✗ ? $", "needs you: a decision · run failure · question · budget"},
-		{"landed", "the branch was squash-merged onto the base branch"},
-		{"handed off", "the card was closed with its branch deliberately kept — nothing landed"},
 	}
 }
 

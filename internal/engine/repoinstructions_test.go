@@ -80,7 +80,7 @@ func TestRepoInstructionsCardTruncatesAtALineBoundary(t *testing.T) {
 	if len(card) > maxRepoInstructions+1024 {
 		t.Errorf("card is %d bytes, past its budget", len(card))
 	}
-	if !strings.Contains(card, "continues — open it in the worktree") {
+	if !strings.Contains(card, "continues — open it in the workspace") {
 		t.Errorf("a truncated card does not say it was cut:\n%s", card[len(card)-300:])
 	}
 	body := card[strings.Index(card, "--- AGENTS.md ---"):]

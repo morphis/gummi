@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,13 +16,13 @@ import (
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // boardHarness is a server over a whole board: a git repository, a
@@ -55,21 +54,7 @@ func newBoardHarness(t *testing.T) *boardHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(a ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", root}, a...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", a, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "init")
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +63,6 @@ func newBoardHarness(t *testing.T) *boardHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	pool, err := worktree.NewPool(context.Background(), root, root, nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ag := &agent.Fake{
 		Caps: agent.Capabilities{Interrupt: true, UsageEvents: true},
 		Responder: func(_ agent.SessionOpts, msg string) []agent.Event {
@@ -99,12 +80,12 @@ func newBoardHarness(t *testing.T) *boardHarness {
 		},
 	}
 	eng := engine.New(engine.Config{
-		Agents: map[string]agent.Agent{"": ag, "fake": ag, "claude": ag}, Store: store, Pool: pool, Workspace: ws, Backend: "fake", Model: "fake-model",
+		Agents: map[string]agent.Agent{"": ag, "fake": ag, "claude": ag}, Store: store, Workspace: ws, Backend: "fake", Model: "fake-model",
 	})
 	t.Cleanup(func() { eng.Close() })
 
 	shell := ui.NewShell(theme.GummiDark(), "v0-test")
-	shell.Attach(store, pool, ws)
+	shell.Attach(store, ws)
 	shell.AttachCardLocks(state.NewCardLocks(ws))
 	shell.AttachEngine(eng)
 	shell.SetEnvelope(500)
@@ -203,7 +184,7 @@ func (b *boardHarness) card(num int, title string, stage domain.Stage) domain.Fe
 	}
 	f := domain.Feature{
 		ID: domain.FeatureID(fmt.Sprintf("FD-%03d", num)), Num: num, Title: title, Slug: slug,
-		Kind: domain.KindFeature, Stage: stage, BranchScheme: domain.BranchSchemeKind,
+		Kind: domain.KindFeature, Stage: stage,
 	}
 	if err := b.store.CreateFeature(context.Background(), &f); err != nil {
 		b.t.Fatal(err)
@@ -236,35 +217,11 @@ func TestSettingsNameThroughTheBoard(t *testing.T) {
 	}
 }
 
-// The git identity set from the page is the repository's own: what git
-// then writes a commit as there.
-func TestGitIdentityThroughTheBoard(t *testing.T) {
-	b := newBoardHarness(t)
-	var got webapi.Settings
-	b.must(http.StatusOK, http.MethodPut, "/api/settings/identity", webapi.IdentityRequest{Name: " Ada Lovelace ", Email: "ada@example.com"}, &got)
-	if got.Identity != (webapi.Identity{Name: "Ada Lovelace", Email: "ada@example.com"}) {
-		t.Fatalf("identity = %+v", got.Identity)
-	}
-	b.must(http.StatusOK, http.MethodGet, "/api/settings", nil, &got)
-	if got.Identity.Name != "Ada Lovelace" {
-		t.Fatalf("settings identity = %+v", got.Identity)
-	}
-	out, err := exec.CommandContext(context.Background(), "git", "-C", b.root, "config", "--local", "user.email").Output()
-	if err != nil || strings.TrimSpace(string(out)) != "ada@example.com" {
-		t.Fatalf("the repository's own user.email = %q, %v", out, err)
-	}
-	for _, bad := range []webapi.IdentityRequest{{Name: "Ada"}, {Name: "Ada", Email: "nope"}} {
-		if code := b.call(http.MethodPut, "/api/settings/identity", bad, nil); code != http.StatusBadRequest {
-			t.Fatalf("%+v = %d, want 400", bad, code)
-		}
-	}
-}
-
 // The co-authors set from the page are the workspace's config, and what
 // this process's commits name from then on.
 func TestCoAuthorsThroughTheBoard(t *testing.T) {
 	b := newBoardHarness(t)
-	t.Cleanup(func() { worktree.UseCoAuthors(nil) })
+	t.Cleanup(func() { coauthor.UseCoAuthors(nil) })
 	var got webapi.Settings
 	b.must(http.StatusOK, http.MethodGet, "/api/settings", nil, &got)
 	if got.CoAuthors == nil || len(got.CoAuthors) != 0 || got.MaxCoAuthors == 0 {
@@ -273,8 +230,8 @@ func TestCoAuthorsThroughTheBoard(t *testing.T) {
 	want := []string{"Ada Lovelace <ada@example.com>", "Grace Hopper <grace@example.com>"}
 	b.must(http.StatusOK, http.MethodPut, "/api/settings/coauthors",
 		webapi.CoAuthorsRequest{CoAuthors: []string{" Ada Lovelace <ada@example.com> ", "Co-authored-by: Grace Hopper <grace@example.com>"}}, &got)
-	if !slices.Equal(got.CoAuthors, want) || !slices.Equal(worktree.CoAuthors(), want) {
-		t.Fatalf("co-authors = %q, in use %q", got.CoAuthors, worktree.CoAuthors())
+	if !slices.Equal(got.CoAuthors, want) || !slices.Equal(coauthor.CoAuthors(), want) {
+		t.Fatalf("co-authors = %q, in use %q", got.CoAuthors, coauthor.CoAuthors())
 	}
 	raw, err := os.ReadFile(filepath.Join(b.root, ".gummi", "config.yaml"))
 	if err != nil || !strings.Contains(string(raw), "- Grace Hopper <grace@example.com>") {
@@ -284,8 +241,8 @@ func TestCoAuthorsThroughTheBoard(t *testing.T) {
 		t.Fatalf("a co-author with no email = %d, want 400", code)
 	}
 	b.must(http.StatusOK, http.MethodPut, "/api/settings/coauthors", webapi.CoAuthorsRequest{}, &got)
-	if len(got.CoAuthors) != 0 || len(worktree.CoAuthors()) != 0 {
-		t.Fatalf("after clearing = %q, in use %q", got.CoAuthors, worktree.CoAuthors())
+	if len(got.CoAuthors) != 0 || len(coauthor.CoAuthors()) != 0 {
+		t.Fatalf("after clearing = %q, in use %q", got.CoAuthors, coauthor.CoAuthors())
 	}
 }
 

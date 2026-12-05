@@ -23,7 +23,7 @@ import (
 // reachable only through the start, never through the profiles.
 func sessionModelEngine(t *testing.T) (*Engine, *recorder, *recorder, *atomic.Int32) {
 	t.Helper()
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	claude := recordingAgent()
 	claude.name = "claude"
 	opencode := recordingAgent()
@@ -38,7 +38,7 @@ func sessionModelEngine(t *testing.T) (*Engine, *recorder, *recorder, *atomic.In
 			starts.Add(1)
 			return opencode, nil
 		},
-		Store: store, Worktrees: wt, Workspace: ws, Backend: "claude", Model: "claude-sonnet-5-5",
+		Store: store, Workspace: ws, Backend: "claude", Model: "claude-sonnet-5-5",
 	})
 	t.Cleanup(func() { e.Close() })
 	return e, claude, opencode, &starts
@@ -103,8 +103,8 @@ func TestASessionSwitchIsRefusedWhereItCannotApply(t *testing.T) {
 		return []agent.Event{{Kind: agent.EventTextDelta, Text: "working"}}
 	}}
 	ag.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -146,8 +146,8 @@ func TestASessionSwitchIsRefusedWhereItCannotApply(t *testing.T) {
 // cut down to.
 func TestASessionStartsFromItsWholeOpeningMessage(t *testing.T) {
 	r := recordingAgent()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -169,15 +169,15 @@ func TestASessionStartsFromItsWholeOpeningMessage(t *testing.T) {
 
 // TestAClosedSessionKeepsItsConversation: a session that ended — landed,
 // handed off, continued as a spec — is still the record of what was said
-// about the work on its branch, so its conversation stays readable on the
+// about its work, so its conversation stays readable on the
 // closed card, with what became of it, here and after a restart.
 func TestAClosedSessionKeepsItsConversation(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ctx := context.Background()
 	f := freeformCard(30, "closed but not forgotten")
 	createFeature(t, store, f)
 
-	e1 := New(Config{Agents: singleAgent(agent.NewFake("Added pty.go.")), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e1 := New(Config{Agents: singleAgent(agent.NewFake("Added pty.go.")), Store: store, Workspace: ws, Model: "m", Persist: true})
 	ff, err := e1.OpenFreeform(ctx, f)
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +203,7 @@ func TestAClosedSessionKeepsItsConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	e2 := New(Config{Agents: singleAgent(recordingAgent()), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e2 := New(Config{Agents: singleAgent(recordingAgent()), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e2.Close() })
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)
@@ -529,8 +529,8 @@ func TestASessionOpeningCarriesItsAttachedImage(t *testing.T) {
 	r.Caps.Images = true
 	unregister := agent.RegisterCapabilities("fake", r.Caps)
 	defer unregister()
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(r), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(r), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 

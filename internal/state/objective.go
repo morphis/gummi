@@ -30,7 +30,7 @@ func (s *Store) SetObjective(ctx context.Context, id domain.FeatureID, o *domain
 			text = excluded.text, check_cmd = excluded.check_cmd, state = excluded.state,
 			turns = excluded.turns, stuck_streak = excluded.stuck_streak, note = excluded.note,
 			base_rev = excluded.base_rev, set_at = excluded.set_at, set_by = excluded.set_by`,
-		o.Text, o.Check, string(o.State), o.Turns, o.StuckStreak, o.Note, o.BaseRev,
+		o.Text, o.Check, string(o.State), o.Turns, o.StuckStreak, o.Note, "",
 		o.SetAt.UTC().Format(timeFmt), o.SetBy, string(id), string(domain.KindFreeform))
 	if err != nil {
 		return fmt.Errorf("setting %s's objective: %w", id, err)
@@ -44,11 +44,11 @@ func (s *Store) SetObjective(ctx context.Context, id domain.FeatureID, o *domain
 // Objective reads a card's objective, nil when it has none.
 func (s *Store) Objective(ctx context.Context, id domain.FeatureID) (*domain.Objective, error) {
 	var o domain.Objective
-	var state, setAt string
+	var state, setAt, baseRev string // base_rev is vestigial: gummi no longer reads git
 	err := s.db.QueryRowContext(ctx, `
 		SELECT text, check_cmd, state, turns, stuck_streak, note, base_rev, set_at, set_by
 		FROM objectives WHERE feature_id = ?`, string(id)).
-		Scan(&o.Text, &o.Check, &state, &o.Turns, &o.StuckStreak, &o.Note, &o.BaseRev, &setAt, &o.SetBy)
+		Scan(&o.Text, &o.Check, &state, &o.Turns, &o.StuckStreak, &o.Note, &baseRev, &setAt, &o.SetBy)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

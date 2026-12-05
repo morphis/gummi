@@ -21,9 +21,9 @@ func TestCardSpentTracksTheStoreRow(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	e := New(Config{
-		Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws,
+		Agents: singleAgent(ag), Store: store, Workspace: ws,
 		Model: "m", Persist: true,
 	})
 	t.Cleanup(func() { e.Close() })
@@ -35,7 +35,6 @@ func TestCardSpentTracksTheStoreRow(t *testing.T) {
 	if err := store.AddSpend(ctx, f.ID, 300, 0, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	withWorktree(t, wt, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -56,11 +55,11 @@ func TestCardSpentTracksTheStoreRow(t *testing.T) {
 // the same way, and the masthead above the conversation is the surface
 // showing it, so the seed has to happen on that path too.
 func TestCardSpentSeededForInteractiveChat(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	// held: an opening turn that answers at once adds its own credit
 	// before the seed is read
 	e := New(Config{
-		Agents: singleAgent(heldFake(t)), Store: store, Worktrees: wt,
+		Agents: singleAgent(heldFake(t)), Store: store,
 		Workspace: ws, Model: "m", Persist: true,
 	})
 	t.Cleanup(func() { e.Close() })

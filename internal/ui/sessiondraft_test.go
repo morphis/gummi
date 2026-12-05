@@ -101,38 +101,28 @@ func TestSessionDraftSendsAPathAsProse(t *testing.T) {
 	}
 }
 
-// TestSessionDraftWhereMovesTheStrip: /main takes the "from" setting
-// away, since a session in the main checkout has no branch, and
-// /worktree brings it back.
-func TestSessionDraftWhereMovesTheStrip(t *testing.T) {
-	m := draftWorkspace(t)
-	m = typeString(t, m, "/main")
-	m = press(t, m, keyEnter)
-	if !m.draft.form.mainCheckout || m.draft.has(chipFrom) {
-		t.Fatalf("after /main: mainCheckout=%v from=%v", m.draft.form.mainCheckout, m.draft.has(chipFrom))
-	}
-	m = typeString(t, m, "/worktree")
-	m = press(t, m, keyEnter)
-	if m.draft.form.mainCheckout || !m.draft.has(chipFrom) {
-		t.Fatalf("after /worktree: mainCheckout=%v from=%v", m.draft.form.mainCheckout, m.draft.has(chipFrom))
-	}
-}
-
 // TestSessionDraftStripTakesTheArrows: shift+tab moves into the strip,
-// ←/→ walk it, ↑/↓ change a setting, and a printable key goes back to
-// the composer and types there.
+// ←/→ walk it, and a printable key on a setting that takes no typing goes
+// back to the composer and types there.
 func TestSessionDraftStripTakesTheArrows(t *testing.T) {
 	m := draftWorkspace(t)
+	m.draft.models = true // the model chip, as a board with an engine offers it
 	m = press(t, m, shiftTab())
 	if !m.draft.chips {
 		t.Fatal("shift+tab did not move into the settings")
 	}
-	for m.draft.chip != chipWhere {
+	for range 4 {
+		if m.draft.chip == chipBudget {
+			break
+		}
 		m = press(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
 	}
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
-	if !m.draft.form.mainCheckout {
-		t.Fatal("↓ on the where setting did not move it to the main checkout")
+	if m.draft.chip != chipBudget {
+		t.Fatal("→ did not walk the strip to the budget")
+	}
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyLeft})
+	if m.draft.chip != chipModel {
+		t.Fatalf("← from the budget landed on %v, want the model", m.draft.chip)
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: 'x', Text: "x"})
 	if m.draft.chips || m.draft.form.Text() != "x" {

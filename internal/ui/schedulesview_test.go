@@ -28,7 +28,7 @@ func TestSchedulesView(t *testing.T) {
 	}
 	off := domain.Schedule{
 		ID: "nightly", Name: "nightly triage", Kind: domain.ScheduleMint,
-		Repo: "gummi", Cron: "0 5 * * *", Prompt: "triage new issues", Envelope: 50,
+		Cron: "0 5 * * *", Prompt: "triage new issues", Envelope: 50,
 	}
 	d := &schedulesDialog{m: m, rows: []domain.Schedule{on, off}}
 	m.Overlay.Push(d)

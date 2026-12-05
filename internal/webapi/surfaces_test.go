@@ -24,7 +24,6 @@ func TestSessionModelsShape(t *testing.T) {
 		},
 		Card: Card{
 			Row:     Row{ID: "FF-003", Kind: "freeform", Type: "Session", Title: "Tidy the help text", Stage: "open", Status: StatusRunning, Spend: 12, Envelope: 150},
-			Branch:  "ff/003-tidy-the-help-text",
 			Actions: []Action{{ID: "model", Label: "model", Needs: ActionNeedsModel, Default: "opencode openai/gpt-5"}},
 			Session: &SessionModel{Backend: "opencode", Model: "openai/gpt-5"},
 		},

@@ -1,6 +1,5 @@
 {
   "repo": "gummi",
-  "head": "main",
   "name": "east",
   "today": {
     "spent": 41.5
@@ -69,7 +68,6 @@
       "status": "idle",
       "spend": 0,
       "envelope": 0,
-      "home": ".gummi/homes/FF-020",
       "dispatched": 2,
       "mayStartSessions": true
     }

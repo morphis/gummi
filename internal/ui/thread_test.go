@@ -222,9 +222,9 @@ func TestThreadViewDegradesWithoutEvents(t *testing.T) {
 // needs a feature actually persisted in the store (not just an
 // in-memory row) — card_events foreign-keys onto it.
 func TestOpenCardLoadsEventsIntoTheThread(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
 	m = model.(*Shell)
 

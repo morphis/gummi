@@ -60,7 +60,7 @@ func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Session, cmds 
 		}
 	}
 	f, err := ff.engine.feature(ctx, ff.id)
-	if err != nil || f.IsChild() || f.Home {
+	if err != nil || f.IsChild() {
 		return false
 	}
 	// triage only names the session: nothing to do once the title is no
@@ -69,23 +69,22 @@ func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Session, cmds 
 	return derived == f.Title
 }
 
-// triage reads msg for the session's name and returns the note the agent
-// is sent ahead of it: "" when the name stands, or when the triage could
-// not answer. When it renames the session, the thread gets a line saying
-// so. It runs on the session's own agent and model, and its cost goes on
-// the card.
-func (ff *FreeformSession) triage(ctx context.Context, sess *Session, msg string) string {
+// triage reads msg for the session's name and renames the session to
+// it, with a line in the thread saying so; a triage that cannot answer
+// leaves the name standing. It runs on the session's own agent and model,
+// and its cost goes on the card.
+func (ff *FreeformSession) triage(ctx context.Context, sess *Session, msg string) {
 	e := ff.engine
 	f, err := e.feature(ctx, ff.id)
 	if err != nil {
-		return ""
+		return
 	}
 	ff.mu.Lock()
 	rc, backend, workDir := ff.rc, ff.backend, ff.workDir
 	ff.mu.Unlock()
 	ag, err := e.sessionAgent(backend)
 	if err != nil {
-		return ""
+		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, triageTimeout)
 	defer cancel()
@@ -100,43 +99,37 @@ func (ff *FreeformSession) triage(ctx context.Context, sess *Session, msg string
 		// No Tools and no MCP endpoint: its product is the one line.
 	})
 	if err != nil {
-		return ""
+		return
 	}
 	defer func() { _ = ts.Close() }()
 	if err := ts.Send(ctx, triagePrompt(msg)); err != nil {
-		return ""
+		return
 	}
 	reply, err := collectOneShot(ctx, e, ff, ts, "triage")
 	if err != nil {
-		return ""
+		return
 	}
-	return ff.nameFromTriage(ctx, sess, f, msg, reply)
+	ff.nameFromTriage(ctx, sess, f, msg, reply)
 }
 
 // nameFromTriage renames the session after the NAME line triage gave,
 // when its title is still the one its mint took from this request — a
-// title anyone chose since is kept. It returns the note the agent hears
-// when its branch moved, and "" otherwise.
-func (ff *FreeformSession) nameFromTriage(ctx context.Context, sess *Session, f domain.Feature, msg, reply string) string {
+// title anyone chose since is kept.
+func (ff *FreeformSession) nameFromTriage(ctx context.Context, sess *Session, f domain.Feature, msg, reply string) {
 	title := parseTriageName(reply)
 	if title == "" {
-		return ""
+		return
 	}
 	if derived, _, _ := domain.SplitFreeform(msg); derived != f.Title {
-		return ""
+		return
 	}
-	before := f.BranchName()
 	n, err := ff.engine.RenameSession(ctx, ff.id, title)
-	if err != nil || n.Title == f.Title {
-		return ""
+	if err != nil || n == f.Title {
+		return
 	}
 	sess.appendToolDone("gummi named this session", true, nameReport(n))
 	ff.engine.persist(sess)
 	ff.engine.send(Event{Feature: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
-	if n.Branch == before {
-		return ""
-	}
-	return renameNote(n)
 }
 
 func triagePrompt(msg string) string {

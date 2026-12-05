@@ -3,17 +3,15 @@ package ui
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // Projections for the web face (DESIGN §20.1): the board as the TUI holds
@@ -30,9 +28,6 @@ func (m *Shell) WebBoard() webapi.Board {
 		Name:    m.name,
 		Viewers: []webapi.Viewer{},
 		Rows:    make([]webapi.Row, 0, len(m.rows)),
-	}
-	if m.baseBranches != nil {
-		b.Head = m.baseBranches[""]
 	}
 	if m.today.measured && m.today.day == m.now().Format(time.DateOnly) {
 		b.Today.Spent = m.today.credits
@@ -60,8 +55,6 @@ func (m *Shell) webRow(r featureRow) webapi.Row {
 		Title:     f.Title,
 		Stage:     string(f.Stage),
 		Envelope:  f.Budget.Envelope,
-		Repo:      f.Repo,
-		Home:      webHome(m.ws, f),
 		Elsewhere: r.DrivenAbroad,
 		Severity:  string(f.Severity),
 	}
@@ -108,19 +101,6 @@ func (m *Shell) webRow(r featureRow) webapi.Row {
 }
 
 // webKind is the card's kind with the empty default spelled out.
-// webHome is an agent's home as the page names it: relative to the
-// workspace root, "" for every card that is not an agent.
-func webHome(ws state.Workspace, f domain.Feature) string {
-	if !f.Home {
-		return ""
-	}
-	rel, err := filepath.Rel(ws.Root, ws.HomeDir(f.ID))
-	if err != nil {
-		return ws.HomeDir(f.ID)
-	}
-	return filepath.ToSlash(rel)
-}
-
 func webKind(f domain.Feature) domain.Kind {
 	if f.Kind == "" {
 		return domain.KindFeature
@@ -232,61 +212,18 @@ func (m *Shell) WebSettings() webapi.Settings {
 	b, model := m.agentDefault()
 	return webapi.Settings{
 		Name: m.name, Repo: filepath.Base(m.ws.Root), MaxName: config.MaxNameLen,
-		CoAuthors: append([]string{}, worktree.CoAuthors()...), MaxCoAuthors: config.MaxCoAuthors,
+		CoAuthors: append([]string{}, coauthor.CoAuthors()...), MaxCoAuthors: config.MaxCoAuthors,
 		Agent: webapi.SessionModel{Backend: b, Model: model},
 	}
 }
 
-// identityRoots are the repositories a git identity is written to: the
-// workspace's default and every named one.
-func (m *Shell) identityRoots() []string {
-	if m.wt == nil {
-		return nil
-	}
-	var roots []string
-	for _, name := range append([]string{""}, m.wt.Names()...) {
-		if root, ok := m.wt.RootForName(name); ok && !slices.Contains(roots, root) {
-			roots = append(roots, root)
-		}
-	}
-	return roots
-}
-
-// Settings is GET /api/settings. The git identity is read off the loop:
-// it asks git.
+// Settings is GET /api/settings.
 func (b *Bridge) Settings(ctx context.Context) (webapi.Settings, error) {
 	var out webapi.Settings
-	var roots []string
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { out, roots = m.WebSettings(), m.identityRoots(); return nil }); err != nil {
+	if err := b.Do(ctx, func(m *Shell) tea.Cmd { out = m.WebSettings(); return nil }); err != nil {
 		return webapi.Settings{}, err
-	}
-	if len(roots) > 0 {
-		out.Identity.Name, out.Identity.Email = worktree.Identity(ctx, roots[0])
 	}
 	return out, nil
-}
-
-// SetIdentity is PUT /api/settings/identity: the name and email written
-// to the local git configuration of every repository this workspace
-// manages, so a card's commits and a landing are written as that person.
-func (b *Bridge) SetIdentity(ctx context.Context, req webapi.IdentityRequest) (webapi.Settings, error) {
-	name, email := strings.TrimSpace(req.Name), strings.TrimSpace(req.Email)
-	if err := worktree.CheckIdentity(name, email); err != nil {
-		return webapi.Settings{}, webErr(WebBadRequest, "%s", err.Error())
-	}
-	var roots []string
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd { roots = m.identityRoots(); return nil }); err != nil {
-		return webapi.Settings{}, err
-	}
-	if len(roots) == 0 {
-		return webapi.Settings{}, webErr(WebBadRequest, "this workspace has no repository to set an identity in")
-	}
-	for _, root := range roots {
-		if err := worktree.SetIdentity(ctx, root, name, email); err != nil {
-			return webapi.Settings{}, err
-		}
-	}
-	return b.Settings(ctx)
 }
 
 // SetCoAuthors is PUT /api/settings/coauthors: the people named in a

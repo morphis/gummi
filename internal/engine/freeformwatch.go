@@ -52,7 +52,7 @@ const (
 func watchTool() agent.ToolDef {
 	return agent.ToolDef{
 		Name: watchToolName,
-		Description: "Run a shell command in the background, in the worktree, and be told " +
+		Description: "Run a shell command in the background, in the workspace, and be told " +
 			"what it prints. Returns at once; each burst of output, and the command's exit, " +
 			"reaches you later as a message of its own, even after this turn has ended. " +
 			"Every such message is a turn and costs one, so print only what is worth " +
@@ -64,7 +64,7 @@ func watchTool() agent.ToolDef {
 			"properties": map[string]any{
 				"command": map[string]any{
 					"type":        "string",
-					"description": "The shell command to run (sh -c), from the worktree root.",
+					"description": "The shell command to run (sh -c), from the workspace root.",
 				},
 				"timeout_minutes": map[string]any{
 					"type":        "integer",
@@ -169,14 +169,14 @@ func (e *Engine) handleWatchTool(s *Session, tc *agent.ToolCall) {
 func (ff *FreeformSession) startWatch(command string, minutes int) (string, error) {
 	dir := ff.WorkDir()
 	if dir == "" {
-		return "", errors.New("the session has no worktree yet")
+		return "", errors.New("the session has no directory yet")
 	}
 	if minutes <= 0 {
 		minutes = watchDefault
 	}
 	minutes = min(minutes, watchMax)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(minutes)*time.Minute)
-	cmd := exec.CommandContext(ctx, "sh", "-c", command) // #nosec G204 -- the session's own agent runs commands in its worktree anyway
+	cmd := exec.CommandContext(ctx, "sh", "-c", command) // #nosec G204 -- the session's own agent runs commands in the workspace anyway
 	cmd.Dir = dir
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw

@@ -21,7 +21,7 @@ import (
 //   - instant (/context, /cost, /help): answered by gummi on the thread as
 //     an activity line, never sent to the agent and never replayed to it;
 //   - conversation (/clear, /retry): change what the agent remembers, the
-//     way a rewind does, and never the branch;
+//     way a rewind does, and never the workspace;
 //   - /compact: the backend's own compaction where it has one; elsewhere a
 //     turn that asks the agent for a summary, after which the conversation
 //     is replaced by that summary and the backend restarted on it;
@@ -39,7 +39,7 @@ var (
 	}
 	clearCommand = ProjectCommand{
 		Name:        "clear",
-		Description: "start the conversation afresh — the branch and its files stay as they are",
+		Description: "start the conversation afresh — the workspace stays as it is",
 		builtin:     true,
 	}
 	retryCommand = ProjectCommand{
@@ -64,10 +64,9 @@ var (
 		builtin: true,
 	}
 	renameCommand = ProjectCommand{
-		Name: "rename",
-		Description: "retitle this session: /rename <title> — its branch takes the title's words too, " +
-			"unless it has been pushed; alone, its name and branch",
-		builtin: true,
+		Name:        "rename",
+		Description: "retitle this session: /rename <title>; alone, its name",
+		builtin:     true,
 	}
 	helpCommand = ProjectCommand{
 		Name:        "help",
@@ -97,7 +96,7 @@ func builtinFor(cmds []ProjectCommand, msg string) (ProjectCommand, string, bool
 // for /compact. Its reply becomes the whole conversation the next backend
 // is handed.
 const compactPrompt = "Summarize this conversation so far, for a fresh session of yourself " +
-	"that will continue the work with nothing but your summary and the worktree. " +
+	"that will continue the work with nothing but your summary and the workspace. " +
 	"Cover: what the person asked for and any later changes to it, the decisions made " +
 	"and why, what has been done (files and commits), what is in progress, and what is " +
 	"left or open. Be complete but terse. Reply with the summary only, and do not change any files."
@@ -106,7 +105,7 @@ const compactPrompt = "Summarize this conversation so far, for a fresh session o
 // asks for a record of the conversation, this asks for a brief to act on:
 // its reply is sent, as it stands, as the first turn of the next backend.
 const handoffPrompt = "Write a handoff for a fresh session of yourself that will pick this work up " +
-	"with nothing but your handoff and the worktree. It will be sent to that session as its first " +
+	"with nothing but your handoff and the workspace. It will be sent to that session as its first " +
 	"message, so write it to that session, as what to do next. Cover: the goal and any later changes " +
 	"to it, the decisions made and why, the current state (files touched, commits made, what is left " +
 	"uncommitted), what was tried and did not work, and the next steps in order. Point to files, " +
@@ -232,7 +231,7 @@ const clearedNote = "Cleared the conversation."
 var ErrNothingToClear = errors.New("the conversation is already empty")
 
 // Clear empties a freeform conversation: the agent starts afresh on its
-// next turn, with nothing but a note that the branch was not cleared.
+// next turn, with nothing but a note that the workspace was not cleared.
 // Like Rewind it touches the conversation only — what was committed or
 // written stays — and it is refused mid-turn and over an open question.
 func (ff *FreeformSession) Clear() error {
@@ -251,8 +250,8 @@ func (ff *FreeformSession) Clear() error {
 	if !sess.truncateAll() {
 		return ErrNothingToClear
 	}
-	sess.appendSystem(clearedNote + " The branch was not cleared: anything committed or " +
-		"written before is still there — check git log and git status before assuming anything about the code.")
+	sess.appendSystem(clearedNote + " The workspace was not cleared: anything written before " +
+		"is still there — check it before assuming anything about the files.")
 	ff.restartBackend(sess)
 	return nil
 }

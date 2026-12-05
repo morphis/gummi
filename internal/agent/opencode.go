@@ -1204,7 +1204,7 @@ func (s *opencodeSession) streamLost(readErr error) *RunFailure {
 	case errors.Is(readErr, bufio.ErrTooLong):
 		rf.Err = fmt.Errorf("the opencode server sent an event over %d MB, larger than gummi reads, so its event stream was lost mid-turn", ocMaxSSEEvent>>20)
 	case disposed:
-		rf.Err = errors.New("opencode reset its instance for this worktree mid-turn, which ends its event stream (the server is still running)")
+		rf.Err = errors.New("opencode reset its instance for this directory mid-turn, which ends its event stream (the server is still running)")
 	case readErr != nil:
 		rf.Err = fmt.Errorf("reading the opencode server's event stream failed mid-turn (the server is still running): %w", readErr)
 	default:

@@ -21,8 +21,8 @@ func TestBG087NoticeDoesNotOutliveItsSurface(t *testing.T) {
 	setup := func(t *testing.T) *Shell {
 		t.Helper()
 		m := populatedShell(140, 40)
-		ws, store, wt := uiRepo(t)
-		m.Attach(store, wt, ws)
+		ws, store := uiRepo(t)
+		m.Attach(store, ws)
 		a := mkFeature(t, store, 1, "the card it is about", domain.StagePlan)
 		b := mkFeature(t, store, 2, "a different card", domain.StageImplement)
 		m.rows = []featureRow{{F: a}, {F: b}}
@@ -77,8 +77,8 @@ func TestBG087NoticeDoesNotOutliveItsSurface(t *testing.T) {
 // the decision rather than implement it.
 func TestBG087ErrorAboutTheSelectedCardIsStillKept(t *testing.T) {
 	m := populatedShell(140, 40)
-	ws, store, wt := uiRepo(t)
-	m.Attach(store, wt, ws)
+	ws, store := uiRepo(t)
+	m.Attach(store, ws)
 	a := mkFeature(t, store, 1, "the card it is about", domain.StagePlan)
 	b := mkFeature(t, store, 2, "a different card", domain.StageImplement)
 	m.rows = []featureRow{{F: a}, {F: b}}

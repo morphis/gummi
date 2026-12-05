@@ -85,43 +85,17 @@ func TestLoadRejectsBadSandbox(t *testing.T) {
 	}
 }
 
-func TestLoadRepo(t *testing.T) {
+// TestLoadIgnoresRetiredRepoKeys: a config.yaml written when gummi managed
+// repositories still loads; its repo, repos and discover keys are ignored.
+func TestLoadIgnoresRetiredRepoKeys(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("repo: git/lxd\n"), 0o600); err != nil {
+	old := "repo: git/lxd\nrepos:\n  lxd: git/lxd\ndiscover: [\"*\"]\n"
+	if err := os.WriteFile(p, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Load(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Repo != "git/lxd" {
-		t.Errorf("repo = %q, want git/lxd", c.Repo)
-	}
-}
-
-func TestLoadAbsentRepoIsEmpty(t *testing.T) {
-	c, err := Load(filepath.Join(t.TempDir(), "nope.yaml"))
-	if err != nil {
-		t.Fatalf("missing config should be default: %v", err)
-	}
-	if c.Repo != "" {
-		t.Errorf("repo = %q, want empty default (the workspace root)", c.Repo)
-	}
-}
-
-func TestTemplateRepoParsesEmpty(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte(Template), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Load(p)
-	if err != nil {
-		t.Fatalf("template does not parse: %v", err)
-	}
-	if c.Repo != "" {
-		t.Errorf("template repo = %q, want empty (sibling default)", c.Repo)
+	if _, err := Load(p); err != nil {
+		t.Fatalf("a config with the retired repo keys does not load: %v", err)
 	}
 }
 
@@ -318,67 +292,10 @@ func TestLoadLayeredDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"permissions", "sandbox", "repo", "repos", "instructions"} {
+	for _, key := range []string{"permissions", "sandbox", "instructions"} {
 		if sources[key] != "default" {
 			t.Errorf("%s source = %q, want default", key, sources[key])
 		}
-	}
-}
-
-func TestLoadLayeredRepoReposWorkspaceOnly(t *testing.T) {
-	dir := t.TempDir()
-	userPath := filepath.Join(dir, "user.yaml")
-	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(wsPath, []byte("repo: git/lxd\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	merged, sources, err := LoadLayered(userPath, wsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if merged.Repo != "git/lxd" {
-		t.Errorf("repo = %q, want git/lxd", merged.Repo)
-	}
-	if sources["repo"] != wsPath {
-		t.Errorf("repo source = %q, want %q", sources["repo"], wsPath)
-	}
-	if sources["repos"] != "default" {
-		t.Errorf("repos source = %q, want default", sources["repos"])
-	}
-}
-
-func TestLoadLayeredUserSetsRepoErrors(t *testing.T) {
-	dir := t.TempDir()
-	userPath := filepath.Join(dir, "user.yaml")
-	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("repo: git/lxd\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(wsPath, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err := LoadLayered(userPath, wsPath)
-	if err == nil || !strings.Contains(err.Error(), userPath) {
-		t.Fatalf("expected error naming user path, got: %v", err)
-	}
-}
-
-func TestLoadLayeredUserSetsReposErrors(t *testing.T) {
-	dir := t.TempDir()
-	userPath := filepath.Join(dir, "user.yaml")
-	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("repos:\n  lxd: git/lxd\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(wsPath, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, _, err := LoadLayered(userPath, wsPath)
-	if err == nil || !strings.Contains(err.Error(), userPath) {
-		t.Fatalf("expected error naming user path, got: %v", err)
 	}
 }
 

@@ -327,9 +327,9 @@ const (
 func (c WriteCage) Describe() string {
 	switch c {
 	case WriteCagePaths:
-		return "file tools caged to the worktree"
+		return "file tools caged to the workspace"
 	case WriteCageCwd:
-		return "started in the worktree, file tools uncaged"
+		return "started in the workspace, file tools uncaged"
 	}
 	return "unknown"
 }

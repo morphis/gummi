@@ -1,8 +1,7 @@
-// Package engine is gummi's orchestrator: it runs each session's agent in
-// its card's worktree (freeformsession.go), conducts a session's workflow
-// runs — their steps in the session's own tree, the end checks and the
-// report (workflow*.go, DESIGN §25) — fires schedules and heartbeats, ticks
-// stacks, runs the skill curator, routes turns and streams typed
+// Package engine is gummi's orchestrator: it runs each card's agent in the
+// workspace (freeformsession.go), lets a card start, steer, answer and
+// close cards of its own (orchestrate.go, DESIGN §30), fires schedules and
+// heartbeats, runs the skill curator, routes turns and streams typed
 // activity to the faces.
 //
 // A session runs the moment it is asked to. Nothing caps how many run at
@@ -29,7 +28,6 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // runFlavor selects what an autonomous session does: the stage's own
@@ -89,14 +87,7 @@ type Config struct {
 	// in Agents. Backends it starts are the engine's, closed by Close.
 	StartAgent func(name string) (agent.Agent, error)
 	Store      *state.Store
-	// Worktrees is a single repository's manager, retained for callers that
-	// bind one repository directly. New callers pass Pool instead.
-	Worktrees *worktree.Manager
-	// Pool caches one manager per configured repository; every per-card git
-	// operation resolves its manager here. New selects Pool when set and
-	// otherwise wraps Worktrees as a single-repo pool.
-	Pool      *worktree.Pool
-	Workspace state.Workspace
+	Workspace  state.Workspace
 	// CardLocks makes this engine take the workspace's per-card lock for
 	// every card it drives, so a headless run/resume/merge/clean for the
 	// same card is refused instead of racing it (and vice versa). The
@@ -252,7 +243,6 @@ type Engine struct {
 	persistMu sync.Mutex
 
 	// pool resolves each card to its repository's manager (see mgr).
-	pool *worktree.Pool
 
 	// envOnce reads and caches the workspace environment card once per
 	// Engine lifetime; envCard holds the (possibly truncated) card text.
@@ -267,13 +257,8 @@ type Engine struct {
 	envNotices []string
 	envWarn    func(string)
 
-	// repoCards caches the repository orientation card per repository
-	// root, computed at most once per root per Engine lifetime. A
-	// workspace with several managed repos gets one card each; the map is
-	// keyed by root rather than by card so a repo whose card comes out
-	// empty is not recomputed on every session.
+	// repoCardMu guards repoInstructions.
 	repoCardMu sync.Mutex
-	repoCards  map[string]string
 
 	// pack is the workspace skill pack (skillpack.go); curator holds the
 	// curator's run state (curator.go).
@@ -286,16 +271,10 @@ type Engine struct {
 	// whether its next turn has asked about each yet (skillstage.go).
 	skillAsks map[string]map[string]bool
 	curator   curatorState
-	// repoInstructions caches the managed repository's own instruction
-	// card (AGENTS.md/CLAUDE.md, quoted) per repository root, under the
-	// same mutex and with the same lifetime as repoCards.
+	// repoInstructions caches the workspace's own instruction card
+	// (AGENTS.md/CLAUDE.md, quoted) per root, under repoCardMu, for the
+	// Engine's lifetime.
 	repoInstructions map[string]string
-
-	// treeLocks serializes finding or making a card's working directory
-	// (locateFor's treeLock): a turn and a person's shell (WorkDir) may
-	// both find it missing at once, and only one may make it.
-	treeLocksMu sync.Mutex
-	treeLocks   map[domain.FeatureID]*sync.Mutex
 }
 
 // New builds an engine from the config. The caller owns every agent's
@@ -304,10 +283,6 @@ type Engine struct {
 func New(cfg Config) *Engine {
 	if cfg.Permission == "" {
 		cfg.Permission = agent.PermissionAllowAll
-	}
-	pool := cfg.Pool
-	if pool == nil && cfg.Worktrees != nil {
-		pool = worktree.WrapSingle(cfg.Worktrees)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Engine{
@@ -321,7 +296,6 @@ func New(cfg Config) *Engine {
 		consult:        map[domain.FeatureID]*ConsultSession{},
 		freeform:       map[domain.FeatureID]*FreeformSession{},
 		freeformClosed: map[domain.FeatureID]*Session{},
-		pool:           pool,
 	}
 	e.consultIdleTimeout = consultIdleTimeout
 	e.freeformIdleTimeout = freeformIdleTimeout
@@ -335,16 +309,6 @@ func New(cfg Config) *Engine {
 	return e
 }
 
-// mgr resolves the manager for a card's repository. With a pool configured
-// it routes through the pool (per-card); the single-manager wrap falls back
-// to that manager.
-func (e *Engine) mgr(ctx context.Context, f *domain.Feature) (*worktree.Manager, error) {
-	if e.pool != nil {
-		return e.pool.ManagerFor(ctx, f)
-	}
-	return e.cfg.Worktrees, nil
-}
-
 // ClientTools reports whether the default backend supports gummi's
 // client tools, so hint compilers (engine- and UI-side) only mention a
 // tool the agent can actually call. Callers that touch a specific role's
@@ -352,24 +316,6 @@ func (e *Engine) mgr(ctx context.Context, f *domain.Feature) (*worktree.Manager,
 func (e *Engine) ClientTools() bool {
 	a := e.defaultAgent()
 	return a != nil && a.Capabilities().ClientTools
-}
-
-// WorktreesFor returns the worktree manager for a card's repository. It is
-// exposed for one-shot commands (headless merge/clean) that perform worktree
-// mutations directly but share the engine's manager and its lock.
-func (e *Engine) WorktreesFor(ctx context.Context, f *domain.Feature) (*worktree.Manager, error) {
-	return e.mgr(ctx, f)
-}
-
-// RepoKnown reports whether name is a configured managed repository (the
-// empty name is the workspace default and is always known). Creation
-// surfaces reject an unknown repo name at creation, before any drive-time
-// resolution.
-func (e *Engine) RepoKnown(name string) bool {
-	if e.pool != nil {
-		return e.pool.Known(name)
-	}
-	return name == ""
 }
 
 // Events is the UI-facing stream. It stays open for the engine's life
@@ -463,56 +409,26 @@ func (e *Engine) scratchFilesDirFor(id domain.FeatureID) string {
 	return dir
 }
 
-// locate resolves the directory a session works in: its worktree — made
-// on its first turn, or checked out again from its branch when it went
-// missing — its home, or the main checkout.
-func (e *Engine) locate(ctx context.Context, f domain.Feature) (string, error) {
-	mu := e.treeLock(f.ID)
-	mu.Lock()
-	defer mu.Unlock()
+// locate resolves the directory a session works in: the workspace, the
+// one directory every card shares (DESIGN §30). gummi makes nothing in
+// it: how a card keeps out of another's way is its own business.
+func (e *Engine) locate(_ context.Context, f domain.Feature) (string, error) {
 	if !f.IsFreeform() {
 		return "", fmt.Errorf("%s is a retired %s, and it no longer runs", f.Name(), f.TypeName())
 	}
-	wt, err := e.mgr(ctx, &f)
-	if err != nil {
-		return "", err
+	if e.cfg.Workspace.Root == "" {
+		return "", errors.New("this workspace has no directory")
 	}
-	// A card minted into the main checkout (and an agent, whose checkout
-	// is its home) has no worktree and no branch of its own (DESIGN §19).
-	if f.MainCheckout {
-		return wt.RepoRoot(), nil
-	}
-	return wt.Ensure(ctx, &f)
+	return e.cfg.Workspace.Root, nil
 }
 
-// WorkDir is the directory a session's next turn works in — its worktree,
-// its home or the main checkout — made now if it has none yet, exactly as
-// that turn would make it. It is where a person's shell starts (the web
-// face's Terminal tab), so a session that has not taken a turn yet still
-// has somewhere to open one. Only an open session has one.
+// WorkDir is the directory a session's next turn works in: the workspace.
+// It is where a person's shell starts (the web face's Terminal tab).
 func (e *Engine) WorkDir(ctx context.Context, f domain.Feature) (string, error) {
 	if !f.IsFreeform() || f.IsChild() {
 		return "", fmt.Errorf("%s is not a session: it has no working directory of its own", f.Name())
 	}
-	if f.Stage == domain.StageDone {
-		return "", fmt.Errorf("%s is closed: its working directory is gone", f.Name())
-	}
 	return e.locate(ctx, f)
-}
-
-// treeLock is card id's lock on finding or making its working directory.
-func (e *Engine) treeLock(id domain.FeatureID) *sync.Mutex {
-	e.treeLocksMu.Lock()
-	defer e.treeLocksMu.Unlock()
-	if e.treeLocks == nil {
-		e.treeLocks = map[domain.FeatureID]*sync.Mutex{}
-	}
-	m := e.treeLocks[id]
-	if m == nil {
-		m = &sync.Mutex{}
-		e.treeLocks[id] = m
-	}
-	return m
 }
 
 // Attachments returns the workspace's image store (internal/attachment),

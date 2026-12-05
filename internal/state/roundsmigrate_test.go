@@ -13,7 +13,7 @@ import (
 // retired plan_rounds/review_rounds columns to features.
 func TestRoundsMigrationFreshDBHasNoLegacyColumns(t *testing.T) {
 	ctx := context.Background()
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestRoundsMigrationFreshDBHasNoLegacyColumns(t *testing.T) {
 // the rounds table and the two columns dropped from features on open.
 func TestRoundsMigrationCopiesLegacyColumns(t *testing.T) {
 	ctx := context.Background()
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestRoundsMigrationCopiesLegacyColumns(t *testing.T) {
 // the migrated values are unaffected.
 func TestRoundsMigrationIdempotentOnReopen(t *testing.T) {
 	ctx := context.Background()
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

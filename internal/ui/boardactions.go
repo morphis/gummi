@@ -91,7 +91,7 @@ func (m *Shell) syncActionFocus() {
 func (m *Shell) globalCommands() []command {
 	attached := m.attached()
 	cmds := []command{
-		{id: "n", name: "new", label: "New session — a coding agent on a branch of its own", key: "n", available: attached},
+		{id: "n", name: "new", label: "New session — a coding agent in the workspace", key: "n", available: attached},
 		{id: "i", name: "inbox", label: "Open the needs-you inbox", key: "i", available: attached},
 		{id: "L", name: "schedules", label: "Schedules and heartbeats", key: "L", available: attached},
 		{id: "E", name: "skills", label: "Skill pack and its curator", key: "E", available: attached},
@@ -259,7 +259,7 @@ func (m *Shell) confirmDuplicate() tea.Cmd {
 		cancelLabel:  "Cancel",
 		confirmLabel: "Duplicate",
 		question:     "duplicate " + f.Name() + "?",
-		detail:       f.Title + " — a fresh session with the same title, repository and budget; this card stays",
+		detail:       f.Title + " — a fresh session with the same title and budget; this card stays",
 		onConfirm:    func() tea.Cmd { return m.duplicateFeature(f.ID) },
 	})
 	return nil

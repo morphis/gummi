@@ -21,22 +21,18 @@ import (
 	"github.com/morphis/gummi/internal/ui"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
-// docsBoard is a server over a real board: a git repository, a
-// workspace, a store, a worktree pool and an engine on the fake agent,
-// with one card at implement whose worktree carries every kind of change
-// a diff can show.
+// docsBoard is a server over a real board: a workspace, a store and an
+// engine on the fake agent, with one card at implement.
 type docsBoard struct {
 	*harness
 	c     *http.Client
 	root  string
-	wt    string // the card's worktree
+	wt    string // the directory the card works in: the workspace
 	f     domain.Feature
 	store *state.Store
 	eng   *engine.Engine
-	rev1  string // the worktree's first commit
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -57,6 +53,15 @@ var docsShellSetup func(*ui.Shell)
 // session (FF-001) rather than a retired workflow card (FD-001).
 var docsSeedSession bool
 
+// newSessionDocsBoard is newDocsBoard with its card a session (FF-001),
+// the one kind of card that works in the workspace.
+func newSessionDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsBoard {
+	t.Helper()
+	docsSeedSession = true
+	defer func() { docsSeedSession = false }()
+	return newDocsBoard(t, ag, mutate...)
+}
+
 func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsBoard {
 	t.Helper()
 	ctx := context.Background()
@@ -64,17 +69,7 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 	if err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, root, "init", "-q", "-b", "main")
-	gitIn(t, root, "config", "user.name", "t")
-	gitIn(t, root, "config", "user.email", "t@e.invalid")
-	writeFile(t, filepath.Join(root, "main.go"), "package main\n\nfunc a() {}\n\n// end\n")
-	writeFile(t, filepath.Join(root, "gone.txt"), "bye\n")
-	writeFile(t, filepath.Join(root, "old.md"), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n")
-	writeFile(t, filepath.Join(root, "logo.png"), "\x89PNG\x00\x01\x02")
-	gitIn(t, root, "add", ".")
-	gitIn(t, root, "commit", "-q", "-m", "init")
-
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,13 +78,8 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	mgr, err := worktree.NewManager(ctx, root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pool := worktree.WrapSingle(mgr)
 	eng := engine.New(engine.Config{
-		Agents: map[string]agent.Agent{"": ag, ag.Name(): ag}, Store: store, Pool: pool,
+		Agents: map[string]agent.Agent{"": ag, ag.Name(): ag}, Store: store,
 		Workspace: ws, Model: "fake-model", Persist: true,
 	})
 	t.Cleanup(func() { eng.Close() })
@@ -101,29 +91,17 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 	if err := store.CreateFeature(ctx, &f); err != nil {
 		t.Fatal(err)
 	}
-	// a second card nobody has started: no document, no worktree
+	// a second card nobody has started: no document
 	later := domain.Feature{ID: "FD-002", Num: 2, Title: "Later", Slug: "later", Stage: domain.StageTodo}
 	if err := store.CreateFeature(ctx, &later); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Create(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
-	wt := filepath.Join(root, f.WorktreePath())
-	writeFile(t, filepath.Join(wt, "main.go"), "package main\n\nfunc a() { b() }\nfunc b() {}\n\n// end\n")
-	writeFile(t, filepath.Join(wt, "new.txt"), "hello\n")
-	gitIn(t, wt, "rm", "-q", "gone.txt")
-	gitIn(t, wt, "mv", "old.md", "renamed.md")
-	writeFile(t, filepath.Join(wt, "renamed.md"), "one\ntwo\nthree\nfour\nFIVE\nsix\nseven\neight\n")
-	writeFile(t, filepath.Join(wt, "logo.png"), "\x89PNG\x00\x09\x09")
-	gitIn(t, wt, "add", "-A")
-	gitIn(t, wt, "commit", "-q", "-m", "work")
-	rev1 := gitIn(t, wt, "rev-parse", "HEAD")
+	wt := root
 
 	shell := ui.NewShell(theme.GummiDark(), "v0-test")
 	shell.SetCopilotHint(false)
 	shell.SetMotion(false)
-	shell.Attach(store, pool, ws)
+	shell.Attach(store, ws)
 	shell.AttachEngine(eng)
 	// the server does not exist yet when the hook must be set; it is
 	// reached through this once it does
@@ -143,7 +121,7 @@ func newDocsBoard(t *testing.T, ag agent.Agent, mutate ...func(*Options)) *docsB
 	h := newHarness(t, append([]func(*Options){func(o *Options) { o.Board = bridge }}, mutate...)...)
 	pub := h.srv.Publish
 	publish.Store(&pub)
-	b := &docsBoard{harness: h, c: h.client(), root: root, wt: wt, f: f, store: store, eng: eng, rev1: rev1}
+	b := &docsBoard{harness: h, c: h.client(), root: root, wt: wt, f: f, store: store, eng: eng}
 	h.pair(b.c, "Simon")
 
 	// wait for the board's first row load
@@ -305,7 +283,7 @@ func TestDocsLiveDuringARunningSession(t *testing.T) {
 	now := time.Now()
 	f := domain.Feature{
 		ID: id, Num: 3, Kind: domain.KindFreeform, Title: "Tidy up", Slug: "tidy-up", Stage: domain.StageOpen,
-		BranchScheme: domain.BranchSchemeKind, CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := b.store.CreateFeature(ctx, &f); err != nil {
 		t.Fatal(err)

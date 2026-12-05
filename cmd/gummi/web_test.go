@@ -112,7 +112,7 @@ func TestWebTLSFlagsGoTogether(t *testing.T) {
 // address it bound free again.
 func TestWebNamesTheTUIHoldingTheLock(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestWebNamesTheTUIHoldingTheLock(t *testing.T) {
 
 func TestWebDevicesAndUnpair(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestLoopbackOnly(t *testing.T) {
 // is answered: from a paired page, not from here.
 func TestWebDevicesShowsWaitingDevices(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

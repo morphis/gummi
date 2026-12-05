@@ -208,12 +208,6 @@ func TestGateApprovalRetiredSpellingsMigrate(t *testing.T) {
 
 func TestDerivedPaths(t *testing.T) {
 	f := testFeature()
-	if got, want := f.BranchName(), "gummi/FD-042-dark-mode"; got != want {
-		t.Errorf("BranchName() = %q, want %q", got, want)
-	}
-	if got, want := f.WorktreePath(), ".gummi/worktrees/FD-042"; got != want {
-		t.Errorf("WorktreePath() = %q, want %q", got, want)
-	}
 	if got, want := f.SpecPath(), ".gummi/specs/FD-042-dark-mode.md"; got != want {
 		t.Errorf("SpecPath() = %q, want %q", got, want)
 	}
@@ -307,80 +301,6 @@ func TestSplitFreeform(t *testing.T) {
 	}
 }
 
-// TestFeatureRepoValidate: the repo name is plain metadata — empty (the
-// default) is always legal, a configured name is legal, and a whitespace or
-// path-like name is rejected so it can never be mistaken for a path.
-func TestFeatureRepoValidate(t *testing.T) {
-	g := testFeature()
-	g.Repo = ""
-	if err := g.Validate(); err != nil {
-		t.Errorf("empty repo should be legal: %v", err)
-	}
-	g.Repo = "lxd"
-	if err := g.Validate(); err != nil {
-		t.Errorf("a plain configured name should be legal: %v", err)
-	}
-	for _, bad := range []string{" lxd", "lxd ", "a/b", `a\b`, "../x"} {
-		g.Repo = bad
-		if err := g.Validate(); err == nil {
-			t.Errorf("repo %q should be rejected", bad)
-		}
-	}
-}
-
-// The per-kind branch spelling is the kind of work and the label, with no
-// card id: `bug/token-parser`. The id lives on in the worktree path, which
-// is what keeps two cards' checkouts apart.
-func TestBranchNameKindScheme(t *testing.T) {
-	for _, tc := range []struct {
-		kind Kind
-		id   string
-		num  int
-		want string
-	}{
-		{KindFeature, "FD-042", 42, "feat/dark-mode"},
-		{KindBug, "BG-007", 7, "bug/dark-mode"},
-		{KindGoal, "GL-004", 4, "goal/dark-mode"},
-	} {
-		f := Feature{
-			ID: FeatureID(tc.id), Num: tc.num, Kind: tc.kind,
-			Slug: "dark-mode", BranchScheme: BranchSchemeKind,
-		}
-		if got := f.BranchName(); got != tc.want {
-			t.Errorf("%s BranchName() = %q, want %q", tc.kind, got, tc.want)
-		}
-		if got := f.WorktreePath(); got != ".gummi/worktrees/"+tc.id {
-			t.Errorf("%s WorktreePath() = %q, want it keyed by id", tc.kind, got)
-		}
-	}
-}
-
-// A card minted under the original scheme keeps its old branch for life:
-// that ref already exists in checkouts this process cannot see, so
-// changing the default must never rename it.
-func TestBranchNameLegacySchemeIsStable(t *testing.T) {
-	f := Feature{ID: "FD-042", Num: 42, Slug: "dark-mode"} // empty scheme
-	if got, want := f.BranchName(), "gummi/FD-042-dark-mode"; got != want {
-		t.Errorf("BranchName() = %q, want the legacy spelling %q", got, want)
-	}
-}
-
-// Two cards of the same kind and slug want the same branch — which is the
-// collision the mint-time check exists to refuse, and the reason the id
-// could not simply be dropped.
-func TestBranchNameCollidesOnEqualSlugs(t *testing.T) {
-	a := Feature{ID: "BG-001", Num: 1, Kind: KindBug, Slug: "flaky-login", BranchScheme: BranchSchemeKind}
-	b := Feature{ID: "BG-009", Num: 9, Kind: KindBug, Slug: "flaky-login", BranchScheme: BranchSchemeKind}
-	if a.BranchName() != b.BranchName() {
-		t.Fatal("two same-kind, same-slug cards should want the same branch; the collision check is what prevents it")
-	}
-	// Different kinds do not collide: the prefix separates them.
-	c := Feature{ID: "FD-009", Num: 9, Kind: KindFeature, Slug: "flaky-login", BranchScheme: BranchSchemeKind}
-	if a.BranchName() == c.BranchName() {
-		t.Error("a bug and a feature with the same slug should not share a branch")
-	}
-}
-
 // A session's branch names the work, not the sentence that asked for it:
 // filler goes, the words are capped, and nothing ends on half a word.
 func TestBranchSlug(t *testing.T) {
@@ -415,42 +335,6 @@ func TestBranchSlug(t *testing.T) {
 	}
 }
 
-// A slug already at the cap truncates back to itself when a suffix is
-// slugified onto it, so every "alternative" is the original and a caller
-// hunting a free branch concludes they are all taken. That is not a
-// hypothetical: it stopped a goal after its plan gate.
-func TestSlugVariantMakesRoomForItsSuffix(t *testing.T) {
-	long := "unnumbered-dual-tor-bgp-with-rack-local-ecmp" // over the cap
-	base, err := Slugify(long)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]bool{base: true}
-	for n := 2; n <= 12; n++ {
-		got, err := SlugVariant(base, n)
-		if err != nil {
-			t.Fatalf("SlugVariant(%q, %d): %v", base, n, err)
-		}
-		if seen[got] {
-			t.Fatalf("SlugVariant(%q, %d) = %q, which is not new", base, n, got)
-		}
-		if err := ValidateSlug(got); err != nil {
-			t.Errorf("SlugVariant produced an invalid slug %q: %v", got, err)
-		}
-		if len(got) > 40 {
-			t.Errorf("SlugVariant(%q, %d) = %q, over the cap", base, n, got)
-		}
-		seen[got] = true
-	}
-}
-
-func TestSlugVariantLeavesShortSlugsAlone(t *testing.T) {
-	got, err := SlugVariant("tidy", 2)
-	if err != nil || got != "tidy-2" {
-		t.Fatalf("SlugVariant(\"tidy\", 2) = %q, %v", got, err)
-	}
-}
-
 // A person reads and types a card by its number alone; what kind of card
 // it is is said in a word, and an agent is not called a session.
 func TestACardIsNamedByItsNumberAndItsType(t *testing.T) {
@@ -477,7 +361,6 @@ func TestACardIsNamedByItsNumberAndItsType(t *testing.T) {
 		"Research": {Kind: KindResearch},
 		"Goal":     {Kind: KindGoal},
 		"Session":  {Kind: KindFreeform},
-		"Agent":    {Kind: KindFreeform, Home: true},
 	} {
 		if got := f.TypeName(); got != want {
 			t.Errorf("TypeName() = %q, want %q", got, want)

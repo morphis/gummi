@@ -13,9 +13,8 @@ import (
 // second generation's decision_open then collides with the first
 // generation's already-answered "mcp-1" row and is silently deduped away.
 func TestHeadlessGenerationsMintCollidingMCPCallIDs(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	f := freeformCard(1, "Dark mode")
-	_ = wt
 	ctx := context.Background()
 	if err := store.CreateFeature(ctx, &f); err != nil {
 		t.Fatal(err)
@@ -24,7 +23,7 @@ func TestHeadlessGenerationsMintCollidingMCPCallIDs(t *testing.T) {
 	// Generation 1: a fresh Engine (as a headless `resume` process
 	// constructs), asks one question over the MCP bridge path, and gets
 	// answered — mirroring the first `resume`/`--answer` round trip.
-	e1 := New(Config{Agents: singleAgent(agent.NewFake("hi")), Store: store, Worktrees: wt, Workspace: ws, Model: "fake-model"})
+	e1 := New(Config{Agents: singleAgent(agent.NewFake("hi")), Store: store, Workspace: ws, Model: "fake-model"})
 	s1 := attach(t, e1, f)
 	waitTurn(t, e1) // kickoff turn
 	go e1.DispatchClientTool(ctx, s1, "ask_user", askArgs(t, Ask{ChangesSection: "Problem", Question: "Persist where?", Options: []AskOption{{Label: "per-device"}}}))
@@ -37,7 +36,7 @@ func TestHeadlessGenerationsMintCollidingMCPCallIDs(t *testing.T) {
 	// Generation 2: a brand-new Engine against the same store and card,
 	// exactly what the next headless `gummi resume` constructs. Its
 	// mcpSeq starts back at zero, so its first ask mints "mcp-1" again.
-	e2 := New(Config{Agents: singleAgent(agent.NewFake("hi")), Store: store, Worktrees: wt, Workspace: ws, Model: "fake-model"})
+	e2 := New(Config{Agents: singleAgent(agent.NewFake("hi")), Store: store, Workspace: ws, Model: "fake-model"})
 	defer e2.Close()
 	s2 := attach(t, e2, f)
 	waitTurn(t, e2) // kickoff turn

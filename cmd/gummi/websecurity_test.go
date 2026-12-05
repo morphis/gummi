@@ -36,7 +36,7 @@ import (
 // "address already in use".
 func TestASecondWebOnTheSameAddressNamesTheHolder(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestASecondWebOnTheSameAddressNamesTheHolder(t *testing.T) {
 // like Ctrl-C: the instance record and server.json go with it.
 func TestWebCleansUpOnHangup(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestAdminTarget(t *testing.T) {
 // `gummi web pair` reaches a --tls-cert server over HTTPS.
 func TestWebPairSpeaksTLS(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestTailnetAuthKeyFromTheEnvironment(t *testing.T) {
 // Unpairing from the CLI drops the device's notification subscription.
 func TestWebUnpairDropsNotifications(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}

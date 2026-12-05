@@ -94,11 +94,3 @@ func selectRow(t *testing.T, m *Shell, id domain.FeatureID) {
 	}
 	t.Fatalf("row %s not found in %d rows", id, len(m.rows))
 }
-
-func actionIDs(acts []cardAction) []string {
-	ids := make([]string, 0, len(acts))
-	for _, a := range acts {
-		ids = append(ids, a.id)
-	}
-	return ids
-}

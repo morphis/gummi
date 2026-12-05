@@ -45,7 +45,7 @@ func TestReviewRoundsDefaultsZero(t *testing.T) {
 // Reopening an existing DB applies the idempotent rounds migration: a
 // second open succeeds and the review-round count survives.
 func TestReviewRoundsMigrationIdempotent(t *testing.T) {
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

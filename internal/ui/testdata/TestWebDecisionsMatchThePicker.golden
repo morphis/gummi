@@ -8,7 +8,7 @@
       {
         "id": "newbug",
         "label": "start a follow-up session",
-        "detail": "a fresh session carrying this card's spec, branch and thread",
+        "detail": "a fresh session carrying this card's spec and thread",
         "words": true,
         "relabel": "start a follow-up session with your words"
       }

@@ -1,4 +1,4 @@
-package worktree
+package coauthor
 
 import (
 	"bytes"

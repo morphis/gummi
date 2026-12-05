@@ -2,8 +2,8 @@ package ui
 
 // Schedules for the web face (DESIGN §19.9, §20). A schedule row is a
 // store fact; the one thing a web write needs beyond the store is the
-// board's repository check (the same one the card form runs, before
-// anything is stored) and, for a forced fire, the engine — the board's,
+// board's pair check (before anything is stored) and, for a forced fire,
+// the engine — the board's,
 // since this process is the board. Reads are projections off the loop;
 // writes run off it and report back as the notice they would have
 // toasted.
@@ -48,8 +48,8 @@ func (b *Bridge) Schedules(ctx context.Context) (webapi.Schedules, error) {
 func webSchedule(sc domain.Schedule) webapi.Schedule {
 	out := webapi.Schedule{
 		ID: string(sc.ID), Name: sc.Name, Kind: string(sc.Kind),
-		Target: string(sc.Target), Repo: sc.Repo,
-		Cron: sc.Cron, Timezone: sc.Timezone, Prompt: sc.Prompt,
+		Target: string(sc.Target),
+		Cron:   sc.Cron, Timezone: sc.Timezone, Prompt: sc.Prompt,
 		Backend: sc.Backend, Model: sc.Model, Envelope: sc.Envelope,
 		Enabled: sc.Enabled, RunRequested: sc.RunRequested,
 		LastRun: sc.LastRun, NextRun: sc.NextRun,
@@ -103,8 +103,8 @@ func scheduleFromRequest(req webapi.ScheduleRequest) (*domain.Schedule, error) {
 	}
 	return &domain.Schedule{
 		ID: id, Name: name, Kind: kind,
-		Target: webID(req.Target), Repo: strings.TrimSpace(req.Repo),
-		Cron: cron, Timezone: strings.TrimSpace(req.Timezone),
+		Target: webID(req.Target),
+		Cron:   cron, Timezone: strings.TrimSpace(req.Timezone),
 		Prompt:  strings.TrimSpace(req.Prompt),
 		Backend: strings.TrimSpace(req.Backend), Model: strings.TrimSpace(req.Model),
 		Envelope: func() int {
@@ -145,7 +145,7 @@ func scheduleNameFor(req webapi.ScheduleRequest) string {
 // this board runs, before anything is stored: the cadence compiles (the
 // write boundary's own precedence — a cron named beside a preset wins),
 // the store's structural rules run on the definition the write will
-// receive, a mint's repository is one the board serves, and the pair a
+// receive, and the pair a
 // mint names is one its sessions could run, the session picker's
 // refusal applied at the dialog rather than at the first fire. The
 // structural front-run is what keeps the terminal's dialog open on a
@@ -153,17 +153,17 @@ func scheduleNameFor(req webapi.ScheduleRequest) string {
 // closing it and naming the store's refusal as a notice after the fact.
 // It is the shared front door of the web routes and the terminal's
 // dialog; the store's own checks re-run behind it. It runs on the loop:
-// requireRepo and the session check read the board's model.
+// the session check reads the board's model.
 func (m *Shell) scheduleFromForm(req webapi.ScheduleRequest) (*domain.Schedule, error) {
 	sc, err := scheduleFromRequest(req)
 	if err != nil {
 		return nil, err
 	}
 	if sc.Kind == domain.ScheduleHeartbeat {
-		// A heartbeat has no repository, envelope or pair of its own;
+		// A heartbeat has no envelope or pair of its own;
 		// the target's session is the spender, and the store's
 		// validation refuses the rest.
-		sc.Repo, sc.Envelope, sc.Backend, sc.Model = "", 0, "", ""
+		sc.Envelope, sc.Backend, sc.Model = 0, "", ""
 	}
 	if err := sc.Validate(); err != nil {
 		return nil, webErr(WebConflict, "%s", err)
@@ -186,9 +186,6 @@ func (m *Shell) scheduleFromForm(req webapi.ScheduleRequest) (*domain.Schedule, 
 	if problem := m.checkSessionPick(sc.Backend, sc.Model); problem != "" {
 		return nil, webErr(WebConflict, "%s", problem)
 	}
-	if err := m.requireRepo(sc.Repo); err != nil {
-		return nil, webErr(WebConflict, "%s", sanitize(err.Error()))
-	}
 	return sc, nil
 }
 
@@ -206,15 +203,12 @@ func (m *Shell) heartbeatTarget(id domain.FeatureID) (domain.Feature, bool) {
 }
 
 // scheduleHandles grabs, on the loop, what a schedule write needs off it:
-// the store and the board's now. The repository check and the pair check
-// run inside scheduleFromForm, which every write calls on the loop.
+// the store and the board's now. The pair check runs inside scheduleFromForm, which every write calls on the loop.
 func (m *Shell) scheduleHandles() (*state.Store, time.Time) {
 	return m.store, m.now()
 }
 
 // CreateSchedule is POST /api/schedules: a definition, stored disabled.
-// A mint body's repo goes through the board's repository check before
-// the store write — the same check the card form runs.
 func (b *Bridge) CreateSchedule(ctx context.Context, req webapi.ScheduleRequest) (webapi.Schedule, error) {
 	var (
 		sc    *domain.Schedule
@@ -288,7 +282,7 @@ func (b *Bridge) UpdateSchedule(ctx context.Context, id string, req webapi.Sched
 	sc.Kind = current.Kind
 	sc.CreatedAt = current.CreatedAt
 	if sc.Kind == domain.ScheduleHeartbeat {
-		sc.Repo, sc.Envelope, sc.Backend, sc.Model = "", 0, "", ""
+		sc.Envelope, sc.Backend, sc.Model = 0, "", ""
 		if sc.Target == "" {
 			sc.Target = current.Target
 		}

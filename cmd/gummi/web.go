@@ -251,7 +251,7 @@ func runWeb(fl cliFlags, args []string) error {
 
 	announce(logf, url, noPairing, devices, pairing)
 	if terminal {
-		logf("web: --terminal — every paired device can open a shell in a card's worktree, running as you and outside any agent sandbox")
+		logf("web: --terminal — every paired device can open a shell in the workspace, running as you and outside any agent sandbox")
 	}
 	if !secure && !loopbackOnly(ln) {
 		logf("web: WARNING — serving plain HTTP on %s, which is not loopback: the pairing code and every device's token cross the network in clear, readable by anyone on the path. "+
@@ -681,11 +681,7 @@ func withWebWorkspace(fn func(state.Workspace) error) error {
 	if err != nil {
 		return err
 	}
-	wsRoot, defaultRoot, _, err := resolveAllRoots(cwd)
-	if err != nil {
-		return err
-	}
-	ws, err := state.Open(wsRoot, defaultRoot)
+	ws, err := state.Open(resolveRoot(cwd))
 	if err != nil {
 		return err
 	}

@@ -22,8 +22,8 @@ import (
 //
 // The draft holds no rules of its own. Its model is the new-card form
 // (cardform.go) run without its view, the way the web's POST /api/cards
-// runs it (webcreate.go): the repository, base, stack, budget, profile and
-// where the session works are that form's rows, its submit is the one
+// runs it (webcreate.go): the budget and the agent are that form's rows,
+// its submit is the one
 // validation, and createCard/cardCreated are what follow. What the draft
 // adds is the way in: a setting is a chip in the strip, changed by
 // shift+tab and the arrows or by a slash command typed in the composer.
@@ -49,10 +49,7 @@ type sessionDraft struct {
 type draftChip int
 
 const (
-	chipRepo draftChip = iota
-	chipWhere
-	chipFrom
-	chipModel
+	chipModel draftChip = iota
 	chipBudget
 )
 
@@ -60,9 +57,7 @@ const (
 const draftPlaceholder = "What should this session do?"
 
 // openSessionDraft opens the draft, or brings back the one left with
-// words in it, and applies preset (the T gesture's card below) to it. It
-// returns the rescan every surface offering repositories asks for on
-// open, so a clone made since launch is a choice here too.
+// words in it, and applies preset (the T gesture's card below) to it.
 func (m *Shell) openSessionDraft(preset func(*cardForm)) tea.Cmd {
 	m.setTab(TabBoard)
 	d := m.draft
@@ -77,13 +72,8 @@ func (m *Shell) openSessionDraft(preset func(*cardForm)) tea.Cmd {
 	if preset != nil {
 		preset(d.form)
 	}
-	if d.form.asksRepo() && d.form.repo.needsChoice() {
-		// the one setting with no default is where the keyboard starts
-		d.focusChip(chipRepo)
-	} else {
-		d.focusComposer()
-	}
-	return m.rescanRepos("")
+	d.focusComposer()
+	return nil
 }
 
 // newSessionDraft builds a draft over a fresh form: the composer is the
@@ -161,14 +151,10 @@ func (d *sessionDraft) focusChip(c draftChip) {
 	}
 }
 
-// syncFocus follows the form where its submit moved focus: to the
-// repository or base it refused over, which are chips here.
+// syncFocus follows the form where its submit moved focus: to the budget
+// it refused over, which is a chip here.
 func (d *sessionDraft) syncFocus() {
 	switch d.form.focus {
-	case cardStopRepo:
-		d.focusChip(chipRepo)
-	case cardStopBase:
-		d.focusChip(chipFrom)
 	case cardStopEnvelope:
 		d.focusChip(chipBudget)
 	default:
@@ -176,23 +162,12 @@ func (d *sessionDraft) syncFocus() {
 	}
 }
 
-// chipList is the strip's settings in order. The repository is asked
-// only where there is more than one; what the branch forks from only
-// where the session has a branch.
+// chipList is the strip's settings in order.
 func (d *sessionDraft) chipList() []draftChip {
-	f := d.form
-	var out []draftChip
-	if f.asksRepo() {
-		out = append(out, chipRepo)
-	}
-	out = append(out, chipWhere)
-	if !f.mainCheckout {
-		out = append(out, chipFrom)
-	}
 	if d.models {
-		out = append(out, chipModel)
+		return []draftChip{chipModel, chipBudget}
 	}
-	return append(out, chipBudget)
+	return []draftChip{chipBudget}
 }
 
 // moveChip steps the strip's cursor by dir, wrapping.
@@ -205,38 +180,6 @@ func (d *sessionDraft) moveChip(dir int) {
 		}
 	}
 	d.focusChip(list[((i+dir)%len(list)+len(list))%len(list)])
-}
-
-// --- what the branch forks from ---------------------------------------------
-
-// fromChoices is the "from" chip's cycle: the branch checked out, then
-// every other branch.
-func (f *cardForm) fromChoices() []string { return f.baseChoices() }
-
-// fromIdx is the selected cell of fromChoices.
-func (f *cardForm) fromIdx() int { return f.baseIdx() }
-
-// cycleFrom moves the "from" chip by dir.
-func (f *cardForm) cycleFrom(dir int) {
-	n := len(f.fromChoices())
-	f.setFrom(((f.fromIdx()+dir)%n + n) % n)
-}
-
-// setFrom selects cell i of fromChoices.
-func (f *cardForm) setFrom(i int) {
-	f.base = ""
-	if i > 0 {
-		f.base = f.baseCands[i-1]
-	}
-}
-
-// setWhere selects cell i of whereChoices, with cycleWhere's rule: a
-// session with no branch keeps no base.
-func (f *cardForm) setWhere(i int) {
-	f.mainCheckout, f.home = i >= 1, i == 2
-	if f.mainCheckout {
-		f.base = ""
-	}
 }
 
 // --- keys -------------------------------------------------------------------
@@ -318,46 +261,12 @@ func (m *Shell) draftChipKey(msg tea.KeyPressMsg) tea.Cmd {
 	if d.chip == chipModel && (k == "space" || k == "up" || k == "down") {
 		return m.openDraftModelPicker()
 	}
-	dir := 0
-	switch k {
-	case "down", "space":
-		dir = 1
-	case "up":
-		dir = -1
-	}
-	if dir != 0 {
-		d.cycleChip(dir)
-		f.errText = ""
-		return nil
-	}
-	if n := digitKey(msg); n > 0 && d.chip == chipRepo && n <= len(f.repo.options()) {
-		f.moveRepo(func() { f.repo.idx = n - 1 })
-		f.errText = ""
-		return nil
-	}
 	if msg.Text != "" && msg.Mod == 0 {
 		d.focusComposer()
 		f.text, _ = f.text.Update(msg)
 		f.errText = ""
 	}
 	return nil
-}
-
-// cycleChip changes the setting the strip is on by dir.
-func (d *sessionDraft) cycleChip(dir int) {
-	f := d.form
-	switch d.chip {
-	case chipRepo:
-		f.moveRepo(func() { f.repo.cycle(dir) })
-	case chipWhere:
-		f.cycleWhere(dir)
-	case chipFrom:
-		f.cycleFrom(dir)
-	}
-	if !d.has(d.chip) {
-		// the main checkout took the "from" chip with it
-		d.focusChip(chipWhere)
-	}
 }
 
 // draftEnter sends the first message — or, when the line is one of the
@@ -404,11 +313,6 @@ type draftCommand struct {
 }
 
 var draftCommands = []draftCommand{
-	{"repo", "[name]", "the repository it works in"},
-	{"from", "[branch]", "the branch it forks from"},
-	{"worktree", "", "work on a branch and worktree of its own (the default)"},
-	{"main", "", "work in the main checkout: no branch, no worktree"},
-	{"agent", "", "an agent: a home of its own, in no repository"},
 	{"model", "", "the agent and model it runs on"},
 	{"budget", "<dollars>", "what it may spend — 0 is uncapped"},
 }
@@ -437,48 +341,11 @@ func (m *Shell) runDraftCommand(c draftCommand, arg string) (tea.Cmd, string) {
 	d := m.draft
 	f := d.form
 	switch c.name {
-	case "worktree":
-		f.setWhere(0)
-	case "main":
-		f.setWhere(1)
-	case "agent":
-		f.setWhere(2)
 	case "model":
 		if !d.models {
 			return nil, "no agent is set up on this board to pick a model from"
 		}
 		return m.openDraftModelPicker(), ""
-	case "repo":
-		if !f.asksRepo() {
-			return nil, "there is no other repository to choose"
-		}
-		if arg == "" {
-			d.focusChip(chipRepo)
-			return nil, ""
-		}
-		found := false
-		for _, n := range f.repo.options() {
-			if n == arg {
-				found = true
-			}
-		}
-		if !found {
-			return nil, fmt.Sprintf("no repository %q — there are %s", arg, strings.Join(f.repo.options(), ", "))
-		}
-		f.moveRepo(func() { f.repo.selectName(arg) })
-	case "from":
-		if f.mainCheckout {
-			return nil, "a session in the main checkout has no branch to fork"
-		}
-		if arg == "" {
-			d.focusChip(chipFrom)
-			return nil, ""
-		}
-		i, ok := f.fromChoiceFor(arg)
-		if !ok {
-			return nil, fmt.Sprintf("%s is not a branch here", arg)
-		}
-		f.setFrom(i)
 	case "budget":
 		if arg == "" {
 			d.focusChip(chipBudget)
@@ -492,16 +359,6 @@ func (m *Shell) runDraftCommand(c draftCommand, arg string) (tea.Cmd, string) {
 	return nil, ""
 }
 
-// fromChoiceFor finds the branch /from named.
-func (f *cardForm) fromChoiceFor(arg string) (int, bool) {
-	for i, b := range f.baseCands {
-		if b == arg {
-			return i + 1, true
-		}
-	}
-	return 0, false
-}
-
 // --- the model -----------------------------------------------------------------
 
 // openDraftModelPicker is the card page's model picker (sessionmodel.go)
@@ -513,7 +370,7 @@ func (m *Shell) openDraftModelPicker() tea.Cmd {
 	}
 	cur := m.draft.form.sessionBackend
 	var rows []command
-	rows = append(rows, command{id: "draft-backend:", label: "the profile's agent and model", available: true})
+	rows = append(rows, command{id: "draft-backend:", label: "the workspace's default agent and model", available: true})
 	for _, name := range engine.SessionBackends {
 		if name != cur && m.signedOut(name) {
 			continue
@@ -531,7 +388,7 @@ func (m *Shell) openDraftModelPicker() tea.Cmd {
 	return nil
 }
 
-// runDraftBackend answers the agent tier: no agent is the profile's, and
+// runDraftBackend answers the agent tier: no agent is the default, and
 // any other probes that agent's models off the loop.
 func (m *Shell) runDraftBackend(id string) tea.Cmd {
 	backend, ok := strings.CutPrefix(id, "draft-backend:")
@@ -666,23 +523,8 @@ func (d *sessionDraft) body(s *theme.Styles, w int) []string {
 			return append([]string{""}, rows...)
 		}
 	}
-	var says []string
-	switch {
-	case f.home:
-		says = []string{
-			"An agent works in a home of its own, in no repository.",
-			"It starts as soon as you send.",
-		}
-	case f.mainCheckout:
-		says = []string{
-			"It works in the main checkout: no branch and no worktree of its own.",
-			"It starts as soon as you send.",
-		}
-	default:
-		says = []string{
-			"It works on a branch and worktree of its own, and starts as soon as you send.",
-			"You read its diff and land it when it's right.",
-		}
+	says := []string{
+		"It works in the workspace beside every other session, and starts as soon as you send.",
 	}
 	says = append(says, "", "Paste #123 or an issue link on the first line to start from that issue.",
 		"shift+tab or a / command changes a setting below.")
@@ -701,12 +543,6 @@ func (m *Shell) draftStrip(w int) []string {
 	d := m.draft
 	var cells []string
 	sel := 0
-	// a workspace of one named repository has nothing to choose, but the
-	// draft still says where the session goes: silent, it reads as if
-	// `repos:` had been ignored
-	if f := d.form; !f.asksRepo() && !f.home && f.repo.shown() {
-		cells = append(cells, " "+s.Faint.Render("repo")+" "+f.repo.label()+" ")
-	}
 	off := len(cells)
 	for i, c := range d.chipList() {
 		i += off
@@ -718,10 +554,6 @@ func (m *Shell) draftStrip(w int) []string {
 				value = d.form.env.View()
 			}
 			cells = append(cells, s.Band(" "+label+" "+value+" ", 0, true))
-			continue
-		}
-		if c == chipRepo && d.form.repo.needsChoice() {
-			cells = append(cells, " "+s.Faint.Render(label)+" "+s.Error.Render(value)+" ")
 			continue
 		}
 		cells = append(cells, " "+s.Faint.Render(label)+" "+value+" ")
@@ -736,18 +568,6 @@ func (m *Shell) draftStrip(w int) []string {
 func (d *sessionDraft) chipText(c draftChip) (string, string) {
 	f := d.form
 	switch c {
-	case chipRepo:
-		return "repo", f.repo.label()
-	case chipWhere:
-		return "in", []string{"its own worktree", "the main checkout", "an agent's home"}[f.whereIdx()]
-	case chipFrom:
-		if f.base != "" {
-			return "from", f.base
-		}
-		if cur := f.checkedOut[f.repo.name()]; cur != "" {
-			return "from", cur
-		}
-		return "from", "checked-out"
 	case chipModel:
 		switch {
 		case f.sessionBackend == "":
@@ -777,8 +597,6 @@ func (d *sessionDraft) hint() string {
 			return "type a dollar amount · ←/→ setting · enter back to the message · esc back"
 		case chipModel:
 			return "space choose the model · ←/→ setting · enter back to the message · esc back"
-		case chipRepo:
-			return "↑/↓ or 1–9 choose · ←/→ setting · enter back to the message · esc back"
 		}
 		return "↑/↓ choose · ←/→ setting · enter back to the message · esc back"
 	}

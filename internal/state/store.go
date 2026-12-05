@@ -1170,14 +1170,14 @@ func (s *Store) insertFeature(ctx context.Context, db execer, f *domain.Feature)
 		// the three false values are skip_triage/skip_diagnose/quick, and
 		// the empty gate_approval, are vestigial
 		string(kind), f.ExternalRef, false, false, false, "",
-		string(f.Severity), f.ForkPoint, f.LandedSHA, "", "", "", f.Repo,
+		string(f.Severity), f.ForkPoint, f.LandedSHA, "", "", "", "", // repo is vestigial
 		// the pr_* columns are vestigial: gummi no longer links pull requests
 		"", 0, "", "",
 		// the goal_* columns are vestigial: goals are gone
 		string(f.FoundBy),
 		string(f.Mode),
-		f.Base, f.BranchScheme, f.Branch, "", 0, // stack_id/stack_pos are vestigial
-		f.SessionBackend, f.SessionModel, f.MainCheckout, f.Home,
+		"", "", "", "", 0, // base, branch_scheme, branch, stack_id, stack_pos are vestigial
+		f.SessionBackend, f.SessionModel, false, false, // main_checkout, home are vestigial
 		// delegate_budget/delegate_all are vestigial: delegation is gone
 		string(f.ParentID),
 		string(f.Child.Of), f.Child.Seq, f.Child.Node)
@@ -1248,6 +1248,8 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 	// position are vestigial: profiles, landing, publishing and stacks are
 	// gone.
 	var vestigialProfile, draftFail, draft, draftSHA, prRepo, prURL, prHead, stackID string
+	var repo, base, branchScheme, branch string
+	var mainCheckout, home bool
 	var prNumber, stackPos int
 	err := r.Scan(&id, &f.Num, &f.Title, &f.OneLiner, &f.Slug, &stage,
 		&vestigialSkips[0], &vestigialSkips[1], &vestigialProfile,
@@ -1255,12 +1257,12 @@ func scanFeature(r rowScanner) (domain.Feature, error) {
 		&f.Spend.Credits, &f.Spend.EstimatedCredits, &f.Spend.InputTokens, &f.Spend.OutputTokens,
 		&f.Spend.DecomposeCredits, &f.Spend.DecomposeInputTokens, &f.Spend.DecomposeOutputTokens,
 		&created, &updated,
-		&kind, &f.ExternalRef, &vestigialSkips[2], &vestigialSkips[3], &vestigialSkips[4], &verified, &handedOff, &vestigialGate, &severity, &f.ForkPoint, &f.LandedSHA, &draftFail, &draft, &draftSHA, &f.Repo,
+		&kind, &f.ExternalRef, &vestigialSkips[2], &vestigialSkips[3], &vestigialSkips[4], &verified, &handedOff, &vestigialGate, &severity, &f.ForkPoint, &f.LandedSHA, &draftFail, &draft, &draftSHA, &repo,
 		&prRepo, &prNumber, &prURL, &prHead,
 		&foundBy,
 		&mode,
-		&f.Base, &f.BranchScheme, &f.Branch, &stackID, &stackPos,
-		&f.SessionBackend, &f.SessionModel, &f.MainCheckout, &f.Home, &f.VerifiedRev, &continuedAs,
+		&base, &branchScheme, &branch, &stackID, &stackPos,
+		&f.SessionBackend, &f.SessionModel, &mainCheckout, &home, &f.VerifiedRev, &continuedAs,
 		&parentID,
 		&crewOf, &f.Child.Seq, &f.Child.Node)
 	if err != nil {
@@ -1730,10 +1732,10 @@ func (s *Store) UpdateFeature(ctx context.Context, f *domain.Feature) error {
 	now := time.Now().UTC()
 	_, err = s.db.ExecContext(ctx, `
 		UPDATE features SET title=?, one_liner=?, slug=?,
-			budget_envelope=?, repo=?, session_backend=?, session_model=?, updated_at=?
+			budget_envelope=?, session_backend=?, session_model=?, updated_at=?
 		WHERE id=?`,
 		f.Title, f.OneLiner, f.Slug,
-		f.Budget.Envelope, f.Repo, f.SessionBackend, f.SessionModel,
+		f.Budget.Envelope, f.SessionBackend, f.SessionModel,
 		now.Format(timeFmt), string(f.ID))
 	if err != nil {
 		return fmt.Errorf("updating %s: %w", f.ID, err)
@@ -1759,45 +1761,6 @@ func (s *Store) DeleteFeature(ctx context.Context, id domain.FeatureID) error {
 		return fmt.Errorf("%s: %w", id, ErrNotFound)
 	}
 	return nil
-}
-
-// BranchTaken reports the card that already owns branch in repo, and
-// whether there is one. `excluding` is skipped, so a card can be asked
-// about its own name.
-//
-// It exists because the per-kind branch spelling carries no card id
-// (`bug/token-parser`, not `bug/BG-001-token-parser`), and the id was
-// what made two cards' branch names structurally distinct. Two titles
-// that slugify the same — easily done, since Slugify truncates at 40
-// characters — would otherwise mint a second card that could never cut
-// its branch, and would only say so at its first stage run.
-//
-// Scoped to one repository, because that is the scope a branch name
-// collides in: the same slug in two configured repos is two different
-// refs. Research cards are skipped — they never cut a branch.
-func (s *Store) BranchTaken(ctx context.Context, repo, branch string, excluding domain.FeatureID) (domain.FeatureID, bool, error) {
-	if branch == "" {
-		return "", false, nil
-	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+featureCols+` FROM features WHERE repo = ? ORDER BY num`, repo)
-	if err != nil {
-		return "", false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		f, serr := scanFeature(rows)
-		if serr != nil {
-			return "", false, serr
-		}
-		if f.ID == excluding || f.Kind == domain.KindResearch {
-			continue
-		}
-		if f.BranchName() == branch {
-			return f.ID, true, nil
-		}
-	}
-	return "", false, rows.Err()
 }
 
 // CloseCard closes a card: it writes domain.StageDone and records the

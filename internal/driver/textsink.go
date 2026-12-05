@@ -47,9 +47,6 @@ func (t *textSink) write(v any) {
 		if e.Title != "" {
 			head += fmt.Sprintf("  %q", e.Title)
 		}
-		if e.Branch != "" {
-			head += "  branch " + e.Branch
-		}
 		t.line(w, "start", head+fmt.Sprintf("  envelope %d", e.Envelope))
 	case replyEvent:
 		t.line(w, "reply", "", e.Text)
@@ -61,9 +58,6 @@ func (t *textSink) write(v any) {
 		t.line(w, "answer", fmt.Sprintf("%s → %s", firstLine(e.Q), e.Answer))
 	case doneEvent:
 		head := "status " + e.Status + "  " + credits(e.Spent)
-		if e.Branch != "" {
-			head += "  branch " + e.Branch
-		}
 		t.line(w, "done", head)
 	case exhaustedEvent:
 		t.line(w, "stopped", fmt.Sprintf("envelope %d spent (%s)", e.Envelope, credits(e.Spent)))

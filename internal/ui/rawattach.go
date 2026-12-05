@@ -11,7 +11,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/domain"
-	"github.com/morphis/gummi/internal/gummidir"
 )
 
 // resolveAttach validates a raw-attach request and returns the command to
@@ -20,11 +19,8 @@ import (
 // on spaces — operator config, not untrusted input. An error string
 // (non-empty) means the attach can't proceed and should surface as a notice.
 func (m *Shell) resolveAttach(f domain.Feature) (argv []string, dir string, problem string) {
-	ctx := context.Background()
-	if ok, err := m.wt.Exists(ctx, &f); err != nil {
-		return nil, "", err.Error()
-	} else if !ok {
-		return nil, "", noWorktreeYet(f)
+	if _, ok := filesDir(m.ws, f); !ok {
+		return nil, "", f.Name() + " is a retired card and works in no directory"
 	}
 	cmdline := strings.TrimSpace(os.Getenv("GUMMI_ATTACH_CMD"))
 	if cmdline == "" {
@@ -37,7 +33,7 @@ func (m *Shell) resolveAttach(f domain.Feature) (argv []string, dir string, prob
 	if _, err := exec.LookPath(argv[0]); err != nil {
 		return nil, "", "raw attach: " + argv[0] + " not found (set GUMMI_ATTACH_CMD)"
 	}
-	return argv, gummidir.FromRel(m.wt.Root(), f.WorktreePath()), ""
+	return argv, m.ws.Root, ""
 }
 
 func defaultAttachCommand() string {

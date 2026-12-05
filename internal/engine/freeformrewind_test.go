@@ -10,11 +10,11 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 )
 
-// TestRewindTakesTheConversationBackNotTheBranch: rewinding to the last
+// TestRewindTakesTheConversationBackNotTheWorkspace: rewinding to the last
 // message drops it and what followed, hands its text back, and the next
 // turn's backend is replayed the shorter conversation with the note that
-// the branch kept everything — not resumed into the one that was cut.
-func TestRewindTakesTheConversationBackNotTheBranch(t *testing.T) {
+// the workspace kept everything — not resumed into the one that was cut.
+func TestRewindTakesTheConversationBackNotTheWorkspace(t *testing.T) {
 	var mu sync.Mutex
 	var hints []string
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
@@ -23,8 +23,8 @@ func TestRewindTakesTheConversationBackNotTheBranch(t *testing.T) {
 		mu.Unlock()
 		return []agent.Event{{Kind: agent.EventMessage, Text: "did " + msg}, {Kind: agent.EventIdle}}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 	f := freeformCard(1, "tidy the parser")
@@ -50,7 +50,7 @@ func TestRewindTakesTheConversationBackNotTheBranch(t *testing.T) {
 	}
 	joined := strings.Join(got, "|")
 	if strings.Contains(joined, "user:inline the helpers") || !strings.Contains(joined, "assistant:did split the lexer") ||
-		!strings.Contains(joined, "The branch was not rewound") {
+		!strings.Contains(joined, "The workspace was not rewound") {
 		t.Fatalf("transcript after rewind = %q", got)
 	}
 	if _, err := ff.Rewind(5); !errors.Is(err, ErrNothingToRewind) {
@@ -86,8 +86,8 @@ func TestFreeformCompactRoutesToTheBackend(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ag := agent.NewFake("ok")
 			ag.Caps.Compact = tc.compact
-			ws, store, wt := newRepo(t)
-			e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+			ws, store := newRepo(t)
+			e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 			t.Cleanup(func() { e.Close() })
 			ctx := context.Background()
 			f := freeformCard(1, "tidy the parser")

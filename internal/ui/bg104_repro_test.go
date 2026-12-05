@@ -26,9 +26,9 @@ import (
 // inbox's own action lines) is free to name keys — those are drawn by
 // the surface that owns them.
 func TestBG104AttentionTextNamesNoBareKeys(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	f := mkFeature(t, store, 9, "config device add unix-char path", domain.StageVerify)
 
 	// "— g advance", "(u) top up", " u top up": a single letter offered as
@@ -58,7 +58,7 @@ func TestBG104AttentionTextNamesNoBareKeys(t *testing.T) {
 	// offered here directly, so the sentence above may name the inbox
 	// without the card page having to send anyone there.
 	steps := nextActions(nextInput{
-		kind: domain.KindFreeform, stage: domain.StageOpen, attn: attnBudget, hasWorktree: true,
+		kind: domain.KindFreeform, stage: domain.StageOpen, attn: attnBudget,
 	})
 	var tops bool
 	for _, s := range steps {

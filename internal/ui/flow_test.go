@@ -1,9 +1,6 @@
 package ui
 
 import (
-	"context"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -11,10 +8,9 @@ import (
 
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
-// newWorkspace creates a real repo + initialized gummi workspace.
+// newWorkspace creates an initialized gummi workspace.
 func newWorkspace(t *testing.T) (*Shell, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -22,23 +18,8 @@ func newWorkspace(t *testing.T) (*Shell, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", root}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "test")
-	git("config", "user.email", "test@example.invalid")
-	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-q", "-m", "initial")
 
-	ws, err := state.Init(root, root)
+	ws, err := state.Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,12 +28,8 @@ func newWorkspace(t *testing.T) (*Shell, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	wt, err := worktree.NewManager(context.Background(), root, root)
-	if err != nil {
-		t.Fatal(err)
-	}
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, worktree.WrapSingle(wt), ws)
+	m.Attach(store, ws)
 	model, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	return model.(*Shell), root
 }
@@ -90,23 +67,6 @@ func pump(t *testing.T, m *Shell, cmd tea.Cmd) *Shell {
 		m = model.(*Shell)
 	}
 	return m
-}
-
-// commitWork leaves a committed change on the item's feature branch —
-// what the implement/fix stages produce in a real flow, and what the
-// landing squash merge needs (an empty branch skips the merge).
-func commitWork(t *testing.T, root, id string) {
-	t.Helper()
-	wt := filepath.Join(root, ".gummi", "worktrees", id)
-	if err := os.WriteFile(filepath.Join(wt, "work.txt"), []byte("work\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "work.txt"}, {"commit", "-q", "-m", id + ": work"}} {
-		cmd := exec.CommandContext(context.Background(), "git", append([]string{"-C", wt}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
 }
 
 func press(t *testing.T, m *Shell, key tea.KeyPressMsg) *Shell {

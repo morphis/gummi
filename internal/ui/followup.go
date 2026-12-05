@@ -40,10 +40,11 @@ func bugFromCardDesc(parent domain.Feature, line string, landed bool) string {
 	case landed:
 		b.WriteString(" That card's branch is on the base branch.")
 	case parent.HandedOff():
-		b.WriteString(" That card was handed off; its branch " + parent.BranchName() + " was kept.")
+		b.WriteString(" That card was handed off.")
 	}
-	b.WriteString("\nIts " + artifactNoun(parent.Kind) + " is " + parent.ArtifactPath() +
-		" and its branch is " + parent.BranchName() + ".")
+	if p := parent.ArtifactPath(); p != "" {
+		b.WriteString("\nIts " + artifactNoun(parent.Kind) + " is " + p + ".")
+	}
 	return b.String()
 }
 
@@ -79,8 +80,7 @@ func (m *Shell) bugFromLine(r featureRow, line string) tea.Cmd {
 	title, _, _ := domain.SplitFreeform(line)
 	detail := "\na new session, carrying where it came from.\n\n" +
 		"  " + pad("title") + title + "\n" +
-		"  " + pad("found in") + f.Name() + " — " + endingWord(f.Ending(landed)) + "\n" +
-		"  " + pad("carries") + f.ArtifactPath() + " · " + f.BranchName()
+		"  " + pad("found in") + f.Name() + " — " + endingWord(f.Ending(landed))
 	m.Overlay.Push(&confirmDialog{
 		card:         f.ID,
 		id:           "confirm-bug-from-card",
@@ -98,9 +98,8 @@ func (m *Shell) bugFromLine(r featureRow, line string) tea.Cmd {
 // once the mint has been asked for, so a line that fails to become a card
 // is still on screen to try again with.
 //
-// The new card inherits the parent's profile, repository and envelope: a
-// follow-up to a card lives in the same repository by construction, and
-// the profile and budget that suited the work suit the fix. It inherits
+// The new card inherits the parent's envelope: the budget that suited the
+// work suits the fix. It inherits
 // nothing else — no external ref (which must stay unambiguous for
 // re-ingest dedupe, duplicateFeature's own rule) and no gate mode, since
 // unattended is not a property to inherit into work nobody has looked at.
@@ -116,8 +115,6 @@ func (m *Shell) mintBugFromCard(parent domain.Feature, line string, landed bool)
 		f, err := cardmint.Mint(context.Background(), m.store, m.ws, cardmint.Input{
 			Description: desc,
 			Envelope:    env,
-			Repo:        parent.Repo,
-			RequireRepo: m.requireRepo,
 			// FoundBy: "the card that filed this one"
 			FoundBy: parent.ID,
 		})
@@ -131,3 +128,9 @@ func (m *Shell) mintBugFromCard(parent domain.Feature, line string, landed bool)
 		return cardCreatedMsg{f: f, open: true, opening: desc}
 	}
 }
+
+// artifactNoun is the card's document as every UI surface names it. The
+// wording belongs to the kind (domain.Kind.ArtifactNoun), not to the UI,
+// so the line pointing at the document and the thing that line opens
+// cannot name it differently.
+func artifactNoun(k domain.Kind) string { return k.ArtifactNoun() }

@@ -101,9 +101,6 @@ type Schedule struct {
 	Kind ScheduleKind
 	// Target is the heartbeat's one freeform card. Empty on a mint.
 	Target FeatureID
-	// Repo is the mint's configured repository, empty for the workspace
-	// default — the same convention as Feature.Repo.
-	Repo string
 	// Cron is the canonical 5-field expression. Its validity is enforced
 	// at the store's write boundary (which can call the cron package);
 	// this type cannot, because the cron package imports this one.
@@ -169,9 +166,6 @@ func (s *Schedule) Validate() error {
 	if strings.TrimSpace(s.Prompt) == "" {
 		return fmt.Errorf("schedule %s has no prompt", s.ID)
 	}
-	if strings.ContainsAny(s.Repo, "/\\") {
-		return fmt.Errorf("schedule %s repo %q must be a configured repository name, not a path", s.ID, s.Repo)
-	}
 	if s.LastStatus != "" && !lastStatusKnown(s.LastStatus) {
 		return fmt.Errorf("schedule %s has unknown last status %q", s.ID, s.LastStatus)
 	}
@@ -182,9 +176,6 @@ func (s *Schedule) Validate() error {
 		}
 		if !isFreeformID(s.Target) {
 			return fmt.Errorf("schedule %s: heartbeat target %s is not a freeform card", s.ID, s.Target)
-		}
-		if s.Repo != "" {
-			return fmt.Errorf("schedule %s: a heartbeat has no repository of its own; %s's is the one that matters", s.ID, s.Target)
 		}
 		if s.Backend != "" || s.Model != "" {
 			return fmt.Errorf("schedule %s: a heartbeat spends its target's session and names no backend or model", s.ID)
@@ -199,8 +190,8 @@ func (s *Schedule) Validate() error {
 		if s.Spec < 1 {
 			return fmt.Errorf("schedule %s: a run schedule names the agent's spec its runs are judged against", s.ID)
 		}
-		if s.Repo != "" || s.Backend != "" || s.Model != "" || s.Envelope != 0 {
-			return fmt.Errorf("schedule %s: a run schedule spends its agent's envelope and names no repository, backend, model or envelope", s.ID)
+		if s.Backend != "" || s.Model != "" || s.Envelope != 0 {
+			return fmt.Errorf("schedule %s: a run schedule spends its agent's envelope and names no backend, model or envelope", s.ID)
 		}
 	case ScheduleMint:
 		if s.Target != "" {

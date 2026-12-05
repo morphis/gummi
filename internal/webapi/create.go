@@ -13,9 +13,6 @@ type CreateCardRequest struct {
 	// A named session keeps its name: triage does not retitle it.
 	Name     string `json:"name,omitempty"`
 	OneLiner string `json:"oneLiner,omitempty"`
-	Repo     string `json:"repo,omitempty"`
-	// Base is the branch the card forks from and lands on.
-	Base string `json:"base,omitempty"`
 	// Envelope is the credit budget; nil takes the board's default.
 	Envelope *int `json:"envelope,omitempty"`
 	// Backend and Model are the agent and model a session (a freeform
@@ -23,15 +20,6 @@ type CreateCardRequest struct {
 	// empty runs it on the workspace's default.
 	Backend string `json:"backend,omitempty"`
 	Model   string `json:"model,omitempty"`
-	// MainCheckout is a freeform kind's "runs in" choice: a session that
-	// works in the repository's main checkout instead of a worktree of
-	// its own (DESIGN §19) — no branch cut, no worktree created. Refused
-	// with Base set: a main-checkout session has no branch to fork from.
-	MainCheckout bool `json:"mainCheckout,omitempty"`
-	// Home is the third "runs in" choice: an agent, a session that works
-	// in a home of its own and in no repository (DESIGN §19.3d). Refused
-	// with Repo or Base set.
-	Home bool `json:"home,omitempty"`
 	// Attachments are the ids of images (already uploaded via POST
 	// /api/attachments) to link into the session's opening turn, stored
 	// by reference.
@@ -41,9 +29,6 @@ type CreateCardRequest struct {
 // Form is GET /api/form: the choices the new-card form offers.
 type Form struct {
 	Kinds []Choice `json:"kinds"`
-	Repos []string `json:"repos"`
-	// Branches lists the chosen repo's branches (?repo=), for Base.
-	Branches []string `json:"branches,omitempty"`
 	// Envelope is the board's default envelope.
 	Envelope int `json:"envelope"`
 	// Sessions is what a session's model picker offers.

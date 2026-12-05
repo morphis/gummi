@@ -13,7 +13,6 @@ func (s *Server) systemRoutes() {
 	s.api("GET /api/settings", s.handleSettings)
 	s.api("PUT /api/settings", s.handleSetSettings)
 	s.api("PUT /api/settings/agent", s.handleSetAgent)
-	s.api("PUT /api/settings/identity", s.handleSetIdentity)
 	s.api("PUT /api/settings/coauthors", s.handleSetCoAuthors)
 }
 
@@ -53,22 +52,6 @@ func (s *Server) handleSetAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.opt.Board.SetAgent(r.Context(), req)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// handleSetIdentity is PUT /api/settings/identity: who git writes this
-// workspace's commits as, set in its repositories' own configuration.
-func (s *Server) handleSetIdentity(w http.ResponseWriter, r *http.Request) {
-	var req webapi.IdentityRequest
-	if err := readJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
-		return
-	}
-	out, err := s.opt.Board.SetIdentity(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return

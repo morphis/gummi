@@ -42,9 +42,9 @@ func (ff *FreeformSession) Rewind(n int) (string, error) {
 	if !ok {
 		return "", ErrNothingToRewind
 	}
-	sess.appendSystem(fmt.Sprintf("Rewound the conversation to before “%s”. The branch was not rewound: "+
-		"anything committed or written since is still there — check git log and git status before "+
-		"assuming the code matches this conversation.", rewindExcerpt(text)))
+	sess.appendSystem(fmt.Sprintf("Rewound the conversation to before “%s”. The workspace was not rewound: "+
+		"anything written since is still there — check it before assuming the files match this "+
+		"conversation.", rewindExcerpt(text)))
 	ff.restartBackend(sess)
 	return text, nil
 }

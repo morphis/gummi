@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"io"
 	"os"
@@ -14,10 +13,9 @@ import (
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui"
 	"github.com/morphis/gummi/internal/ui/theme"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
-// boardHost is a board built and ready to run: the store, worktree pool,
+// boardHost is a board built and ready to run: the store,
 // engine and the TUI's model wired together, and the workspace's instance
 // lock held. The TUI runs Shell under a terminal; `gummi web` runs the same
 // Shell with no renderer (DESIGN §20.2). Building both through openBoard is
@@ -25,7 +23,6 @@ import (
 type boardHost struct {
 	ws     state.Workspace
 	store  *state.Store
-	pool   *worktree.Pool
 	engine *engine.Engine // nil when no agent backend could start
 	shell  *ui.Shell
 
@@ -62,11 +59,7 @@ func openBoard(o boardOpts) (_ *boardHost, err error) {
 	if err != nil {
 		return nil, err
 	}
-	wsRoot, defaultRoot, named, err := resolveAllRoots(cwd)
-	if err != nil {
-		return nil, err
-	}
-	ws, fresh, err := seedWorkspace(wsRoot, defaultRoot)
+	ws, fresh, err := seedWorkspace(resolveRoot(cwd))
 	if err != nil {
 		return nil, err
 	}
@@ -92,32 +85,21 @@ func openBoard(o boardOpts) (_ *boardHost, err error) {
 	}
 	h.store = store
 	h.onClose(func() { _ = store.Close() })
-	pool, err := newPool(context.Background(), wsRoot, defaultRoot, named, true)
-	if err != nil {
-		return nil, err
-	}
-	h.pool = pool
 	hookd := wireHooks(store, ws)
 	h.onClose(func() { hookd.Close() })
 	// GUMMI_THEME selects the palette (dark|light|neon); default dark.
 	th, _ := theme.ByName(cmp.Or(os.Getenv("GUMMI_THEME"), "dark"))
 	shell := ui.NewShell(th, version())
 	h.shell = shell
-	shell.Attach(store, pool, ws)
+	shell.Attach(store, ws)
 	// One registry of per-card locks for the whole board, shared by the
 	// engine (which holds a card while it drives it) and the board's own
-	// git verbs (merge, rebase, clean, …). Sharing it is what lets a merge
-	// on a card this board is already driving join the lock instead of
-	// deadlocking against this very process.
+	// writes to a card, so the two join one lock rather than deadlock.
 	locks := state.NewCardLocks(ws)
 	shell.AttachCardLocks(locks)
-
-	// The configured managed repositories feed the new-card forms' repo
-	// selector; the default is always implicit, so only named repos here.
-	shell.SetRepoNames(pool.Names())
 	// Wire the agent engine best-effort: a missing/unstartable CLI just
 	// leaves the board static (chat reports "no agent configured").
-	if eng, cleanup, why := buildEngine(store, pool, ws, locks); eng != nil {
+	if eng, cleanup, why := buildEngine(store, ws, locks); eng != nil {
 		h.engine = eng
 		shell.AttachEngine(eng)
 		h.onClose(cleanup)

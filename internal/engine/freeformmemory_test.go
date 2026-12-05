@@ -87,8 +87,8 @@ func TestAFreeformSessionIsOfferedMemoryTools(t *testing.T) {
 				return []agent.Event{{Kind: agent.EventMessage, Text: "ok"}, {Kind: agent.EventIdle}}
 			}}
 			ag.Caps = tc.caps
-			ws, store, wt := newRepo(t)
-			e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+			ws, store := newRepo(t)
+			e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 			t.Cleanup(func() { e.Close() })
 			f := freeformCard(1, "remember it")
 			createFeature(t, store, f)
@@ -133,8 +133,8 @@ func TestAFreeformSessionIsOfferedMemoryTools(t *testing.T) {
 func TestMemoryToolsRoundTrip(t *testing.T) {
 	ag := agent.NewFake("")
 	ag.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
@@ -238,8 +238,8 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 // TestMemoryCardInlineIsCapped: what rides the system prompt is bounded,
 // and a file too big for its budget says so and points at memory_read.
 func TestMemoryCardInlineIsCapped(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(3, "bounded")
 
@@ -281,8 +281,8 @@ func TestMemoryCardInlineIsCapped(t *testing.T) {
 // and the cut lands on a rune boundary, since a split UTF-8 rune reads
 // worse than a slightly shorter cut.
 func TestMemoryReadsAreCappedAndRuneSafe(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(5, "rune safe")
 	createFeature(t, store, f)
@@ -314,8 +314,8 @@ func TestMemoryReadsAreCappedAndRuneSafe(t *testing.T) {
 // TestMemoryRefusesAnOversizeWrite: the cap is what keeps a memory file
 // from becoming the per-spawn tax it exists to avoid.
 func TestMemoryRefusesAnOversizeWrite(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(4, "too big")
 	createFeature(t, store, f)
@@ -361,8 +361,8 @@ func TestMemoryRefusesAnOversizeWrite(t *testing.T) {
 // ignored, left on disk, read by nothing. A card with no memory yet
 // reads "nothing written" and gains no file.
 func TestMemoryMigratesTheFormerPlanName(t *testing.T) {
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	// content preserved byte for byte, plan.md gone, before the read

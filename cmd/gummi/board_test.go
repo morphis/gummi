@@ -49,7 +49,7 @@ func boardRepo(t *testing.T) string {
 // The TUI refuses to open over a web host, and says where the board is.
 func TestRunBoardNamesTheWebHostHoldingTheLock(t *testing.T) {
 	root := boardRepo(t)
-	ws, err := ensureWorkspace(root, root)
+	ws, err := ensureWorkspace(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestOpenBoardHoldsTheInstanceUntilClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.shell == nil || h.store == nil || h.pool == nil {
+	if h.shell == nil || h.store == nil {
 		t.Fatalf("host missing parts: %+v", h)
 	}
 	if h.ws.Root != root {

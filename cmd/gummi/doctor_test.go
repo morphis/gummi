@@ -57,10 +57,6 @@ func TestConfigLayeringChecksSourceFiles(t *testing.T) {
 	if c.Status != statusOK || !strings.Contains(c.Detail, "workspace: "+wsPath) {
 		t.Errorf("env.docker check = %+v", c)
 	}
-	c = checkByName(doctorReport{Checks: checks}, "config:repo")
-	if c.Status != statusOK || !strings.Contains(c.Detail, "(default)") {
-		t.Errorf("repo check = %+v", c)
-	}
 }
 
 func TestConfigLayeringChecksMissingInstruction(t *testing.T) {
@@ -108,11 +104,7 @@ func TestDoctorConfigLoadErrorProducesFailingCheck(t *testing.T) {
 }
 
 // gitRepo makes a temp dir a real, minimal git repository with a local
-// commit identity configured. Most of buildDoctorReport only stats .git
-// and never shells out, but the git-identity check does run real git
-// against the resolved repo root, so a fixture merely named ".git" is no
-// longer enough — this gives every caller a repo git will actually work
-// with, identity included, for free.
+// commit identity configured: the workspace most people start gummi in.
 func gitRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -235,69 +227,26 @@ func TestDoctorEnvelopeWarnDoesNotBlock(t *testing.T) {
 	}
 }
 
-// A non-repo directory fails the repo check and blocks readiness.
-func TestDoctorNoRepoFails(t *testing.T) {
+// TestDoctorWorkspaceInAnyDirectory: the workspace is whatever directory
+// gummi starts in, a git checkout or not. Before a board has opened there
+// it is a warning, never a failure; afterwards doctor names it.
+func TestDoctorWorkspaceInAnyDirectory(t *testing.T) {
 	clearDoctorEnv(t)
-	r := buildDoctorReport(t.TempDir(), doctorOpts{})
-	if c := checkByName(r, "repo"); c.Status != statusFail {
-		t.Errorf("repo = %+v, want fail", c)
+	dir := t.TempDir()
+	if c := checkByName(buildDoctorReport(dir, doctorOpts{}), "workspace"); c.Status != statusWarn {
+		t.Errorf("workspace before the first board = %+v, want warn", c)
 	}
-	if r.Ready {
-		t.Error("report is ready outside a git repo")
+	if _, err := ensureWorkspace(dir); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// A repo whose git identity cannot be resolved in any scope fails the
-// git-identity check and blocks readiness — the gap that let a full run
-// reach the final keystroke of its squash merge before discovering "***
-// Please tell me who you are.", after every credit had already been spent.
-func TestDoctorGitIdentityFails(t *testing.T) {
-	clearDoctorEnv(t)
-	repo := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
+	r := buildDoctorReport(dir, doctorOpts{})
+	if c := checkByName(r, "workspace"); c.Status != statusOK || !strings.Contains(c.Detail, dir) {
+		t.Errorf("workspace = %+v, want ok naming %s", c, dir)
+	}
+	for _, c := range r.Checks {
+		if c.Name == "repo" || strings.HasPrefix(c.Name, "git-identity") {
+			t.Errorf("doctor still reports %q: %+v", c.Name, c)
 		}
-	}
-	git("init", "-q", "-b", "main")
-	// Isolate every scope git would otherwise resolve an identity from —
-	// this test must not pass or fail depending on whatever global/system
-	// config happens to exist on the machine running it.
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
-		t.Setenv(k, "")
-	}
-
-	r := buildDoctorReport(repo, doctorOpts{})
-	c := checkByName(r, "git-identity")
-	if c.Status != statusFail {
-		t.Fatalf("git-identity = %+v, want fail", c)
-	}
-	if !strings.Contains(c.Detail, "ident") {
-		t.Errorf("detail %q should surface git's own identity error", c.Detail)
-	}
-	if !strings.Contains(c.Remediation, "git") || !strings.Contains(c.Remediation, "config") {
-		t.Errorf("remediation %q should name the git config commands to run", c.Remediation)
-	}
-	if r.Ready {
-		t.Error("report is ready with no resolvable git identity")
-	}
-}
-
-// A repo with a configured local identity reports ok and names it —
-// repo-local is one of the three scopes (local/global/system) that all
-// count.
-func TestDoctorGitIdentityOK(t *testing.T) {
-	clearDoctorEnv(t)
-	repo := gitRepo(t) // configures user.name "t", user.email "t@e.invalid"
-	r := buildDoctorReport(repo, doctorOpts{})
-	c := checkByName(r, "git-identity")
-	if c.Status != statusOK || !strings.Contains(c.Detail, "t@e.invalid") {
-		t.Fatalf("git-identity = %+v, want ok naming the configured identity", c)
 	}
 }
 
@@ -597,80 +546,6 @@ func TestProbeUnknownNotCachedAsFail(t *testing.T) {
 				t.Errorf("inconclusive probe persisted as ok:false for %q; would replay as a fail", k)
 			}
 		}
-	}
-}
-
-// TestDoctorNestedReady: a correctly configured nested layout — .gummi at
-// ws, the git repo at ws/git/lxd — reports ready and names both roots.
-func TestDoctorNestedReady(t *testing.T) {
-	clearDoctorEnv(t)
-	ws := t.TempDir()
-	repo := filepath.Join(ws, "git", "lxd")
-	if err := os.MkdirAll(repo, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	git := func(args ...string) {
-		t.Helper()
-		if out, err := exec.CommandContext(context.Background(), "git",
-			append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git("init", "-q", "-b", "main")
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@e.invalid")
-	writeConfig(t, ws, "repo: git/lxd\n")
-	fakeAgentOnPath(t, "fakeagent")
-	t.Setenv("GUMMI_AGENT", "headless")
-	t.Setenv("GUMMI_AGENT_CMD", "fakeagent --serve")
-	t.Setenv("GUMMI_ENVELOPE", "500")
-
-	r := buildDoctorReport(ws, doctorOpts{})
-	if !r.Ready {
-		t.Fatalf("nested layout not ready: %+v", r.Checks)
-	}
-	c := checkByName(r, "repo")
-	if c.Status != statusOK || !strings.Contains(c.Detail, repo) || !strings.Contains(c.Detail, ws) {
-		t.Errorf("repo check = %+v, want ok naming repo %s and workspace %s", c, repo, ws)
-	}
-	if c := checkByName(r, "workspace"); c.Status != statusOK {
-		t.Errorf("workspace check = %+v, want ok", c)
-	}
-}
-
-// TestDoctorNestedRepoNotToplevel: a repo: key pointing at a directory with
-// no .git is a clear fail naming the offending root, not a downstream error.
-func TestDoctorNestedRepoNotToplevel(t *testing.T) {
-	clearDoctorEnv(t)
-	ws := t.TempDir()
-	writeConfig(t, ws, "repo: git/lxd\n") // no .git under it
-	fakeAgentOnPath(t, "fakeagent")
-	t.Setenv("GUMMI_AGENT", "headless")
-	t.Setenv("GUMMI_AGENT_CMD", "fakeagent --serve")
-	t.Setenv("GUMMI_ENVELOPE", "500")
-
-	r := buildDoctorReport(ws, doctorOpts{})
-	c := checkByName(r, "repo")
-	if c.Status != statusFail || !strings.Contains(c.Detail, "not the root of a git repository") {
-		t.Errorf("repo check = %+v, want fail for a repo without .git", c)
-	}
-}
-
-// TestDoctorNestedRepoEscapesWorkspace: a repo: key that escapes the
-// workspace is a clear fail at resolve time.
-func TestDoctorNestedRepoEscapesWorkspace(t *testing.T) {
-	clearDoctorEnv(t)
-	ws := t.TempDir()
-	writeConfig(t, ws, "repo: ../outside\n")
-	fakeAgentOnPath(t, "fakeagent")
-	t.Setenv("GUMMI_AGENT", "headless")
-	t.Setenv("GUMMI_AGENT_CMD", "fakeagent --serve")
-	t.Setenv("GUMMI_ENVELOPE", "500")
-
-	r := buildDoctorReport(ws, doctorOpts{})
-	c := checkByName(r, "repo")
-	if c.Status != statusFail || !strings.Contains(c.Remediation, "repo:") {
-		t.Errorf("repo check = %+v, want a fail with repo: remediation for an escaping root", c)
 	}
 }
 

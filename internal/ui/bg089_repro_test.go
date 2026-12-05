@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -18,18 +17,12 @@ func hasAttach(acts []nextAction) bool {
 	return false
 }
 
-// TestBG089AttachIsNotRecommendedWithoutAWorktree: the two arms that fire
-// under a paused or failed run — the "choose what happens next" picker
-// the card page shows, and the only two ways forward it offers there —
-// recommended attaching the agent CLI on every card. Attaching runs the
-// backend's own CLI inside the card's worktree, so on a card with no
-// worktree the recommendation can only dead-end, and on a research card,
-// which never gets one, it can never be anything else.
-//
-// The card's own action inventory has always asked exactly this question
-// (cardactions.go gates its attach row on HasWorktree); the picker was
-// the surface that fell behind.
-func TestBG089AttachIsNotRecommendedWithoutAWorktree(t *testing.T) {
+// TestBG089AttachIsNeverRecommended: the two arms that fire under a paused
+// or failed run — the "choose what happens next" picker the card page
+// shows, and the only two ways forward it offers there — recommended
+// attaching the agent CLI on every card. Attach is plumbing, not an answer
+// to "what now": it lives in the card's action inventory alone.
+func TestBG089AttachIsNeverRecommended(t *testing.T) {
 	states := []struct {
 		name string
 		in   nextInput
@@ -42,9 +35,8 @@ func TestBG089AttachIsNotRecommendedWithoutAWorktree(t *testing.T) {
 			for _, tc := range states {
 				in := tc.in
 				in.kind, in.stage = k, st
-				in.hasWorktree = false
 				if acts := nextActions(in); hasAttach(acts) {
-					t.Errorf("%s %s at %s: attach recommended with no worktree", k, tc.name, st)
+					t.Errorf("%s %s at %s: attach recommended", k, tc.name, st)
 				}
 			}
 		}
@@ -52,16 +44,9 @@ func TestBG089AttachIsNotRecommendedWithoutAWorktree(t *testing.T) {
 }
 
 // TestBG089AttachSurvivesWhereItWorks is the other half: the row must
-// still be OFFERED on a card that does have a worktree, so the fix
-// narrows the recommendation instead of removing it.
-//
-// Where it is offered moved. Attach is plumbing — a raw agent CLI in the
-// worktree — not one of the four answers to "what now", so it is no
-// longer ranked into the answer set beside "approve" and "land on main"
-// (PROPOSAL-card-surface §4). It is in the card's action inventory, on
-// its own key, gated on exactly the same HasWorktree test; the half of
-// BG-089 that matters is that the gate is still there, not which of the
-// two lists it is drawn in.
+// still be OFFERED on an open session, in the card's action inventory on
+// its own key, and withheld where it cannot work — a closed session, or a
+// retired workflow card nothing runs again.
 func TestBG089AttachSurvivesWhereItWorks(t *testing.T) {
 	hasAttachAction := func(acts []cardAction) bool {
 		for _, a := range acts {
@@ -71,34 +56,24 @@ func TestBG089AttachSurvivesWhereItWorks(t *testing.T) {
 		}
 		return false
 	}
-	for _, tc := range []struct {
-		in  nextInput
-		row featureRow
-	}{
-		{
-			nextInput{kind: domain.KindFreeform, stage: domain.StageOpen, hasWorktree: true},
-			featureRow{F: domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}, HasWorktree: true},
-		},
-		{
-			nextInput{attn: attnFailure, kind: domain.KindBug, stage: domain.StageImplement, hasWorktree: true},
-			featureRow{F: domain.Feature{ID: "BG-001", Kind: domain.KindBug, Stage: domain.StageImplement}, HasWorktree: true},
-		},
-	} {
-		if !hasAttachAction(cardActionsFor(tc.in, tc.row)) {
-			t.Errorf("%v: attach dropped on a card that has a worktree", tc.in.stage)
-		}
-		if hasAttachAction(cardActionsFor(tc.in, featureRow{F: tc.row.F})) {
-			t.Errorf("%v: attach offered on a card with no worktree", tc.in.stage)
-		}
+	open := domain.Feature{ID: "FF-001", Kind: domain.KindFreeform, Stage: domain.StageOpen}
+	if !hasAttachAction(cardActionsFor(nextInput{kind: open.Kind, stage: open.Stage}, featureRow{F: open})) {
+		t.Error("attach dropped on an open session")
+	}
+	closed := domain.Feature{ID: "FF-002", Kind: domain.KindFreeform, Stage: domain.StageDone}
+	if hasAttachAction(cardActionsFor(nextInput{kind: closed.Kind, stage: closed.Stage}, featureRow{F: closed})) {
+		t.Error("attach offered on a closed session")
+	}
+	retired := domain.Feature{ID: "BG-001", Kind: domain.KindBug, Stage: domain.StageImplement}
+	if hasAttachAction(cardActionsFor(nextInput{attn: attnFailure, kind: retired.Kind, stage: retired.Stage}, featureRow{F: retired})) {
+		t.Error("attach offered on a retired workflow card")
 	}
 }
 
 // TestBG089ResearchBoardKeysDropAttach: the status bar and the ? help
 // overlay render from one binding slice, and the research filter that
-// drops the branch verbs from it left "a" behind — so a research card's
-// help listed "raw-attach the agent CLI in the worktree" on a card that
-// has none. The key itself now refuses with the same reason the branch
-// verbs give.
+// drops the card verbs from it left "a" behind — so a research card's
+// help listed attach on a card nothing runs.
 func TestBG089ResearchBoardKeysDropAttach(t *testing.T) {
 	id, _ := domain.NewID(domain.KindResearch, 5)
 	r := featureRow{F: domain.Feature{ID: id, Kind: domain.KindResearch, Stage: domain.StageVerify}}
@@ -108,12 +83,5 @@ func TestBG089ResearchBoardKeysDropAttach(t *testing.T) {
 		if b.key == "a" {
 			t.Errorf("research card's key table still offers %q: %s", b.key, b.help)
 		}
-	}
-	n := branchVerbRefusal(r, "attach")
-	if n == nil {
-		t.Fatal("attach allowed on a research card")
-	}
-	if !strings.Contains(n.text, "no attach") {
-		t.Errorf("attach refusal = %q, want it to name the verb", n.text)
 	}
 }

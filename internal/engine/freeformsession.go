@@ -340,9 +340,9 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		// and filled as the session works. Offered on every freeform
 		// backend with a tool route — independent of whether it has
 		// a Monitor of its own.
-		extra = append(extra, memoryReadTool(), memoryWriteTool())
-		tools = append(tools, memoryReadTool(), memoryWriteTool())
-		hints = append(hints, freeformMemoryHint)
+		extra = append(extra, memoryReadTool(), memoryWriteTool(), pastSearchTool())
+		tools = append(tools, memoryReadTool(), memoryWriteTool(), pastSearchTool())
+		hints = append(hints, freeformMemoryHint, pastSearchHint)
 		// The pack's staging tools (skillstage.go), where the pack
 		// reaches this backend at all (§23.2).
 		if skill := e.cardSkillToolsFor(ag); len(skill) > 0 {
@@ -350,9 +350,9 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 			tools = append(tools, skill...)
 			hints = append(hints, skillStageHint)
 		}
-		// an agent's sessions (DESIGN §29): the ones it starts, steers,
-		// answers and closes, and the schedule it proposes
-		if f.Home && !f.IsChild() {
+		// the sessions this one starts, steers, answers and closes (DESIGN
+		// §30), and the schedules it proposes
+		if !f.IsChild() {
 			own := agentTools()
 			extra = append(extra, own...)
 			tools = append(tools, own...)
@@ -455,18 +455,15 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 //     inventing ceremony nobody asked for.
 //
 // What it keeps is everything about the machine it is standing in: the
-// operator's environment, the repository and its own instructions, the
-// worktree boundary, the budget, and how the person will steer it.
-func (e *Engine) freeformHints(ctx context.Context, f domain.Feature, workDir string, budget float64, ag agent.Agent) []string {
+// operator's environment, the workspace's own instructions, the shared
+// workspace, the budget, and how the person will steer it.
+func (e *Engine) freeformHints(_ context.Context, f domain.Feature, workDir string, budget float64, ag agent.Agent) []string {
 	var hints []string
 	if card := e.environmentCard(); card != "" {
 		hints = append(hints, card)
 	}
-	if mgr, err := e.mgr(ctx, &f); err == nil && mgr != nil {
-		if card := e.repoInstructionsCard(mgr.RepoRoot()); card != "" {
-			hints = append(hints, card)
-		}
-		if card := e.repoCard(mgr.RepoRoot()); card != "" {
+	if root := e.cfg.Workspace.Root; root != "" {
+		if card := e.repoInstructionsCard(root); card != "" {
 			hints = append(hints, card)
 		}
 	}
@@ -678,9 +675,7 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 		go func() {
 			ctx := context.WithoutCancel(ctx)
 			w := wire
-			if note := ff.triage(ctx, sess, msg); note != "" {
-				w = note + "\n\n" + w
-			}
+			ff.triage(ctx, sess, msg)
 			_ = ff.settleSend(ctx, sess, msg, images, ff.sendPlain(ctx, sess, a, cmds, msg, w, images))
 		}()
 		return nil
@@ -1382,7 +1377,7 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Session) {
 	if !sess.markExhausted() {
 		return
 	}
-	sess.appendSystem("this card has spent its envelope — its work is left as it is in its worktree; " +
+	sess.appendSystem("this card has spent its envelope — its work is left as it is in the workspace; " +
 		"raise the envelope to carry on")
 	sess.setBusy(false)
 	ff.settleObjective(domain.ObjectiveExhausted, "the card's envelope ran out")
@@ -1542,7 +1537,7 @@ func freeformReplayHint(seed []Message, resuming bool) string {
 			continue
 		}
 		if used+len(line) > freeformReplayBudget && len(kept) > 0 {
-			kept = append(kept, "  […] earlier turns are not replayed; the branch's diff carries what they wrote.")
+			kept = append(kept, "  […] earlier turns are not replayed; the workspace carries what they wrote.")
 			break
 		}
 		used += len(line)

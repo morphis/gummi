@@ -14,16 +14,10 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// scheduleMintBody is a mint definition's body; repo is the configured
-// name or empty for the workspace default.
-func scheduleMintBody(repo string) string {
-	return `{"name":"nightly triage","kind":"mint","repo":` + quoteJSON(repo) + `,"every":"1h",` +
+// scheduleMintBody is a mint definition's body.
+func scheduleMintBody() string {
+	return `{"name":"nightly triage","kind":"mint","every":"1h",` +
 		`"prompt":"triage new issues","envelope":50}`
-}
-
-func quoteJSON(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
 }
 
 // scheduleRow reads a row straight from the store, the way a test
@@ -43,7 +37,7 @@ func TestScheduleRoutesCreateDisabled(t *testing.T) {
 	b := newBoardHarness(t)
 
 	var row map[string]any
-	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody("")), &row)
+	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody()), &row)
 	if code != http.StatusCreated {
 		t.Fatalf("create = %d %v", code, row)
 	}
@@ -102,7 +96,7 @@ func TestScheduleRoutesEnableRun(t *testing.T) {
 
 	// And the same for a mint: a forced fire of a disabled row fires and
 	// stays disabled.
-	code = b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody("")), &row)
+	code = b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody()), &row)
 	if code != http.StatusCreated {
 		t.Fatalf("create = %d %v", code, row)
 	}
@@ -119,18 +113,11 @@ func TestScheduleRoutesEnableRun(t *testing.T) {
 	}
 }
 
-// TestScheduleRoutesRefusals: a mint body naming a repository the board
-// does not configure is refused and stores nothing; the same routes
-// behind no device token or a foreign origin are refused before the
-// board is asked anything.
+// TestScheduleRoutesRefusals: a body the store's rules refuse stores
+// nothing; the same routes behind no device token or a foreign origin
+// are refused before the board is asked anything.
 func TestScheduleRoutesRefusals(t *testing.T) {
 	b := newBoardHarness(t)
-
-	var refused map[string]any
-	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody("nope")), &refused)
-	if code < 400 || code >= 500 {
-		t.Fatalf("unknown repo = %d %v, want a 4xx", code, refused)
-	}
 
 	// The store's structural rules front-run the store write, so a mint
 	// without a brake and a heartbeat without a target are refused here —
@@ -161,7 +148,7 @@ func TestScheduleRoutesRefusals(t *testing.T) {
 
 	// An unauthenticated POST: no device token, 401.
 	unpaired := b.client()
-	if code := postStatus(t, b, unpaired, "/api/schedules", scheduleMintBody(""), b.http.URL); code != http.StatusUnauthorized {
+	if code := postStatus(t, b, unpaired, "/api/schedules", scheduleMintBody(), b.http.URL); code != http.StatusUnauthorized {
 		t.Fatalf("unpaired POST = %d, want 401", code)
 	}
 
@@ -169,7 +156,7 @@ func TestScheduleRoutesRefusals(t *testing.T) {
 	// board is asked anything.
 	paired := b.client()
 	b.pair(paired, "Cross")
-	if code := postStatus(t, b, paired, "/api/schedules", scheduleMintBody(""), "https://evil.example"); code != http.StatusForbidden {
+	if code := postStatus(t, b, paired, "/api/schedules", scheduleMintBody(), "https://evil.example"); code != http.StatusForbidden {
 		t.Fatalf("cross-origin POST = %d, want 403", code)
 	}
 }
@@ -180,7 +167,7 @@ func TestScheduleRouteDeleteAndEdit(t *testing.T) {
 	b := newBoardHarness(t)
 
 	var row map[string]any
-	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody("")), &row)
+	code := b.call(http.MethodPost, "/api/schedules", json.RawMessage(scheduleMintBody()), &row)
 	if code != http.StatusCreated {
 		t.Fatalf("create = %d %v", code, row)
 	}
@@ -430,7 +417,7 @@ func persistFreeform(t *testing.T, store *state.Store, num int, title string) do
 	f := domain.Feature{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug,
 		Stage: domain.StageOpen, Budget: domain.Budget{Envelope: 400},
-		BranchScheme: domain.BranchSchemeKind, CreatedAt: now, UpdatedAt: now,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := store.CreateFeature(context.Background(), &f); err != nil {
 		t.Fatal(err)

@@ -8,9 +8,9 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// TestMintAFreeformCard: it comes out at domain.StageOpen with a branch, an
-// envelope and no artifact — every structural thing a card has, and none of
-// the graph.
+// TestMintAFreeformCard: it comes out at domain.StageOpen with an envelope
+// and no artifact — every structural thing a card has, and none of the
+// graph.
 func TestMintAFreeformCard(t *testing.T) {
 	store, ws := newTestWorkspace(t)
 	f, err := Mint(context.Background(), store, ws, Input{
@@ -26,8 +26,8 @@ func TestMintAFreeformCard(t *testing.T) {
 	if !strings.HasPrefix(string(f.ID), "FF-") {
 		t.Errorf("id = %s, want an FF- id", f.ID)
 	}
-	if got := f.BranchName(); got != "ff/drop-leaked-pty-fd" {
-		t.Errorf("branch = %q, want ff/drop-leaked-pty-fd", got)
+	if f.Slug != "drop-leaked-pty-fd" {
+		t.Errorf("slug = %q, want drop-leaked-pty-fd", f.Slug)
 	}
 	if f.Budget.Envelope != 400 {
 		t.Errorf("envelope = %d, want the one floor a freeform card keeps", f.Budget.Envelope)

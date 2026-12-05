@@ -7,8 +7,6 @@
   "status": "needs",
   "spend": 12.3,
   "envelope": 2000,
-  "branch": "fd-012-dark-mode",
-  "base": "main",
   "decision": {
     "ref": "d-41",
     "kind": "gate",

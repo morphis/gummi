@@ -14,7 +14,6 @@ import (
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/skillpack"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 func cardSkill(t *testing.T, e *Engine, card, tool string, args map[string]any) string {
@@ -165,33 +164,29 @@ func TestSkillToolsFollowThePack(t *testing.T) {
 	}
 }
 
-// The curator reads a repository's base, not its working tree.
-func TestCuratorReadsTheRepositoryBase(t *testing.T) {
+// The curator reads the workspace, and nothing outside it.
+func TestCuratorReadsTheWorkspace(t *testing.T) {
 	ctx := context.Background()
-	ws, store, _ := newRepo(t)
-	pool, err := worktree.NewPool(ctx, ws.Root, ws.Root, nil, false)
-	if err != nil {
+	ws, store := newRepo(t)
+	if err := os.WriteFile(filepath.Join(ws.Root, "README.md"), []byte("hello\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Pool: pool, Workspace: ws})
+	e := New(Config{Agents: singleAgent(agent.NewFake("")), Store: store, Workspace: ws})
 	t.Cleanup(func() { e.Close() })
-	if got, err := e.repoRead(ctx, skillpack.ScopeDefault, "README.md"); err != nil || got == "" {
-		t.Errorf("repo_read README.md = %q, %v", got, err)
+	if got, err := e.workspaceRead("README.md"); err != nil || got != "hello" {
+		t.Errorf("workspace_read README.md = %q, %v", got, err)
 	}
-	if got, err := e.repoGrep(ctx, skillpack.ScopeDefault, "."); err != nil || got == "" || strings.HasPrefix(got, "no match") {
-		t.Errorf("repo_grep = %q, %v", got, err)
+	if got, err := e.workspaceGrep(ctx, "hel+o"); err != nil || !strings.Contains(got, "README.md:1:hello") {
+		t.Errorf("workspace_grep = %q, %v", got, err)
 	}
-	if err := os.WriteFile(filepath.Join(ws.Root, "uncommitted.txt"), []byte("not on base"), 0o600); err != nil {
-		t.Fatal(err)
+	if got, err := e.workspaceGrep(ctx, "zzz-nowhere"); err != nil || got != "no match" {
+		t.Errorf("workspace_grep of nothing = %q, %v", got, err)
 	}
-	if _, err := e.repoRead(ctx, skillpack.ScopeDefault, "uncommitted.txt"); err == nil {
-		t.Error("repo_read read the working tree")
+	if _, err := e.workspaceRead("nope.txt"); err == nil {
+		t.Error("workspace_read read a file the workspace lacks")
 	}
-	if _, err := e.repoRead(ctx, "nowhere", "x"); err == nil {
-		t.Error("repo_read read a repository the workspace lacks")
-	}
-	if _, err := e.repoRead(ctx, skillpack.ScopeDefault, "../etc/passwd"); err == nil {
-		t.Error("repo_read took a path out of the repository")
+	if _, err := e.workspaceRead("../etc/passwd"); err == nil {
+		t.Error("workspace_read took a path out of the workspace")
 	}
 }
 

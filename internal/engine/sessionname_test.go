@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-// TestRenameCommandRetitlesTheSessionAndMovesItsBranch: /rename alone
-// says the session's name and branch; with a title it retitles the
-// session, moves its branch and keeps the words it was opened with.
-func TestRenameCommandRetitlesTheSessionAndMovesItsBranch(t *testing.T) {
+// TestRenameCommandRetitlesTheSession: /rename alone says the session's
+// name; with a title it retitles the session and keeps the words it was
+// opened with.
+func TestRenameCommandRetitlesTheSession(t *testing.T) {
 	ctx := context.Background()
 	ff, e, _, _ := triageSessionTitled(t, false, "", "add spec states")
 	say(t, ff, "/rename")
-	if out := lastToolOutput(ff); out != `Titled "add spec states", on branch ff/add-spec-states.` {
+	if out := lastToolOutput(ff); out != `Titled "add spec states".` {
 		t.Fatalf("/rename alone says %q", out)
 	}
 	if err := e.RenameCommand(ctx, ff.id, "Session spec states"); err != nil {
@@ -22,12 +22,11 @@ func TestRenameCommandRetitlesTheSessionAndMovesItsBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Title != "Session spec states" || f.BranchName() != "ff/session-spec-states" || f.OneLiner != "add spec states" {
-		t.Fatalf("the session is %q on %s (one-liner %q)", f.Title, f.BranchName(), f.OneLiner)
+	if f.Title != "Session spec states" || f.Slug != "session-spec-states" || f.OneLiner != "add spec states" {
+		t.Fatalf("the session is %q, slug %q (one-liner %q)", f.Title, f.Slug, f.OneLiner)
 	}
-	wt, _ := e.mgr(ctx, &f)
-	if !wt.HasBranch(ctx, "ff/session-spec-states") || wt.HasBranch(ctx, "ff/add-spec-states") {
-		t.Fatal("the branch did not move")
+	if out := lastToolOutput(ff); out != `Titled "Session spec states".` {
+		t.Fatalf("/rename says %q", out)
 	}
 }
 

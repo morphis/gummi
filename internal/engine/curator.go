@@ -1064,9 +1064,6 @@ func (ct *curatorTurn) writeMemoryCards(ctx context.Context, b *strings.Builder)
 		if e.cfg.Store != nil {
 			if f, err := e.cfg.Store.GetFeature(ctx, domain.FeatureID(c.id)); err == nil {
 				title = f.Name()
-				if f.Repo != "" {
-					title += " (repository " + f.Repo + ")"
-				}
 			}
 		}
 		fmt.Fprintf(b, "- %s %s: %s of memory\n", c.id, title, kb(c.size))
@@ -1107,13 +1104,8 @@ func (ct *curatorTurn) writePack(ctx context.Context, b *strings.Builder) {
 		}
 		fmt.Fprintf(b, "]: %s\n", s.Description)
 	}
-	if repos := e.PackRepos(); len(repos) > 0 {
-		fmt.Fprintf(b, "\nRepositories a scope may name: %s. A card's repository is shown beside it; "+
-			"a card with none is in the workspace's own repository, scope default.\n", strings.Join(repos, ", "))
-	} else {
-		b.WriteString("\nThis workspace has one repository, scope default. Use scope general for a lesson " +
-			"about the tools or the environment, default for one about this repository's code.\n")
-	}
+	b.WriteString("\nEvery card works in the one workspace, scope default. Use scope general for a lesson " +
+		"about the tools or the environment, default for one about what is in this workspace.\n")
 }
 
 // writeEventCards is curator_inputs' list of cards whose events since the
@@ -1135,9 +1127,6 @@ func (ct *curatorTurn) writeEventCards(ctx context.Context, b *strings.Builder) 
 		title := ""
 		if f, err := ct.e.cfg.Store.GetFeature(ctx, c.ID); err == nil {
 			title = f.Name()
-			if f.Repo != "" {
-				title += " (repository " + f.Repo + ")"
-			}
 		}
 		fmt.Fprintf(b, "- %s %s: %s\n", c.ID, title, c.summary())
 	}
@@ -1180,7 +1169,7 @@ func (ct *curatorTurn) kickoff(ctx context.Context) string {
 		return "Review the changes card sessions staged for the workspace skill pack. Here they are, " +
 			"with the pack as it stands:\n\n" + ct.inputs(ctx) +
 			"\nThis run reviews the staged changes only: read each with staged_read, check what it claims " +
-			"with repo_read and repo_grep, and decide it with staged_decide. Do not curate anything else; " +
+			"with workspace_read and workspace_grep, and decide it with staged_decide. Do not curate anything else; " +
 			"the scheduled run does that. When you are done, reply with one short paragraph saying what " +
 			"you took, merged and rejected, and why."
 	}
@@ -1235,13 +1224,13 @@ Accept a change that is true, general enough for its scope and not a
 near duplicate; when it overlaps a skill, write the merged skill with
 skill_write and mark the change merged; reject one that is wrong, a
 one-off, or a story rather than a rule, and say why: the card reads it.
-Check what a skill claims about a repository against that repository
-with repo_read and repo_grep (its AGENTS.md first: a skill must not
-repeat it, or contradict it). A published skill whose claims no longer
+Check what a skill claims against the workspace with workspace_read and
+workspace_grep (an AGENTS.md first: a skill must not repeat it, or
+contradict it). A published skill whose claims no longer
 hold is yours to fix or archive too: a dead-end that names one of your
 skills is the likeliest place to learn that one does not.
 
 You act only through your tools: curator_inputs, curator_read,
 curator_events, skill_read, skill_write, skill_archive, staged_read,
-staged_decide, repo_read and repo_grep. You have no checkout to work in
-and need none: do not edit files or run commands.`
+staged_decide, workspace_read and workspace_grep. You need no directory
+to work in: do not edit files or run commands.`

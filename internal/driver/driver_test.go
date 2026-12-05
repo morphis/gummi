@@ -19,8 +19,10 @@ func TestRunIsDoneWhenTheSessionIsIdle(t *testing.T) {
 	if !f.IsFreeform() || f.Budget.Envelope != 500 || f.ExternalRef != "eval-7" {
 		t.Fatalf("minted %+v, want a freeform session with the envelope and ref", f)
 	}
-	if created := h.last("created"); created == nil || created["ref"] != "eval-7" || created["branch"] == "" {
+	if created := h.last("created"); created == nil || created["ref"] != "eval-7" || created["id"] != string(f.ID) {
 		t.Fatalf("created event %v", created)
+	} else if _, ok := created["branch"]; ok {
+		t.Fatalf("created event names a branch: %v", created)
 	}
 	if r := h.last("reply"); r == nil || r["text"] != "done: tidy the README" {
 		t.Fatalf("reply event %v; stream %v", r, h.eventKinds())

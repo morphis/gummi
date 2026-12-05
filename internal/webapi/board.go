@@ -2,10 +2,8 @@ package webapi
 
 // Board is GET /api/board: the rail of cards and the header above it.
 type Board struct {
-	// Repo names the workspace; Head is the default repository's checked-
-	// out branch.
+	// Repo names the workspace: its directory's base name.
 	Repo string `json:"repo"`
-	Head string `json:"head,omitempty"`
 	// Name is what this gummi instance is called (config.yaml's name),
 	// omitted when it has none.
 	Name string `json:"name,omitempty"`
@@ -83,12 +81,6 @@ type Row struct {
 	// live session, or whose backend never reports tokens, has none to
 	// show.
 	Context *AgentContext `json:"context,omitempty"`
-	// Repo names the card's managed repository; empty is the default.
-	Repo string `json:"repo,omitempty"`
-	// Home is set on an agent: where its home is, relative to the
-	// workspace root (DESIGN §19.3d). Such a card is in no repository,
-	// so its empty Repo does not mean the default.
-	Home string `json:"home,omitempty"`
 	// Elsewhere marks a card another gummi process is driving: this board
 	// may watch it and not steer it.
 	Elsewhere bool `json:"elsewhere,omitempty"`
@@ -153,8 +145,6 @@ type Settings struct {
 	Repo string `json:"repo"`
 	// MaxName is the longest name the workspace accepts, in characters.
 	MaxName int `json:"maxName"`
-	// Identity is who git writes this workspace's commits as.
-	Identity Identity `json:"identity"`
 	// CoAuthors are the people named in a Co-authored-by trailer on every
 	// commit made in this workspace, each "Name <email>". Empty means no
 	// trailer.
@@ -177,22 +167,6 @@ type AgentRequest struct {
 // each entry "Name <email>". An empty list switches the trailer off.
 type CoAuthorsRequest struct {
 	CoAuthors []string `json:"coAuthors"`
-}
-
-// Identity is a git author: user.name and user.email as git resolves them
-// in the workspace's repository, from whichever scope sets them. Either is
-// empty where nothing does.
-type Identity struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
-}
-
-// IdentityRequest is PUT /api/settings/identity's body: the name and email
-// to write to the repository's own git configuration. Both empty removes
-// that setting and leaves the machine's.
-type IdentityRequest struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
 }
 
 // SettingsRequest is PUT /api/settings' body. An empty Name clears the

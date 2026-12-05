@@ -46,11 +46,7 @@ func runRun(fl cliFlags, args []string) error {
 	if err != nil {
 		return err
 	}
-	wsRoot, defaultRoot, named, err := resolveAllRoots(cwd)
-	if err != nil {
-		return err
-	}
-	ws, err := ensureWorkspace(wsRoot, defaultRoot)
+	ws, err := ensureWorkspace(resolveRoot(cwd))
 	if err != nil {
 		return err
 	}
@@ -59,13 +55,9 @@ func runRun(fl cliFlags, args []string) error {
 		return err
 	}
 	defer store.Close()
-	pool, err := newPool(ctx, wsRoot, defaultRoot, named, true)
-	if err != nil {
-		return err
-	}
 	hookd := wireHooks(store, ws)
 	defer hookd.Close()
-	eng, agents, why, err := engineFromEnv(store, pool, ws)
+	eng, agents, why, err := engineFromEnv(store, ws)
 	if err != nil {
 		return err
 	}
@@ -114,7 +106,7 @@ func runOptions(fl cliFlags) (driver.Options, error) {
 	opts := driver.Options{
 		Format: format, Errs: os.Stderr,
 		Envelope: envelope, Backend: fl.String("backend"), Model: fl.String("model"),
-		Repo: fl.String("repo"), Base: fl.String("base"), Ref: fl.String("ref"),
+		Ref:     fl.String("ref"),
 		Timeout: fl.Duration("timeout"), Verbose: fl.Bool("verbose"),
 	}
 	return opts, nil

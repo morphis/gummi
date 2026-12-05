@@ -14,7 +14,6 @@
   "CreateCard": {
     "kind": "freeform",
     "title": "Dark mode",
-    "mainCheckout": true,
     "attachments": [
       "ab12ef34"
     ]

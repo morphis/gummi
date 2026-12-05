@@ -218,7 +218,7 @@ func resolveCommandRefs(workDir, body string) string {
 	}
 	if len(cmds) > 0 {
 		var b strings.Builder
-		b.WriteString("Before anything else, run these commands in the worktree and use their output where the prompt below refers to it:\n")
+		b.WriteString("Before anything else, run these commands in the workspace and use their output where the prompt below refers to it:\n")
 		for _, c := range cmds {
 			b.WriteString("- `" + c + "`\n")
 		}

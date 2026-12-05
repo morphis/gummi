@@ -233,7 +233,7 @@ func (m *Shell) boardBindings() []binding {
 		peek,
 		{key: "h", label: "close", help: closeHelp},
 		{key: "u", label: "budget", help: "set its budget (dollars; 0 = uncapped)"},
-		{key: "a", label: "attach", help: "open a terminal agent in its worktree"},
+		{key: "a", label: "attach", help: "open a terminal agent in the workspace"},
 		{key: "tab", label: "next tab", help: "cycle the tabs (board, stats, inbox, agent)"},
 		{key: tabChords, label: "tab", help: "jump straight to board / stats / inbox / agent"},
 		{key: "i", label: "inbox", help: "open the needs-you inbox"},

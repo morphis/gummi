@@ -11,11 +11,11 @@ func (s *Server) createRoutes() {
 	s.api("GET /api/form", s.handleForm)
 }
 
-// handleForm is GET /api/form[?repo=]: the new-card form's choices, the
+// handleForm is GET /api/form: the new-card form's choices, the
 // session model picker's included — with each installed agent's own model
 // catalog merged in (Bridge.Form, off the loop).
 func (s *Server) handleForm(w http.ResponseWriter, r *http.Request) {
-	f, err := s.opt.Board.Form(r.Context(), r.URL.Query().Get("repo"))
+	f, err := s.opt.Board.Form(r.Context())
 	if err != nil {
 		s.fail(w, err)
 		return

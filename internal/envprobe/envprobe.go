@@ -68,7 +68,7 @@ func runOne(ctx context.Context, dir string, name string, p config.EnvPrereq) Re
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(pctx, "sh", "-c", p.Probe) //nolint:gosec // operator config from .gummi/config.yaml outside the worktree
+	cmd := exec.CommandContext(pctx, "sh", "-c", p.Probe) //nolint:gosec // operator config from .gummi/config.yaml, not agent input
 	cmd.Dir = dir
 	var buf bytes.Buffer
 	cmd.Stdout = &buf

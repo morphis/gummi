@@ -19,7 +19,6 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/envprobe"
-	"github.com/morphis/gummi/internal/gummidir"
 	"github.com/morphis/gummi/internal/sandbox"
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
@@ -118,75 +117,11 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		checks = append(checks, doctorCheck{Name: name, Status: status, Detail: detail, Remediation: remediation})
 	}
 
-	// 0. resolve the workspace root (where .gummi lives) and the managed
-	// repository set — the default plus any named `repos:`. A misconfigured
-	// key is a clear fail naming the offending repo, never a downstream
-	// worktree error.
-	wsRoot, defaultRoot, namedRepos, rerr := resolveAllRoots(cwd)
-	if rerr != nil {
-		wsRoot, defaultRoot = cwd, cwd
-	}
-
-	// 1. repo — one check per configured managed repository, each naming
-	// its repo (the default keeps the bare "repo" name for compatibility).
-	// A repos:-only workspace has no default: report only the named repos,
-	// and never require the workspace root to be a git toplevel.
-	if rerr != nil {
-		// resolveAllRoots loads the config before it resolves anything, so
-		// a config that does not parse arrives here looking like a repo
-		// problem. It is not: say what is actually wrong and leave the
-		// error itself to config:load below, whose remedy fits it.
-		if configLoadErr(cwd) != nil {
-			add("repo", statusFail, "the configuration does not load, so the managed repository set is unknown",
-				"fix the offending config file — see config:load below")
-		} else {
-			add("repo", statusFail, rerr.Error(), "set `repo:` (and `repos:`) in .gummi/config.yaml to git toplevels inside the workspace")
-		}
-	} else {
-		if defaultRoot != "" {
-			if isGitRepoRoot(defaultRoot) {
-				add("repo", statusOK, "git repository at "+defaultRoot+" (workspace at "+wsRoot+")", "")
-			} else {
-				add("repo", statusFail, defaultRoot+" is not a git repository", "set `repo:` in .gummi/config.yaml to a git toplevel root, or remove it to manage the workspace root")
-			}
-		}
-		for _, n := range namedRepos {
-			add("repo:"+n.Name, statusOK, "git repository at "+n.Root+" (workspace at "+wsRoot+")", "")
-		}
-		// discovery's leftovers: folder names more than one checkout claims
-		if set, err := loadRepoSet(wsRoot); err == nil {
-			names := make([]string, 0, len(set.Ambiguous))
-			for name := range set.Ambiguous {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			for _, name := range names {
-				add("repo:"+name, statusWarn, "discovered checkouts share the folder name: "+strings.Join(set.Ambiguous[name], ", "),
-					"pin the one you mean under `repos:` in .gummi/config.yaml; cards cannot name an ambiguous repository")
-			}
-		}
-	}
-
-	// 1b. git identity — one check per managed repository (the default
-	// plus every named one, mirroring the repo check above), gated the
-	// same way: only a root the repo check itself already confirmed is a
-	// git toplevel is worth asking. A workspace with no repo resolved at
-	// all (rerr != nil) has nothing to check here either.
-	if rerr == nil {
-		if defaultRoot != "" && isGitRepoRoot(defaultRoot) {
-			c := gitIdentityCheck("git-identity", defaultRoot)
-			add(c.Name, c.Status, c.Detail, c.Remediation)
-		}
-		for _, n := range namedRepos {
-			c := gitIdentityCheck("git-identity:"+n.Name, n.Root)
-			add(c.Name, c.Status, c.Detail, c.Remediation)
-		}
-	}
-
-	// 2. workspace
-	ws, wsErr := state.Open(wsRoot, defaultRoot)
+	// 1. workspace — the directory gummi works in (DESIGN §30): any
+	// directory, a git checkout or not.
+	ws, wsErr := state.Open(resolveRoot(cwd))
 	if wsErr == nil {
-		add("workspace", statusOK, ".gummi workspace present", "")
+		add("workspace", statusOK, ".gummi workspace at "+ws.Root, "")
 	} else {
 		ws = state.Workspace{Root: cwd} // path-only fallback for later checks
 		add("workspace", statusWarn, "no .gummi workspace yet", "created automatically the first time `gummi` or `gummi web` opens the board")
@@ -205,7 +140,7 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		wsCfg = config.Config{}
 		sources = map[string]string{}
 	}
-	checks = append(checks, envChecks(wsCfg, defaultRoot)...)
+	checks = append(checks, envChecks(wsCfg, ws.Root)...)
 	checks = append(checks, configLayeringChecks(wsCfg, sources, userPath, ws.ConfigFile(), ws.Root)...)
 
 	// 3. agent — the backend and model a session starts on when nobody
@@ -660,16 +595,6 @@ func firstField(s string) string {
 	return ""
 }
 
-func isDir(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && fi.IsDir()
-}
-
-func isFile(p string) bool {
-	fi, err := os.Stat(p)
-	return err == nil && !fi.IsDir()
-}
-
 // envChecks emits one env:<name> check per configured prerequisite,
 // probing it in dir. The result is advisory: PRESENT maps to ok, while
 // ABSENT or errored maps to warn so that missing machinery never flips
@@ -732,20 +657,20 @@ func sandboxChecks(cfg config.Config, def string) []doctorCheck {
 // operator. And the caveat rides on every backend, including a fully
 // caged one: NO backend confines shell commands.
 func writeCageCheck(def string, caps agent.Capabilities) doctorCheck {
-	const shellNote = "no backend cages shell commands on any tier — nothing at all backstops a shell write outside the worktree"
+	const shellNote = "no backend cages shell commands on any tier — nothing at all backstops a shell write outside the workspace"
 	if caps.WriteCage == agent.WriteCagePaths {
 		return doctorCheck{
 			Name:   "write-cage",
 			Status: statusOK,
-			Detail: def + "'s file tools are caged to the session's worktree; " + shellNote,
+			Detail: def + "'s file tools are caged to the workspace; " + shellNote,
 		}
 	}
 	return doctorCheck{
 		Name:   "write-cage",
 		Status: statusWarn,
-		Detail: def + "'s file tools are uncaged — started in the worktree, free to write outside it; " + shellNote,
+		Detail: def + "'s file tools are uncaged — started in the workspace, free to write outside it; " + shellNote,
 		Remediation: "run sessions on a backend that pins its file tools to the working directory (claude, opencode) " +
-			"if you want worktree discipline held by the harness rather than by the model",
+			"if you want workspace discipline held by the harness rather than by the model",
 	}
 }
 
@@ -812,10 +737,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 			value = cfg.Permissions
 		case "sandbox":
 			value = cfg.Sandbox
-		case "repo":
-			value = cfg.Repo
-		case "repos":
-			value = strings.Join(sortedStringKeys(cfg.Repos), ", ")
 		case "instructions":
 			value = strings.Join(cfg.Instructions, ", ")
 		}
@@ -828,8 +749,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 
 	render("permissions")
 	render("sandbox")
-	render("repo")
-	render("repos")
 	render("instructions")
 
 	var envKeys []string
@@ -895,23 +814,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 	return checks
 }
 
-// configLoadErr reports the error, if any, from loading the layered config
-// for the workspace containing cwd — the same load resolveAllRoots does
-// before it resolves anything. It exists so the repo check can tell "the
-// config does not load" from "the config loads and names a bad repo".
-func configLoadErr(cwd string) error {
-	ws := cwd
-	if found, ok := findGummiRoot(cwd); ok {
-		ws = found
-	}
-	userPath, err := config.UserConfigPath()
-	if err != nil {
-		userPath = ""
-	}
-	_, _, err = config.LoadLayered(userPath, filepath.Join(gummidir.Resolve(ws), "config.yaml"))
-	return err
-}
-
 // shellMeta are the characters that would make a `run:` line's first word
 // something other than the literal program the shell starts — an
 // expansion, a quote, a subshell, an assignment prefix. Only the first
@@ -960,15 +862,6 @@ func hookScriptPath(run, wsRoot string) (string, bool) {
 	return first, true
 }
 
-func sortedStringKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // forkDriftStatus reports whether any feature's recorded fork point is no
 // longer an ancestor of its own repository's main HEAD. It is read-only and
 // decoyDBCheck reports an empty .gummi/gummi.db sitting beside the real
@@ -1004,84 +897,6 @@ func decoyDBCheck(ws state.Workspace) doctorCheck {
 		Remediation: fmt.Sprintf("a tool was pointed at the wrong path (sqlite3 creates the file it cannot find). "+
 			"Query %s instead, and `rm %s` once you have checked it holds nothing you want", ws.DBFile(), decoy),
 	}
-}
-
-// gitIdentityCheck resolves whether root can author a commit — a
-// repo-local, global, or system user.name/user.email all count, since any
-// of them lets a squash merge in this repo succeed. `git var
-// GIT_AUTHOR_IDENT` performs the exact resolution git itself runs
-// immediately before writing a commit (checking with git rather than
-// reading a config file ourselves, so a scope this process doesn't know
-// to look at — global, system, an include.path — still counts). A repo
-// with no identity anywhere fails here exactly the way a real squash
-// merge would — "*** Please tell me who you are." — but for free, before
-// any stage has run or any credit has been spent, instead of at the last
-// keystroke of a full run.
-//
-// A *git that ran* and said so (an *exec.ExitError) is a confirmed gap and
-// fails readiness; anything else — git missing from PATH, unreadable
-// worktree, some other launch failure — is a probe limitation doctor
-// cannot tell apart from a healthy repo, and reads unknown rather than
-// asserting a fail it did not actually establish (mirroring reach's own
-// unknown-never-blocks rule).
-func gitIdentityCheck(name, root string) doctorCheck {
-	out, err := exec.CommandContext(context.Background(), "git", "-C", root, "var", "GIT_AUTHOR_IDENT").Output()
-	if err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			return doctorCheck{
-				Name: name, Status: statusUnknown,
-				Detail: "could not probe git identity: " + err.Error(),
-			}
-		}
-		detail := "git cannot resolve a commit identity"
-		if line := lastNonEmptyLine(string(ee.Stderr)); line != "" {
-			detail = line
-		}
-		return doctorCheck{
-			Name:   name,
-			Status: statusFail,
-			Detail: detail,
-			Remediation: fmt.Sprintf(
-				"run `git -C %s config user.name \"Your Name\"` and `git -C %s config user.email you@example.com` (add --global to set it once for every repo)",
-				root, root),
-		}
-	}
-	return doctorCheck{
-		Name:   name,
-		Status: statusOK,
-		Detail: "commits will be authored as " + identNameEmail(strings.TrimSpace(string(out))),
-	}
-}
-
-// identNameEmail trims GIT_AUTHOR_IDENT's trailing "<epoch> <tz>" down to
-// "Name <email>" for a readable check detail.
-func identNameEmail(ident string) string {
-	if i := strings.Index(ident, ">"); i >= 0 {
-		return strings.TrimSpace(ident[:i+1])
-	}
-	return ident
-}
-
-// lastNonEmptyLine returns the last non-blank line of s, trimmed. git's own
-// missing-identity error is a multi-line nudge ("*** Please tell me who you
-// are." plus the two commands to run) ending in the one line — `fatal:
-// empty ident name ...` — worth surfacing in a one-line check detail.
-func lastNonEmptyLine(s string) string {
-	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if l := strings.TrimSpace(lines[i]); l != "" {
-			return l
-		}
-	}
-	return ""
-}
-
-// isGitRepoRoot reports whether dir looks like a git working-tree root:
-// .git is either a directory (normal checkout) or a gitdir-pointer file
-// (worktrees, submodules).
-func isGitRepoRoot(dir string) bool {
-	return isDir(filepath.Join(dir, ".git")) || isFile(filepath.Join(dir, ".git"))
 }
 
 // renderDoctor prints the human-readable checklist with a status glyph and

@@ -707,18 +707,6 @@ func stageStrip(s *theme.Styles, f domain.Feature, width int) string {
 	// out, and the closest thing a freeform card has to "how far along".
 	if f.IsFreeform() {
 		pill := s.StagePill(f.Stage).Render("session")
-		branch := f.BranchName()
-		if f.MainCheckout {
-			branch = "main checkout"
-		}
-		if f.Home {
-			pill, branch = s.StagePill(f.Stage).Render("agent"), ""
-		}
-		if branch != "" {
-			if full := pill + s.Faint.Render(" · "+branch); width <= 0 || ansi.StringWidth(full) <= width {
-				return full
-			}
-		}
 		return pill
 	}
 	seq := threadfold.StageSequence()
@@ -1078,35 +1066,7 @@ func (m *Shell) freeformAbsentLines(s *theme.Styles, r featureRow, w int) []stri
 	if r.F.Stage == domain.StageDone {
 		return nil // the closing block already says how it ended
 	}
-	// HasWorktree is the cheap, already-loaded signal for "this card has
-	// been worked on": a freeform card's tree is cut on its first turn, so
-	// a card without one has never had a session at all.
-	//
-	// The conversation is persisted now (Engine.restoreFreeformLocked), so
-	// reaching here on a card that HAS a tree means its row is gone rather
-	// than that the transcript did not survive — a card whose session was
-	// dropped, or one worked on by a gummi that predates the row. Say what
-	// is true either way: the work is on the branch.
-	said := []string{"type below to start — it works in " + r.F.BranchName() + ", committing every turn"}
-	if r.HasWorktree {
-		said = []string{
-			"its work is on " + r.F.BranchName() + " — alt+d to read the diff",
-			"no conversation on record here; say what you want next and it picks the branch up",
-		}
-	}
-	if r.F.MainCheckout {
-		// no branch of its own: it works in the repository checkout itself
-		said = []string{"type below to start — it works in the main checkout, in place"}
-		if r.HasWorktree {
-			said = []string{
-				"its work is in the main checkout — alt+d to read the diff",
-				"no conversation on record here; say what you want next and it picks the work up",
-			}
-		}
-	}
-	if r.F.Home {
-		said = []string{"type below to start"}
-	}
+	said := []string{"type below to start"}
 	out := make([]string, 0, len(said))
 	for _, l := range said {
 		out = append(out, "  "+s.Faint.Render(ansi.Truncate(l, max(w-2, 8), "…")))

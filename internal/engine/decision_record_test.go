@@ -20,8 +20,8 @@ func TestAskOpensItsDecisionRow(t *testing.T) {
 		Options:        []AskOption{{Label: "per-device"}, {Label: "synced"}},
 	})
 	ag := clientToolFake(args)
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "fake-model"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "fake-model"})
 
 	f := freeformCard(1, "Dark mode")
 	createFeature(t, store, f)
@@ -56,8 +56,8 @@ func TestAskDecisionClosesOnAnswer(t *testing.T) {
 		Options:        []AskOption{{Label: "per-device"}, {Label: "synced"}},
 	})
 	ag := clientToolFake(args)
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "fake-model"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "fake-model"})
 
 	f := freeformCard(1, "Dark mode")
 	createFeature(t, store, f)

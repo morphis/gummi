@@ -223,7 +223,7 @@ func (ff *FreeformSession) setObjective(ctx context.Context, text, check string)
 	}
 	o := domain.Objective{
 		Text: text, Check: check, State: domain.ObjectiveActive,
-		BaseRev: ff.headRev(ctx), SetAt: time.Now().UTC(), SetBy: personOf(ctx),
+		SetAt: time.Now().UTC(), SetBy: personOf(ctx),
 	}
 	if err := ff.writeObjective(ctx, &o); err != nil {
 		return err
@@ -401,9 +401,8 @@ func (ff *FreeformSession) runAudit(ctx context.Context, sess *Session) {
 	}
 }
 
-// audit runs the auditor: a fresh, tool-less session given the objective,
-// the agent's last reply and what gummi sees on the branch — never the
-// transcript. Its cost goes on the card.
+// audit runs the auditor: a fresh, read-only session in the workspace
+// given the objective and the agent's last reply — never the transcript. Its cost goes on the card.
 func (ff *FreeformSession) audit(ctx context.Context, sess *Session, o domain.Objective) (string, error) {
 	e := ff.engine
 	ff.mu.Lock()
@@ -417,7 +416,7 @@ func (ff *FreeformSession) audit(ctx context.Context, sess *Session, o domain.Ob
 	}
 	ctx, cancel := context.WithTimeout(ctx, auditTurnTimeout)
 	defer cancel()
-	prompt := auditPrompt(o, lastReply(sess), ff.objectiveFacts(ctx, workDir, o))
+	prompt := auditPrompt(o, lastReply(sess))
 	as, err := ag.NewSession(ctx, agent.SessionOpts{
 		WorkDir:    workDir,
 		Role:       agent.RoleAuditor,
@@ -425,8 +424,8 @@ func (ff *FreeformSession) audit(ctx context.Context, sess *Session, o domain.Ob
 		Permission: e.cfg.Permission,
 		ReadOnly:   ConsultConfined(ag.Capabilities()),
 		SystemHints: []string{
-			"You audit another agent's work against an objective. Read-only: do not modify any file, " +
-				"and answer from what you are given.",
+			"You audit another agent's work against an objective. Read-only: do not modify any file; " +
+				"read what you need in the workspace to see the evidence for yourself.",
 		},
 		FeatureID: string(ff.id),
 		// No Tools and no MCP endpoint: its product is the verdict alone.
@@ -452,54 +451,12 @@ func lastReply(sess *Session) string {
 	return ""
 }
 
-// objectiveFacts is what gummi sees on the branch for itself since the
-// objective was set: its commits, the diffstat, and what is uncommitted.
-func (ff *FreeformSession) objectiveFacts(ctx context.Context, workDir string, o domain.Objective) string {
-	if workDir == "" {
-		return "The session has no worktree yet."
-	}
-	var b strings.Builder
-	logArgs := []string{"log", "--oneline", "--no-decorate", "-n", "30"}
-	if o.BaseRev != "" {
-		logArgs = append(logArgs, o.BaseRev+"..HEAD")
-	} else {
-		logArgs = append(logArgs, "--since="+o.SetAt.Format(time.RFC3339))
-	}
-	commits, _ := objectiveGit(ctx, workDir, logArgs...)
-	b.WriteString("Commits since the objective was set:\n" + orNone(commits) + "\n\n")
-	if o.BaseRev != "" {
-		stat, _ := objectiveGit(ctx, workDir, "diff", "--stat", o.BaseRev)
-		b.WriteString("Diffstat against where it started (committed and not):\n" + orNone(stat) + "\n\n")
-	}
-	status, _ := objectiveGit(ctx, workDir, "status", "--porcelain")
-	b.WriteString("Uncommitted changes:\n" + orNone(tailRunes(status, 2000)))
-	return b.String()
-}
-
-// headRev is the branch tip of the session's worktree, "" without one.
-func (ff *FreeformSession) headRev(ctx context.Context) string {
-	dir := ff.WorkDir()
-	if dir == "" {
-		return ""
-	}
-	rev, _ := objectiveGit(ctx, dir, "rev-parse", "HEAD")
-	return rev
-}
-
-func objectiveGit(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- fixed git verbs in the card's own worktree
-	cmd.Dir = dir
-	childproc.Group(cmd)
-	out, err := cmd.Output()
-	return strings.TrimSpace(string(out)), err
-}
-
-// runCheck runs the objective's check in the worktree: MET counts only if
+// runCheck runs the objective's check in the workspace: MET counts only if
 // it exits 0, and a failure's tail becomes the note.
 func (ff *FreeformSession) runCheck(ctx context.Context, command string) domain.CheckResult {
 	dir := ff.WorkDir()
 	if dir == "" {
-		return domain.CheckResult{Ran: true, Tail: "the session has no worktree to run the check in"}
+		return domain.CheckResult{Ran: true, Tail: "the session has no directory to run the check in"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, objectiveCheckTimeout)
 	defer cancel()
@@ -532,7 +489,7 @@ func tailRunes(s string, n int) string {
 	return s
 }
 
-func auditPrompt(o domain.Objective, reply, facts string) string {
+func auditPrompt(o domain.Objective, reply string) string {
 	var b strings.Builder
 	b.WriteString("A person set an agent this objective, and the agent has just finished a turn. " +
 		"Judge whether the objective is met.\n\n")
@@ -542,7 +499,7 @@ func auditPrompt(o domain.Objective, reply, facts string) string {
 	}
 	fmt.Fprintf(&b, "Turns gummi has sent toward it so far: %d of %d.\n\n", o.Turns, domain.ObjectiveTurnCap)
 	b.WriteString("The agent's last reply:\n<<<\n" + orNone(reply) + "\n>>>\n\n")
-	b.WriteString("What gummi sees on the branch:\n" + facts + "\n\n")
+	b.WriteString("The agent works in the workspace you run in: look there for the evidence rather than taking its word.\n\n")
 	b.WriteString("Answer with exactly one line, in one of these forms:\n" +
 		"VERDICT: CONTINUE — <what is left, as one instruction for the agent's next turn>\n" +
 		"VERDICT: MET — <the evidence that it is done>\n" +

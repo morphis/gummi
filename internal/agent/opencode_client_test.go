@@ -1468,7 +1468,7 @@ func TestOpencodeStreamLostNamesItsCause(t *testing.T) {
 		f, sess := start(t)
 		f.push(`{"type":"server.instance.disposed","properties":{"directory":"/w"}}`)
 		f.dropStream()
-		if got := waitRunFailure(t, sess).Error(); !strings.Contains(got, "reset its instance for this worktree mid-turn") {
+		if got := waitRunFailure(t, sess).Error(); !strings.Contains(got, "reset its instance for this directory mid-turn") {
 			t.Errorf("failure = %q", got)
 		}
 	})

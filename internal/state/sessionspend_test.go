@@ -72,7 +72,7 @@ func TestSessionBreakdownSeparatesPasses(t *testing.T) {
 // written today by something that is not a stage session carries.
 func TestStageSpendSessionMigrationKeepsOldRows(t *testing.T) {
 	ctx := context.Background()
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

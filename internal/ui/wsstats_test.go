@@ -222,7 +222,7 @@ func TestStatsTabTickHoldsStillOffTheTab(t *testing.T) {
 // pure tests cannot see (the query, the row snapshot, the per-card
 // reads) is exercised once.
 func TestTheStatsTabReadsTheRecord(t *testing.T) {
-	_, store, _ := uiRepo(t)
+	_, store := uiRepo(t)
 	ctx := context.Background()
 
 	f := mkFeature(t, store, 1, "wired", domain.StageDone)
@@ -271,7 +271,7 @@ func TestTheStatsTabReadsTheRecord(t *testing.T) {
 // total — without counting the step as a card of its own; and the
 // session's own figure on the board says the same.
 func TestTheStatsTabCountsASessionsRuns(t *testing.T) {
-	_, store, _ := uiRepo(t)
+	_, store := uiRepo(t)
 	ctx := context.Background()
 	spend := func(f domain.Feature, credits float64) domain.Feature {
 		t.Helper()
@@ -330,7 +330,7 @@ func TestTheStatsTabCountsASessionsRuns(t *testing.T) {
 // board's total; now its lane is its counter, and running is the
 // board's set (boardBusy), not the record's.
 func TestTheStatsTabCountsSpendThatLogsNoEvent(t *testing.T) {
-	_, store, _ := uiRepo(t)
+	_, store := uiRepo(t)
 	ctx := context.Background()
 
 	f := mkFeature(t, store, 1, "no events", domain.StageImplement)
@@ -377,9 +377,9 @@ func TestTheStatsTabCountsSpendThatLogsNoEvent(t *testing.T) {
 // measure; the loaded message lands it. The round trip through the real
 // commands, so gotoTab's arrival contract is asserted where it lives.
 func TestStatsTabArrivesMeasured(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	m.now = func() time.Time { return wsTestBase.Add(24 * time.Hour) }
 	m.rows = []featureRow{} // no cards yet: the measure returns an empty fold
 

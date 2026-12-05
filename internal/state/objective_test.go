@@ -21,7 +21,7 @@ func TestObjectiveRoundTripsAndClears(t *testing.T) {
 	at := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
 	want := domain.Objective{
 		Text: "parse under 10ms", Check: "go test ./parser", State: domain.ObjectiveActive,
-		Turns: 3, StuckStreak: 1, Note: "half way", BaseRev: "abc", SetAt: at, SetBy: "user",
+		Turns: 3, StuckStreak: 1, Note: "half way", SetAt: at, SetBy: "user",
 	}
 	if err := s.SetObjective(ctx, f.ID, &want); err != nil {
 		t.Fatal(err)

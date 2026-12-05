@@ -39,10 +39,10 @@ func TestDialogDescSize(t *testing.T) {
 	}
 }
 
-// door builds a new session's model with no repositories and no seams:
-// the shape every unit test below starts from.
+// door builds a new session's model with no seams: the shape every unit
+// test below starts from.
 func door(onSubmit func(formResult) tea.Cmd) *cardForm {
-	return newCardForm(nil, false, "", 2400, onSubmit)
+	return newCardForm(2400, onSubmit)
 }
 
 var keyEnter = tea.KeyPressMsg{Code: tea.KeyEnter}
@@ -167,12 +167,12 @@ func TestCardFormTitlesFromTheFirstLine(t *testing.T) {
 // Budget; nil falls back to the global default and an explicit 0 stays
 // uncapped.
 func TestCreateCardEnvelope(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.now = func() time.Time { return time.Date(2026, 7, 17, 0, 0, 0, 0, time.UTC) }
 	m.SetEnvelope(1000)
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 
 	zero := 0
 	if msg := m.createCard(formResult{Desc: "Explicit uncapped", Envelope: &zero})(); msg != nil {
@@ -202,9 +202,9 @@ func TestCreateCardEnvelope(t *testing.T) {
 	}
 }
 
-// TestBoardNOpensTheDoorAndRemembersTheRepo: n opens a new session's
+// TestBoardNOpensTheDoor: n opens a new session's
 // draft, and its first message creates the session.
-func TestBoardNOpensTheDoorAndRemembersTheRepo(t *testing.T) {
+func TestBoardNOpensTheDoor(t *testing.T) {
 	m, _ := newWorkspace(t)
 	m = pump(t, m, m.Init())
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
@@ -215,7 +215,6 @@ func TestBoardNOpensTheDoorAndRemembersTheRepo(t *testing.T) {
 	if m.draft != nil || m.draftKept != nil {
 		t.Fatal("esc on an empty draft should drop it")
 	}
-	m.lastRepo = ""
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = typeString(t, m, "Dark mode")
 	m = press(t, m, keyEnter)

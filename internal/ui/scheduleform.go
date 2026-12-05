@@ -2,8 +2,8 @@ package ui
 
 // The schedule dialog: one form that creates a schedule or heartbeat and
 // edits one (DESIGN §19.9). Its rows are the definition the store keeps —
-// name, kind, cadence, prompt, and, for a mint, the repository and the
-// agent pair it runs on — so a person no longer has to know the exact
+// name, kind, cadence, prompt, and, for a mint, the agent pair it runs
+// on — so a person no longer has to know the exact
 // backend and model strings or wait for the first fire to learn a cadence
 // was wrong: the pair is picked from the session picker's catalog, and
 // the cadence previews as it is typed, straight through the schedule
@@ -11,8 +11,8 @@ package ui
 //
 // The form never stores anything itself. Save builds the same
 // request-shaped definition the web route builds and hands it to the
-// Shell's shared front door, so a pair no session could run, a repository
-// the board does not serve, a cadence the package refuses, and the
+// Shell's shared front door, so a pair no session could run, a cadence
+// the package refuses, and the
 // store's structural rules (a mint always carries a brake; a heartbeat
 // names a freeform card) are caught with the dialog still open — not as
 // a notice after it has closed. The store's own bookkeeping (an edit
@@ -36,7 +36,7 @@ import (
 )
 
 // The dialog's focus stops. Not every stop is live at once: a heartbeat
-// has a target and no repository, pair or brake of its own, and a mint's
+// has a target and no pair or brake of its own, and a mint's
 // model row only exists when a backend is picked. stops() is the live
 // list; focus always names one of its entries.
 const (
@@ -45,7 +45,6 @@ const (
 	schedStopWhen
 	schedStopZone
 	schedStopTarget
-	schedStopRepo
 	schedStopBackend
 	schedStopModel
 	schedStopEnvelope
@@ -100,7 +99,6 @@ type scheduleForm struct {
 
 	name, when, zone, prompt, target textinput.Model
 	model, env                       textinput.Model
-	repo                             repoPicker
 
 	kind int // an index into scheduleKinds
 
@@ -172,7 +170,6 @@ func newScheduleForm(m *Shell, edit *domain.Schedule) *scheduleForm {
 		}
 		d.backends = append(d.backends, row)
 	}
-	d.repo = newRepoPicker(m.repoNames, m.repoHasDefault())
 	if edit != nil {
 		d.prefill(edit)
 	}
@@ -192,13 +189,6 @@ func (d *scheduleForm) prefill(sc *domain.Schedule) {
 		}
 	}
 	d.target.SetValue(string(sc.Target))
-	if sc.Repo != "" {
-		for i, name := range d.repo.options() {
-			if name == sc.Repo {
-				d.repo.idx = i
-			}
-		}
-	}
 	d.when.SetValue(sc.Cron)
 	if sc.Timezone == "" {
 		d.zone.SetValue("local")
@@ -237,7 +227,7 @@ func (d *scheduleForm) stops() []int {
 	if d.kindIsHeartbeat() {
 		out = append(out, schedStopTarget)
 	} else {
-		out = append(out, schedStopRepo, schedStopBackend)
+		out = append(out, schedStopBackend)
 		if d.backendName() != "" {
 			out = append(out, schedStopModel)
 		}
@@ -341,10 +331,6 @@ func (d *scheduleForm) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		if delta, ok := selectCycleDelta(key.String()); ok && d.edit == nil {
 			d.kind = (d.kind + delta + len(scheduleKinds)) % len(scheduleKinds)
 			d.setFocus(d.nearestStop(d.focus))
-		}
-	case schedStopRepo:
-		if delta, ok := selectCycleDelta(key.String()); ok {
-			d.repo.cycle(delta)
 		}
 	case schedStopBackend:
 		if delta, ok := selectCycleDelta(key.String()); ok {
@@ -500,7 +486,6 @@ func (d *scheduleForm) submit() (bool, tea.Cmd) {
 		Name:     strings.TrimSpace(d.name.Value()),
 		Kind:     string(scheduleKinds[d.kind]),
 		Target:   strings.ToUpper(strings.TrimSpace(d.target.Value())),
-		Repo:     d.repo.name(),
 		When:     strings.TrimSpace(d.when.Value()),
 		Timezone: scheduleZoneStored(d.zone.Value()),
 		Prompt:   strings.TrimSpace(d.prompt.Value()),
@@ -665,9 +650,6 @@ func (d *scheduleForm) View(s *theme.Styles, w, h int) string {
 	if d.kindIsHeartbeat() {
 		input(schedStopTarget, "target", d.target)
 	} else {
-		if d.repo.shown() {
-			b.WriteString(strings.Join(choiceRowLines(s, d.focus == schedStopRepo, "repo", d.repo.options(), d.repo.idx, repoUnsetLabel, false, width, 2), "\n") + "\n")
-		}
 		backend := schedLabel(s, d.focus == schedStopBackend, "agent") + d.backendRow()
 		b.WriteString(strings.Join(foldReadout(backend, width), "\n") + "\n")
 		if d.backendName() != "" {
@@ -739,9 +721,4 @@ func (d *scheduleForm) previewLine(s *theme.Styles, width int) string {
 		parts = append(parts, s.Faint.Render("next fires ")+s.Base.Render(strings.Join(fires, ", ")))
 	}
 	return ansi.Wrap(strings.Join(parts, "  ·  "), width, "  ")
-}
-
-// setRepoChoices re-offers the repositories after a rescan (repoChoices).
-func (d *scheduleForm) setRepoChoices(names []string, _ map[string]string, _ map[string][]string) {
-	d.repo.rechoose(names)
 }

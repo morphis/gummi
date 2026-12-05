@@ -23,8 +23,8 @@ func TestAUsageLimitResumesTheSessionAfterItsReset(t *testing.T) {
 		}
 		return []agent.Event{{Kind: agent.EventIdle}}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	e.limitSlack = 0
 	// two seconds before the reset the message names

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/rmtree"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // featureRow is one board entry: the stored feature plus the bits of
@@ -26,19 +24,8 @@ type featureRow struct {
 	DispatchedBy     domain.FeatureID
 	Dispatched       int
 	MayStartSessions bool
-	HasWorktree      bool
 	History          []state.TransitionRecord
 	StageSpend       []state.StageSpend // per-stage/model spend rollup (forward-only)
-	// BaseBranch is what f actually lands on, resolved once at load
-	// (loadRows) through Shell.baseBranch — the same map lookup shell.go
-	// resolves at attach — so a pure function holding only this row, not a
-	// *Shell, can still say the trunk's real name instead of asserting
-	// "main" (REVIEW-ux-drive-2026-09-10-round2.md §3.4). Empty on a row
-	// nothing has populated it for (a synthetic test row, a not-yet-loaded
-	// card); baseBranch() below is what every reader actually calls, and it
-	// carries the same worktree.DefaultBaseBranchName fallback Shell.baseBranch
-	// does, so a sentence built from it is never missing a word.
-	BaseBranch string
 	// Foreign is the live session another gummi process is running on this
 	// card (a headless run/resume, a second board), resolved at load from
 	// the card's live file. The board cannot drive a card someone else
@@ -53,17 +40,6 @@ type featureRow struct {
 	// refresh would be unbounded IO, which is exactly what the row
 	// snapshot above exists to avoid.
 	Events []state.CardEvent
-}
-
-// baseBranch names the branch r's card lands on, for prose that only has
-// the row in hand (cardactions.go's action inventory, built by a plain
-// function with no *Shell). Mirrors Shell.baseBranch's own fallback so
-// the two never say something different for the same card.
-func (r featureRow) baseBranch() string {
-	if r.BaseBranch != "" {
-		return r.BaseBranch
-	}
-	return worktree.DefaultBaseBranchName
 }
 
 // watchOnly reports whether this board may watch the card but not steer
@@ -148,7 +124,7 @@ func (n noticeMsg) webText() string {
 	return n.text
 }
 
-// loadRows reads all features, their histories, and worktree presence.
+// loadRows reads all features and their histories.
 func (m *Shell) loadRows() tea.Msg {
 	ctx := context.Background()
 	seq := m.nextRowsSeq()
@@ -156,15 +132,6 @@ func (m *Shell) loadRows() tea.Msg {
 	feats, err := m.store.ListFeatures(ctx)
 	if err != nil {
 		return rowsMsg{err: err}
-	}
-	// The open sessions' branches, resolved from the features this load is
-	// already holding rather than from m.rows: the rows being built here
-	// are not on the Shell yet.
-	openSessions := map[domain.FeatureID]string{}
-	for _, f := range feats {
-		if f.IsFreeform() && !f.MainCheckout && f.Stage != domain.StageDone {
-			openSessions[f.ID] = f.BranchName()
-		}
 	}
 	dispatches, err := m.store.DispatchesByCard(ctx)
 	if err != nil {
@@ -193,28 +160,15 @@ func (m *Shell) loadRows() tea.Msg {
 		if f.Kind == domain.KindGoal {
 			continue
 		}
-		row := featureRow{F: f, BaseBranch: m.repoBaseBranch(f), Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID]}
+		row := featureRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID]}
 		if d, ok := dispatches[f.ID]; ok {
 			row.DispatchedBy = d.Agent
-		}
-		if f.Base != "" {
-			// a card cut from a chosen base forks from it, so the words
-			// that name its base name that branch
-			row.BaseBranch = f.Base
-		}
-		if name := openSessions[f.ParentID]; name != "" {
-			// a card a freeform session created lands on that session's
-			// branch while it is open (worktree.Pool.ManagerFor)
-			row.BaseBranch = name
 		}
 		if hist, err := m.store.History(ctx, f.ID); err == nil {
 			row.History = hist
 		}
 		if bd, err := m.store.StageBreakdown(ctx, f.ID); err == nil {
 			row.StageSpend = bd
-		}
-		if ok, err := m.wt.Exists(ctx, &f); err == nil {
-			row.HasWorktree = ok
 		}
 		row.Foreign, row.DrivenAbroad = state.ForeignDriver(m.ws, f.ID)
 		rows = append(rows, row)
@@ -230,28 +184,17 @@ type formResult struct {
 	// Name is the title the person gave the session before it started,
 	// "" for the one its description's first line gives.
 	Name        string
-	Envelope    *int // nil = the shell's default envelope
-	Repo        string
+	Envelope    *int   // nil = the shell's default envelope
 	ExternalRef string // an imported issue
-	// Base is the branch the card forks from, "" for the checkout's HEAD.
-	Base string
 	// SessionBackend and SessionModel are the agent and model a freeform
 	// card's session runs on when the person picked them (DESIGN §19.8);
 	// both empty is the workspace's default. Only the web face's session
 	// draft sets them today.
 	SessionBackend string
 	SessionModel   string
-	// MainCheckout is the freeform kind's "runs in" choice: a session that
-	// works in the repository's main checkout instead of a worktree of its
-	// own — no branch cut, no worktree created (DESIGN §19).
-	MainCheckout bool
-	// Home is the third "runs in" choice: an agent, working in a home of
-	// its own and in no repository (domain.Feature.Home).
-	Home bool
 }
 
-// cardCreatedMsg is createCard's success: the shell reloads rows, keeps
-// the repo as the next dialog's preselect.
+// cardCreatedMsg is createCard's success: the shell reloads rows.
 type cardCreatedMsg struct {
 	f domain.Feature
 	// opening is the text a freeform card was created with, verbatim: its
@@ -277,17 +220,10 @@ func (m *Shell) createCard(res formResult) tea.Cmd {
 		if res.Envelope != nil {
 			env = *res.Envelope
 		}
-		repo := res.Repo
-		if res.Home {
-			// an agent is in no repository, whatever the form's row held
-			repo = ""
-		}
 		f, err := cardmint.Mint(ctx, m.store, m.ws, cardmint.Input{
 			Description: res.Desc, Title: res.Name, Envelope: env,
-			Repo: repo, RequireRepo: m.requireRepo, Base: res.Base,
 			ExternalRef:    res.ExternalRef,
 			SessionBackend: res.SessionBackend, SessionModel: res.SessionModel,
-			MainCheckout: res.MainCheckout, Home: res.Home,
 		})
 		if err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true}
@@ -296,41 +232,10 @@ func (m *Shell) createCard(res formResult) tea.Cmd {
 	}
 }
 
-// requireRepo is cardmint's repository check for this workspace: a name
-// the pool knows, or the default when the pool has one. A shell with no
-// pool (a scaffold) has one implicit repository and refuses nothing.
-func (m *Shell) requireRepo(name string) error {
-	if m.wt == nil || m.wt.Known(name) {
-		return nil
-	}
-	if name == "" {
-		return errors.New(repoUnchosenErr)
-	}
-	if err := m.wt.ClashError(name); err != nil {
-		return err
-	}
-	return fmt.Errorf("repository %q is not configured; add it to `repos:` in .gummi/config.yaml", name)
-}
-
-// duplicateFeature mints a fresh card from an existing one: same title,
-// one-liner, kind and budget envelope, and the same
-// identity set the source was minted with — its repo, base, and severity.
-// A card with an empty repo is one mint refuses in a repos:-only
-// workspace, so a copy that dropped it would be born un-routable and
-// fail at its first git operation (a delete's worktree probe included).
-// The branch scheme is stamped to the current default like every fresh
-// card: a copy is never adopted and never resurrects the scheme the
-// source was minted under. The original stays untouched — the copy is
-// how a feature restarts from scratch without rewinding the workflow or
-// losing the original's history and cost record. Nothing else carries
-// over: the external ref stays on the original (re-ingest dedupe
-// resolves items by ref, which must stay unambiguous), and the adopted
-// branch, stack position, goal membership, spend, session backend/model,
-// main-checkout, and gate approval all stay unset (an agent's copy alone
-// keeps its mark: it is an agent, in a fresh home), as does the copy's
-// record of work — it has no artifacts, and a blank template is seeded
-// when it enters design (spec.EnsureDraft). The shared slug is safe:
-// branch, worktree, and artifact paths are all keyed by ID.
+// duplicateFeature mints a fresh card from an existing one: the same
+// title, one-liner and envelope, and nothing else — no spend, no record
+// of work, no external ref (re-ingest dedupe resolves items by ref, which
+// must stay unambiguous). The original stays untouched.
 func (m *Shell) duplicateFeature(id domain.FeatureID) tea.Cmd {
 	name := m.cardName(id)
 	return func() tea.Msg {
@@ -354,12 +259,8 @@ func (m *Shell) duplicateFeature(id domain.FeatureID) tea.Cmd {
 		f := domain.Feature{
 			ID: newID, Num: num, Kind: src.Kind, Title: src.Title, OneLiner: src.OneLiner,
 			Slug: src.Slug, Stage: domain.StageOpen,
-			Budget: domain.Budget{Envelope: src.Budget.Envelope},
-			Repo:   src.Repo, Base: src.Base,
-			// an agent's copy is an agent, in a fresh home of its own
-			MainCheckout: src.Home, Home: src.Home,
-			BranchScheme: domain.DefaultBranchScheme,
-			CreatedAt:    now, UpdatedAt: now,
+			Budget:    domain.Budget{Envelope: src.Budget.Envelope},
+			CreatedAt: now, UpdatedAt: now,
 		}
 		if err := m.store.CreateFeature(ctx, &f); err != nil {
 			return noticeMsg{text: err.Error(), isErr: true}
@@ -387,12 +288,9 @@ func (m *Shell) humanActor() string {
 func (m *Shell) dropSession(id domain.FeatureID) {
 	if m.engine != nil {
 		m.engine.Drop(id)
-		// A freeform card's session holds its worktree and its card lock for
-		// as long as the conversation lives, so the moment the card ends —
-		// landed, handed off, deleted — is the moment to close it: Close
-		// commits whatever the last turn left, stops the backend and drops
-		// the lock. Leaving it open would keep a writer pointed at a branch
-		// that has just gone to main.
+		// A session holds its card lock for as long as the conversation
+		// lives, so the moment the card ends — closed or deleted — is the
+		// moment to close it: Close stops the backend and drops the lock.
 		if ff := m.engine.Freeform(id); ff != nil {
 			_ = ff.Close()
 		}
@@ -402,7 +300,7 @@ func (m *Shell) dropSession(id domain.FeatureID) {
 	}
 }
 
-// deleteFeature removes worktree, branch, and record.
+// deleteFeature removes a card's record and the workspace files keyed to it.
 func (m *Shell) deleteFeature(id domain.FeatureID) tea.Cmd {
 	return m.cardLocked(id, func() tea.Msg {
 		ctx := context.Background()
@@ -417,48 +315,9 @@ func (m *Shell) deleteFeature(id domain.FeatureID) tea.Cmd {
 	})
 }
 
-// deleteCardTrees removes what a deleted card held on disk in its
-// repository: its worktree, its scratch tree and its branch.
-func (m *Shell) deleteCardTrees(ctx context.Context, f *domain.Feature) error {
-	// a card whose repository was dropped from `repos:` after it was
-	// minted has nothing on disk left to reach, so the record
-	// and workspace files below are all that is left to remove, rather
-	// than refusing the delete outright.
-	if ok, err := m.wt.Exists(ctx, f); err != nil {
-		if !errors.Is(err, worktree.ErrRepoNotConfigured) {
-			return err
-		}
-	} else if ok {
-		if err := m.wt.Remove(ctx, f, true); err != nil {
-			return err
-		}
-	}
-	// a feature that never left Spec has no branch — only delete
-	// one that exists. An adopted card's branch is skipped outright: the
-	// card record goes, the inherited work stays (DESIGN §10 D22).
-	if ok, err := m.wt.BranchExists(ctx, f); err != nil {
-		if !errors.Is(err, worktree.ErrRepoNotConfigured) {
-			return err
-		}
-	} else if ok && !f.Adopted() {
-		if err := m.wt.DeleteBranch(ctx, f, true); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// deleteCard takes one card off disk and out of the store: its worktree,
-// its branch, its record, and the workspace files keyed to it.
+// deleteCard takes one card out of the store, with the workspace files
+// keyed to it. What it left in the workspace stays.
 func (m *Shell) deleteCard(ctx context.Context, f *domain.Feature) error {
-	// an agent has no tree and no branch, and its home is kept: there is
-	// nothing on disk to take, and asking would make the home of an agent
-	// that never ran
-	if !f.Home {
-		if err := m.deleteCardTrees(ctx, f); err != nil {
-			return err
-		}
-	}
 	if err := m.store.DeleteFeature(ctx, f.ID); err != nil {
 		return err
 	}
@@ -468,7 +327,7 @@ func (m *Shell) deleteCard(ctx context.Context, f *domain.Feature) error {
 	// Through ArtifactFile, never a bare join: a session has no artifact,
 	// and joining its empty path onto the root made this line
 	// os.RemoveAll(workspace) — it deleted the repository.
-	if artifact, ok := f.ArtifactFile(m.wt.Root()); ok {
+	if artifact, ok := f.ArtifactFile(m.ws.Root); ok {
 		_ = os.RemoveAll(artifact)
 	}
 	// the live-stream mirror is keyed to the record too; without this
@@ -483,18 +342,15 @@ func (m *Shell) deleteCard(ctx context.Context, f *domain.Feature) error {
 	return nil
 }
 
-// confirmClose asks before closing a session: it ends at done, its
-// worktree goes and its branch stays (engine.CloseSession). Saying so is
+// confirmClose asks before closing a session: it ends at done, and what
+// it left in the workspace stays (engine.CloseSession). Saying so is
 // the person's to do; nothing else ends a session.
 func (m *Shell) confirmClose(f domain.Feature) tea.Cmd {
 	if !f.IsFreeform() || f.Stage == domain.StageDone {
 		m.notice = noticeMsg{text: f.Name() + " is not an open session", isErr: true}
 		return nil
 	}
-	detail := "ends it; its worktree is removed and its branch " + f.BranchName() + " is kept"
-	if f.MainCheckout || f.Home {
-		detail = "ends it; nothing on disk is removed"
-	}
+	detail := "ends it; nothing in the workspace is removed"
 	m.Overlay.Push(&confirmDialog{
 		card:         f.ID,
 		id:           "confirm-close",

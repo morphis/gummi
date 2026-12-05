@@ -1,19 +1,18 @@
 package engine
 
-// An agent orchestrates sessions in a person's repositories (DESIGN §29):
-// it starts one with a prompt and an envelope carved out of its own pool,
-// reads what it is doing, steers it, stops its turn, answers its questions
-// or hands them to the person, and closes it. Sessions do the work; an
-// agent never writes into a repository itself, and no session starts
-// another. Everything here answers only for the sessions the calling agent
-// started, and starting one needs the person's standing allowance.
+// A session orchestrates sessions of its own (DESIGN §30): every card is
+// an agent in the one workspace, and under a person's standing allowance
+// it starts another with a prompt and an envelope carved out of its own
+// pool, reads what it is doing, steers it, stops its turn, answers its
+// questions or hands them to the person, and closes it. Everything here
+// answers only for the sessions the calling card started.
 //
 // gummi still decides two things and nothing else: money — a child's
-// envelope comes out of its agent's pool, and no agent raises its own —
-// and the person's say — the allowance, and a question the agent cannot
-// settle reaching them. How a session plans, branches, commits, pushes or
-// opens a pull request is its own harness's business, on whatever its
-// environment is set up for.
+// envelope comes out of its parent's pool, and no card raises its own —
+// and the person's say — the allowance, and a question the parent cannot
+// settle reaching them. Where a session works in the workspace, and how it
+// plans, branches, commits, pushes or opens a pull request, is its own
+// harness's business, on whatever its environment is set up for.
 
 import (
 	"context"
@@ -63,14 +62,12 @@ func agentTools() []agent.ToolDef {
 	card := str("The session's id, as session_start returned it or session_list lists it.")
 	return []agent.ToolDef{
 		mkTool(sessionStartToolName,
-			"Start a session in one of the person's repositories: a coding agent on a branch and worktree of its own, "+
-				"opened with your prompt. Its envelope comes out of your own and is held while it is open. Needs the "+
-				"person's standing allowance; refused without it, past your pool, and for a repository the workspace "+
-				"does not configure. Returns the session's id.",
+			"Start a session: a coding agent of its own in this same workspace, opened with your prompt. Its "+
+				"envelope comes out of your own and is held while it is open. Needs the person's standing allowance; "+
+				"refused without it and past your pool. Returns the session's id.",
 			map[string]any{
 				"prompt":   str("The session's opening turn: what to do, and anything it needs to know. Its first line is its title unless title is given."),
 				"title":    str("A short title for the session."),
-				"repo":     str("A configured repository's name; empty for the workspace default."),
 				"envelope": map[string]any{"type": "integer", "description": "The session's budget in credits (cents), carved from yours."},
 				"backend":  str("The agent the session runs on (claude, copilot, opencode); empty for the workspace default."),
 				"model":    str("The model it runs on; empty for that agent's default."),
@@ -79,8 +76,7 @@ func agentTools() []agent.ToolDef {
 			"The sessions you started: each one's title, state, whether it is mid-turn or waiting on a question, and its spend against its envelope.",
 			map[string]any{}),
 		mkTool(sessionStatusToolName,
-			"One session you started, in full: its state, spend, working directory (read its files and run git there "+
-				"yourself for its diff), its open question and the tail of its conversation.",
+			"One session you started, in full: its state, spend, its open question and the tail of its conversation.",
 			map[string]any{"card": card, "turns": map[string]any{"type": "integer", "description": "How many of its latest messages to include (default 6)."}},
 			"card"),
 		mkTool(sessionSendToolName,
@@ -91,8 +87,7 @@ func agentTools() []agent.ToolDef {
 			"Interrupt the turn a session you started is taking. It stays open and keeps what it wrote.",
 			map[string]any{"card": card}, "card"),
 		mkTool(sessionCloseToolName,
-			"Close a session you started: its turn stops, its worktree is removed and its branch stays where it is. "+
-				"Close a session only when what it did is on its branch (or pushed, or not wanted).",
+			"Close a session you started: its turn stops and it is done. What it left in the workspace stays.",
 			map[string]any{"card": card}, "card"),
 		mkTool(sessionAnswerToolName,
 			"Answer the question a session you started is waiting on: one of its options' labels, or your own words.",
@@ -114,15 +109,15 @@ func agentTools() []agent.ToolDef {
 	}
 }
 
-const agentToolHint = `This card is an agent: it works in a home of its own and orchestrates sessions in the person's repositories. You never write into a repository yourself — you start a session there with session_start (a prompt and an envelope out of your own), and that session's coding agent does the work on its own branch and worktree, with whatever git, gh and credentials its environment has. Watch them with session_list and session_status (its working directory is readable: run git there for its diff), steer them with session_send, interrupt a turn with session_stop and close one with session_close when you are done with it. A session's questions come to you first: answer it with session_answer, or hand it to the person with session_escalate when it is theirs to decide. You are woken with a turn when a session you started ends a turn, asks a question, spends its envelope or closes. What each spends, and its envelope while it is open, comes out of your own envelope; you cannot raise yours or theirs. schedule_propose proposes a schedule that wakes you on a cadence; the person enables it.`
+const agentToolHint = `You work in the person's one workspace, beside the other sessions in it; where in it you work, and how you keep out of another session's way (a git worktree or clone of your own, say), is yours to decide. You may hand work to sessions of your own: session_start opens one with a prompt and an envelope out of your own, in this same workspace, with whatever git, gh and credentials its environment has. Tell it where to work. Watch them with session_list and session_status, steer them with session_send, interrupt a turn with session_stop and close one with session_close when you are done with it. A session's questions come to you first: answer it with session_answer, or hand it to the person with session_escalate when it is theirs to decide. You are woken with a turn when a session you started ends a turn, asks a question, spends its envelope or closes. What each spends, and its envelope while it is open, comes out of your own envelope; you cannot raise yours or theirs. schedule_propose proposes a schedule that wakes you on a cadence; the person enables it.`
 
 const agentToolHintNoAllowance = ` The person has not yet allowed you to start sessions: session_start is refused until they turn that on from your card, so say what you would start and why, and wait.`
 
 // handleAgentTool serves an agent's tools.
 func (e *Engine) handleAgentTool(s *Session, tc *agent.ToolCall) {
 	f := s.Feature
-	if !f.Home || f.IsChild() {
-		e.resolveNow(s, tc.ID, tc.Name+" is an agent's tool: this card is not an agent")
+	if f.IsChild() {
+		e.resolveNow(s, tc.ID, tc.Name+" is a session's tool: this card is a workflow step")
 		return
 	}
 	ctx := WithActor(context.Background(), agentActor(f.ID))
@@ -179,8 +174,8 @@ func (e *Engine) SetMayStartSessions(ctx context.Context, id domain.FeatureID, a
 	if err != nil {
 		return err
 	}
-	if !f.Home {
-		return fmt.Errorf("%s is not an agent: only an agent starts sessions", f.Name())
+	if !f.IsFreeform() || f.IsChild() {
+		return fmt.Errorf("%s is not a session: only a session starts sessions", f.Name())
 	}
 	if err := e.cfg.Store.SetMayStartSessions(ctx, id, allow); err != nil {
 		return err
@@ -212,7 +207,6 @@ func (e *Engine) sessionStartText(ctx context.Context, agentCard domain.Feature,
 	var a struct {
 		Prompt   string `json:"prompt"`
 		Title    string `json:"title"`
-		Repo     string `json:"repo"`
 		Envelope int    `json:"envelope"`
 		Backend  string `json:"backend"`
 		Model    string `json:"model"`
@@ -248,9 +242,6 @@ func (e *Engine) sessionStartText(ctx context.Context, agentCard domain.Feature,
 		Envelope:       a.Envelope,
 		SessionBackend: strings.TrimSpace(a.Backend),
 		SessionModel:   strings.TrimSpace(a.Model),
-		Repo:           strings.TrimSpace(a.Repo),
-		RequireRepo:    e.RequireRepo,
-		Unattended:     true,
 		Dispatch:       &state.Dispatch{Agent: agentCard.ID, Envelope: a.Envelope, CreatedAt: e.now()},
 	})
 	if err != nil {
@@ -264,13 +255,9 @@ func (e *Engine) sessionStartText(ctx context.Context, agentCard domain.Feature,
 	if err := ff.KickoffWith(ctx, prompt); err != nil {
 		return "", fmt.Errorf("started %s but could not send its prompt: %w", child.ID, err)
 	}
-	where := "the default repository"
-	if child.Repo != "" {
-		where = child.Repo
-	}
-	e.agentNote(agentCard.ID, fmt.Sprintf("started session %s (%s) in %s with an envelope of %s",
-		child.ID, child.Name(), where, domain.FormatDollars(float64(a.Envelope))))
-	return fmt.Sprintf("started session %s (%s) in %s; you are woken when it ends its turn", child.ID, child.Name(), where), nil
+	e.agentNote(agentCard.ID, fmt.Sprintf("started session %s (%s) with an envelope of %s",
+		child.ID, child.Name(), domain.FormatDollars(float64(a.Envelope))))
+	return fmt.Sprintf("started session %s (%s); you are woken when it ends its turn", child.ID, child.Name()), nil
 }
 
 // ownedSession reads the session the card argument names, refusing one
@@ -410,14 +397,6 @@ func (e *Engine) sessionStatusText(ctx context.Context, agentCard domain.Feature
 	}
 	var b strings.Builder
 	b.WriteString(e.childView(ctx, d, card).Line())
-	if card.Repo != "" {
-		fmt.Fprintf(&b, "\nrepository: %s", card.Repo)
-	}
-	if card.Stage != domain.StageDone {
-		if dir, err := e.WorkDir(ctx, card); err == nil {
-			fmt.Fprintf(&b, "\nworking directory: %s (branch %s)", dir, card.BranchName())
-		}
-	}
 	var tr []Message
 	if ff := e.Freeform(card.ID); ff != nil {
 		snap := ff.Snapshot()
@@ -524,7 +503,7 @@ func (e *Engine) sessionCloseText(ctx context.Context, agentCard domain.Feature,
 	if _, err := e.CloseSession(ctx, card.ID, agentActor(agentCard.ID)); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("closed %s; its branch %s stays", card.ID, card.BranchName()), nil
+	return "closed " + string(card.ID), nil
 }
 
 func (e *Engine) sessionAnswerText(ctx context.Context, agentCard domain.Feature, args json.RawMessage) (string, error) {
@@ -622,9 +601,9 @@ func (e *Engine) scheduleProposeText(ctx context.Context, agentCard domain.Featu
 	return fmt.Sprintf("proposed schedule %q (%s), off: the person enables it from the schedules view", sc.Name, pv.Cron), nil
 }
 
-// CloseSession ends a session: its backend stops, the card moves to done,
-// its worktree is removed and its branch is left where it is — gummi does
-// nothing else with git. The agent that started it hears of it.
+// CloseSession ends a session: its backend stops and the card moves to
+// done. Whatever it left in the workspace stays. The session that started
+// it hears of it.
 func (e *Engine) CloseSession(ctx context.Context, id domain.FeatureID, actor string) (domain.Feature, error) {
 	f, err := e.cfg.Store.GetFeature(ctx, id)
 	if err != nil {
@@ -640,15 +619,6 @@ func (e *Engine) CloseSession(ctx context.Context, id domain.FeatureID, actor st
 	if err != nil {
 		return domain.Feature{}, err
 	}
-	if !f.MainCheckout {
-		if wt, err := e.mgr(ctx, &f); err == nil {
-			if ok, _ := wt.Exists(ctx, &f); ok {
-				if err := wt.Remove(ctx, &f, true); err != nil {
-					e.noteChild(id, "closed, but its worktree could not be removed: "+err.Error())
-				}
-			}
-		}
-	}
 	e.NoteParentClosed(ctx, id)
 	e.send(Event{Feature: id, Stage: domain.StageDone, Kind: EventStopped})
 	return closed, nil
@@ -658,11 +628,7 @@ func (e *Engine) CloseSession(ctx context.Context, id domain.FeatureID, actor st
 // and for an agent what its sessions hold — each open one's envelope (or
 // its spend, past it), each closed one's spend.
 func (e *Engine) SessionPoolSpent(ctx context.Context, f domain.Feature) float64 {
-	t := f.Spend.CreditEquivalent()
-	if f.Home {
-		t += e.childrenHeld(ctx, f.ID)
-	}
-	return t
+	return f.Spend.CreditEquivalent() + e.childrenHeld(ctx, f.ID)
 }
 
 // sessionPoolLeft is what a session's envelope has left; bounded is false
@@ -771,7 +737,7 @@ func (e *Engine) wakeParent(ctx context.Context, card domain.FeatureID, what str
 // childTurnEnded wakes a session's agent when the session ends a turn with
 // no question open (a question wakes it on its own, wakeParentOnAsk).
 func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Session) {
-	if e.cfg.Store == nil || sess.Feature.Home || sess.Busy() || sess.Snapshot().PendingAsk != nil {
+	if e.cfg.Store == nil || sess.Busy() || sess.Snapshot().PendingAsk != nil {
 		return
 	}
 	ctx := context.Background()
@@ -792,7 +758,7 @@ func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Session) {
 
 // wakeParentOnAsk puts a session's question to the agent that started it.
 func (e *Engine) wakeParentOnAsk(f domain.Feature, ask *Ask) {
-	if e.cfg.Store == nil || f.Home || ask == nil {
+	if e.cfg.Store == nil || ask == nil {
 		return
 	}
 	ctx := context.Background()

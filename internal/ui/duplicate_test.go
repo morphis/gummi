@@ -17,9 +17,9 @@ import (
 // effects. It has no accelerator any more — y is "yes" in the very
 // confirm this action raises — so the action list is the way in.
 func TestDuplicateFromActionListOpensConfirm(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	m := populatedShell(80, 24)
-	m.Attach(store, wt, ws) // board keys are gated on an attached store
+	m.Attach(store, ws) // board keys are gated on an attached store
 	m.runCardAction(cardAction{id: "duplicate"})
 	if !m.Overlay.Contains("confirm-duplicate") {
 		t.Fatal("the duplicate action did not open its confirm dialog")
@@ -30,9 +30,9 @@ func TestDuplicateFromActionListOpensConfirm(t *testing.T) {
 // it: y raised the duplicate confirm and was also "yes" inside it, so
 // one letter meant two things a single keystroke apart.
 func TestDuplicateNoLongerOnY(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	m := populatedShell(80, 24)
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	m.handleKey(tea.KeyPressMsg{Code: 'y', Text: "y"})
 	if m.Overlay.HasDialogs() {
 		t.Fatal("y still opens a dialog on the board")
@@ -42,9 +42,9 @@ func TestDuplicateNoLongerOnY(t *testing.T) {
 // TestDuplicateRefusesARetiredCard: a retired workflow card is never
 // run again, so there is nothing to copy it into.
 func TestDuplicateRefusesARetiredCard(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	m := NewShell(theme.GummiDark(), "v0-test")
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 	f := mkFeature(t, store, 1, "crash on empty diff", domain.StageImplement)
 	nm, ok := m.duplicateFeature(f.ID)().(noticeMsg)
 	if !ok || !nm.isErr || !strings.Contains(nm.text, "retired workflow card") {
@@ -55,20 +55,15 @@ func TestDuplicateRefusesARetiredCard(t *testing.T) {
 	}
 }
 
-// TestDuplicateCarriesIdentity: the copy carries the source's identity
-// set — the same repo (an empty repo is a card mint refuses in a
-// repos:-only workspace, so dropping it here would mint one mint itself
-// would have refused), the same base, and — for a bug — the same
-// severity. Its branch scheme is stamped to the current default, never
-// the source's stored spelling. Everything deliberately not carried
-// stays unset: the external ref, the stack position, the spend, the
-// session backend/model and the main-checkout flag.
-func TestDuplicateCarriesIdentity(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+// TestDuplicateCarriesNoneOfWhatHappened: everything deliberately not
+// carried stays unset on the copy — the external ref, the spend and the
+// session backend/model.
+func TestDuplicateCarriesNoneOfWhatHappened(t *testing.T) {
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.now = func() time.Time { return time.Date(2026, 7, 17, 0, 0, 0, 0, time.UTC) }
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 
 	// the source carries one of everything, so each negative assertion
 	// below has a value it could have wrongly inherited.
@@ -77,13 +72,10 @@ func TestDuplicateCarriesIdentity(t *testing.T) {
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform,
 		Title: "Crash on empty diff", OneLiner: "An empty diff panics the renderer.",
 		Slug: "crash-on-empty-diff", Stage: domain.StageOpen,
-		Budget:       domain.Budget{Envelope: 500},
-		Repo:         "a",
-		Base:         "feat/parent",
-		Severity:     domain.SeverityHigh,
-		BranchScheme: domain.BranchSchemeGummi,
-		ExternalRef:  "https://github.com/o/r/issues/7",
-		CreatedAt:    now, UpdatedAt: now,
+		Budget:      domain.Budget{Envelope: 500},
+		Severity:    domain.SeverityHigh,
+		ExternalRef: "https://github.com/o/r/issues/7",
+		CreatedAt:   now, UpdatedAt: now,
 	}
 	if err := store.CreateFeature(ctx, &src); err != nil {
 		t.Fatal(err)
@@ -102,15 +94,6 @@ func TestDuplicateCarriesIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dup.Repo != src.Repo {
-		t.Errorf("copy repo = %q, want the source's %q", dup.Repo, src.Repo)
-	}
-	if dup.Base != src.Base {
-		t.Errorf("copy base = %q, want the source's %q", dup.Base, src.Base)
-	}
-	if dup.BranchScheme != domain.DefaultBranchScheme {
-		t.Errorf("copy branch scheme = %q, want the current default %q, never the source's spelling", dup.BranchScheme, domain.DefaultBranchScheme)
-	}
 	if dup.ExternalRef != "" {
 		t.Errorf("copy inherited external ref %q — dedupe lookups must stay unambiguous", dup.ExternalRef)
 	}
@@ -120,9 +103,6 @@ func TestDuplicateCarriesIdentity(t *testing.T) {
 	if dup.SessionBackend != "" || dup.SessionModel != "" {
 		t.Errorf("copy inherited session backend/model %q/%q", dup.SessionBackend, dup.SessionModel)
 	}
-	if dup.MainCheckout {
-		t.Error("copy inherited main-checkout")
-	}
 }
 
 // TestDuplicateFeatureFreshCopy: duplicating a session mints a new one
@@ -130,11 +110,11 @@ func TestDuplicateCarriesIdentity(t *testing.T) {
 // but none of what happened (spend, external ref) — and leaves the
 // original untouched.
 func TestDuplicateFeatureFreshCopy(t *testing.T) {
-	ws, store, wt := uiRepo(t)
+	ws, store := uiRepo(t)
 	ctx := context.Background()
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.now = func() time.Time { return time.Date(2026, 7, 17, 0, 0, 0, 0, time.UTC) }
-	m.Attach(store, wt, ws)
+	m.Attach(store, ws)
 
 	// the original: an external ref, real spend, a stage past todo — none
 	// of it may leak into the copy
@@ -143,10 +123,9 @@ func TestDuplicateFeatureFreshCopy(t *testing.T) {
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Add a healthz endpoint",
 		OneLiner: "So the load balancer can check liveness.",
 		Slug:     "add-a-healthz-endpoint", Stage: domain.StageOpen,
-		BranchScheme: domain.BranchSchemeKind,
-		Budget:       domain.Budget{Envelope: 500},
-		ExternalRef:  "https://github.com/o/r/issues/42",
-		CreatedAt:    now, UpdatedAt: now,
+		Budget:      domain.Budget{Envelope: 500},
+		ExternalRef: "https://github.com/o/r/issues/42",
+		CreatedAt:   now, UpdatedAt: now,
 	}
 	if err := store.CreateFeature(ctx, &src); err != nil {
 		t.Fatal(err)

@@ -36,10 +36,10 @@ func TestEnvironmentCardAbsent(t *testing.T) {
 }
 
 func TestEnvironmentCardIsFirstHint(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	writeEnvironmentCard(t, ws.Root, testCard)
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	attach(t, e, freeformCard(1, "x"))
@@ -55,12 +55,12 @@ func TestEnvironmentCardIsFirstHint(t *testing.T) {
 }
 
 func TestEnvironmentCardOversizeTruncates(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	oversize := strings.Repeat("x", maxEnvironmentCard+100)
 	writeEnvironmentCard(t, ws.Root, oversize)
 
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	var warnings int32
@@ -88,12 +88,12 @@ func TestEnvironmentCardOversizeTruncates(t *testing.T) {
 }
 
 func TestEnvironmentCardOversizeSurfacesOnNextSession(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	oversize := strings.Repeat("x", maxEnvironmentCard+100)
 	writeEnvironmentCard(t, ws.Root, oversize)
 
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 
 	// Trigger the lazy read (and warning) without a session that flushes.
@@ -117,7 +117,7 @@ func TestEnvironmentCardOversizeSurfacesOnNextSession(t *testing.T) {
 }
 
 func TestEnvironmentCardAppendsInstructions(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	writeEnvironmentCard(t, ws.Root, testCard)
 
 	inst := filepath.Join(t.TempDir(), "extra.md")
@@ -126,7 +126,7 @@ func TestEnvironmentCardAppendsInstructions(t *testing.T) {
 	}
 
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Instructions: []string{inst}})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m", Instructions: []string{inst}})
 	t.Cleanup(func() { e.Close() })
 
 	attach(t, e, freeformCard(1, "x"))
@@ -143,7 +143,7 @@ func TestEnvironmentCardAppendsInstructions(t *testing.T) {
 }
 
 func TestEnvironmentCardCapWithInstructions(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	prefix := strings.Repeat("a", maxEnvironmentCard-50)
 	writeEnvironmentCard(t, ws.Root, prefix)
 
@@ -153,7 +153,7 @@ func TestEnvironmentCardCapWithInstructions(t *testing.T) {
 	}
 
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Instructions: []string{inst}})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m", Instructions: []string{inst}})
 	t.Cleanup(func() { e.Close() })
 
 	var warnings int32
@@ -171,11 +171,11 @@ func TestEnvironmentCardCapWithInstructions(t *testing.T) {
 }
 
 func TestEnvironmentCardMissingInstructionWarns(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	writeEnvironmentCard(t, ws.Root, testCard)
 
 	rec := recordingAgent()
-	e := New(Config{Agents: singleAgent(rec), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Instructions: []string{"/no/such/file.md"}})
+	e := New(Config{Agents: singleAgent(rec), Store: store, Workspace: ws, Model: "m", Instructions: []string{"/no/such/file.md"}})
 	t.Cleanup(func() { e.Close() })
 
 	var warnings int32

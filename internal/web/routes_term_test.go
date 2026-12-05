@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -49,17 +48,17 @@ func termUntil(t *testing.T, conn *websocket.Conn, want string) string {
 	return out.String()
 }
 
-func TestTheTerminalIsAShellInTheCardsWorktree(t *testing.T) {
+func TestTheTerminalIsAShellInTheWorkspace(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	b := newDocsBoard(t, agent.NewFake("ok"), withTerminal)
+	b := newSessionDocsBoard(t, agent.NewFake("ok"), withTerminal)
 	ctx := context.Background()
 
 	var c webapi.Card
-	if st := b.get("/api/cards/FD-001", &c); st != http.StatusOK || !c.Terminal {
+	if st := b.get("/api/cards/FF-001", &c); st != http.StatusOK || !c.Terminal {
 		t.Fatalf("card = %d, terminal %v; want it offered", st, c.Terminal)
 	}
 
-	conn, _, err := b.dialTerm(b.c, "FD-001", b.http.URL)
+	conn, _, err := b.dialTerm(b.c, "FF-001", b.http.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,9 +66,9 @@ func TestTheTerminalIsAShellInTheCardsWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	if out := termUntil(t, conn, "20 90"); !strings.Contains(out, "in:"+b.wt+":end") {
-		t.Errorf("the shell is not in the worktree %s: %q", b.wt, out)
+		t.Errorf("the shell is not in the workspace %s: %q", b.wt, out)
 	}
-	if !b.logged("opened a terminal in FD-001") {
+	if !b.logged("opened a terminal in FF-001") {
 		t.Error("opening a terminal was not logged")
 	}
 	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"cols":100,"rows":30}`)); err != nil {
@@ -80,7 +79,7 @@ func TestTheTerminalIsAShellInTheCardsWorktree(t *testing.T) {
 	_ = conn.CloseNow()
 
 	// the shell outlived the socket: the next one is replayed its output
-	again, _, err := b.dialTerm(b.c, "FD-001", b.http.URL)
+	again, _, err := b.dialTerm(b.c, "FF-001", b.http.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +106,7 @@ func TestTheTerminalIsAShellInTheCardsWorktree(t *testing.T) {
 
 func TestTheTerminalIsRefused(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	b := newDocsBoard(t, agent.NewFake("ok"), withTerminal)
+	b := newSessionDocsBoard(t, agent.NewFake("ok"), withTerminal)
 
 	status := func(c *http.Client, id, origin string) int {
 		t.Helper()
@@ -122,60 +121,30 @@ func TestTheTerminalIsRefused(t *testing.T) {
 		defer func() { _ = res.Body.Close() }()
 		return res.StatusCode
 	}
-	if got := status(b.client(), "FD-001", b.http.URL); got != http.StatusUnauthorized {
+	if got := status(b.client(), "FF-001", b.http.URL); got != http.StatusUnauthorized {
 		t.Errorf("an unpaired browser = %d, want 401", got)
 	}
-	if got := status(b.c, "FD-001", "https://evil.example"); got != http.StatusForbidden {
+	if got := status(b.c, "FF-001", "https://evil.example"); got != http.StatusForbidden {
 		t.Errorf("another origin = %d, want 403", got)
 	}
-	if got := status(b.c, "FD-001", ""); got != http.StatusForbidden {
+	if got := status(b.c, "FF-001", ""); got != http.StatusForbidden {
 		t.Errorf("no origin = %d, want 403", got)
 	}
 	if got := status(b.c, "FD-002", b.http.URL); got != http.StatusNotFound {
-		t.Errorf("a card with no worktree = %d, want 404", got)
+		t.Errorf("a retired card = %d, want 404", got)
 	}
 	if b.logged("opened a terminal") {
 		t.Error("a refused terminal started a shell")
 	}
 }
 
-// A session whose tree is not on disk — it has taken no turn yet, or its
-// tree went — is offered a terminal all the same: asking makes nothing,
-// and opening one makes the tree its next turn would have made.
-func TestASessionWithNoTreeIsOfferedATerminal(t *testing.T) {
-	t.Setenv("SHELL", "/bin/sh")
-	docsSeedSession = true
-	t.Cleanup(func() { docsSeedSession = false })
-	b := newDocsBoard(t, agent.NewFake("ok"), withTerminal)
-	gitIn(t, b.root, "worktree", "remove", "--force", b.wt)
-
-	var c webapi.Card
-	if st := b.get("/api/cards/FF-001", &c); st != http.StatusOK || !c.Terminal || c.Files != nil {
-		t.Fatalf("card = %d, terminal %v, files %v; want a terminal offered and no files", st, c.Terminal, c.Files)
-	}
-	if st := b.get("/api/cards/FF-001/term", nil); st != http.StatusOK {
-		t.Errorf("asking = %d, want 200", st)
-	}
-	if _, err := os.Stat(b.wt); !os.IsNotExist(err) {
-		t.Fatalf("asking made the tree: %v", err)
-	}
-
-	conn, _, err := b.dialTerm(b.c, "FF-001", b.http.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.CloseNow() }()
-	_ = conn.Write(context.Background(), websocket.MessageBinary, []byte("echo in:$(pwd -P):end\n"))
-	termUntil(t, conn, "in:"+b.wt+":end")
-}
-
 func TestTheTerminalIsOffUnlessAskedFor(t *testing.T) {
-	b := newDocsBoard(t, agent.NewFake("ok"))
+	b := newSessionDocsBoard(t, agent.NewFake("ok"))
 	var c webapi.Card
-	if st := b.get("/api/cards/FD-001", &c); st != http.StatusOK || c.Terminal {
+	if st := b.get("/api/cards/FF-001", &c); st != http.StatusOK || c.Terminal {
 		t.Fatalf("card = %d, terminal %v; want it not offered", st, c.Terminal)
 	}
-	conn, res, err := b.dialTerm(b.c, "FD-001", b.http.URL)
+	conn, res, err := b.dialTerm(b.c, "FF-001", b.http.URL)
 	if err == nil {
 		_ = conn.CloseNow()
 		t.Fatal("a server without --terminal opened one")
@@ -201,9 +170,9 @@ func TestAnUnpairedDeviceLosesItsTerminal(t *testing.T) {
 	old := termRecheck
 	termRecheck = 20 * time.Millisecond
 	t.Cleanup(func() { termRecheck = old })
-	b := newDocsBoard(t, agent.NewFake("ok"), withTerminal)
+	b := newSessionDocsBoard(t, agent.NewFake("ok"), withTerminal)
 
-	conn, _, err := b.dialTerm(b.c, "FD-001", b.http.URL)
+	conn, _, err := b.dialTerm(b.c, "FF-001", b.http.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,9 +195,9 @@ func TestAnUnpairedDeviceLosesItsTerminal(t *testing.T) {
 // A shell that no longer answers its keys is ended from the page.
 func TestThePageCanEndAShell(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	b := newDocsBoard(t, agent.NewFake("ok"), withTerminal)
+	b := newSessionDocsBoard(t, agent.NewFake("ok"), withTerminal)
 	ctx := context.Background()
-	conn, _, err := b.dialTerm(b.c, "FD-001", b.http.URL)
+	conn, _, err := b.dialTerm(b.c, "FF-001", b.http.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +218,7 @@ func TestThePageCanEndAShell(t *testing.T) {
 			break
 		}
 	}
-	if !b.logged("ended the terminal in FD-001") {
+	if !b.logged("ended the terminal in FF-001") {
 		t.Error("ending a terminal was not logged")
 	}
 }
@@ -258,12 +227,12 @@ func TestThePageCanEndAShell(t *testing.T) {
 // and starts no shell doing it.
 func TestThePlainGetSaysWhyATerminalWouldBeRefused(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	b := newDocsBoard(t, agent.NewFake("ok"), withTerminal)
-	if st := b.get("/api/cards/FD-001/term", nil); st != http.StatusOK {
+	b := newSessionDocsBoard(t, agent.NewFake("ok"), withTerminal)
+	if st := b.get("/api/cards/FF-001/term", nil); st != http.StatusOK {
 		t.Errorf("a card that may have a shell = %d, want 200", st)
 	}
 	if st := b.get("/api/cards/FD-002/term", nil); st != http.StatusNotFound {
-		t.Errorf("a card with no worktree = %d, want 404", st)
+		t.Errorf("a retired card = %d, want 404", st)
 	}
 	if b.logged("opened a terminal") {
 		t.Error("asking started a shell")
@@ -274,7 +243,7 @@ func TestThePlainGetSaysWhyATerminalWouldBeRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, body := b.do(b.c, http.MethodGet, "/api/cards/FD-001/term", "")
+	res, body := b.do(b.c, http.MethodGet, "/api/cards/FF-001/term", "")
 	if res.StatusCode != http.StatusConflict || !strings.Contains(fmt.Sprint(body["error"]), "too many terminals") {
 		t.Errorf("past the cap = %d %v, want 409 saying so", res.StatusCode, body)
 	}

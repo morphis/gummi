@@ -8,14 +8,13 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
-	"github.com/morphis/gummi/internal/worktree"
 )
 
 // persistEngine builds a persisting engine sharing a store/repo so a
 // second engine can Restore from it.
-func persistEngine(t *testing.T, ag agent.Agent, ws state.Workspace, store *state.Store, wt *worktree.Manager) *Engine {
+func persistEngine(t *testing.T, ag agent.Agent, ws state.Workspace, store *state.Store) *Engine {
 	t.Helper()
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	return e
 }
@@ -56,13 +55,13 @@ func (s *delayedIDSession) SessionID() string {
 // first backend event, after NewSession returned: the session takes it
 // from there, so a restart can resume that conversation.
 func TestSessionIDLearnedFromEventsIsPersisted(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	f := freeformCard(1, "dynamic-id")
 	createFeature(t, store, f)
 	ag := delayedIDAgent{Agent: &agent.Fake{Responder: func(agent.SessionOpts, string) []agent.Event {
 		return []agent.Event{{Kind: agent.EventMessage, Text: "done"}, {Kind: agent.EventIdle}}
 	}}}
-	e := persistEngine(t, ag, ws, store, wt)
+	e := persistEngine(t, ag, ws, store)
 	attach(t, e, f)
 	waitTurn(t, e)
 	if got := liveSession(e, f.ID).Snapshot().AgentSessionID; got != "learned-after-send" {
@@ -79,14 +78,14 @@ func createFeature(t *testing.T, store *state.Store, f domain.Feature) {
 }
 
 func TestSessionPersistAndRestore(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ctx := context.Background()
 
 	// an interactive feature with a persisted conversation
 	f := freeformCard(1, "Dark mode")
 	createFeature(t, store, f)
 
-	e1 := persistEngine(t, agent.NewFake("Two approaches, per-device vs synced."), ws, store, wt)
+	e1 := persistEngine(t, agent.NewFake("Two approaches, per-device vs synced."), ws, store)
 	attach(t, e1, f)
 	waitTurn(t, e1) // kickoff turn completes
 	if err := e1.Freeform(f.ID).Send(ctx, "how should it persist?"); err != nil {
@@ -97,7 +96,7 @@ func TestSessionPersistAndRestore(t *testing.T) {
 	e1.Close()
 
 	// a fresh engine restores the session from the store
-	e2 := persistEngine(t, agent.NewFake("x"), ws, store, wt)
+	e2 := persistEngine(t, agent.NewFake("x"), ws, store)
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -153,12 +152,11 @@ type idSession struct {
 func (s idSession) SessionID() string { return s.id }
 
 func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ctx := context.Background()
 
 	f := freeformCard(1, "impl")
 	createFeature(t, store, f)
-	withWorktree(t, wt, f)
 
 	ag := idAgent{id: "cli-session-42", Agent: &agent.Fake{
 		Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
@@ -173,7 +171,7 @@ func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
 			}
 		},
 	}}
-	e1 := persistEngine(t, ag, ws, store, wt)
+	e1 := persistEngine(t, ag, ws, store)
 	attach(t, e1, f)
 	// EventIdle is sent after the turn's persist, so the snapshot below
 	// is durably written before the restart (waitState would race it).
@@ -183,7 +181,7 @@ func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
 	}
 	e1.Close()
 
-	e2 := persistEngine(t, agent.NewFake("x"), ws, store, wt)
+	e2 := persistEngine(t, agent.NewFake("x"), ws, store)
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -211,12 +209,12 @@ func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
 }
 
 func TestDropDeletesPersistedSession(t *testing.T) {
-	ws, store, wt := newRepo(t)
+	ws, store := newRepo(t)
 	ctx := context.Background()
 	f := freeformCard(1, "x")
 	createFeature(t, store, f)
 
-	e := persistEngine(t, agent.NewFake("hi"), ws, store, wt)
+	e := persistEngine(t, agent.NewFake("hi"), ws, store)
 	attach(t, e, f)
 	waitFor(t, e, EventStarted)
 	e.Drop(f.ID)

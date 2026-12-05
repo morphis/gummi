@@ -5,13 +5,6 @@
       "label": "Session"
     }
   ],
-  "repos": [],
-  "branches": [
-    "main",
-    "feat/dark",
-    "fd-001-wave",
-    "stale"
-  ],
   "envelope": 2000,
   "sessions": {
     "default": {

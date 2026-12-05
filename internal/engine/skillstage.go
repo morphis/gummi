@@ -7,10 +7,14 @@ package engine
 // The files are skillpack/stage.go's.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -24,8 +28,8 @@ const (
 	skillManageTool  = "skill_manage"
 	stagedReadTool   = "staged_read"
 	stagedDecideTool = "staged_decide"
-	repoReadTool     = "repo_read"
-	repoGrepTool     = "repo_grep"
+	repoReadTool     = "workspace_read"
+	repoGrepTool     = "workspace_grep"
 
 	repoGrepMaxLines = 200
 )
@@ -325,20 +329,18 @@ func curatorReviewTools() []agent.ToolDef {
 		},
 		{
 			Name: repoReadTool,
-			Description: "Read one file of a repository at its base branch, to check what a skill claims: " +
-				"its AGENTS.md, a Makefile, a source file a skill names.",
+			Description: "Read one file of the workspace, to check what a skill claims: " +
+				"an AGENTS.md, a Makefile, a source file a skill names.",
 			Parameters: obj(map[string]any{
-				"repo": str("A repository curator_inputs names, or \"default\" for the workspace's own."),
-				"path": str("The file's path in the repository."),
-			}, "repo", "path"),
+				"path": str("The file's path, relative to the workspace."),
+			}, "path"),
 		},
 		{
 			Name:        repoGrepTool,
-			Description: "Search a repository's base branch with git grep (extended regex), to check that what a skill names still exists.",
+			Description: "Search the workspace's text files (a Go regular expression), to check that what a skill names still exists.",
 			Parameters: obj(map[string]any{
-				"repo":    str("A repository curator_inputs names, or \"default\" for the workspace's own."),
-				"pattern": str("An extended regular expression."),
-			}, "repo", "pattern"),
+				"pattern": str("A regular expression."),
+			}, "pattern"),
 		},
 	}
 }
@@ -360,9 +362,9 @@ func (ct *curatorTurn) reviewDispatch(ctx context.Context, name string, raw json
 	case stagedDecideTool:
 		out, err = ct.decideStaged(ctx, a.Card, a.Name, a.Decision, a.Reason)
 	case repoReadTool:
-		out, err = ct.e.repoRead(ctx, a.Repo, a.Path)
+		out, err = ct.e.workspaceRead(a.Path)
 	case repoGrepTool:
-		out, err = ct.e.repoGrep(ctx, a.Repo, a.Pattern)
+		out, err = ct.e.workspaceGrep(ctx, a.Pattern)
 	}
 	return out, true, err
 }
@@ -505,9 +507,6 @@ func (ct *curatorTurn) writeStagedCards(ctx context.Context, b *strings.Builder)
 		if ct.e.cfg.Store != nil {
 			if f, err := ct.e.cfg.Store.GetFeature(ctx, domain.FeatureID(c)); err == nil {
 				title = " " + f.Name()
-				if f.Repo != "" {
-					title += " (repository " + f.Repo + ")"
-				}
 			}
 		}
 		for _, s := range all[c] {
@@ -517,65 +516,70 @@ func (ct *curatorTurn) writeStagedCards(ctx context.Context, b *strings.Builder)
 	b.WriteString("\n")
 }
 
-// repoRoot resolves a scope-style repository name to its checkout and
-// base branch.
-func (e *Engine) repoRoot(ctx context.Context, repo string) (root, base string, err error) {
-	if e.cfg.Pool == nil {
-		return "", "", fmt.Errorf("no repositories to read")
-	}
-	name := strings.TrimSpace(repo)
-	if name == skillpack.ScopeDefault {
-		name = ""
-	} else if !slices.Contains(e.PackRepos(), name) {
-		return "", "", fmt.Errorf("no repository %q: name one curator_inputs lists, or \"default\"", repo)
-	}
-	m, err := e.cfg.Pool.ManagerForName(ctx, name)
-	if err != nil || m == nil {
-		return "", "", fmt.Errorf("repository %q cannot be read: %v", repo, err)
-	}
-	return m.RepoRoot(), m.BaseBranch(ctx), nil
-}
-
-func (e *Engine) repoRead(ctx context.Context, repo, path string) (string, error) {
-	root, base, err := e.repoRoot(ctx, repo)
-	if err != nil {
-		return "", err
-	}
+// workspaceRead reads one file under the workspace.
+func (e *Engine) workspaceRead(path string) (string, error) {
+	root := e.cfg.Workspace.Root
 	path = strings.TrimPrefix(strings.TrimSpace(path), "/")
-	if path == "" || strings.Contains(path, "..") {
+	if root == "" || path == "" || strings.Contains(path, "..") {
 		return "", fmt.Errorf("no file %q", path)
 	}
-	out, err := exec.CommandContext(ctx, "git", "-C", root, "show", base+":"+path).Output()
+	out, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path))) // a path under the workspace, ".." refused
 	if err != nil {
-		return "", fmt.Errorf("%s has no %s on %s", repo, path, base)
+		return "", fmt.Errorf("the workspace has no %s", path)
 	}
 	return clip(string(out), curatorMaxInputLen), nil
 }
 
-func (e *Engine) repoGrep(ctx context.Context, repo, pattern string) (string, error) {
-	root, base, err := e.repoRoot(ctx, repo)
-	if err != nil {
-		return "", err
-	}
+// workspaceGrep searches the workspace's text files for pattern, leaving
+// out gummi's own directory, version-control metadata and large files.
+func (e *Engine) workspaceGrep(ctx context.Context, pattern string) (string, error) {
+	root := e.cfg.Workspace.Root
 	if strings.TrimSpace(pattern) == "" {
 		return "", fmt.Errorf("an empty pattern finds everything")
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "grep", "-n", "-I", "-E", "-e", pattern, base, "--")
-	out, err := cmd.Output()
+	re, err := regexp.Compile(pattern)
 	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 1 {
-			return "no match on " + base, nil
+		return "", fmt.Errorf("pattern: %w", err)
+	}
+	gummiDir := e.cfg.Workspace.GummiDir()
+	var lines []string
+	more := 0
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || ctx.Err() != nil {
+			return nil
 		}
-		return "", fmt.Errorf("git grep: %v", err)
+		if d.IsDir() {
+			if path == gummiDir || d.Name() == ".git" || d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if info, ierr := d.Info(); ierr != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+			return nil
+		}
+		raw, rerr := os.ReadFile(path) //nolint:gosec // a file the walk found under the workspace
+		if rerr != nil || bytes.IndexByte(raw, 0) >= 0 {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, path)
+		for n, l := range strings.Split(string(raw), "\n") {
+			if !re.MatchString(l) {
+				continue
+			}
+			if len(lines) >= repoGrepMaxLines {
+				more++
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("%s:%d:%s", filepath.ToSlash(rel), n+1, l))
+		}
+		return nil
+	})
+	if len(lines) == 0 {
+		return "no match", nil
 	}
-	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	note := ""
-	if len(lines) > repoGrepMaxLines {
-		note = fmt.Sprintf("\n(%d more matches; narrow the pattern)", len(lines)-repoGrepMaxLines)
-		lines = lines[:repoGrepMaxLines]
-	}
-	for i, l := range lines {
-		lines[i] = strings.TrimPrefix(l, base+":")
+	if more > 0 {
+		note = fmt.Sprintf("\n(%d more matches; narrow the pattern)", more)
 	}
 	return clip(strings.Join(lines, "\n")+note, curatorMaxInputLen), nil
 }

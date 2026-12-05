@@ -65,7 +65,7 @@ func (s *Store) CreateSchedule(ctx context.Context, sc *domain.Schedule) error {
 		last_detail, last_card, orphan_card, created_at, spec_n
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 		0, 0, '', '', '', '', '', '', ?, ?)`,
-		string(sc.ID), sc.Name, string(sc.Kind), string(sc.Target), sc.Repo,
+		string(sc.ID), sc.Name, string(sc.Kind), string(sc.Target), "", // repo is vestigial
 		sc.Cron, sc.Timezone, sc.Prompt, sc.Backend, sc.Model, sc.Envelope,
 		sc.CreatedAt.UTC().Format(timeFmt), sc.Spec)
 	if err != nil {
@@ -89,7 +89,8 @@ func (s *Store) UpdateScheduleDefinition(ctx context.Context, sc *domain.Schedul
 		backend = ?, model = ?, envelope = ?, spec_n = ?,
 		enabled = 0, run_requested = 0, next_run = ''
 	WHERE id = ?`,
-		string(sc.Kind), string(sc.Target), sc.Repo, sc.Cron, sc.Timezone, sc.Prompt,
+		string(sc.Kind), string(sc.Target), "", // repo is vestigial
+		sc.Cron, sc.Timezone, sc.Prompt,
 		sc.Backend, sc.Model, sc.Envelope, sc.Spec, string(sc.ID))
 	if err != nil {
 		return fmt.Errorf("updating schedule %s: %w", sc.ID, err)
@@ -311,10 +312,10 @@ func (s *Store) DeleteSchedule(ctx context.Context, id domain.ScheduleID) error 
 // scanSchedule reads one row of scheduleCols.
 func scanSchedule(row interface{ Scan(...any) error }) (domain.Schedule, error) {
 	var sc domain.Schedule
-	var sid, kind, target, status string
+	var sid, kind, target, status, repo string
 	var enabled, requested, envelope int
 	var lastRun, nextRun, createdAt string
-	err := row.Scan(&sid, &sc.Name, &kind, &target, &sc.Repo, &sc.Cron, &sc.Timezone,
+	err := row.Scan(&sid, &sc.Name, &kind, &target, &repo, &sc.Cron, &sc.Timezone,
 		&sc.Prompt, &sc.Backend, &sc.Model, &envelope,
 		&enabled, &requested,
 		&lastRun, &nextRun, &status, &sc.LastDetail, &sc.LastCard, &sc.OrphanCard,

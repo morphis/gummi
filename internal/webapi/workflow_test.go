@@ -62,7 +62,7 @@ func TestCardWorkflowShapes(t *testing.T) {
 		Action:    ActionRequest{Number: &n, Backend: "copilot", Model: "gpt-5", Confirm: "c1a2b3c4d5e6f7a8b9c0d1e2 c9f8e7d6c5b4a3f2e1d0c9b8", Against: "verify:FD-012:verify#1a2b3c4d@9f8e7d6"},
 		Refusals:  refusals,
 		Questions: questions,
-		Create:    CreateCardRequest{Kind: "freeform", Title: "Slow board", Base: "main"},
+		Create:    CreateCardRequest{Kind: "freeform", Title: "Slow board"},
 		Board: Board{Repo: "gummi", Today: Today{Spent: 41.5}, Viewers: []Viewer{}, Rows: []Row{
 			{
 				ID: "FD-013", Kind: "feature", Type: "Feature", Title: "Row cache", Stage: "plan", Status: StatusRunning,

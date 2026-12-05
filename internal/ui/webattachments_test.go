@@ -36,7 +36,7 @@ func sessionBoard(t *testing.T, ag agent.Agent) (*Bridge, *changeLog, *engine.En
 	t.Helper()
 	return headlessBoardFor(t, ag, domain.Feature{
 		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Title: "Dark mode", Slug: "dark-mode",
-		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind,
+		Stage: domain.StageOpen,
 	})
 }
 

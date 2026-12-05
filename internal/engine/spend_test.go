@@ -15,14 +15,13 @@ func TestFeatureSpendMeteredAcrossTurns(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
 	f := freeformCard(1, "impl")
 	createFeature(t, store, f)
-	withWorktree(t, wt, f)
 
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
@@ -64,14 +63,13 @@ func TestFeatureSpendTokenDerivedIsEstimated(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
 	f := freeformCard(1, "impl")
 	createFeature(t, store, f)
-	withWorktree(t, wt, f)
 
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
@@ -112,14 +110,13 @@ func TestSettledUsageClearsEstimates(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 	ctx := context.Background()
 
 	f := freeformCard(1, "impl")
 	createFeature(t, store, f)
-	withWorktree(t, wt, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -154,13 +151,12 @@ func TestUnsettledEstimatesStayLabeled(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
 	f := freeformCard(1, "impl")
 	createFeature(t, store, f)
-	withWorktree(t, wt, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -188,13 +184,12 @@ func TestMeteredUsageNeverTokenPriced(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
 	f := freeformCard(1, "impl")
 	createFeature(t, store, f)
-	withWorktree(t, wt, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
@@ -227,13 +222,12 @@ func TestHelperSpendAttributedToHelperRole(t *testing.T) {
 			{Kind: agent.EventIdle},
 		}
 	}}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "sonnet", Persist: true})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "sonnet", Persist: true})
 	t.Cleanup(func() { e.Close() })
 
 	f := freeformCard(1, "plan")
 	createFeature(t, store, f)
-	withWorktree(t, wt, f)
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 

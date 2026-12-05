@@ -127,8 +127,8 @@ func i2s(n int) string { return strconv.Itoa(n) }
 func TestMCPSockCallToolReachesAFreeformSession(t *testing.T) {
 	ag := agent.NewFake("")
 	ag.Caps = agent.Capabilities{MCPTools: true}
-	ws, store, wt := newRepo(t)
-	e := New(Config{Agents: singleAgent(ag), Store: store, Worktrees: wt, Workspace: ws, Model: "m"})
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
 	t.Cleanup(func() { e.Close() })
 	f := freeformCard(1, "poke at the pty leak")
 	createFeature(t, store, f)

@@ -22,44 +22,40 @@ import (
 
 // freeformRow builds a freeform card's row, at the one stage such a card
 // ever holds.
-func freeformRow(num int, title string, wt bool) featureRow {
+func freeformRow(num int, title string, _ bool) featureRow {
 	id, _ := domain.NewID(domain.KindFreeform, num)
 	slug, _ := domain.Slugify(title)
 	f := domain.Feature{
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, Slug: slug,
-		Stage: domain.StageOpen, BranchScheme: domain.BranchSchemeKind,
+		Stage:     domain.StageOpen,
 		Budget:    domain.Budget{Envelope: 400},
 		CreatedAt: fixedTime, UpdatedAt: fixedTime,
 	}
-	return featureRow{F: f, HasWorktree: wt}
+	return featureRow{F: f}
 }
 
 // freeformShell is a detached board whose selected card is a freeform one.
-func freeformShell(t *testing.T, w, h int, wt bool) *Shell {
+func freeformShell(t *testing.T, w, h int, _ bool) *Shell {
 	t.Helper()
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
 	m.now = func() time.Time { return fixedTime }
 	m.rows = []featureRow{
 		row(42, "dark mode", domain.StageImplement, "thrifty", true),
-		freeformRow(12, "drop the leaked pty fd", wt),
+		freeformRow(12, "drop the leaked pty fd", false),
 	}
 	m.sel = 1
 	model, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	return model.(*Shell)
 }
 
-// TestAFreeformCardsStripNamesItsBranch: the five stages faint with none
-// of them lit would say the card is somewhere in the workflow, which is
-// the one thing that is not true of it. Its branch is what a reader of
-// that row actually wants.
-func TestAFreeformCardsStripNamesItsBranch(t *testing.T) {
+// TestAFreeformCardsStripSaysSession: the five stages faint with none of
+// them lit would say the card is somewhere in the workflow, which is the
+// one thing that is not true of it. The masthead says it is a session.
+func TestAFreeformCardsStripSaysSession(t *testing.T) {
 	m := freeformShell(t, 120, 34, true)
 	out := ansi.Strip(m.threadView(120, 34))
-	if !strings.Contains(out, "session  · ff/drop-the-leaked-pty-fd") {
+	if !strings.Contains(out, " session ") {
 		t.Errorf("the masthead never says the card is a session:\n%s", out)
-	}
-	if !strings.Contains(out, "ff/drop-the-leaked-pty-fd") {
-		t.Errorf("the masthead never names the card's branch:\n%s", out)
 	}
 	for _, stage := range []string{"plan", "implement", "verify"} {
 		if strings.Contains(out, stage) {
@@ -68,29 +64,13 @@ func TestAFreeformCardsStripNamesItsBranch(t *testing.T) {
 	}
 }
 
-// TestAFreeformCardSaysHowToStartIt: with no session and nothing on its
-// branch, the thread must still say what to do — a blank page under a
+// TestAFreeformCardSaysHowToStartIt: with no session, the thread must still say what to do — a blank page under a
 // card that claims to be in progress teaches nothing.
 func TestAFreeformCardSaysHowToStartIt(t *testing.T) {
 	m := freeformShell(t, 120, 34, false)
 	out := ansi.Strip(m.threadView(120, 34))
 	if !strings.Contains(out, "type below to start") {
 		t.Errorf("an unstarted freeform card does not say how to start it:\n%s", out)
-	}
-}
-
-// TestAStartedFreeformCardPointsAtItsDiff is the other half: a card whose
-// work is on its branch but whose conversation is not on record — its row
-// dropped, or a gummi that predates the row — must say so and point at the
-// branch. Saying nothing there is what would read as "my card is gone".
-func TestAStartedFreeformCardPointsAtItsDiff(t *testing.T) {
-	m := freeformShell(t, 120, 34, true)
-	out := ansi.Strip(m.threadView(120, 34))
-	if !strings.Contains(out, "alt+d") {
-		t.Errorf("a worked-on freeform card does not point at its diff:\n%s", out)
-	}
-	if !strings.Contains(out, "no conversation on record here") {
-		t.Errorf("nothing explains why the conversation is not here:\n%s", out)
 	}
 }
 
@@ -102,10 +82,8 @@ func TestTheComposerOnAFreeformCardNamesWhatItCanDo(t *testing.T) {
 	if got == placeholderText {
 		t.Fatal("a freeform card gets the workflow composer's placeholder")
 	}
-	for _, want := range []string{"branch", "alt+d", "actions"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the freeform placeholder never mentions %q: %q", want, got)
-		}
+	if !strings.Contains(got, "actions") {
+		t.Errorf("the freeform placeholder never mentions its actions: %q", got)
 	}
 }
 
@@ -133,9 +111,6 @@ func TestCreatingAFreeformCardMintsItOutsideTheGraph(t *testing.T) {
 	}
 	if f.Stage != domain.StageOpen {
 		t.Errorf("stage = %q, want %q — a freeform card starts outside the graph", f.Stage, domain.StageOpen)
-	}
-	if got := f.BranchName(); got != "ff/drop-leaked-pty-fd" {
-		t.Errorf("branch = %q", got)
 	}
 	// No artifact was seeded: its thread is the record.
 	if entries, _ := os.ReadDir(filepath.Join(root, ".gummi", "state", "drafts")); len(entries) != 0 {
@@ -191,7 +166,7 @@ func TestTheStatsTabReportsAFreeformCardsBill(t *testing.T) {
 // on this board stops an interactive session, and the deps picker (which p
 // otherwise opens) must not be what p means while one is running.
 func TestWhileAFreeformTurnRunsTheAnswerIsToStopIt(t *testing.T) {
-	busy := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, hasWorktree: true, freeformBusy: true}
+	busy := nextInput{stage: domain.StageOpen, kind: domain.KindFreeform, freeformBusy: true}
 	var ids []string
 	for _, a := range nextActions(busy) {
 		ids = append(ids, a.id)
@@ -311,6 +286,9 @@ func TestAnInboxRowOfASessionNamesNoStage(t *testing.T) {
 // could have, because none of them deleted a card with no document.
 func TestDeletingAFreeformCardLeavesTheWorkspaceStanding(t *testing.T) {
 	m, root := newWorkspace(t)
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	m.SetCopilotHint(false)
 	m = pump(t, m, m.Init())
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
@@ -323,9 +301,6 @@ func TestDeletingAFreeformCardLeavesTheWorkspaceStanding(t *testing.T) {
 		t.Fatalf("features = %v, err = %v", fs, err)
 	}
 	f := fs[0]
-	if _, err := m.wt.Create(ctx, &f); err != nil {
-		t.Fatal(err)
-	}
 	m = pump(t, m, m.deleteFeature(f.ID))
 
 	// The card is gone…
@@ -333,12 +308,9 @@ func TestDeletingAFreeformCardLeavesTheWorkspaceStanding(t *testing.T) {
 		t.Errorf("features after the delete = %v (err %v), want none", left, err)
 	}
 	// …and everything that is not the card is still there.
-	for _, keep := range []string{"README.md", ".git", ".gummi"} {
+	for _, keep := range []string{"README.md", ".gummi"} {
 		if _, err := os.Stat(filepath.Join(root, keep)); err != nil {
 			t.Fatalf("deleting a freeform card removed %s from the workspace: %v", keep, err)
 		}
-	}
-	if _, err := os.Stat(filepath.Join(root, ".gummi", "worktrees", string(f.ID))); !os.IsNotExist(err) {
-		t.Errorf("the card's own worktree survived the delete (stat err = %v)", err)
 	}
 }

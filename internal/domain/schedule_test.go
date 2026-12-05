@@ -29,7 +29,6 @@ func TestScheduleValidate(t *testing.T) {
 		{"no prompt", func(s *Schedule) { s.Prompt = "  " }},
 		{"unknown kind", func(s *Schedule) { s.Kind = "weekly" }},
 		{"unknown last status", func(s *Schedule) { s.LastStatus = "succeeded" }},
-		{"repo is a path", func(s *Schedule) { s.Repo = "a/b" }},
 	}
 	for _, tc := range refusals {
 		s := base
@@ -46,7 +45,6 @@ func TestScheduleValidate(t *testing.T) {
 		{"heartbeat without a target", func(s *Schedule) { s.Target = "" }},
 		{"heartbeat target is not freeform", func(s *Schedule) { s.Target = "FD-012" }},
 		{"heartbeat with an envelope", func(s *Schedule) { s.Envelope = 50 }},
-		{"heartbeat with a repo", func(s *Schedule) { s.Repo = "gummi" }},
 		{"heartbeat with a backend", func(s *Schedule) { s.Backend = "claude" }},
 		{"heartbeat with a model", func(s *Schedule) { s.Model = "m" }},
 	}

@@ -16,28 +16,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func gitRoot(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
-func TestInitRequiresGitRepo(t *testing.T) {
-	if _, err := Init(t.TempDir(), t.TempDir()); err == nil {
-		t.Fatal("Init outside a git repo: want error, got nil")
-	}
-}
-
 func TestInitCreatesSkeleton(t *testing.T) {
-	root := gitRoot(t)
-	w, err := Init(root, root)
+	root := t.TempDir()
+	w, err := Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{w.GummiDir(), w.StateDir(), w.DraftsDir(), w.SpecsDir(), w.WorktreesDir()} {
+	for _, dir := range []string{w.GummiDir(), w.StateDir()} {
 		fi, err := os.Stat(dir)
 		if err != nil || !fi.IsDir() {
 			t.Errorf("missing dir %s (err=%v)", dir, err)
@@ -50,10 +35,8 @@ func TestInitCreatesSkeleton(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no .gummi/.gitignore: %v", err)
 	}
-	for _, want := range []string{"/worktrees/", "/state/"} {
-		if !strings.Contains(string(ignore), want) {
-			t.Errorf(".gummi/.gitignore missing %q", want)
-		}
+	if !strings.Contains(string(ignore), "\n*\n") {
+		t.Errorf(".gummi/.gitignore = %q, want it to ignore everything", ignore)
 	}
 	seq, err := os.ReadFile(w.SeqFile())
 	if err != nil || string(seq) != "0\n" {
@@ -62,15 +45,15 @@ func TestInitCreatesSkeleton(t *testing.T) {
 }
 
 func TestInitIdempotent(t *testing.T) {
-	root := gitRoot(t)
-	w, err := Init(root, root)
+	root := t.TempDir()
+	w, err := Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(w.SeqFile(), []byte("41\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Init(root, root); err != nil {
+	if _, err := Init(root); err != nil {
 		t.Fatalf("second Init: %v", err)
 	}
 	seq, _ := os.ReadFile(w.SeqFile())
@@ -80,7 +63,7 @@ func TestInitIdempotent(t *testing.T) {
 }
 
 func TestInitRefusesSymlinkedState(t *testing.T) {
-	root := gitRoot(t)
+	root := t.TempDir()
 	elsewhere := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, ".gummi"), 0o750); err != nil {
 		t.Fatal(err)
@@ -88,124 +71,27 @@ func TestInitRefusesSymlinkedState(t *testing.T) {
 	if err := os.Symlink(elsewhere, filepath.Join(root, ".gummi", "state")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Init(root, root); err == nil {
+	if _, err := Init(root); err == nil {
 		t.Fatal("Init accepted a symlinked state dir")
 	}
 }
 
-// nestedLayout synthesizes a parent workspace P with a git repo and a
-// managed worktree entry FD-042 (a worktree root carrying a .git
-// gitdir-pointer file), returning P. It mirrors the failure mode where an
-// agent runs inside its own feature worktree.
-func nestedLayout(t *testing.T) string {
-	t.Helper()
-	p := gitRoot(t)
-	if err := os.MkdirAll(filepath.Join(p, ".gummi", "worktrees", "FD-042"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	// A nested worktree has a .git gitdir-pointer FILE, not a directory.
-	if err := os.WriteFile(filepath.Join(p, ".gummi", "worktrees", "FD-042", ".git"), []byte("gitdir: ../.git/worktrees/FD-042\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func assertNestedRefusal(t *testing.T, p, root string) {
-	t.Helper()
-	_, err := Init(root, root)
-	if !errors.Is(err, ErrNestedInit) {
-		t.Fatalf("Init(%s) = %v, want ErrNestedInit", root, err)
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, p) || !strings.Contains(msg, "FD-042") {
-		t.Errorf("error %q does not name enclosing root %s and worktree FD-042", msg, p)
-	}
-	if _, statErr := os.Stat(filepath.Join(root, ".gummi")); !os.IsNotExist(statErr) {
-		t.Errorf("nested .gummi at %s created after refusal: %v", root, statErr)
-	}
-}
-
-func TestInitRefusesNestedWorkspace(t *testing.T) {
-	p := nestedLayout(t)
-	assertNestedRefusal(t, p, filepath.Join(p, ".gummi", "worktrees", "FD-042"))
-}
-
-func TestInitRefusesFromWorktreeSubdir(t *testing.T) {
-	p := nestedLayout(t)
-	sub := filepath.Join(p, ".gummi", "worktrees", "FD-042", "pkg", "foo")
-	if err := os.MkdirAll(sub, 0o750); err != nil {
-		t.Fatal(err)
-	}
-	assertNestedRefusal(t, p, sub)
-}
-
-func TestInitSucceedsInUnrelatedRepo(t *testing.T) {
-	q := gitRoot(t)
-	w, err := Init(q, q)
-	if err != nil {
-		t.Fatalf("Init in unrelated repo: %v", err)
-	}
-	if fi, statErr := os.Stat(w.GummiDir()); statErr != nil || !fi.IsDir() {
-		t.Errorf("unrelated repo .gummi not created: %v", statErr)
-	}
-}
-
-func TestInitAtEnclosingWorkspaceRoot(t *testing.T) {
-	p := nestedLayout(t)
-	if _, err := Init(p, p); err != nil {
-		t.Fatalf("Init at enclosing workspace root %s should proceed: %v", p, err)
-	}
-}
-
-func TestInitNestingBeatsGitCheck(t *testing.T) {
-	p := nestedLayout(t)
-	root := filepath.Join(p, ".gummi", "worktrees", "FD-042")
-	_, err := Init(root, root)
-	if !errors.Is(err, ErrNestedInit) {
-		t.Fatalf("Init at nested worktree with .git pointer = %v, want ErrNestedInit", err)
-	}
-}
-
-func TestInitIgnoresSymlinkedAncestorGummi(t *testing.T) {
-	parent := t.TempDir()
-	if err := os.Symlink(t.TempDir(), filepath.Join(parent, ".gummi")); err != nil {
-		t.Fatal(err)
-	}
-	q := filepath.Join(parent, "repo")
-	if err := os.MkdirAll(filepath.Join(q, ".git"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	w, err := Init(q, q)
-	if err != nil {
-		t.Fatalf("Init with symlinked ancestor .gummi: %v", err)
-	}
-	if fi, statErr := os.Stat(w.GummiDir()); statErr != nil || !fi.IsDir() {
-		t.Errorf("repo .gummi not created across symlinked ancestor: %v", statErr)
-	}
-}
-
-func TestInitNestingHasNoOverride(t *testing.T) {
-	t.Setenv("GUMMI_ALLOW_NESTED", "1")
-	p := nestedLayout(t)
-	assertNestedRefusal(t, p, filepath.Join(p, ".gummi", "worktrees", "FD-042"))
-}
-
 func TestOpenRequiresInit(t *testing.T) {
-	if _, err := Open(t.TempDir(), t.TempDir()); err == nil {
+	if _, err := Open(t.TempDir()); err == nil {
 		t.Fatal("Open without init: want error")
 	}
-	root := gitRoot(t)
-	if _, err := Init(root, root); err != nil {
+	root := t.TempDir()
+	if _, err := Init(root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(root, root); err != nil {
+	if _, err := Open(root); err != nil {
 		t.Fatalf("Open after init: %v", err)
 	}
 }
 
 func TestNextSeqSequential(t *testing.T) {
-	root := gitRoot(t)
-	w, err := Init(root, root)
+	root := t.TempDir()
+	w, err := Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +104,8 @@ func TestNextSeqSequential(t *testing.T) {
 }
 
 func TestNextSeqConcurrent(t *testing.T) {
-	root := gitRoot(t)
-	w, err := Init(root, root)
+	root := t.TempDir()
+	w, err := Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,8 +143,8 @@ func TestNextSeqConcurrent(t *testing.T) {
 }
 
 func TestNextSeqCorruptCounter(t *testing.T) {
-	root := gitRoot(t)
-	w, err := Init(root, root)
+	root := t.TempDir()
+	w, err := Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,8 +157,8 @@ func TestNextSeqCorruptCounter(t *testing.T) {
 }
 
 func TestNextSeqStaleLock(t *testing.T) {
-	root := gitRoot(t)
-	w, err := Init(root, root)
+	root := t.TempDir()
+	w, err := Init(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +173,7 @@ func TestNextSeqStaleLock(t *testing.T) {
 
 func openStore(t *testing.T) *Store {
 	t.Helper()
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +257,7 @@ func TestStoreCRUD(t *testing.T) {
 }
 
 func TestMintFeatureNumSkipsUsedNumbers(t *testing.T) {
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +307,7 @@ func TestStoreRejectsCorruptRow(t *testing.T) {
 }
 
 func TestStorePersistsAcrossReopen(t *testing.T) {
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -453,7 +339,7 @@ func TestStorePersistsAcrossReopen(t *testing.T) {
 // the store twice is idempotent (the ALTER TABLE duplicate-column error
 // is swallowed).
 func TestMigrations(t *testing.T) {
-	w, err := Init(gitRoot(t), gitRoot(t))
+	w, err := Init(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -670,45 +556,6 @@ func TestOldSchemaStillOpens(t *testing.T) {
 	}
 	if reviewRounds, err := s.Rounds(ctx, f.ID, domain.RoundKindReview); err != nil || reviewRounds != 0 {
 		t.Errorf("Rounds(review) = %d, %v; want 0", reviewRounds, err)
-	}
-}
-
-// TestMintNumGlobalAcrossRepos: the id sequence is workspace-global, not
-// per-repository, so cards created against different repos never collide
-// and never restart their numbering.
-func TestMintNumGlobalAcrossRepos(t *testing.T) {
-	w, err := Init(gitRoot(t), gitRoot(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := OpenStore(w.DBFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	ctx := context.Background()
-
-	mk := func(repo string) int {
-		t.Helper()
-		n, err := s.MintFeatureNum(ctx, w.SeqFile())
-		if err != nil {
-			t.Fatal(err)
-		}
-		f := feat(n, "Card in "+repo)
-		f.Repo = repo
-		if err := s.CreateFeature(ctx, f); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	if a := mk("lxd"); a != 1 {
-		t.Errorf("first mint = %d, want 1", a)
-	}
-	if b := mk("incus"); b != 2 {
-		t.Errorf("second mint (different repo) = %d, want 2 (sequence is global)", b)
-	}
-	if c := mk("lxd"); c != 3 {
-		t.Errorf("third mint = %d, want 3", c)
 	}
 }
 

@@ -16,8 +16,8 @@ import (
 func attachedBoard(t *testing.T, w, h int) *Shell {
 	t.Helper()
 	m := populatedShell(w, h)
-	ws, store, wt := uiRepo(t)
-	m.Attach(store, wt, ws)
+	ws, store := uiRepo(t)
+	m.Attach(store, ws)
 	return m
 }
 
