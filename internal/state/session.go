@@ -21,8 +21,8 @@ type AttachmentRef struct {
 	Size      int64  `json:"size"`
 }
 
-// SessionMessage is one persisted transcript turn.
-type SessionMessage struct {
+// ConversationMessage is one persisted transcript turn.
+type ConversationMessage struct {
 	Author  string // "user" | "assistant" | "system" | "tool"
 	Content string
 	// Tool-authored turns only: the call's outcome ("", "ok", "fail")
@@ -74,10 +74,10 @@ func decodeImages(s string) ([]AttachmentRef, error) {
 	return refs, nil
 }
 
-// SessionSnapshot is the durable record of a feature's agent session,
+// ConversationSnapshot is the durable record of a feature's agent session,
 // written by the engine and reloaded on restart. It uses primitive
 // fields so the state layer needn't depend on engine/agent types.
-type SessionSnapshot struct {
+type ConversationSnapshot struct {
 	Feature domain.FeatureID
 	Stage   domain.Stage
 	Role    string
@@ -133,16 +133,16 @@ type SessionSnapshot struct {
 	// anchors the session boundary when a card's history is rendered.
 	// Empty for legacy rows saved before this column existed.
 	StartedAt  string
-	Transcript []SessionMessage
+	Transcript []ConversationMessage
 }
 
 // activitySep joins activity lines for storage; tool-call strings never
 // contain a newline (they are short labels), so this round-trips.
 const activitySep = "\n"
 
-// SaveSession upserts a session snapshot and replaces its transcript,
+// SaveConversation upserts a session snapshot and replaces its transcript,
 // atomically. The feature must exist (FK).
-func (s *Store) SaveSession(ctx context.Context, snap SessionSnapshot) error {
+func (s *Store) SaveConversation(ctx context.Context, snap ConversationSnapshot) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -192,14 +192,14 @@ func (s *Store) SaveSession(ctx context.Context, snap SessionSnapshot) error {
 }
 
 // DeleteSession removes a feature's persisted session (and messages).
-func (s *Store) DeleteSession(ctx context.Context, id domain.FeatureID) error {
+func (s *Store) DeleteConversation(ctx context.Context, id domain.FeatureID) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE feature_id = ?`, string(id))
 	return err
 }
 
-// LoadSessions returns every persisted session with its transcript,
+// LoadConversations returns every persisted session with its transcript,
 // ordered by feature number.
-func (s *Store) LoadSessions(ctx context.Context) ([]SessionSnapshot, error) {
+func (s *Store) LoadConversations(ctx context.Context) ([]ConversationSnapshot, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT s.feature_id, s.stage, s.role, s.flavor, s.state, s.agent_session,
 			s.spend_credits, s.spend_in, s.spend_out, s.spend_model, s.activity, s.error, s.verdict,
@@ -211,9 +211,9 @@ func (s *Store) LoadSessions(ctx context.Context) ([]SessionSnapshot, error) {
 	}
 	defer rows.Close()
 
-	var out []SessionSnapshot
+	var out []ConversationSnapshot
 	for rows.Next() {
-		var snap SessionSnapshot
+		var snap ConversationSnapshot
 		var fid, stage, activity string
 		if err := rows.Scan(&fid, &stage, &snap.Role, &snap.Flavor, &snap.State, &snap.AgentSession,
 			&snap.SpendCredits, &snap.SpendIn, &snap.SpendOut, &snap.SpendModel, &activity, &snap.Error, &snap.Verdict,
@@ -241,7 +241,7 @@ func (s *Store) LoadSessions(ctx context.Context) ([]SessionSnapshot, error) {
 	return out, nil
 }
 
-func (s *Store) loadMessages(ctx context.Context, id domain.FeatureID) ([]SessionMessage, error) {
+func (s *Store) loadMessages(ctx context.Context, id domain.FeatureID) ([]ConversationMessage, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT author, content, tool_status, tool_output, answered_by, images, at, by_actor
 		FROM session_messages WHERE feature_id = ? ORDER BY ord`, string(id))
@@ -249,9 +249,9 @@ func (s *Store) loadMessages(ctx context.Context, id domain.FeatureID) ([]Sessio
 		return nil, err
 	}
 	defer rows.Close()
-	var out []SessionMessage
+	var out []ConversationMessage
 	for rows.Next() {
-		var m SessionMessage
+		var m ConversationMessage
 		var images, at string
 		if err := rows.Scan(&m.Author, &m.Content, &m.ToolStatus, &m.ToolOutput, &m.AnsweredBy, &images, &at, &m.By); err != nil {
 			return nil, err

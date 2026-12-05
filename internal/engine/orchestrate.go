@@ -114,7 +114,7 @@ const agentToolHint = `You work in the person's one workspace, beside the other 
 const agentToolHintNoAllowance = ` The person has not yet allowed you to start sessions: session_start is refused until they turn that on from your card, so say what you would start and why, and wait.`
 
 // handleAgentTool serves an agent's tools.
-func (e *Engine) handleAgentTool(s *Session, tc *agent.ToolCall) {
+func (e *Engine) handleAgentTool(s *Conversation, tc *agent.ToolCall) {
 	f := s.Feature
 	if f.IsChild() {
 		e.resolveNow(s, tc.ID, tc.Name+" is a session's tool: this card is a workflow step")
@@ -194,7 +194,7 @@ func (e *Engine) agentNote(id domain.FeatureID, line string) {
 	if ff == nil {
 		return
 	}
-	if sess := ff.Session(); sess != nil {
+	if sess := ff.Conversation(); sess != nil {
 		sess.appendActivity(DispatchNotePrefix + line)
 		e.persist(sess)
 		e.send(Event{Feature: id, Stage: domain.StageOpen, Kind: EventUpdated})
@@ -559,7 +559,7 @@ func (e *Engine) noteChild(id domain.FeatureID, line string) {
 	if ff == nil {
 		return
 	}
-	if sess := ff.Session(); sess != nil {
+	if sess := ff.Conversation(); sess != nil {
 		sess.appendActivity(line)
 		e.persist(sess)
 		e.send(Event{Feature: id, Stage: domain.StageOpen, Kind: EventUpdated})
@@ -736,7 +736,7 @@ func (e *Engine) wakeParent(ctx context.Context, card domain.FeatureID, what str
 
 // childTurnEnded wakes a session's agent when the session ends a turn with
 // no question open (a question wakes it on its own, wakeParentOnAsk).
-func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Session) {
+func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Conversation) {
 	if e.cfg.Store == nil || sess.Busy() || sess.Snapshot().PendingAsk != nil {
 		return
 	}
@@ -806,7 +806,7 @@ func (e *Engine) LastReply(card domain.FeatureID) string {
 	return ""
 }
 
-func lastAssistant(s *Session) string {
+func lastAssistant(s *Conversation) string {
 	snap := s.Snapshot()
 	for i := len(snap.Transcript) - 1; i >= 0; i-- {
 		if snap.Transcript[i].Author == AuthorAssistant {

@@ -257,8 +257,8 @@ func TestConsultSpendPersistedCapExempt(t *testing.T) {
 	// nothing about this ever raised a budget gate: no session exists in
 	// e.live for this card (a consult session is never installed there),
 	// so there is nothing for the envelope gate to have fired against.
-	if liveSession(e, f.ID) != nil {
-		t.Errorf("a consult turn installed a session into e.live: %+v", liveSession(e, f.ID).Snapshot())
+	if liveConversation(e, f.ID) != nil {
+		t.Errorf("a consult turn installed a session into e.live: %+v", liveConversation(e, f.ID).Snapshot())
 	}
 }
 
@@ -351,11 +351,11 @@ func TestEngineCloseStopsConsultSessions(t *testing.T) {
 // (never attached — the "restored after a restart" shape, minus the
 // store round-trip session_test.go's restore tests already cover).
 func TestSessionLiveNilAndZeroValueReportFalse(t *testing.T) {
-	var nilSess *Session
+	var nilSess *Conversation
 	if nilSess.Live() {
 		t.Error("a nil *Session reports Live() == true")
 	}
-	restored := &Session{state: StateInteractive} // no agentSess: exactly Attach's "restored, no agent" shape
+	restored := &Conversation{state: StateInteractive} // no agentSess: exactly Attach's "restored, no agent" shape
 	if restored.Live() {
 		t.Error("a restored session with no agent handle reports Live() == true")
 	}

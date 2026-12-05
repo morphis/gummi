@@ -45,12 +45,12 @@ type threadDecision struct {
 // answers an ask_user question reaches it through this, and it takes eng
 // rather than m so it can run unchanged inside a tea.Cmd closure created
 // before the answer.
-func liveSessionFor(eng *engine.Engine, r featureRow) *engine.Session {
+func liveConversationFor(eng *engine.Engine, r featureRow) *engine.Conversation {
 	if eng == nil || !r.F.IsFreeform() {
 		return nil
 	}
 	if ff := eng.Freeform(r.F.ID); ff != nil {
-		return ff.Session()
+		return ff.Conversation()
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func (m *Shell) openDecision(r featureRow) *threadDecision {
 	// the session agent's own question first, as decisions.Rank ranks it:
 	// the agent waits inside ask_user, while a run's question keeps — and
 	// shown behind a run's, its answer would go to the run instead
-	sess := liveSessionFor(m.engine, r)
+	sess := liveConversationFor(m.engine, r)
 	if sess != nil {
 		if ask := sess.Snapshot().PendingAsk; ask != nil {
 			key := "ask|" + string(r.F.ID) + "|" + ask.CallID + "|" + ask.Question
@@ -760,7 +760,7 @@ func (m *Shell) proseAnswersAsk() bool {
 // is confirmed live — a line typed with nothing to answer stays put
 // rather than vanishing under the notice explaining why it wasn't sent.
 func (m *Shell) answerAskWith(r featureRow, text string) tea.Cmd {
-	sess := liveSessionFor(m.engine, r)
+	sess := liveConversationFor(m.engine, r)
 	if sess == nil {
 		m.notice = noticeMsg{text: r.F.Name() + ": no live session to answer — attach first (enter)"}
 		return nil
@@ -769,7 +769,7 @@ func (m *Shell) answerAskWith(r featureRow, text string) tea.Cmd {
 	m.threadFreeForm = false
 	eng, actor := m.engine, m.humanActor()
 	return func() tea.Msg {
-		if liveSessionFor(eng, r) != sess {
+		if liveConversationFor(eng, r) != sess {
 			return noticeMsg{text: "session is no longer active", isErr: true}
 		}
 		if err := eng.AnswerAs(context.Background(), r.F.ID, text, actor); err != nil {
@@ -812,10 +812,10 @@ func (m *Shell) answerDecisionAt(r featureRow, d *threadDecision, cursor int, pi
 				return noticeMsg{text: "that option carries no answer text — the question cannot be answered as asked", isErr: true}
 			}
 		}
-		sess := liveSessionFor(m.engine, r)
+		sess := liveConversationFor(m.engine, r)
 		eng, actor := m.engine, m.humanActor()
 		return func() tea.Msg {
-			if sess == nil || liveSessionFor(eng, r) != sess {
+			if sess == nil || liveConversationFor(eng, r) != sess {
 				return noticeMsg{text: "session is no longer active", isErr: true}
 			}
 			if err := eng.AnswerAs(context.Background(), r.F.ID, answer, actor); err != nil {

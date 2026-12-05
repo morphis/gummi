@@ -130,7 +130,7 @@ func (ff *FreeformSession) Watches() []WatchInfo {
 
 // handleWatchTool answers watch and unwatch for a freeform session; a
 // stage session has neither.
-func (e *Engine) handleWatchTool(s *Session, tc *agent.ToolCall) {
+func (e *Engine) handleWatchTool(s *Conversation, tc *agent.ToolCall) {
 	ff := e.Freeform(s.Feature.ID)
 	if ff == nil || s.Feature.Stage != domain.StageOpen {
 		e.resolveNow(s, tc.ID, tc.Name+" is only available in a freeform session")

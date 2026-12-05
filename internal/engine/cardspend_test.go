@@ -46,7 +46,7 @@ func TestCardSpentTracksTheStoreRow(t *testing.T) {
 	if want != 306.5 {
 		t.Fatalf("store row = %v, want 300 carried + 6.5 spent", want)
 	}
-	if got := liveSession(e, "FF-001").CardSpent(); got != want {
+	if got := liveConversation(e, "FF-001").CardSpent(); got != want {
 		t.Errorf("CardSpent() = %v, want %v (the store's running total)", got, want)
 	}
 }

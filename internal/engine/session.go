@@ -72,20 +72,20 @@ type Event struct {
 	Committed bool // EventExhausted: the stage's work was committed (not stranded)
 }
 
-// SessionState is a session's scheduling status.
-type SessionState string
+// ConversationState is a session's scheduling status.
+type ConversationState string
 
 const (
 	// StateInteractive is a chat session.
-	StateInteractive SessionState = "interactive"
+	StateInteractive ConversationState = "interactive"
 	// StateRunning is an autonomous session, from the moment it starts until
 	// its turn ends or it is stopped. Live reports whether its agent is
 	// attached yet.
-	StateRunning SessionState = "running"
+	StateRunning ConversationState = "running"
 	// StatePaused is an autonomous session stopped by the user.
-	StatePaused SessionState = "paused"
+	StatePaused ConversationState = "paused"
 	// StateDone is an autonomous session that finished its turn.
-	StateDone SessionState = "done"
+	StateDone ConversationState = "done"
 )
 
 // Author labels a transcript message.
@@ -205,7 +205,7 @@ type Message struct {
 // session column of its realized spend (state.SpendSample.Session). Both
 // have to agree on what "this run of this stage" is named, so there is
 // one derivation and both read it.
-func (s *Session) generation() string {
+func (s *Conversation) generation() string {
 	return strconv.FormatInt(s.startedAt.UnixNano(), 10)
 }
 
@@ -214,7 +214,7 @@ type Snapshot struct {
 	Feature     domain.Feature
 	Role        agent.Role
 	Interactive bool
-	State       SessionState
+	State       ConversationState
 	AgentName   string // backend running this session ("copilot", "opencode", …)
 	// AgentSessionID is the backend's own session id (agent.Identified),
 	// pointing at its on-disk log; empty for backends without one.
@@ -247,7 +247,7 @@ type Snapshot struct {
 }
 
 // Session is one live agent conversation bound to a feature + stage.
-type Session struct {
+type Conversation struct {
 	Feature     domain.Feature
 	Role        agent.Role
 	Interactive bool
@@ -273,7 +273,7 @@ type Session struct {
 	agentSessionID string        // backend session id (agent.Identified), "" if none
 	model          string        // model resolved at spawn
 	specPath       string        // a retired stage's spec path; a session's specs resolve per call (specTarget)
-	state          SessionState
+	state          ConversationState
 	transcript     []Message
 	// streamOpen and streamIdx name the transcript entry that is
 	// currently streaming an assistant message and awaiting its
@@ -376,14 +376,14 @@ type Session struct {
 }
 
 // Snapshot returns a render-safe copy of the session's state.
-func (s *Session) Snapshot() Snapshot {
+func (s *Conversation) Snapshot() Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.snapshotLocked()
 }
 
 // snapshotLocked is the render-safe copy itself, taken with s.mu held.
-func (s *Session) snapshotLocked() Snapshot {
+func (s *Conversation) snapshotLocked() Snapshot {
 	return Snapshot{
 		Feature:        s.Feature,
 		Role:           s.Role,
@@ -406,12 +406,12 @@ func (s *Session) snapshotLocked() Snapshot {
 }
 
 // flavor recovers which autonomous pass this session runs (see runFlavor).
-func (s *Session) flavor() runFlavor {
+func (s *Conversation) flavor() runFlavor {
 	return flavorStage
 }
 
 // State returns the session's scheduling status.
-func (s *Session) State() SessionState {
+func (s *Conversation) State() ConversationState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.state
@@ -430,7 +430,7 @@ func (s *Session) State() SessionState {
 // restored, never-started, done) collapse onto one rule instead of being
 // enumerated. A nil receiver (no session at all) reports false, so a
 // caller can ask sessionFor(id).Live() without a separate nil check.
-func (s *Session) Live() bool {
+func (s *Conversation) Live() bool {
 	if s == nil {
 		return false
 	}
@@ -442,7 +442,7 @@ func (s *Session) Live() bool {
 	return s.agentSess != nil
 }
 
-func (s *Session) setState(st SessionState) {
+func (s *Conversation) setState(st ConversationState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state = st
@@ -451,7 +451,7 @@ func (s *Session) setState(st SessionState) {
 
 // backendName is the backend running the session — Snapshot's AgentName,
 // without copying the transcript.
-func (s *Session) backendName() string {
+func (s *Conversation) backendName() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.agentName
@@ -459,7 +459,7 @@ func (s *Session) backendName() string {
 
 // agent returns the session's agent session (nil until the backend attaches).
 
-func (s *Session) agent() agent.Session {
+func (s *Conversation) agent() agent.Session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.agentSess
@@ -472,7 +472,7 @@ func (s *Session) agent() agent.Session {
 // than leaving it running ungoverned with no way to stop it. Both this and
 // stop() take s.mu, so the two serialize: whichever runs second sees the
 // other's effect.
-func (s *Session) attachAgent(a agent.Session) bool {
+func (s *Conversation) attachAgent(a agent.Session) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.finalized {
@@ -490,26 +490,26 @@ func (s *Session) attachAgent(a agent.Session) bool {
 // has no live agent to ask).
 // clearAgent drops the session's backend handle: the shape a session has
 // once its backend is gone (a restore, an idle-out).
-func (s *Session) clearAgent() {
+func (s *Conversation) clearAgent() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.agentSess = nil
 }
 
-func (s *Session) setAgentSessionID(id string) {
+func (s *Conversation) setAgentSessionID(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.agentSessionID = id
 }
 
-func (s *Session) appendUser(text, by string) {
+func (s *Conversation) appendUser(text, by string) {
 	s.appendUserImages(text, by, nil)
 }
 
 // appendUserImages is appendUser's image-carrying form: the refs a turn's
 // images were resolved to land on the transcript entry itself, so the
-// thread shows what was sent and a restart restores it (state.SessionMessage.Images).
-func (s *Session) appendUserImages(text, by string, images []AttachmentRef) {
+// thread shows what was sent and a restart restores it (state.ConversationMessage.Images).
+func (s *Conversation) appendUserImages(text, by string, images []AttachmentRef) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.transcript = append(s.transcript, Message{Author: AuthorUser, Content: text, By: by, Images: images, At: time.Now()})
@@ -523,7 +523,7 @@ func (s *Session) appendUserImages(text, by string, images []AttachmentRef) {
 // question). The transcript keeps reading as a conversation on restore;
 // the stamp is what lets the card-event mirror tell this echo apart from
 // a turn a person typed, on every save including ones after a restart.
-func (s *Session) appendUserAs(text, by string) {
+func (s *Conversation) appendUserAs(text, by string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.transcript = append(s.transcript, Message{Author: AuthorUser, Content: text, AnsweredBy: by, At: time.Now()})
@@ -531,7 +531,7 @@ func (s *Session) appendUserAs(text, by string) {
 	s.live.Emit(livelog.Record{Kind: livelog.KindUser, Text: text})
 }
 
-func (s *Session) appendSystem(text string) {
+func (s *Conversation) appendSystem(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.transcript = append(s.transcript, Message{Author: AuthorSystem, Content: text, At: time.Now()})
@@ -539,7 +539,7 @@ func (s *Session) appendSystem(text string) {
 	s.live.Emit(livelog.Record{Kind: livelog.KindSystem, Text: text})
 }
 
-func (s *Session) appendDelta(text string) {
+func (s *Conversation) appendDelta(text string) {
 	if text == "" {
 		return // nothing to add; don't open an empty streaming bubble
 	}
@@ -563,7 +563,7 @@ func (s *Session) appendDelta(text string) {
 // appendThinking adds streamed reasoning. Consecutive chunks extend one
 // entry; anything said or done in between starts the next. Like a tool
 // call it closes a streaming reply: what follows thinking is a new one.
-func (s *Session) appendThinking(text string) {
+func (s *Conversation) appendThinking(text string) {
 	if text == "" {
 		return
 	}
@@ -587,7 +587,7 @@ func (s *Session) appendThinking(text string) {
 // prose, which agents emit many of per turn — adds no bubble: it just
 // finalizes an in-progress streamed message (keeping its content) so the
 // transcript never fills with blank assistant replies.
-func (s *Session) finishAssistant(text string) {
+func (s *Conversation) finishAssistant(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// the empty completion is emitted too: it closes the follower's
@@ -617,7 +617,7 @@ func (s *Session) finishAssistant(text string) {
 
 // lastAssistant returns the most recent assistant message's content and
 // its transcript index, or ("", -1) when there is none.
-func (s *Session) lastAssistant() (string, int) {
+func (s *Conversation) lastAssistant() (string, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := len(s.transcript) - 1; i >= 0; i-- {
@@ -630,7 +630,7 @@ func (s *Session) lastAssistant() (string, int) {
 
 // replaceMessage overwrites a transcript entry's content (used to strip
 // a parsed gummi-ask block out of the visible message).
-func (s *Session) replaceMessage(i int, content string) {
+func (s *Conversation) replaceMessage(i int, content string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if i >= 0 && i < len(s.transcript) {
@@ -641,7 +641,7 @@ func (s *Session) replaceMessage(i int, content string) {
 
 // appendActivity records a gummi-authored note (nudges, checkpoint
 // lines) as an AuthorTool entry with no outcome semantics.
-func (s *Session) appendActivity(tool string) {
+func (s *Conversation) appendActivity(tool string) {
 	s.appendTool(Message{Author: AuthorTool, Content: tool})
 }
 
@@ -649,7 +649,7 @@ func (s *Session) appendActivity(tool string) {
 // call id so a later resolveToolResult can attach the outcome — and the
 // tool's name and argument apart from the rendered line, so the durable
 // log can record what was called rather than only how it was shown.
-func (s *Session) appendToolCall(callID, parent, line, tool, detail string) {
+func (s *Conversation) appendToolCall(callID, parent, line, tool, detail string) {
 	s.appendTool(Message{
 		Author: AuthorTool, Content: line,
 		Tool: tool, Detail: detail, CallID: callID, Parent: parent, pending: callID != "",
@@ -658,7 +658,7 @@ func (s *Session) appendToolCall(callID, parent, line, tool, detail string) {
 
 // appendToolDone records a tool line whose outcome is already known —
 // gummi-run checks, whose pass/fail and output exist before the entry.
-func (s *Session) appendToolDone(line string, ok bool, output string) {
+func (s *Conversation) appendToolDone(line string, ok bool, output string) {
 	st := ToolOK
 	if !ok {
 		st = ToolFail
@@ -670,7 +670,7 @@ func (s *Session) appendToolDone(line string, ok bool, output string) {
 // (the dashboard's recent-lines feed) and as an AuthorTool transcript
 // entry, so the full history keeps it ordered against the messages
 // around it.
-func (s *Session) appendTool(m Message) {
+func (s *Conversation) appendTool(m Message) {
 	// activity is stored newline-joined; keep labels single-line so they
 	// round-trip through persistence intact.
 	m.Content = strings.ReplaceAll(strings.ReplaceAll(m.Content, "\n", " "), "\r", " ")
@@ -694,7 +694,7 @@ func (s *Session) appendTool(m Message) {
 
 // openWatches lists the background watches (agent.WatchTool) still pending
 // that started after since, as the transcript names them, oldest first.
-func (s *Session) openWatches(since time.Time) []string {
+func (s *Conversation) openWatches(since time.Time) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []string
@@ -707,7 +707,7 @@ func (s *Session) openWatches(since time.Time) []string {
 }
 
 // openWatch reports whether a background watch is still pending since then.
-func (s *Session) openWatch(since time.Time) bool {
+func (s *Conversation) openWatch(since time.Time) bool {
 	return len(s.openWatches(since)) > 0
 }
 
@@ -715,7 +715,7 @@ func (s *Session) openWatch(since time.Time) bool {
 // AuthorTool entry with the matching call id. Unknown ids are dropped
 // (a result for a call gummi never displayed, e.g. one from before a
 // restart).
-func (s *Session) resolveToolResult(callID string, ok bool, output string) {
+func (s *Conversation) resolveToolResult(callID string, ok bool, output string) {
 	if callID == "" {
 		return
 	}
@@ -737,7 +737,7 @@ func (s *Session) resolveToolResult(callID string, ok bool, output string) {
 	}
 }
 
-func (s *Session) addSpend(u agent.Usage) {
+func (s *Conversation) addSpend(u agent.Usage) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.spend.Credits += u.Credits
@@ -755,7 +755,7 @@ func (s *Session) addSpend(u agent.Usage) {
 
 // setContext records the latest context-window occupancy (a known limit
 // is sticky, so a later event that omits it doesn't blank the display).
-func (s *Session) setContext(c agent.Context) {
+func (s *Conversation) setContext(c agent.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.context.Tokens = c.Tokens
@@ -773,19 +773,19 @@ func (s *Session) setContext(c agent.Context) {
 // spentForBudgetLocked returns the session's spend as a credit-equivalent
 // (credits for a metered backend, token-derived for a token-only one at
 // the adapter's rate). Caller holds s.mu.
-func (s *Session) spentForBudgetLocked() float64 {
+func (s *Conversation) spentForBudgetLocked() float64 {
 	return domain.Spend{Credits: s.spend.Credits, InputTokens: s.spend.InputTokens, OutputTokens: s.spend.OutputTokens}.
 		CreditEquivalentAt(s.creditRate)
 }
 
 // rate returns the adapter's token→credit rate for this session.
-func (s *Session) rate() float64 {
+func (s *Conversation) rate() float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.creditRate
 }
 
-func (s *Session) setByokRate(r float64) {
+func (s *Conversation) setByokRate(r float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.creditRate = r
@@ -796,7 +796,7 @@ func (s *Session) setByokRate(r float64) {
 // token-derived value when it reports only tokens. Persisting this keeps
 // the feature's credit-denominated running total whole when its stages
 // mix credits-metered and token-only backends.
-func (s *Session) creditEquivalent(u agent.Usage) float64 {
+func (s *Conversation) creditEquivalent(u agent.Usage) float64 {
 	s.mu.Lock()
 	rate := s.creditRate
 	s.mu.Unlock()
@@ -805,7 +805,7 @@ func (s *Session) creditEquivalent(u agent.Usage) float64 {
 }
 
 // SpecPath returns the session's resolved spec/draft path.
-func (s *Session) SpecPath() string {
+func (s *Conversation) SpecPath() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.specPath
@@ -813,13 +813,13 @@ func (s *Session) SpecPath() string {
 
 // PendingAsk is the agent's open ask_user question, nil when none: the
 // one field of Snapshot that costs no copy of the transcript.
-func (s *Session) PendingAsk() *Ask {
+func (s *Conversation) PendingAsk() *Ask {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.pendingAsk
 }
 
-func (s *Session) setPendingAsk(a *Ask) {
+func (s *Conversation) setPendingAsk(a *Ask) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pendingAsk = a
@@ -829,7 +829,7 @@ func (s *Session) setPendingAsk(a *Ask) {
 // emitAskLocked mirrors the open question onto the live file. A watcher
 // sees the question but can never answer it — the resolver channel lives
 // in the owning process — so the follower renders it read-only.
-func (s *Session) emitAskLocked(a *Ask) {
+func (s *Conversation) emitAskLocked(a *Ask) {
 	r := livelog.Record{Kind: livelog.KindAsk}
 	if a != nil {
 		r.Call, r.Text = a.CallID, a.Question
@@ -841,7 +841,7 @@ func (s *Session) emitAskLocked(a *Ask) {
 // pending, reporting whether it was installed. The engine holds one open
 // ask at a time: overwriting would orphan the displaced call's blocked
 // tool handler and hang the agent's turn for good.
-func (s *Session) trySetPendingAsk(a *Ask) bool {
+func (s *Conversation) trySetPendingAsk(a *Ask) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pendingAsk != nil {
@@ -859,7 +859,7 @@ func (s *Session) trySetPendingAsk(a *Ask) bool {
 // and the call's bridge waiter, handed back so the caller can release it.
 // The ask is replaced rather than edited: a snapshot taken earlier still
 // holds the old one.
-func (s *Session) outlivePendingAsk() (waiter chan string, ok bool) {
+func (s *Conversation) outlivePendingAsk() (waiter chan string, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pendingAsk == nil || s.pendingAsk.CallID == "" {
@@ -877,7 +877,7 @@ func (s *Session) outlivePendingAsk() (waiter chan string, ok bool) {
 // takesTurns reports whether a turn sent to this session reaches a
 // backend that can act on it: Live, and its last turn did not end in an
 // error, which on most backends means the process behind it is gone.
-func (s *Session) takesTurns() bool {
+func (s *Conversation) takesTurns() bool {
 	return s.Live() && s.errValue() == nil
 }
 
@@ -885,7 +885,7 @@ func (s *Session) takesTurns() bool {
 // on its result: a bridge call parked on its waiter, or a native call on
 // a backend that is still taking turns. A bridge call whose client gave
 // up has deregistered as waiting; a call with neither is gone.
-func (s *Session) callLive(callID string) bool {
+func (s *Conversation) callLive(callID string) bool {
 	s.mu.Lock()
 	_, bridged := s.resolvers[callID]
 	waiting := s.resolverWait[callID]
@@ -900,7 +900,7 @@ func (s *Session) callLive(callID string) bool {
 
 // takePendingAsk clears and returns the open ask (nil if none), so the
 // answer path resolves exactly one call.
-func (s *Session) takePendingAsk() *Ask {
+func (s *Conversation) takePendingAsk() *Ask {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a := s.pendingAsk
@@ -913,7 +913,7 @@ func (s *Session) takePendingAsk() *Ask {
 // caches the resolved backend's advertised ClientTools capability so
 // callers that need to decide per-session (convention-ask fallback,
 // tool registration) don't have to look the adapter up again.
-func (s *Session) setSpawnInfo(agentName, model string, clientTools bool) {
+func (s *Conversation) setSpawnInfo(agentName, model string, clientTools bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.agentName = agentName
@@ -923,7 +923,7 @@ func (s *Session) setSpawnInfo(agentName, model string, clientTools bool) {
 
 // ClientTools reports whether this session's backend advertises native
 // client-tool support. Stamped at spawn (setSpawnInfo).
-func (s *Session) ClientTools() bool {
+func (s *Conversation) ClientTools() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.clientTools
@@ -932,7 +932,7 @@ func (s *Session) ClientTools() bool {
 // registerResolver stashes a waiter for an in-flight MCP tool-call and
 // returns its channel. DispatchClientTool owns the call id; Resolve paths
 // that answer the call take the channel via takeResolver.
-func (s *Session) registerResolver(callID string) chan string {
+func (s *Conversation) registerResolver(callID string) chan string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resolvers == nil {
@@ -946,7 +946,7 @@ func (s *Session) registerResolver(callID string) chan string {
 // takeResolver claims and removes a registered MCP call-waiter, reporting
 // whether one existed. A take for an already-taken or never-registered id
 // is a no-op returning ok=false, so a stale resolve can never fire twice.
-func (s *Session) takeResolver(callID string) (chan string, bool) {
+func (s *Conversation) takeResolver(callID string) (chan string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ch, ok := s.resolvers[callID]
@@ -961,7 +961,7 @@ func (s *Session) takeResolver(callID string) (chan string, bool) {
 // live on callID's waiter. Answer uses it to tell a bridge call that is
 // still blocked (and will pick the answer up) from one whose backend is
 // gone: a buffered channel alone cannot falsify delivery.
-func (s *Session) markResolverWaiting(callID string) {
+func (s *Conversation) markResolverWaiting(callID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resolverWait == nil {
@@ -976,7 +976,7 @@ func (s *Session) markResolverWaiting(callID string) {
 // Answer's takeResolver still finds it; the cleared flag is what tells
 // Answer the waiter is gone and the answer must not be dropped into a
 // buffer nobody will read.
-func (s *Session) clearResolverWaiting(callID string) {
+func (s *Conversation) clearResolverWaiting(callID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.resolverWait, callID)
@@ -985,7 +985,7 @@ func (s *Session) clearResolverWaiting(callID string) {
 // clearResolversWaiting marks every registered waiter as no longer
 // receiving: the backend behind them is gone, so an answer must not be
 // handed to a bridge call nobody is listening on (see AnswerAs).
-func (s *Session) clearResolversWaiting() {
+func (s *Conversation) clearResolversWaiting() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id := range s.resolverWait {
@@ -994,7 +994,7 @@ func (s *Session) clearResolversWaiting() {
 }
 
 // resolverWaiting reports whether callID's waiter is actively receiving.
-func (s *Session) resolverWaiting(callID string) bool {
+func (s *Conversation) resolverWaiting(callID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.resolverWait[callID]
@@ -1003,7 +1003,7 @@ func (s *Session) resolverWaiting(callID string) bool {
 // resolverCount reports how many MCP call-waiters are still registered
 // (test and lifecycle probes: there must be zero orphans after a session
 // ends).
-func (s *Session) resolverCount() int {
+func (s *Conversation) resolverCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.resolvers)
@@ -1015,7 +1015,7 @@ func (s *Session) resolverCount() int {
 // — the autonomous Pause/Drop/Close race where the backend is still
 // spawning — runs immediately rather than being stashed and orphaned, so
 // the accept-loop goroutine and the socket file never leak.
-func (s *Session) setMCPTeardown(teardown func()) {
+func (s *Conversation) setMCPTeardown(teardown func()) {
 	if teardown == nil {
 		return
 	}
@@ -1033,7 +1033,7 @@ func (s *Session) setMCPTeardown(teardown func()) {
 // its model, split by origin: tokenEst was priced by the engine from raw
 // tokens, adapterEst by the adapter from a realized rate. A later settle
 // event for the model retires both (takePendingEst).
-func (s *Session) notePendingEst(model string, tokenEst, adapterEst float64) {
+func (s *Conversation) notePendingEst(model string, tokenEst, adapterEst float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.pendingTokenEst == nil {
@@ -1045,7 +1045,7 @@ func (s *Session) notePendingEst(model string, tokenEst, adapterEst float64) {
 }
 
 // takePendingEst returns and clears a model's outstanding estimates.
-func (s *Session) takePendingEst(model string) (tokenEst, adapterEst float64) {
+func (s *Conversation) takePendingEst(model string) (tokenEst, adapterEst float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tokenEst, adapterEst = s.pendingTokenEst[model], s.pendingAdapterEst[model]
@@ -1055,7 +1055,7 @@ func (s *Session) takePendingEst(model string) (tokenEst, adapterEst float64) {
 }
 
 // isExhausted reports whether the session has hit its budget.
-func (s *Session) isExhausted() bool {
+func (s *Conversation) isExhausted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.exhausted
@@ -1065,7 +1065,7 @@ func (s *Session) isExhausted() bool {
 // only the first time so the exhaustion checkpoint fires exactly once.
 // Both trigger paths — gummi-side overspend and the CLI's (re-raisable)
 // limits-exhausted event — funnel through here (cf. markStopped).
-func (s *Session) markExhausted() bool {
+func (s *Conversation) markExhausted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.exhausted {
@@ -1079,20 +1079,20 @@ func (s *Session) markExhausted() bool {
 // overBudget reports whether the session's spend has reached its budget —
 // gummi-side enforcement that works for BYOK and small budgets the CLI
 // cap can't cover. The exactly-once latch lives in markExhausted.
-func (s *Session) overBudget() bool {
+func (s *Conversation) overBudget() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.budget > 0 && !s.exhausted && s.spentForBudgetLocked() >= s.budget
 }
 
 // Budget returns the session's stage budget (0 = none).
-func (s *Session) Budget() float64 {
+func (s *Conversation) Budget() float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.budget
 }
 
-func (s *Session) setBudget(b float64) {
+func (s *Conversation) setBudget(b float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.budget = b
@@ -1101,14 +1101,14 @@ func (s *Session) setBudget(b float64) {
 // CardSpent returns the card's running total spend in credit-equivalent
 // terms — the feature row's figure, kept live here so a render path can
 // read it without touching the store (0 = never seeded).
-func (s *Session) CardSpent() float64 {
+func (s *Conversation) CardSpent() float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cardSpent
 }
 
 // seedCardSpent records the card's spend as the store holds it at spawn.
-func (s *Session) seedCardSpent(v float64) {
+func (s *Conversation) seedCardSpent(v float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cardSpent = v
@@ -1117,7 +1117,7 @@ func (s *Session) seedCardSpent(v float64) {
 // addCardSpent moves the card total by one booked usage sample. It takes
 // the same signed figure recordUsage hands Store.AddSpend, and is called
 // beside it, so the two never drift.
-func (s *Session) addCardSpent(credits float64) {
+func (s *Conversation) addCardSpent(credits float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cardSpent += credits
@@ -1135,7 +1135,7 @@ func (s *Session) addCardSpent(credits float64) {
 // can and does land in between. Matching on content keeps that search
 // honest: the same sentence sent twice means the newer copy is the
 // undelivered one, which is the copy this removes.
-func (s *Session) dropUnsentUser(text string) {
+func (s *Conversation) dropUnsentUser(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := len(s.transcript) - 1; i >= 0; i-- {
@@ -1151,7 +1151,7 @@ func (s *Session) dropUnsentUser(text string) {
 	}
 }
 
-func (s *Session) setBusy(b bool) {
+func (s *Conversation) setBusy(b bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy = b
@@ -1160,13 +1160,13 @@ func (s *Session) setBusy(b bool) {
 
 // Busy reports whether the agent is mid-turn, without copying the
 // transcript (cheap enough to call per card per frame).
-func (s *Session) Busy() bool {
+func (s *Conversation) Busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.busy
 }
 
-func (s *Session) setError(err error) {
+func (s *Conversation) setError(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.err = err
@@ -1176,7 +1176,7 @@ func (s *Session) setError(err error) {
 // stop ends the session: it marks it finalized (so no late persist can
 // resurrect it), signals the pump, and closes the agent session (if one
 // was created). Idempotent.
-func (s *Session) stop() {
+func (s *Conversation) stop() {
 	s.stopOnce.Do(func() {
 		s.mu.Lock()
 		s.finalized = true
@@ -1212,14 +1212,14 @@ func (s *Session) stop() {
 // on a session that never took one, and safe to call twice: the release
 // CardLocks hands out is one-shot, so the death path and the teardown
 // path can both call it.
-func (s *Session) releaseCard() {
+func (s *Conversation) releaseCard() {
 	if s.cardUnlock != nil {
 		s.cardUnlock()
 	}
 }
 
 // errValue reads the session's recorded error under the lock.
-func (s *Session) errValue() error {
+func (s *Conversation) errValue() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.err
@@ -1235,7 +1235,7 @@ func errText(err error) string {
 
 // finalizedState reports whether the session has been stopped; a
 // finalized session must not be persisted (it may have been dropped).
-func (s *Session) finalizedState() bool {
+func (s *Conversation) finalizedState() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.finalized

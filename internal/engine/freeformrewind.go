@@ -60,7 +60,7 @@ func rewindExcerpt(text string) string {
 // truncateBeforeUser drops the n-th most recent user message and all that
 // follows it, returning its text. The pinned checklist is kept wherever it
 // sits: it is the agent's latest statement of its plan, not a turn.
-func (s *Session) truncateBeforeUser(n int) (string, bool) {
+func (s *Conversation) truncateBeforeUser(n int) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	at := -1

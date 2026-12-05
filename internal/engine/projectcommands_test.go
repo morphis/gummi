@@ -138,7 +138,7 @@ func TestAFreeformTurnExpandsAProjectCommand(t *testing.T) {
 		t.Errorf("agent heard %q, want the expanded prompt second", heard)
 	}
 	var users []string
-	for _, m := range ff.Session().Snapshot().Transcript {
+	for _, m := range ff.Conversation().Snapshot().Transcript {
 		if m.Author == AuthorUser {
 			users = append(users, m.Content)
 		}

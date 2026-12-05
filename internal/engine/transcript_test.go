@@ -7,7 +7,7 @@ import (
 )
 
 func TestSetContextStickyLimit(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	s.setContext(agent.Context{Tokens: 100, Limit: 8000})
 	// a later event that omits the limit must not blank it
 	s.setContext(agent.Context{Tokens: 250, Limit: 0})
@@ -17,7 +17,7 @@ func TestSetContextStickyLimit(t *testing.T) {
 	}
 }
 
-func assistantContents(s *Session) []string {
+func assistantContents(s *Conversation) []string {
 	var out []string
 	for _, m := range s.Snapshot().Transcript {
 		if m.Author == AuthorAssistant {
@@ -28,7 +28,7 @@ func assistantContents(s *Session) []string {
 }
 
 func TestTranscriptSkipsEmptyReplies(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	// agents emit many empty completions per turn (tool-call / reasoning
 	// steps); none should appear as blank assistant bubbles.
 	s.finishAssistant("")
@@ -42,7 +42,7 @@ func TestTranscriptSkipsEmptyReplies(t *testing.T) {
 }
 
 func TestTranscriptEmptyFinishKeepsStreamedContent(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	s.appendDelta("Hel")
 	s.appendDelta("")   // an empty delta opens no bubble and adds nothing
 	s.appendDelta("lo") // continues the same streamed message
@@ -54,7 +54,7 @@ func TestTranscriptEmptyFinishKeepsStreamedContent(t *testing.T) {
 }
 
 func TestTranscriptInterleavesToolCalls(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	// message → tool → tool → message: history must keep this order
 	s.appendDelta("I'll wire the toggle.")
 	s.finishAssistant("I'll wire the toggle.")
@@ -85,7 +85,7 @@ func TestTranscriptInterleavesToolCalls(t *testing.T) {
 }
 
 func TestToolCallMidStreamClosesBubble(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	// a tool call landing mid-stream closes the open bubble so the next
 	// delta starts a new one after the tool line, keeping order
 	s.appendDelta("Looking at the failure.")
@@ -104,7 +104,7 @@ func TestToolCallMidStreamClosesBubble(t *testing.T) {
 }
 
 func TestFinishAssistantFinalizesAcrossInterleavedActivity(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	// Reproduces the drive that showed every assistant message twice: a
 	// tool-call activity line lands between the deltas and the
 	// completion for the SAME message (the adapter only emits the
@@ -134,7 +134,7 @@ func TestFinishAssistantFinalizesAcrossInterleavedActivity(t *testing.T) {
 }
 
 func TestFinishAssistantFinalizesAcrossAskAnswer(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	// Same interleaving, but with the user's ask_user answer (recorded
 	// via appendUserAs, not a tool line) landing mid-message instead of
 	// an activity line — the other shape the drive showed.
@@ -156,7 +156,7 @@ func TestFinishAssistantFinalizesAcrossAskAnswer(t *testing.T) {
 }
 
 func TestResolveToolResultMarksMatchingCall(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	s.appendToolCall("c1", "", "bash  rockcraft pack", "tool", "")
 	s.appendActivity("budget nudge") // no call id: outcome stays unknown
 	s.appendToolCall("c2", "", "bash  tox -e static", "tool", "")
@@ -181,7 +181,7 @@ func TestResolveToolResultMarksMatchingCall(t *testing.T) {
 }
 
 func TestAppendToolDoneRecordsOutcomeUpfront(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	s.appendToolDone("check unit: FAIL (exit 1)", false, "--- FAIL: TestX")
 	s.appendToolDone("check lint: pass", true, "")
 	tr := s.Snapshot().Transcript
@@ -194,7 +194,7 @@ func TestAppendToolDoneRecordsOutcomeUpfront(t *testing.T) {
 }
 
 func TestTranscriptFinishReplacesStreamedContent(t *testing.T) {
-	s := &Session{}
+	s := &Conversation{}
 	s.appendDelta("Hel")
 	s.finishAssistant("Hello, world") // authoritative full text replaces the stream
 	tr := s.Snapshot().Transcript

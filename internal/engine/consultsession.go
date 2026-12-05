@@ -49,7 +49,7 @@ func ConsultNotice(backend string) string {
 const consultIdleTimeout = 20 * time.Minute
 
 // ConsultSession is a card-scoped read-only conversation beside a card's
-// stage sessions: an engine.Session wrapped the same way as every other,
+// stage sessions: an engine.Conversation wrapped the same way as every other,
 // with its own absences — no lockCard, no attention-pool slot, no
 // live-file binding, no checkpoint, no store row, no MaxCredits. Its tool
 // surface is the read-only card_status (card_status),
@@ -76,7 +76,7 @@ type ConsultSession struct {
 	backend string
 
 	mu   sync.Mutex
-	sess *Session
+	sess *Conversation
 	// notice is ConsultNotice for the backend the current sess runs on,
 	// or empty when that backend confines it (ConsultConfined). Set with
 	// sess on every spawn, under mu.
@@ -190,7 +190,7 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 	}
 
 	sctx, cancel := context.WithCancel(context.Background())
-	sess := &Session{
+	sess := &Conversation{
 		Role:        agent.RoleConsult,
 		Interactive: true,
 		state:       StateInteractive,
@@ -259,7 +259,7 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 // the stopped session StateDone, which is what makes the respawn trigger
 // exactly when the backend is actually gone, never while a turn is still
 // in flight.
-func (c *ConsultSession) ensureBackend(ctx context.Context) (*Session, error) {
+func (c *ConsultSession) ensureBackend(ctx context.Context) (*Conversation, error) {
 	c.mu.Lock()
 	sess := c.sess
 	c.mu.Unlock()
@@ -373,7 +373,7 @@ func (e *Engine) recordConsult(id domain.FeatureID, author Author, content, by s
 // spawned — SessionTakesImages's hook into the consult session's own
 // capability, which it must ask without a turn in flight. It never
 // spawns: OpenConsult is the only opener.
-func (c *ConsultSession) Session() *Session {
+func (c *ConsultSession) Conversation() *Conversation {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.sess
@@ -485,7 +485,7 @@ func (c *ConsultSession) onIdleTimeout() {
 // while this pump is still draining the old backend's final events. Like
 // pumpFreeform it is handed the backend it relays, ag, which the session's
 // handle may no longer hold by the time this goroutine first runs.
-func (e *Engine) pumpConsult(c *ConsultSession, sess *Session, ag agent.Session) {
+func (e *Engine) pumpConsult(c *ConsultSession, sess *Conversation, ag agent.Session) {
 	events := ag.Events()
 	for {
 		select {
@@ -494,8 +494,8 @@ func (e *Engine) pumpConsult(c *ConsultSession, sess *Session, ag agent.Session)
 		case ev, ok := <-events:
 			if !ok {
 				if !sess.finalizedState() {
-					sess.setError(errSessionDied)
-					e.send(Event{Feature: c.id, Kind: EventError, Err: errSessionDied})
+					sess.setError(errConversationDied)
+					e.send(Event{Feature: c.id, Kind: EventError, Err: errConversationDied})
 					sess.stop()
 				}
 				return
@@ -512,7 +512,7 @@ func (e *Engine) pumpConsult(c *ConsultSession, sess *Session, ag agent.Session)
 // never trip and this never calls crossedThreshold/queueNudge/exhaust —
 // they simply have no call site here, which is the whole of consult's
 // cap-exemption invariant).
-func (e *Engine) handleConsult(c *ConsultSession, sess *Session, ev agent.Event) {
+func (e *Engine) handleConsult(c *ConsultSession, sess *Conversation, ev agent.Event) {
 	switch ev.Kind {
 	case agent.EventTextDelta:
 		sess.appendDelta(ev.Text)
@@ -569,7 +569,7 @@ func (e *Engine) handleConsult(c *ConsultSession, sess *Session, ev agent.Event)
 // shells out to git, and running it inline on the pump goroutine would
 // stall every other event behind it (dispatchBoardClientTool's own
 // comment has the full reasoning; it applies unchanged here).
-func (e *Engine) dispatchConsultClientTool(c *ConsultSession, sess *Session, tc *agent.ToolCall) {
+func (e *Engine) dispatchConsultClientTool(c *ConsultSession, sess *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}

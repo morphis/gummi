@@ -130,7 +130,7 @@ func (ff *FreeformSession) runBuiltin(ctx context.Context, c ProjectCommand, arg
 	case retryCommand.Name:
 		return true, ff.Retry(ctx)
 	case contextCommand.Name, costCommand.Name, helpCommand.Name:
-		sess, err := ff.ensureSession(ctx)
+		sess, err := ff.ensureConversation(ctx)
 		if err != nil {
 			return true, err
 		}
@@ -153,7 +153,7 @@ func (ff *FreeformSession) runBuiltin(ctx context.Context, c ProjectCommand, arg
 
 // ensureSession is the session an instant command reports on: the one
 // held, or a backend spawned for it when none is yet.
-func (ff *FreeformSession) ensureSession(ctx context.Context) (*Session, error) {
+func (ff *FreeformSession) ensureConversation(ctx context.Context) (*Conversation, error) {
 	ff.mu.Lock()
 	sess := ff.sess
 	ff.mu.Unlock()
@@ -163,7 +163,7 @@ func (ff *FreeformSession) ensureSession(ctx context.Context) (*Session, error) 
 	return ff.ensureBackend(ctx)
 }
 
-func contextReport(sess *Session) string {
+func contextReport(sess *Conversation) string {
 	c := sess.Snapshot().Context
 	if c.Limit <= 0 {
 		if c.Tokens > 0 {
@@ -179,7 +179,7 @@ func contextReport(sess *Session) string {
 	return s
 }
 
-func costReport(sess *Session) string {
+func costReport(sess *Conversation) string {
 	snap := sess.Snapshot()
 	lines := []string{fmt.Sprintf("This backend has spent %.1f cr.", snap.SpentCredits)}
 	if card := sess.CardSpent(); card > 0 {
@@ -270,7 +270,7 @@ func (ff *FreeformSession) Retry(ctx context.Context) error {
 // restartBackend forgets the backend's own conversation so the next turn
 // respawns on what the transcript now holds (the replay), and stops the
 // one running. The rewind's tail, shared by /clear and /compact.
-func (ff *FreeformSession) restartBackend(sess *Session) {
+func (ff *FreeformSession) restartBackend(sess *Conversation) {
 	sess.setAgentSessionID("")
 	if sess.Live() {
 		ff.settle()
@@ -287,7 +287,7 @@ func (ff *FreeformSession) restartBackend(sess *Session) {
 // just wrote for /compact, and restarts the backend on it. A turn that
 // wrote no summary (stopped, failed) leaves the conversation as it was
 // and says so.
-func (ff *FreeformSession) finishCompact(sess *Session) {
+func (ff *FreeformSession) finishCompact(sess *Conversation) {
 	summary, ok := sess.lastReplySince("/" + compactCommand.Name)
 	if !ok {
 		sess.appendActivity("/compact wrote no summary — the conversation was left as it was")
@@ -306,7 +306,7 @@ func (ff *FreeformSession) finishCompact(sess *Session) {
 // that wrote none (stopped, failed) leaves the conversation as it was and
 // says so. sent reports whether the handoff went out as a turn, whose end
 // then drains what was queued behind it.
-func (ff *FreeformSession) finishHandoff(ctx context.Context, sess *Session) (sent bool) {
+func (ff *FreeformSession) finishHandoff(ctx context.Context, sess *Conversation) (sent bool) {
 	brief, ok := sess.lastReplySince("/" + handoffCommand.Name)
 	if !ok {
 		sess.appendActivity("/handoff wrote no handoff — the conversation was left as it was")
@@ -322,7 +322,7 @@ func (ff *FreeformSession) finishHandoff(ctx context.Context, sess *Session) (se
 
 // truncateAll drops the whole conversation, reporting whether anything had been said in it: a cleared
 // conversation's own note alone is nothing to clear.
-func (s *Session) truncateAll() bool {
+func (s *Conversation) truncateAll() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	said := false
@@ -345,7 +345,7 @@ func (s *Session) truncateAll() bool {
 
 // lastReplySince is the agent's last message after the newest person's
 // line that starts with prefix.
-func (s *Session) lastReplySince(prefix string) (string, bool) {
+func (s *Conversation) lastReplySince(prefix string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	reply := ""
@@ -380,7 +380,7 @@ func (ff *FreeformSession) runObjectiveCommand(ctx context.Context, args string)
 	case "clear":
 		return e.ClearObjective(ctx, ff.id)
 	case "":
-		sess, err := ff.ensureSession(ctx)
+		sess, err := ff.ensureConversation(ctx)
 		if err != nil {
 			return err
 		}

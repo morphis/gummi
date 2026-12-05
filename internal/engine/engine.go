@@ -64,7 +64,7 @@ func flavorString(f runFlavor) string {
 
 // errSessionDied is the error a session's pump records when its backend's
 // event stream ends without the session having been stopped.
-var errSessionDied = errors.New("agent session died without finishing")
+var errConversationDied = errors.New("agent session died without finishing")
 
 // Config wires an engine to its backends. Model is the M1 stand-in for
 // profiles: the fallback model when no profile applies. The default
@@ -174,7 +174,7 @@ type Engine struct {
 	// freeformClosed keeps the conversation of each freeform card whose
 	// session ended (FreeformHistory), so a closed card still shows what
 	// was said on it.
-	freeformClosed map[domain.FeatureID]*Session
+	freeformClosed map[domain.FeatureID]*Conversation
 	// started holds the backends a session asked for that the board did
 	// not start (sessionAgent), keyed by name, closed by Close.
 	startedMu sync.Mutex
@@ -295,7 +295,7 @@ func New(cfg Config) *Engine {
 		stopped:        make(chan struct{}),
 		consult:        map[domain.FeatureID]*ConsultSession{},
 		freeform:       map[domain.FeatureID]*FreeformSession{},
-		freeformClosed: map[domain.FeatureID]*Session{},
+		freeformClosed: map[domain.FeatureID]*Conversation{},
 	}
 	e.consultIdleTimeout = consultIdleTimeout
 	e.freeformIdleTimeout = freeformIdleTimeout
@@ -353,7 +353,7 @@ func tailLines(s string, n int) string {
 // profile/role resolve to — and the adapter's token→credit rate — so
 // status displays (and interactive budget math) have them from the
 // moment the session exists, not after the first usage event.
-func (e *Engine) stampSpawnInfo(s *Session) {
+func (e *Engine) stampSpawnInfo(s *Conversation) {
 	// A session names its own agent and model (DESIGN §19.8); asked
 	// without starting one, since a restore spawns nothing.
 	rc, backend := e.sessionRole(s.Feature)
@@ -443,7 +443,7 @@ func (e *Engine) Attachments() *attachment.Store {
 // its advertised capability says no — without sending anything. The
 // per-model check (copilot's vision flag) lives in that adapter's own
 // SendTurn and surfaces the same error once a turn actually reaches it.
-func (e *Engine) checkImageCapable(s *Session) error {
+func (e *Engine) checkImageCapable(s *Conversation) error {
 	a := s.agent()
 	if _, ok := a.(agent.ImageSender); !ok {
 		return fmt.Errorf("%s: %w", s.Feature.ID, agent.ErrImagesUnsupported)
@@ -468,7 +468,7 @@ type imagesSupporter interface {
 // adapter rather than needing a live check on every send. The line
 // reaches the session it would be routed to: a freeform card's own
 // session (never in e.live — OpenFreeform's doc comment on
-// FreeformSession.Session), a live stage session (the steer path), or —
+// FreeformSession.Conversation), a live stage session (the steer path), or —
 // any other card in the workflow — its consult session.
 //
 // The consult path answers even before a session exists: an idle card's
@@ -482,7 +482,7 @@ type imagesSupporter interface {
 // opened yet — a restart before its first turn.
 func (e *Engine) SessionTakesImages(ctx context.Context, id domain.FeatureID) bool {
 	if ff := e.Freeform(id); ff != nil {
-		if s := ff.Session(); s != nil {
+		if s := ff.Conversation(); s != nil {
 			return e.imageCapable(ctx, s)
 		}
 	}
@@ -503,7 +503,7 @@ func (e *Engine) SessionTakesImages(ctx context.Context, id domain.FeatureID) bo
 		return false
 	}
 	if c := e.Consult(id); c != nil {
-		if s := c.Session(); s != nil {
+		if s := c.Conversation(); s != nil {
 			return e.imageCapable(ctx, s)
 		}
 	}
@@ -514,7 +514,7 @@ func (e *Engine) SessionTakesImages(ctx context.Context, id domain.FeatureID) bo
 // next turn: the structural gate (an ImageSender backend whose advertised
 // capabilities take images) plus, for an adapter that can answer per
 // model (copilot, via the CLI's own cached model list), the model's.
-func (e *Engine) imageCapable(ctx context.Context, s *Session) bool {
+func (e *Engine) imageCapable(ctx context.Context, s *Conversation) bool {
 	if e.checkImageCapable(s) != nil {
 		return false
 	}
@@ -547,7 +547,7 @@ func (e *Engine) structurallyTakesImages(backend string) bool {
 // so an answer the transcript already recorded (and the durable decision
 // log cites) is not appended a second time by the delivery that carries
 // it.
-func (e *Engine) deliverTurn(ctx context.Context, s *Session, msg string, images []AttachmentRef) error {
+func (e *Engine) deliverTurn(ctx context.Context, s *Conversation, msg string, images []AttachmentRef) error {
 	if s.agent() == nil {
 		return fmt.Errorf("%s is still starting", s.Feature.ID)
 	}
@@ -607,7 +607,7 @@ func (e *Engine) turnImages(refs []AttachmentRef) []agent.Image {
 // as missing in the text either way; every other ref rides natively when
 // the backend takes images, or is named by its absolute path in the text
 // when it cannot — so a read-tool can still open it.
-func (e *Engine) kickoffTurn(s *Session, text, source string) (string, []AttachmentRef) {
+func (e *Engine) kickoffTurn(s *Conversation, text, source string) (string, []AttachmentRef) {
 	refs := attachment.Refs(source)
 	if len(refs) == 0 {
 		return text, nil
@@ -809,7 +809,7 @@ func toolLine(ev agent.Event) string {
 // to attribute the sample to: a stage session passes its own
 // Feature.ID/Feature.Stage/Role; handleConsult passes the bound card's
 // id, its stage, and agent.RoleConsult.
-func (e *Engine) recordUsage(s *Session, id domain.FeatureID, stage domain.Stage, role agent.Role, u agent.Usage) {
+func (e *Engine) recordUsage(s *Conversation, id domain.FeatureID, stage domain.Stage, role agent.Role, u agent.Usage) {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return
 	}

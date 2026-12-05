@@ -35,7 +35,7 @@ func engineImages(refs []state.AttachmentRef) []AttachmentRef {
 }
 
 // usageFrom reconstructs a spend total from a persisted snapshot.
-func usageFrom(snap state.SessionSnapshot) agent.Usage {
+func usageFrom(snap state.ConversationSnapshot) agent.Usage {
 	return agent.Usage{
 		Credits:      snap.SpendCredits,
 		InputTokens:  snap.SpendIn,
@@ -47,7 +47,7 @@ func usageFrom(snap state.SessionSnapshot) agent.Usage {
 // persist writes a session's current state to the store (best-effort:
 // persistence failures never break the live session). No-op unless
 // Config.Persist is set.
-func (e *Engine) persist(s *Session) {
+func (e *Engine) persist(s *Conversation) {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return
 	}
@@ -66,9 +66,9 @@ func (e *Engine) persist(s *Session) {
 
 // saveLocked writes a session's row. The caller holds persistMu and has
 // decided the session may write.
-func (e *Engine) saveLocked(s *Session) {
+func (e *Engine) saveLocked(s *Conversation) {
 	snap := s.Snapshot()
-	rec := state.SessionSnapshot{
+	rec := state.ConversationSnapshot{
 		Feature:      snap.Feature.ID,
 		Stage:        snap.Feature.Stage,
 		Role:         string(snap.Role),
@@ -92,7 +92,7 @@ func (e *Engine) saveLocked(s *Session) {
 		rec.Error = snap.Err.Error()
 	}
 	for _, m := range snap.Transcript {
-		rec.Transcript = append(rec.Transcript, state.SessionMessage{
+		rec.Transcript = append(rec.Transcript, state.ConversationMessage{
 			Author: string(m.Author), Content: m.Content,
 			ToolStatus: string(m.ToolStatus), ToolOutput: m.ToolOutput,
 			// the ask-answerer stamp rides the round trip: an echo
@@ -104,7 +104,7 @@ func (e *Engine) saveLocked(s *Session) {
 			At:         m.At, By: m.By,
 		})
 	}
-	_ = e.cfg.Store.SaveSession(context.Background(), rec)
+	_ = e.cfg.Store.SaveConversation(context.Background(), rec)
 }
 
 // persistDelete removes a feature's persisted session.
@@ -114,7 +114,7 @@ func (e *Engine) persistDelete(id domain.FeatureID) {
 	}
 	e.persistMu.Lock()
 	defer e.persistMu.Unlock()
-	_ = e.cfg.Store.DeleteSession(context.Background(), id)
+	_ = e.cfg.Store.DeleteConversation(context.Background(), id)
 }
 
 // Restore reloads persisted sessions into the engine as transcript-carrying
@@ -125,7 +125,7 @@ func (e *Engine) Restore(ctx context.Context) error {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return nil
 	}
-	snaps, err := e.cfg.Store.LoadSessions(ctx)
+	snaps, err := e.cfg.Store.LoadConversations(ctx)
 	if err != nil {
 		return err
 	}

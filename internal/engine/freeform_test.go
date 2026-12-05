@@ -196,7 +196,7 @@ func TestAFreeformSendTurnRefusedImagesNotRecorded(t *testing.T) {
 		t.Fatalf("refused turn changed the freeform transcript: %d -> %d entries", before, after)
 	}
 
-	snaps, err := store.LoadSessions(ctx)
+	snaps, err := store.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -707,7 +707,7 @@ func TestAFreeformTurnShowsItsThinking(t *testing.T) {
 	waitFreeformIdle(t, ff)
 
 	var got []string
-	for _, m := range ff.Session().Snapshot().Transcript {
+	for _, m := range ff.Conversation().Snapshot().Transcript {
 		got = append(got, string(m.Author)+":"+m.Content)
 	}
 	want := []string{"user:drop the leaked fd", "thinking:the fd is opened in spawn", "assistant:Closed it."}
@@ -743,7 +743,7 @@ func TestAnOpenWatchKeepsTheBackendUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFreeformIdle(t, ff)
-	sess := ff.Session()
+	sess := ff.Conversation()
 	time.Sleep(100 * time.Millisecond)
 	if !sess.Live() {
 		t.Fatal("the backend idled out with a watch still open")
@@ -794,7 +794,7 @@ func TestAnOpenWatchIsListedUntilItSettles(t *testing.T) {
 	if !listed {
 		t.Errorf("snapshot watches = %q, want the open Monitor listed", ff.Snapshot().Watches)
 	}
-	ff.Session().resolveToolResult("w1", true, "build failed")
+	ff.Conversation().resolveToolResult("w1", true, "build failed")
 	if ff.Watching() {
 		t.Error("a settled watch still reads as watching")
 	}
@@ -894,7 +894,7 @@ func TestATurnTheBackendStartsItselfIsBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFreeformIdle(t, ff)
-	pusher, ok := ff.Session().agent().(interface{ Push(...agent.Event) })
+	pusher, ok := ff.Conversation().agent().(interface{ Push(...agent.Event) })
 	if !ok {
 		t.Fatal("the fake session cannot push")
 	}
@@ -954,7 +954,7 @@ func TestAFreeformLineWhileAskOpenIsRefusedNotTurned(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFreeformIdle(t, ff)
-	sess := ff.Session()
+	sess := ff.Conversation()
 	sess.setPendingAsk(&Ask{Question: "Which picker?", DecisionID: "call:1:mcp-1"})
 
 	const line = "Yes"
@@ -995,7 +995,7 @@ func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFreeformIdle(t, ff)
-	old := ff.Session()
+	old := ff.Conversation()
 	old.setPendingAsk(&Ask{Question: "Which picker?", DecisionID: "call:1:mcp-1", Outlived: true})
 
 	ff.onIdleTimeout()
@@ -1006,11 +1006,11 @@ func TestAFreeformQuestionSurvivesItsBackendIdlingOut(t *testing.T) {
 	if err := e.Answer(ctx, f.ID, "the dropdown"); err != nil {
 		t.Fatalf("answering after the backend idled out: %v", err)
 	}
-	if ff.Session().Snapshot().PendingAsk != nil {
+	if ff.Conversation().Snapshot().PendingAsk != nil {
 		t.Error("the question is still open after it was answered")
 	}
 	var turn string
-	for _, m := range ff.Session().Snapshot().Transcript {
+	for _, m := range ff.Conversation().Snapshot().Transcript {
 		if m.Author == AuthorUser {
 			turn = m.Content
 		}

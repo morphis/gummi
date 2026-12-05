@@ -64,7 +64,7 @@ func TestSessionIDLearnedFromEventsIsPersisted(t *testing.T) {
 	e := persistEngine(t, ag, ws, store)
 	attach(t, e, f)
 	waitTurn(t, e)
-	if got := liveSession(e, f.ID).Snapshot().AgentSessionID; got != "learned-after-send" {
+	if got := liveConversation(e, f.ID).Snapshot().AgentSessionID; got != "learned-after-send" {
 		t.Fatalf("dynamic session id = %q", got)
 	}
 }
@@ -92,7 +92,7 @@ func TestSessionPersistAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTurn(t, e1)
-	before := liveSession(e1, f.ID).Snapshot().Transcript
+	before := liveConversation(e1, f.ID).Snapshot().Transcript
 	e1.Close()
 
 	// a fresh engine restores the session from the store
@@ -100,7 +100,7 @@ func TestSessionPersistAndRestore(t *testing.T) {
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
-	s := liveSession(e2, f.ID)
+	s := liveConversation(e2, f.ID)
 	if s == nil {
 		t.Fatal("session not restored")
 	}
@@ -176,7 +176,7 @@ func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
 	// EventIdle is sent after the turn's persist, so the snapshot below
 	// is durably written before the restart (waitState would race it).
 	waitTurn(t, e1)
-	if got := liveSession(e1, f.ID).Snapshot().AgentSessionID; got != "cli-session-42" {
+	if got := liveConversation(e1, f.ID).Snapshot().AgentSessionID; got != "cli-session-42" {
 		t.Errorf("live AgentSessionID = %q", got)
 	}
 	e1.Close()
@@ -185,7 +185,7 @@ func TestToolResultsAndSessionIDSurviveRestart(t *testing.T) {
 	if err := e2.Restore(ctx); err != nil {
 		t.Fatal(err)
 	}
-	s := liveSession(e2, f.ID)
+	s := liveConversation(e2, f.ID)
 	if s == nil {
 		t.Fatal("session not restored")
 	}
@@ -219,7 +219,7 @@ func TestDropDeletesPersistedSession(t *testing.T) {
 	waitFor(t, e, EventStarted)
 	e.Drop(f.ID)
 
-	snaps, err := store.LoadSessions(ctx)
+	snaps, err := store.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

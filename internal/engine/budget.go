@@ -67,7 +67,7 @@ func (e *Engine) currentFeature(f domain.Feature) domain.Feature {
 // the same figure sessionBudget just subtracted from the envelope. From
 // here recordUsage moves it by each booked sample, so a render path has
 // the store's running total without a read of its own (Session.cardSpent).
-func (e *Engine) seedCardSpend(s *Session) {
+func (e *Engine) seedCardSpend(s *Conversation) {
 	s.seedCardSpent(e.currentFeature(s.Feature).Spend.CreditEquivalentAt(s.rate()))
 }
 

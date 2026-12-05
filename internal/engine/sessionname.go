@@ -56,7 +56,7 @@ func (e *Engine) RenameCommand(ctx context.Context, id domain.FeatureID, args st
 // title, the session renamed to it, once its turn has ended.
 func (ff *FreeformSession) runRenameCommand(ctx context.Context, args string) error {
 	e := ff.engine
-	sess, err := ff.ensureSession(ctx)
+	sess, err := ff.ensureConversation(ctx)
 	if err != nil {
 		return err
 	}

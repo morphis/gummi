@@ -203,7 +203,7 @@ const askConventionHint = "When you need a decision from the user, end your mess
 // a pending question surfaced to the UI/inbox; an unparseable ask or an
 // unknown tool is resolved immediately with an error result so the
 // agent's turn never hangs on a call gummi won't answer.
-func (e *Engine) handleClientTool(s *Session, tc *agent.ToolCall) {
+func (e *Engine) handleClientTool(s *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}
@@ -233,7 +233,7 @@ func (e *Engine) handleClientTool(s *Session, tc *agent.ToolCall) {
 // exercises, so ask_user/verdict/resolve behaviours are identical. It
 // returns exactly one of the tool's result string or ctx.Err(); never a
 // nil-error empty success.
-func (e *Engine) DispatchClientTool(ctx context.Context, s *Session, name string, args json.RawMessage) (string, error) {
+func (e *Engine) DispatchClientTool(ctx context.Context, s *Conversation, name string, args json.RawMessage) (string, error) {
 	callID := fmt.Sprintf("mcp-%d", e.mcpSeq.Add(1))
 	ch := s.registerResolver(callID)
 	// mark the waiter live before handling so Answer can distinguish a
@@ -271,7 +271,7 @@ const AskBouncedNote = "question not put to you"
 // the card, so a question that never became a decision is visible to the
 // person the question was for. The activity line is best-effort narration
 // beside the tool call; resolveNow still owns the actual rejection.
-func (e *Engine) bounceAsk(s *Session, callID, reason string) {
+func (e *Engine) bounceAsk(s *Conversation, callID, reason string) {
 	s.appendActivity(AskBouncedNote + ": " + reason)
 	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventUpdated})
 	e.resolveNow(s, callID, reason)
@@ -282,7 +282,7 @@ func (e *Engine) bounceAsk(s *Session, callID, reason string) {
 // while another is pending is bounced with an immediate result — letting
 // it displace the pending ask would orphan that call's blocked tool
 // handler, hanging the agent's turn until the session dies.
-func (e *Engine) handleAsk(s *Session, tc *agent.ToolCall) {
+func (e *Engine) handleAsk(s *Conversation, tc *agent.ToolCall) {
 	ask, err := parseAsk(tc.ID, tc.Args)
 	if err != nil {
 		e.bounceAsk(s, tc.ID, err.Error()+" — ask again with valid arguments, or proceed")
@@ -304,7 +304,7 @@ func (e *Engine) handleAsk(s *Session, tc *agent.ToolCall) {
 
 // installAsk puts a parsed ask to the person: the pending question, its
 // durable decision row and the event that surfaces it, for ask_user.
-func (e *Engine) installAsk(s *Session, callID string, ask *Ask) {
+func (e *Engine) installAsk(s *Conversation, callID string, ask *Ask) {
 	// mint the decision id before the ask installs: the pump goroutine owns
 	// the ask's identity until takePendingAsk hands it over, and minting
 	// after install would race the answer that reads it.
@@ -337,7 +337,7 @@ func (e *Engine) installAsk(s *Session, callID string, ask *Ask) {
 // with a prior generation's already-answered decision, or a
 // generation-scoped stand-in on the convention path — a natural key (the
 // question alone) would no-op the same question re-asked after a bounce.
-func decisionIDFor(s *Session, ask *Ask) string {
+func decisionIDFor(s *Conversation, ask *Ask) string {
 	if ask.CallID != "" {
 		return "call:" + strconv.FormatInt(s.startedAt.UnixNano(), 10) + ":" + ask.CallID
 	}
@@ -348,7 +348,7 @@ func decisionIDFor(s *Session, ask *Ask) string {
 // under the id minted before the ask installed. Best-effort, like every
 // mirror write: the pending ask is already installed, and the log must
 // never break a live question.
-func (e *Engine) openAskDecision(s *Session, ask *Ask) {
+func (e *Engine) openAskDecision(s *Conversation, ask *Ask) {
 	if e.cfg.Store == nil || ask.DecisionID == "" {
 		return
 	}
@@ -363,7 +363,7 @@ func (e *Engine) openAskDecision(s *Session, ask *Ask) {
 // askDecisionID mints a convention-path ask's decision id, scoped to the
 // session generation so two generations of the same question never share
 // a dedupe key.
-func askDecisionID(s *Session, question string) string {
+func askDecisionID(s *Conversation, question string) string {
 	return "ask:" + strconv.FormatInt(s.startedAt.UnixNano(), 10) + ":" + question
 }
 
@@ -372,7 +372,7 @@ func askDecisionID(s *Session, question string) string {
 // over the backend's ToolResolver, so an in-flight MCP dispatch resolves
 // to its own waiter; otherwise a backend without ToolResolver simply
 // drops the result (best-effort).
-func (e *Engine) resolveNow(s *Session, callID, result string) {
+func (e *Engine) resolveNow(s *Conversation, callID, result string) {
 	if ch, ok := s.takeResolver(callID); ok {
 		select {
 		case ch <- result:
@@ -415,7 +415,7 @@ const askOutlivedReply = "the question is still open with the user — their ans
 // its dead call so the answer is delivered as a turn rather than resolved
 // into a call nobody is waiting on — which would also raise the spinner
 // over a session with no turn running.
-func (e *Engine) askOutlivedItsCall(s *Session) bool {
+func (e *Engine) askOutlivedItsCall(s *Conversation) bool {
 	waiter, ok := s.outlivePendingAsk()
 	if !ok {
 		return false
@@ -487,7 +487,7 @@ func permissionQuestion(tool, detail string) string {
 // A permission arriving while another decision is open is refused at
 // once rather than parked: two things cannot both hold the card, and the
 // refused call's model sees the refusal and can go another way.
-func (e *Engine) handlePermissionEvent(s *Session, ev agent.Event) {
+func (e *Engine) handlePermissionEvent(s *Conversation, ev agent.Event) {
 	if ev.CallID == "" {
 		return // nothing to answer by request id; refusing blind helps nobody
 	}
@@ -575,7 +575,7 @@ func parseAskConvention(text string) (ask *Ask, stripped string, ok bool) {
 // assistant message for a gummi-ask block; if present it becomes the
 // pending question (block stripped from the transcript) and reports true
 // so the caller surfaces EventQuestion instead of a plain idle.
-func (e *Engine) maybeConventionAsk(s *Session) bool {
+func (e *Engine) maybeConventionAsk(s *Conversation) bool {
 	// only interactive stages carry the convention hint and have a picker
 	// to answer with (cf. tool gating in newAgentSession).
 	if !s.Interactive || s.ClientTools() {
@@ -634,7 +634,7 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 	defer mu.(*sync.Mutex).Unlock()
 	if call != "" {
 		if ff := e.Freeform(id); ff != nil {
-			if s := ff.Session(); s != nil {
+			if s := ff.Conversation(); s != nil {
 				if open := s.Snapshot().PendingAsk; open != nil && open.CallID != call {
 					return fmt.Errorf("%w: it now asks %q — read it and answer that", ErrQuestionMoved, firstLine(open.Question))
 				}
@@ -644,10 +644,10 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 	// Every session that can ask is a freeform card's (DESIGN §24): the
 	// answer reaches its own session, the same way whether its call is
 	// still blocked or the question was restored.
-	var s *Session
+	var s *Conversation
 	ff := e.Freeform(id)
 	if ff != nil {
-		s = ff.Session()
+		s = ff.Conversation()
 	}
 	if s == nil {
 		return fmt.Errorf("no session for %s", id)
@@ -800,7 +800,7 @@ func (e *Engine) AnswerCall(ctx context.Context, id domain.FeatureID, call, answ
 // decision the held call opened, and the turn continues server-side on
 // its own. A ruling the resolver could not take restores the ask, exactly
 // as every other failing answer branch does.
-func (e *Engine) answerPermission(ctx context.Context, s *Session, ask *Ask, answer, by string, r agent.PermissionResolver) error {
+func (e *Engine) answerPermission(ctx context.Context, s *Conversation, ask *Ask, answer, by string, r agent.PermissionResolver) error {
 	if ask == nil {
 		return fmt.Errorf("%s has no open question", s.Feature.ID)
 	}
@@ -900,7 +900,7 @@ func askOptionLabels(ask *Ask) []string {
 // run that was busy thinking read exactly like one that had stopped.
 // Sending a message appeared to restart it only because Send sets the
 // flag on its way past.
-func (e *Engine) resumeAfterAnswer(s *Session) {
+func (e *Engine) resumeAfterAnswer(s *Conversation) {
 	s.setBusy(true)
 	e.persist(s)
 	e.send(Event{Feature: s.Feature.ID, Stage: s.Feature.Stage, Kind: EventUpdated})
@@ -918,7 +918,7 @@ func (e *Engine) resumeAfterAnswer(s *Session) {
 // The answerer's word is the record. Best-effort, like every other
 // event write; deduped on the decision id the ask opened, so a
 // redelivered Answer for the same question can never double-count.
-func (e *Engine) appendAskEvent(s *Session, ask *Ask, answer, by string) {
+func (e *Engine) appendAskEvent(s *Conversation, ask *Ask, answer, by string) {
 	if e.cfg.Store == nil {
 		return
 	}

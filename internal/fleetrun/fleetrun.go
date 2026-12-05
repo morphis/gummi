@@ -573,7 +573,7 @@ func buildLane(c Card, w Window, now time.Time, busy map[domain.FeatureID]bool) 
 // record still carries, since it has no stage_enter/stage_exit to carry
 // one more legibly (DESIGN §19.3a).
 //
-// Each row's Session is the generation stamp engine.Session.generation
+// Each row's Session is the generation stamp engine.Conversation.generation
 // writes for every rollup row, stage pass or not: the backend's own
 // start, as Unix nanoseconds. Grouped by it, a freeform card's rows come
 // back exactly as its backends did — one group per spawn, from the

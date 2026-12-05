@@ -170,7 +170,7 @@ func withSkillAsk(msg, note string) string {
 }
 
 // handleSkillTool answers skill_read and skill_manage for a card session.
-func (e *Engine) handleSkillTool(s *Session, tc *agent.ToolCall) {
+func (e *Engine) handleSkillTool(s *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}

@@ -822,7 +822,7 @@ func foldedReceiptLine(s *theme.Styles, seg threadfold.Segment, spend map[domain
 // stage's whole conversation, then a status line for the state the
 // session is in right now: the streaming activity line while an agent
 // is mid-turn. It
-// prefers a live engine.Session's Snapshot
+// prefers a live engine.Conversation's Snapshot
 // (freshest, and the only place an open ask_user question lives); a
 // watched card another process drives renders its followed stream
 // read-only instead; with neither, the last reconstructed segment from

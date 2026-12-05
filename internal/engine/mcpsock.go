@@ -274,9 +274,9 @@ func (ep *mcpEndpoint) callTool(req *mcp.Request) (json.RawMessage, error) {
 	if err := json.Unmarshal(req.Params, &p); err != nil {
 		return nil, fmt.Errorf("call_tool: %w", err)
 	}
-	var s *Session
+	var s *Conversation
 	if ff := ep.engine.Freeform(ep.feature.ID); ff != nil {
-		s = ff.Session()
+		s = ff.Conversation()
 	}
 	if s == nil {
 		return nil, fmt.Errorf("feature %s has no live session", ep.feature.ID)

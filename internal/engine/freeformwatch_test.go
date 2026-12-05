@@ -77,7 +77,7 @@ func TestAFreeformWatchReportsBackAsATurn(t *testing.T) {
 		}
 	}
 	var users, notes []string
-	for _, m := range ff.Session().Snapshot().Transcript {
+	for _, m := range ff.Conversation().Snapshot().Transcript {
 		switch m.Author {
 		case AuthorUser:
 			users = append(users, m.Content)

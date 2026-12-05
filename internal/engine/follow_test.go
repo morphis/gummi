@@ -15,7 +15,7 @@ import (
 
 // newLiveSession returns a session bound to a live file at path, with the
 // header a live file carries.
-func newLiveSession(t *testing.T, path string, f domain.Feature) *Session {
+func newLiveConversation(t *testing.T, path string, f domain.Feature) *Conversation {
 	t.Helper()
 	w, err := livelog.Create(path, livelog.Record{
 		Feature: string(f.ID), Stage: string(f.Stage), Role: string(agent.RoleImplementer),
@@ -24,7 +24,7 @@ func newLiveSession(t *testing.T, path string, f domain.Feature) *Session {
 	if err != nil {
 		t.Fatalf("create live file: %v", err)
 	}
-	s := &Session{Feature: f, Role: agent.RoleImplementer, done: make(chan struct{})}
+	s := &Conversation{Feature: f, Role: agent.RoleImplementer, done: make(chan struct{})}
 	s.live = w
 	return s
 }
@@ -50,7 +50,7 @@ func collect(t *testing.T, path string, fl *Follower) {
 func TestFollowerReconstructsTranscript(t *testing.T) {
 	f := domain.Feature{ID: "FD-100", Stage: domain.StageImplement, Title: "live view"}
 	path := filepath.Join(t.TempDir(), "FD-100.jsonl")
-	s := newLiveSession(t, path, f)
+	s := newLiveConversation(t, path, f)
 
 	s.appendSystem("kickoff: implement the thing")
 	s.appendDelta("I'll start by ")
@@ -100,7 +100,7 @@ func TestFollowerTakesIdentityFromHeader(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "FD-101.jsonl")
 	// the live session is further along than the store's copy the
 	// follower was seeded with.
-	s := newLiveSession(t, path, domain.Feature{ID: "FD-101", Stage: domain.StageImplement})
+	s := newLiveConversation(t, path, domain.Feature{ID: "FD-101", Stage: domain.StageImplement})
 	s.setState(StateRunning)
 	s.setBusy(true)
 	s.stop()
@@ -129,7 +129,7 @@ func TestFollowerResetsOnNewSession(t *testing.T) {
 	f := domain.Feature{ID: "FD-102", Stage: domain.StagePlan}
 	path := filepath.Join(t.TempDir(), "FD-102.jsonl")
 
-	first := newLiveSession(t, path, f)
+	first := newLiveConversation(t, path, f)
 	first.finishAssistant("the previous session's work")
 	first.stop()
 
@@ -139,7 +139,7 @@ func TestFollowerResetsOnNewSession(t *testing.T) {
 		t.Fatalf("first pass transcript = %d messages, want 1", len(fl.Snapshot().Transcript))
 	}
 
-	second := newLiveSession(t, path, f)
+	second := newLiveConversation(t, path, f)
 	second.finishAssistant("the new session's work")
 	second.stop()
 	collect(t, path, fl)
@@ -158,7 +158,7 @@ func TestFollowerResetsOnNewSession(t *testing.T) {
 func TestFollowerShowsAskReadOnly(t *testing.T) {
 	f := domain.Feature{ID: "FD-103", Stage: domain.StagePlan}
 	path := filepath.Join(t.TempDir(), "FD-103.jsonl")
-	s := newLiveSession(t, path, f)
+	s := newLiveConversation(t, path, f)
 	s.setPendingAsk(&Ask{CallID: "ask-1", Question: "Postgres or SQLite?", Options: []AskOption{{Label: "Postgres"}}})
 	s.stop()
 
@@ -185,7 +185,7 @@ func TestFollowerShowsAskReadOnly(t *testing.T) {
 // swallows every emit, so an engine with no workspace (tests, transient
 // board helpers) is unaffected.
 func TestSessionWithoutLiveWriter(t *testing.T) {
-	s := &Session{Feature: domain.Feature{ID: "FD-105"}, done: make(chan struct{})}
+	s := &Conversation{Feature: domain.Feature{ID: "FD-105"}, done: make(chan struct{})}
 	s.appendSystem("no writer bound")
 	s.appendDelta("still fine")
 	s.finishAssistant("still fine")
@@ -204,7 +204,7 @@ func TestSessionWithoutLiveWriter(t *testing.T) {
 func TestFollowerFinalizesAcrossInterleavedActivity(t *testing.T) {
 	f := domain.Feature{ID: "FD-101", Stage: domain.StagePlan, Title: "interleaved"}
 	path := filepath.Join(t.TempDir(), "FD-101.jsonl")
-	s := newLiveSession(t, path, f)
+	s := newLiveConversation(t, path, f)
 
 	// the exact shape from the drive: the architect streams a paragraph,
 	// calls ask_user mid-message, the answer lands, and only then does

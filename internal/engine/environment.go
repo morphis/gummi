@@ -58,7 +58,7 @@ func (e *Engine) environmentCard() string {
 // flushEnvNotices drains buffered environment-card warnings onto s's activity
 // feed. The swap-to-nil under envMu means concurrent callers cannot duplicate
 // or lose a warning. It is safe to call with a nil session.
-func (e *Engine) flushEnvNotices(s *Session) {
+func (e *Engine) flushEnvNotices(s *Conversation) {
 	if s == nil {
 		return
 	}

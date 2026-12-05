@@ -58,7 +58,7 @@ search every other card's thread by keyword, then read the one that
 matters from its start. Look before you redo work someone already did.`
 
 // handlePastSearch answers past_search.
-func (e *Engine) handlePastSearch(s *Session, tc *agent.ToolCall) {
+func (e *Engine) handlePastSearch(s *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}

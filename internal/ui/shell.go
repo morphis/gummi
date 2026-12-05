@@ -878,7 +878,7 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		// at the question costs one row and is at least true.
 		q := "the agent has a question"
 		if ff := m.engine.Freeform(ev.Feature); ff != nil {
-			if s := ff.Session(); s != nil {
+			if s := ff.Conversation(); s != nil {
 				if a := s.Snapshot().PendingAsk; a != nil {
 					q = "asks: " + a.Question
 				}

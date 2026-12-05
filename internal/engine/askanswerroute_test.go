@@ -87,7 +87,7 @@ func TestAnAnswerReachesAQuestionWhoseBackendDied(t *testing.T) {
 	attach(t, e, f)
 	waitFor(t, e, EventQuestion)
 	waitErr(t, e, f.ID)
-	if liveSession(e, f.ID).Snapshot().PendingAsk == nil {
+	if liveConversation(e, f.ID).Snapshot().PendingAsk == nil {
 		t.Fatal("the question went with the backend")
 	}
 
@@ -104,7 +104,7 @@ func TestAnAnswerReachesAQuestionWhoseBackendDied(t *testing.T) {
 			t.Errorf("the answering turn lacks %q:\n%s", want, turns[0])
 		}
 	}
-	if got := liveSession(e, f.ID).Snapshot(); got.PendingAsk != nil {
+	if got := liveConversation(e, f.ID).Snapshot(); got.PendingAsk != nil {
 		t.Errorf("the question is still open after its answer landed: %+v", got.PendingAsk)
 	}
 	if n := len(askEvents(t, e, f.ID)); n != 1 {

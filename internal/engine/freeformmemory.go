@@ -186,7 +186,7 @@ func (ff *FreeformSession) memoryPathChecked(which string) (string, error) {
 // kind exists to be for the cards that have no spec. Every answer here
 // resolves at once (file reads and writes, no human in the loop), so the
 // tool is dispatched the way resolve_annotation is.
-func (e *Engine) handleMemoryTool(s *Session, tc *agent.ToolCall) {
+func (e *Engine) handleMemoryTool(s *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}

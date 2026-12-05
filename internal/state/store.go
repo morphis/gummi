@@ -1006,7 +1006,7 @@ var migrations = []string{
 	// the column existed, which domain.Feature.MayLandAt reads as a verify
 	// to run again before landing: there is no record of what it saw.
 	`ALTER TABLE features ADD COLUMN verified_rev TEXT NOT NULL DEFAULT ''`,
-	// A user turn's attachment refs (JSON-encoded []SessionMessage.Images),
+	// A user turn's attachment refs (JSON-encoded []ConversationMessage.Images),
 	// so an uploaded image survives a restart with the transcript entry it
 	// was sent on. Empty decodes to no images — every row written before
 	// attachments existed, and every turn that never carried one.

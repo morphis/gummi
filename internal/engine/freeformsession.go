@@ -27,7 +27,7 @@ import (
 //   - From ConsultSession: keyed per card, idempotent to open, and a
 //     backend that idles out after 20 minutes and respawns carrying its
 //     own transcript. A freeform conversation outlives any one backend.
-//   - From an engine.Session: folded so every surface renders it with
+//   - From an engine.Conversation: folded so every surface renders it with
 //     the same Snapshot machinery, and outside every stage mechanism —
 //     no scheduling (a human-paced conversation is never rationed against
 //     autonomous STAGES), no gate, no verdict, no advance.
@@ -71,7 +71,7 @@ type FreeformSession struct {
 	backend string
 
 	mu   sync.Mutex
-	sess *Session
+	sess *Conversation
 	// workDir is the card's worktree, known once a backend has spawned;
 	// Commands reads the project's command files from it.
 	workDir string
@@ -220,7 +220,7 @@ func (e *Engine) FreeformHistory(id domain.FeatureID) (Snapshot, bool) {
 // Session returns ff's current backend session, or nil if none has ever
 // spawned — AnswerAs's and the UI's hook into a freeform card's own
 // session, which e.live never holds (OpenFreeform's doc comment).
-func (ff *FreeformSession) Session() *Session {
+func (ff *FreeformSession) Conversation() *Conversation {
 	ff.mu.Lock()
 	defer ff.mu.Unlock()
 	return ff.sess
@@ -274,7 +274,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	ff.mu.Unlock()
 
 	sctx, cancel := context.WithCancel(context.Background())
-	sess := &Session{
+	sess := &Conversation{
 		Feature:     f,
 		Role:        agent.RoleImplementer,
 		Interactive: true,
@@ -500,7 +500,7 @@ func (e *Engine) feature(ctx context.Context, id domain.FeatureID) (domain.Featu
 // over ff's own accumulated transcript — when the last one has idled out.
 // Session.Live() is the predicate that makes the respawn trigger exactly
 // when the backend is gone and never while a turn is in flight.
-func (ff *FreeformSession) ensureBackend(ctx context.Context) (*Session, error) {
+func (ff *FreeformSession) ensureBackend(ctx context.Context) (*Conversation, error) {
 	ff.mu.Lock()
 	sess := ff.sess
 	stale := ff.dirsStale
@@ -687,7 +687,7 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 
 // sendPlain sends a turn the person (or gummi) wrote as wire, images and
 // all.
-func (ff *FreeformSession) sendPlain(ctx context.Context, sess *Session, a agent.Session, cmds []ProjectCommand, msg, wire string, images []AttachmentRef) error {
+func (ff *FreeformSession) sendPlain(ctx context.Context, sess *Conversation, a agent.Session, cmds []ProjectCommand, msg, wire string, images []AttachmentRef) error {
 	// a turn the person sent asks, once, whether the pack skills the
 	// session used held up (skillstage.go); the transcript keeps the
 	// line as typed. Not on a line the backend runs itself: the note
@@ -713,7 +713,7 @@ func (ff *FreeformSession) sendPlain(ctx context.Context, sess *Session, a agent
 // settleSend is what a turn's send left: nothing on success; a refusal
 // undone, and a busy backend's turn queued; any other failure set on the
 // session.
-func (ff *FreeformSession) settleSend(ctx context.Context, sess *Session, msg string, images []AttachmentRef, sendErr error) error {
+func (ff *FreeformSession) settleSend(ctx context.Context, sess *Conversation, msg string, images []AttachmentRef, sendErr error) error {
 	if sendErr != nil {
 		if errors.Is(sendErr, agent.ErrBusy) || errors.Is(sendErr, agent.ErrImagesUnsupported) {
 			// Same undo Engine.SendTurn gives a live steer: a refusal that
@@ -856,7 +856,7 @@ func (ff *FreeformSession) Unqueue(i int) (text string, ok bool) {
 // paragraph. It takes nothing while a question is open: that is waiting on
 // an answer, and a queued line is not one. ok is false when there is
 // nothing to send.
-func (ff *FreeformSession) takeQueue(sess *Session) (queuedBatch, bool) {
+func (ff *FreeformSession) takeQueue(sess *Conversation) (queuedBatch, bool) {
 	if sess.Snapshot().PendingAsk != nil {
 		return queuedBatch{}, false
 	}
@@ -893,7 +893,7 @@ func joinQueue(q []queuedTurn) (queuedBatch, bool) {
 
 // drainQueue sends the waiting lines off the pump, since a send can block
 // on the backend the pump is draining.
-func (ff *FreeformSession) drainQueue(sess *Session) {
+func (ff *FreeformSession) drainQueue(sess *Conversation) {
 	b, ok := ff.takeQueue(sess)
 	if !ok {
 		// nothing the person said is waiting: the objective, if one is
@@ -1215,7 +1215,7 @@ func (ff *FreeformSession) onIdleTimeout() {
 // reading it off sess: the session's handle can be dropped (a restore's
 // shape, an idle-out) before this goroutine first runs, and a nil there
 // would take the whole process down.
-func (e *Engine) pumpFreeform(ff *FreeformSession, sess *Session, ag agent.Session) {
+func (e *Engine) pumpFreeform(ff *FreeformSession, sess *Conversation, ag agent.Session) {
 	events := ag.Events()
 	for {
 		select {
@@ -1227,9 +1227,9 @@ func (e *Engine) pumpFreeform(ff *FreeformSession, sess *Session, ag agent.Sessi
 					// its bridged tool calls died with it: an answer must
 					// reach a fresh backend as a turn, not a dead waiter
 					sess.clearResolversWaiting()
-					sess.setError(errSessionDied)
-					ff.settleObjective(domain.ObjectiveFailed, "the backend died: "+errSessionDied.Error())
-					e.send(Event{Feature: ff.id, Kind: EventError, Err: errSessionDied})
+					sess.setError(errConversationDied)
+					ff.settleObjective(domain.ObjectiveFailed, "the backend died: "+errConversationDied.Error())
+					e.send(Event{Feature: ff.id, Kind: EventError, Err: errConversationDied})
 					sess.stop()
 				}
 				return
@@ -1246,7 +1246,7 @@ func (e *Engine) pumpFreeform(ff *FreeformSession, sess *Session, ag agent.Sessi
 
 // handleFreeform folds one backend event into the freeform session —
 // handleConsult's shape, plus the envelope a session that spends needs.
-func (e *Engine) handleFreeform(ff *FreeformSession, sess *Session, ev agent.Event) {
+func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agent.Event) {
 	switch ev.Kind {
 	case agent.EventTextDelta:
 		sess.appendDelta(ev.Text)
@@ -1360,7 +1360,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Session, ev agent.Eve
 // left when the backend spawned, and the session's workflow runs have
 // spent from the same envelope since (§24.7a). A step's card is held by
 // checkRunPool instead.
-func (e *Engine) sessionPoolSpentUnder(sess *Session) bool {
+func (e *Engine) sessionPoolSpentUnder(sess *Conversation) bool {
 	if sess.Feature.IsChild() || sess.Feature.Budget.Envelope <= 0 || sess.Budget() <= 0 {
 		return false
 	}
@@ -1373,7 +1373,7 @@ func (e *Engine) sessionPoolSpentUnder(sess *Session) bool {
 // mid-flight, no gate to raise, no lane slot to free. The conversation
 // simply refuses further turns (Send checks Exhausted) until the person
 // raises the envelope.
-func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Session) {
+func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
 	if !sess.markExhausted() {
 		return
 	}
@@ -1397,7 +1397,7 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Session) {
 // resolve_annotation, the watch pair, the memory pair — resolves at once
 // (store and file writes, no human in the loop), so it is dispatched the
 // way a stage session's is.
-func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Session, tc *agent.ToolCall) {
+func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return
 	}
@@ -1432,7 +1432,7 @@ func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Session, 
 // The backend's own conversation id comes back with the row, so a backend
 // that can continue its own conversation is asked to (SessionOpts.ResumeID);
 // one that cannot is handed the transcript instead (freeformReplayHint).
-func (e *Engine) restoreFreeformLocked(f domain.Feature, snap state.SessionSnapshot) {
+func (e *Engine) restoreFreeformLocked(f domain.Feature, snap state.ConversationSnapshot) {
 	rc, backend := e.sessionRole(f)
 	sess := restoredFreeformSession(f, snap)
 	e.stampSpawnInfo(sess)
@@ -1461,7 +1461,7 @@ func (e *Engine) restoreFreeformLocked(f domain.Feature, snap state.SessionSnaps
 // readable after a restart: its row outlives the card, and a session that
 // ended (landed, handed off, continued as a spec) is still the record of
 // what was said and done on that branch. Nothing about it can run again.
-func (e *Engine) restoreClosedFreeformLocked(f domain.Feature, snap state.SessionSnapshot) {
+func (e *Engine) restoreClosedFreeformLocked(f domain.Feature, snap state.ConversationSnapshot) {
 	sess := restoredFreeformSession(f, snap)
 	sess.cancel()
 	e.freeformClosed[f.ID] = sess
@@ -1470,9 +1470,9 @@ func (e *Engine) restoreClosedFreeformLocked(f domain.Feature, snap state.Sessio
 // restoredFreeformSession rebuilds a freeform session from its row, with no
 // backend: the transcript, activity, spend and the backend's conversation
 // id, exactly as they were persisted.
-func restoredFreeformSession(f domain.Feature, snap state.SessionSnapshot) *Session {
+func restoredFreeformSession(f domain.Feature, snap state.ConversationSnapshot) *Conversation {
 	sctx, cancel := context.WithCancel(context.Background())
-	sess := &Session{
+	sess := &Conversation{
 		Feature:     f,
 		Role:        agent.RoleImplementer,
 		Interactive: true,

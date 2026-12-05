@@ -42,7 +42,7 @@ func TestAnswerRestoredAskWithNoAgentMustNotSwallowIt(t *testing.T) {
 		t.Fatalf("the answer was refused: %v", err)
 	}
 	waitTurn(t, e)
-	now := liveSession(e, f.ID)
+	now := liveConversation(e, f.ID)
 	if now == s {
 		t.Fatal("the answer went to the session with no backend behind it")
 	}

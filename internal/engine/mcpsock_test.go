@@ -146,7 +146,7 @@ func TestMCPSockCallToolReachesAFreeformSession(t *testing.T) {
 		Params: jsonRaw(`{"name":"ask_user","args":{"question":"which fd?","options":[{"label":"the pty"},{"label":"the log"}]}}`),
 	})
 	deadline := time.After(testWaitTimeout)
-	for ff.Session().Snapshot().PendingAsk == nil {
+	for ff.Conversation().Snapshot().PendingAsk == nil {
 		select {
 		case <-deadline:
 			t.Fatal("the freeform session never received the ask")

@@ -38,7 +38,7 @@ const (
 // a command, and the card is a session that may run workflows or still carries its
 // minted title (which triage may name). Asked
 // before the turn is appended to the transcript.
-func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Session, cmds []ProjectCommand, msg string) bool {
+func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Conversation, cmds []ProjectCommand, msg string) bool {
 	if !ff.engine.cfg.Triage {
 		return false
 	}
@@ -73,7 +73,7 @@ func (ff *FreeformSession) wantsTriage(ctx context.Context, sess *Session, cmds 
 // it, with a line in the thread saying so; a triage that cannot answer
 // leaves the name standing. It runs on the session's own agent and model,
 // and its cost goes on the card.
-func (ff *FreeformSession) triage(ctx context.Context, sess *Session, msg string) {
+func (ff *FreeformSession) triage(ctx context.Context, sess *Conversation, msg string) {
 	e := ff.engine
 	f, err := e.feature(ctx, ff.id)
 	if err != nil {
@@ -115,7 +115,7 @@ func (ff *FreeformSession) triage(ctx context.Context, sess *Session, msg string
 // nameFromTriage renames the session after the NAME line triage gave,
 // when its title is still the one its mint took from this request — a
 // title anyone chose since is kept.
-func (ff *FreeformSession) nameFromTriage(ctx context.Context, sess *Session, f domain.Feature, msg, reply string) {
+func (ff *FreeformSession) nameFromTriage(ctx context.Context, sess *Conversation, f domain.Feature, msg, reply string) {
 	title := parseTriageName(reply)
 	if title == "" {
 		return

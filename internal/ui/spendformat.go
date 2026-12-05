@@ -76,7 +76,7 @@ func spendSummary(snap engine.Snapshot) string {
 }
 
 // liveCardSpent returns the card's total spend as the session driving it
-// has it — engine.Session.CardSpent, which moves with every usage event
+// has it — engine.Conversation.CardSpent, which moves with every usage event
 // the engine books against the store row — when that is ahead of the
 // board row's own copy. 0 when nothing is live on the card (or a restored
 // session has not been dispatched again), or when the row already says

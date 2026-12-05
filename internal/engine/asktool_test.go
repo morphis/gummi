@@ -253,7 +253,7 @@ func TestAnswerAbandonedResolverMustNotReturnNilSilently(t *testing.T) {
 	ctx := context.Background()
 	f := freeformCard(1, "Dark mode")
 
-	run := func(t *testing.T, abandon func(s *Session)) {
+	run := func(t *testing.T, abandon func(s *Conversation)) {
 		e := newEngine(t, agent.NewFake("ack"))
 		s := attach(t, e, f)
 		// The kickoff turn has to end first: one that ends with the
@@ -283,7 +283,7 @@ func TestAnswerAbandonedResolverMustNotReturnNilSilently(t *testing.T) {
 		// backend gone — which clears the liveness flag while leaving the
 		// resolver registered with an empty buffer. Answer must not drop
 		// the answer into that unread buffer and claim success.
-		run(t, func(s *Session) {
+		run(t, func(s *Conversation) {
 			s.markResolverWaiting("mcp-1")
 			s.clearResolverWaiting("mcp-1")
 		})
@@ -291,7 +291,7 @@ func TestAnswerAbandonedResolverMustNotReturnNilSilently(t *testing.T) {
 
 	t.Run("default-arm-silent-drop", func(t *testing.T) {
 		// a live waiter whose buffer is already full forces the drop arm
-		run(t, func(s *Session) {
+		run(t, func(s *Conversation) {
 			s.markResolverWaiting("mcp-1")
 			s.mu.Lock()
 			waiter := s.resolvers["mcp-1"]

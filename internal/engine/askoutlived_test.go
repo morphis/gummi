@@ -65,7 +65,7 @@ func TestAQuestionOutlivesTheCallThatAskedIt(t *testing.T) {
 	waitFor(t, e, EventQuestion)
 
 	// the turn ends behind the question; give the idle time to be handled
-	s := liveSession(e, f.ID)
+	s := liveConversation(e, f.ID)
 	deadline := time.After(testWaitTimeout)
 	for !slices.ContainsFunc(s.Snapshot().Transcript, func(m Message) bool {
 		return strings.Contains(m.Content, AskOutlivedNote)
@@ -106,7 +106,7 @@ func TestAQuestionOutlivesTheCallThatAskedIt(t *testing.T) {
 	if strings.Contains(turns[0], "fresh session") {
 		t.Errorf("the session that asked was told it is a fresh one:\n%s", turns[0])
 	}
-	if got := liveSession(e, f.ID).Snapshot(); got.PendingAsk != nil || got.State != StateInteractive {
+	if got := liveConversation(e, f.ID).Snapshot(); got.PendingAsk != nil || got.State != StateInteractive {
 		t.Errorf("after the answer: ask %+v, state %s; want none, the session open", got.PendingAsk, got.State)
 	}
 }

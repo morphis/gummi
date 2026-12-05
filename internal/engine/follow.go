@@ -26,7 +26,7 @@ type Follower struct {
 	role      agent.Role
 	agentName string
 	model     string
-	state     SessionState
+	state     ConversationState
 	busy      bool
 	pid       int
 	stopped   bool
@@ -85,7 +85,7 @@ func (fl *Follower) Apply(r livelog.Record) {
 	case livelog.KindResult:
 		fl.resolveTool(r)
 	case livelog.KindState:
-		fl.state = SessionState(r.State)
+		fl.state = ConversationState(r.State)
 	case livelog.KindBusy:
 		fl.busy = r.Busy
 	case livelog.KindSpend:

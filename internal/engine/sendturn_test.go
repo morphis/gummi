@@ -119,12 +119,12 @@ func TestSendTurnImagesSurviveRestore(t *testing.T) {
 	}
 	waitTurn(t, e)
 
-	snaps, err := store.LoadSessions(ctx)
+	snaps, err := store.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(snaps) != 1 {
-		t.Fatalf("LoadSessions returned %d snapshots, want 1", len(snaps))
+		t.Fatalf("LoadConversations returned %d snapshots, want 1", len(snaps))
 	}
 	var found bool
 	for _, m := range snaps[0].Transcript {

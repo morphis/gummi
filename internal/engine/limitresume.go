@@ -22,7 +22,7 @@ const limitResumeLine = "Your usage limit has reset. Please continue where you l
 // the session a turn then. Reading the message and waiting cost no model
 // call. It reports whether err was a usage limit; the caller then treats the
 // turn as paused, not failed.
-func (ff *FreeformSession) resumeAfterLimit(sess *Session, err error) bool {
+func (ff *FreeformSession) resumeAfterLimit(sess *Conversation, err error) bool {
 	e := ff.engine
 	now := e.now()
 	reset, ok := agent.ParseUsageLimit(err.Error(), now)
@@ -47,7 +47,7 @@ func (ff *FreeformSession) resumeAfterLimit(sess *Session, err error) bool {
 // resumeNow sends the resume turn. If the limit has not really lifted (the
 // clock the message names drifted), the turn fails on the same message and
 // resumeAfterLimit sets the next wait.
-func (ff *FreeformSession) resumeNow(sess *Session) {
+func (ff *FreeformSession) resumeNow(sess *Conversation) {
 	ff.mu.Lock()
 	current := ff.sess == sess
 	ff.mu.Unlock()

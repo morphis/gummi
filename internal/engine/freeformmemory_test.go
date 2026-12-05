@@ -25,7 +25,7 @@ type memoryToolResolver interface {
 // driveMemoryTool routes one client-tool call through the same
 // handleClientTool path a live backend exercises and returns what gummi
 // resolved it with.
-func driveMemoryTool(t *testing.T, e *Engine, s *Session, name, args string) string {
+func driveMemoryTool(t *testing.T, e *Engine, s *Conversation, name, args string) string {
 	t.Helper()
 	callID := "c-" + name + "-" + args
 	e.handleClientTool(s, &agent.ToolCall{ID: callID, Name: name, Args: json.RawMessage(args)})
@@ -148,7 +148,7 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFreeformIdle(t, ff)
-	sess := ff.Session()
+	sess := ff.Conversation()
 
 	// reads of files nothing wrote yet are normal, not errors
 	if got := driveMemoryTool(t, e, sess, memoryReadToolName, `{"which":"memory"}`); !strings.Contains(got, "nothing written yet") {
@@ -327,7 +327,7 @@ func TestMemoryRefusesAnOversizeWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFreeformIdle(t, ff)
-	sess := ff.Session()
+	sess := ff.Conversation()
 	big := strings.Repeat("x", maxMemoryFile+1)
 	if got := driveMemoryTool(t, e, sess, memoryWriteToolName, `{"which":"memory","content":"`+big+`"}`); !strings.Contains(got, "capped") {
 		t.Errorf("oversize replace resolved %q, want the cap", got)

@@ -14,7 +14,7 @@ import (
 // card, the reader sees a bare ask_user tool line, no question, and a run
 // that looks hung for no stated reason.
 func TestBouncedAskIsVisibleOnTheCard(t *testing.T) {
-	activityHas := func(t *testing.T, s *Session, want string) {
+	activityHas := func(t *testing.T, s *Conversation, want string) {
 		t.Helper()
 		for _, m := range s.Snapshot().Transcript {
 			if m.Author == AuthorTool && strings.Contains(m.Content, want) {

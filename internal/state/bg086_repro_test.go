@@ -18,7 +18,7 @@ import (
 // was gone, so the card could say a verify was blocked and not what to
 // fix, which is the half a reader acts on.
 //
-// The round trip is through SaveSession/LoadSessions rather than a
+// The round trip is through SaveConversation/LoadConversations rather than a
 // struct copy: the defect was a missing column, and only a real write
 // and read back can prove one exists.
 func TestBG086VerdictFloorSurvivesARestart(t *testing.T) {
@@ -32,7 +32,7 @@ func TestBG086VerdictFloorSurvivesARestart(t *testing.T) {
 	}
 
 	const reason = "check go-test failed"
-	if err := s.SaveSession(ctx, SessionSnapshot{
+	if err := s.SaveConversation(ctx, ConversationSnapshot{
 		Feature: f.ID, Stage: domain.StageVerify, Role: "reviewer", State: "done",
 		// the agent's own word, which the floor exists to overrule
 		Verdict:            "pass",
@@ -42,7 +42,7 @@ func TestBG086VerdictFloorSurvivesARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := s.LoadSessions(ctx)
+	got, err := s.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,13 +77,13 @@ func TestBG086SessionWithNoFloorRoundTripsEmpty(t *testing.T) {
 	if err := s.CreateFeature(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveSession(ctx, SessionSnapshot{
+	if err := s.SaveConversation(ctx, ConversationSnapshot{
 		Feature: f.ID, Stage: domain.StageVerify, Role: "reviewer", State: "done",
 		Verdict: "pass",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.LoadSessions(ctx)
+	got, err := s.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

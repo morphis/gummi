@@ -145,7 +145,7 @@ func (c *mcpChild) call(section string, args string) (text string, isErr bool) {
 // mcpE2ESetup builds a live in-test engine with a fake that takes its
 // tools over MCP, opens a session with a spec (binding the MCP socket),
 // and returns the engine, the socket path, and the session.
-func mcpE2ESetup(t *testing.T) (*Engine, string, *Session) {
+func mcpE2ESetup(t *testing.T) (*Engine, string, *Conversation) {
 	t.Helper()
 	ag := agent.NewFake("ack")
 	ag.Caps.MCPTools = true

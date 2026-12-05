@@ -23,7 +23,7 @@ func TestSendRefusesWithoutFailingTheRun(t *testing.T) {
 	// count the echo itself, not the transcript length: the turn that
 	// refused this one is still streaming, so its own output lands in
 	// the same window and would move any total.
-	echoes := func(s *Session, text string) int {
+	echoes := func(s *Conversation, text string) int {
 		n := 0
 		for _, m := range s.Snapshot().Transcript {
 			if m.Author == AuthorUser && m.Content == text {

@@ -407,13 +407,13 @@ func TestMigrations(t *testing.T) {
 	if fn != 1 {
 		t.Fatalf("flavor column missing from sessions schema (count=%d)", fn)
 	}
-	if err := s3.SaveSession(ctx, SessionSnapshot{
+	if err := s3.SaveConversation(ctx, ConversationSnapshot{
 		Feature: f.ID, Stage: f.Stage, Role: "implementer",
 		Flavor: "rebase", State: "done",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := s3.LoadSessions(ctx)
+	snaps, err := s3.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -683,7 +683,7 @@ func equalStringSets(a, b []string) bool {
 }
 
 // TestSessionStartedAtRoundTrip: a session's started_at survives a
-// SaveSession/LoadSessions round trip, the same way Flavor and Verdict do.
+// SaveConversation/LoadConversations round trip, the same way Flavor and Verdict do.
 func TestSessionStartedAtRoundTrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
@@ -693,19 +693,19 @@ func TestSessionStartedAtRoundTrip(t *testing.T) {
 	}
 
 	started := time.Now().UTC().Format(timeFmt)
-	if err := s.SaveSession(ctx, SessionSnapshot{
+	if err := s.SaveConversation(ctx, ConversationSnapshot{
 		Feature: f.ID, Stage: f.Stage, Role: "implementer",
 		State: "running", StartedAt: started,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	snaps, err := s.LoadSessions(ctx)
+	snaps, err := s.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(snaps) != 1 {
-		t.Fatalf("LoadSessions returned %d snapshots, want 1", len(snaps))
+		t.Fatalf("LoadConversations returned %d snapshots, want 1", len(snaps))
 	}
 	if snaps[0].StartedAt != started {
 		t.Errorf("StartedAt = %q, want %q", snaps[0].StartedAt, started)
@@ -713,7 +713,7 @@ func TestSessionStartedAtRoundTrip(t *testing.T) {
 }
 
 // TestSessionMessageImagesRoundTrip: a user turn's attachment refs survive
-// a SaveSession/LoadSessions round trip alongside the message they were
+// a SaveConversation/LoadConversations round trip alongside the message they were
 // sent with.
 func TestSessionMessageImagesRoundTrip(t *testing.T) {
 	s := openStore(t)
@@ -727,9 +727,9 @@ func TestSessionMessageImagesRoundTrip(t *testing.T) {
 		{ID: "abc123", Name: "shot.png", MediaType: "image/png", Size: 42},
 		{ID: "def456", Name: "another.jpg", MediaType: "image/jpeg", Size: 7},
 	}
-	if err := s.SaveSession(ctx, SessionSnapshot{
+	if err := s.SaveConversation(ctx, ConversationSnapshot{
 		Feature: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
-		Transcript: []SessionMessage{
+		Transcript: []ConversationMessage{
 			{Author: "user", Content: "look at these", Images: refs},
 			{Author: "assistant", Content: "ok"},
 		},
@@ -737,12 +737,12 @@ func TestSessionMessageImagesRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snaps, err := s.LoadSessions(ctx)
+	snaps, err := s.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(snaps) != 1 || len(snaps[0].Transcript) != 2 {
-		t.Fatalf("LoadSessions = %+v, want one session with two messages", snaps)
+		t.Fatalf("LoadConversations = %+v, want one session with two messages", snaps)
 	}
 	got := snaps[0].Transcript[0].Images
 	if len(got) != 2 || got[0] != refs[0] || got[1] != refs[1] {
@@ -764,21 +764,21 @@ func TestSessionMessageStampAndAuthorRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 23, 4, 9, 1, 500, time.UTC)
-	if err := s.SaveSession(ctx, SessionSnapshot{
+	if err := s.SaveConversation(ctx, ConversationSnapshot{
 		Feature: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
-		Transcript: []SessionMessage{
+		Transcript: []ConversationMessage{
 			{Author: "user", Content: "Run 1 has reported.", At: at, By: "workflow"},
 			{Author: "assistant", Content: "ok"},
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	snaps, err := s.LoadSessions(ctx)
+	snaps, err := s.LoadConversations(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(snaps) != 1 || len(snaps[0].Transcript) != 2 {
-		t.Fatalf("LoadSessions = %+v", snaps)
+		t.Fatalf("LoadConversations = %+v", snaps)
 	}
 	if m := snaps[0].Transcript[0]; !m.At.Equal(at) || m.By != "workflow" {
 		t.Errorf("the stamped turn came back as %v by %q", m.At, m.By)
@@ -798,7 +798,7 @@ func TestSessionMessageLegacyRowHasNoImages(t *testing.T) {
 	if err := s.CreateFeature(ctx, f); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SaveSession(ctx, SessionSnapshot{
+	if err := s.SaveConversation(ctx, ConversationSnapshot{
 		Feature: f.ID, Stage: f.Stage, Role: "implementer", State: "running",
 	}); err != nil {
 		t.Fatal(err)

@@ -15,21 +15,21 @@ import (
 // pastTurns is each card's stored conversation so far, for pastMessage.
 var (
 	pastTurnsMu sync.Mutex
-	pastTurns   = map[*state.Store]map[domain.FeatureID][]state.SessionMessage{}
+	pastTurns   = map[*state.Store]map[domain.FeatureID][]state.ConversationMessage{}
 )
 
 // pastMessage adds one turn to a card's stored conversation, the way the
-// engine persists a session (state.SaveSession, the whole transcript).
+// engine persists a session (state.SaveConversation, the whole transcript).
 func pastMessage(t *testing.T, store *state.Store, id domain.FeatureID, at time.Time, author, content string) {
 	t.Helper()
 	pastTurnsMu.Lock()
 	defer pastTurnsMu.Unlock()
 	if pastTurns[store] == nil {
-		pastTurns[store] = map[domain.FeatureID][]state.SessionMessage{}
+		pastTurns[store] = map[domain.FeatureID][]state.ConversationMessage{}
 	}
-	tr := append(pastTurns[store][id], state.SessionMessage{Author: author, Content: content, At: at})
+	tr := append(pastTurns[store][id], state.ConversationMessage{Author: author, Content: content, At: at})
 	pastTurns[store][id] = tr
-	if err := store.SaveSession(context.Background(), state.SessionSnapshot{
+	if err := store.SaveConversation(context.Background(), state.ConversationSnapshot{
 		Feature: id, Stage: domain.StageOpen, Role: "session", State: "idle", Transcript: tr,
 	}); err != nil {
 		t.Fatal(err)

@@ -72,7 +72,7 @@ func waitIdle(t *testing.T, e *Engine, id domain.FeatureID) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
 	for {
-		if s := liveSession(e, id); s != nil && !s.Busy() && len(s.Snapshot().Transcript) > 0 {
+		if s := liveConversation(e, id); s != nil && !s.Busy() && len(s.Snapshot().Transcript) > 0 {
 			return
 		}
 		select {
@@ -98,7 +98,7 @@ func waitTurn(t *testing.T, e *Engine) {
 		e.mu.Unlock()
 		idle := len(ffs) > 0
 		for _, ff := range ffs {
-			s := ff.Session()
+			s := ff.Conversation()
 			if s == nil || s.Busy() || len(s.Snapshot().Transcript) == 0 {
 				idle = false
 			}
@@ -119,7 +119,7 @@ func waitErr(t *testing.T, e *Engine, id domain.FeatureID) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
 	for {
-		if s := liveSession(e, id); s != nil && s.Snapshot().Err != nil {
+		if s := liveConversation(e, id); s != nil && s.Snapshot().Err != nil {
 			return
 		}
 		select {
@@ -132,9 +132,9 @@ func waitErr(t *testing.T, e *Engine, id domain.FeatureID) {
 
 // liveSession is the session a card's conversation runs on, nil before
 // its first turn starts one.
-func liveSession(e *Engine, id domain.FeatureID) *Session {
+func liveConversation(e *Engine, id domain.FeatureID) *Conversation {
 	if ff := e.Freeform(id); ff != nil {
-		return ff.Session()
+		return ff.Conversation()
 	}
 	return nil
 }
@@ -142,7 +142,7 @@ func liveSession(e *Engine, id domain.FeatureID) *Session {
 // attach mints f in the engine's store when it is not there yet, opens
 // its session and sends its opening turn, and returns the session that
 // turn runs on.
-func attach(t *testing.T, e *Engine, f domain.Feature) *Session {
+func attach(t *testing.T, e *Engine, f domain.Feature) *Conversation {
 	t.Helper()
 	ctx := context.Background()
 	if _, err := e.cfg.Store.GetFeature(ctx, f.ID); err != nil {
@@ -156,14 +156,14 @@ func attach(t *testing.T, e *Engine, f domain.Feature) *Session {
 		t.Fatal(err)
 	}
 	deadline := time.After(testWaitTimeout)
-	for ff.Session() == nil {
+	for ff.Conversation() == nil {
 		select {
 		case <-deadline:
 			t.Fatalf("%s never started its session", f.ID)
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	return ff.Session()
+	return ff.Conversation()
 }
 
 // newEngine builds an engine over one fake agent. Tests that need more

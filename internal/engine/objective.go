@@ -112,7 +112,7 @@ func (e *Engine) ResumeObjective(ctx context.Context, id domain.FeatureID) error
 		return err
 	}
 	ff.noteObjective("objective resumed")
-	if sess := ff.Session(); sess != nil {
+	if sess := ff.Conversation(); sess != nil {
 		ff.advanceObjective(sess)
 	}
 	return nil
@@ -228,7 +228,7 @@ func (ff *FreeformSession) setObjective(ctx context.Context, text, check string)
 	if err := ff.writeObjective(ctx, &o); err != nil {
 		return err
 	}
-	sess, err := ff.ensureSession(ctx)
+	sess, err := ff.ensureConversation(ctx)
 	if err != nil {
 		return err
 	}
@@ -282,7 +282,7 @@ func (ff *FreeformSession) announceSettled(o domain.Objective) {
 
 // noteObjective puts an objective's line on the record.
 func (ff *FreeformSession) noteObjective(line string) {
-	sess := ff.Session()
+	sess := ff.Conversation()
 	if sess == nil {
 		return
 	}
@@ -311,7 +311,7 @@ func (ff *FreeformSession) endAudit() {
 // advanceObjective audits the turn that just ended, off the pump, when an
 // objective is running and nothing else is owed first: no turn in flight,
 // no question open, no brief drafting.
-func (ff *FreeformSession) advanceObjective(sess *Session) {
+func (ff *FreeformSession) advanceObjective(sess *Conversation) {
 	if !ff.objectiveDue(sess) || !ff.beginAudit() {
 		return
 	}
@@ -326,7 +326,7 @@ func (ff *FreeformSession) advanceObjective(sess *Session) {
 
 // restoreObjective is the one audit a restored session owes: the turn
 // that ended before the restart was never audited.
-func (ff *FreeformSession) restoreObjective(sess *Session) {
+func (ff *FreeformSession) restoreObjective(sess *Conversation) {
 	if !ff.objectiveDue(sess) || !ff.beginAudit() {
 		return
 	}
@@ -334,7 +334,7 @@ func (ff *FreeformSession) restoreObjective(sess *Session) {
 	ff.runAudit(ff.engine.lifetime(), sess)
 }
 
-func (ff *FreeformSession) objectiveDue(sess *Session) bool {
+func (ff *FreeformSession) objectiveDue(sess *Conversation) bool {
 	o, _ := ff.objectiveView()
 	if o == nil || o.State != domain.ObjectiveActive {
 		return false
@@ -345,7 +345,7 @@ func (ff *FreeformSession) objectiveDue(sess *Session) bool {
 // runAudit is one round of the loop: audit, check, decide, and send the
 // next turn or settle. A board closing mid-audit changes nothing: the
 // objective stays active and the restored board audits again.
-func (ff *FreeformSession) runAudit(ctx context.Context, sess *Session) {
+func (ff *FreeformSession) runAudit(ctx context.Context, sess *Conversation) {
 	o, _ := ff.objectiveView()
 	if o == nil || o.State != domain.ObjectiveActive {
 		return
@@ -393,7 +393,7 @@ func (ff *FreeformSession) runAudit(ctx context.Context, sess *Session) {
 		return
 	}
 	if err := ff.SendTurn(WithActor(ctx, state.ActorObjective), objectiveContinuation(next), nil); err != nil {
-		if ff.Session() != nil && ff.Session().isExhausted() {
+		if ff.Conversation() != nil && ff.Conversation().isExhausted() {
 			ff.settleObjective(domain.ObjectiveExhausted, "the card's envelope ran out")
 			return
 		}
@@ -403,7 +403,7 @@ func (ff *FreeformSession) runAudit(ctx context.Context, sess *Session) {
 
 // audit runs the auditor: a fresh, read-only session in the workspace
 // given the objective and the agent's last reply — never the transcript. Its cost goes on the card.
-func (ff *FreeformSession) audit(ctx context.Context, sess *Session, o domain.Objective) (string, error) {
+func (ff *FreeformSession) audit(ctx context.Context, sess *Conversation, o domain.Objective) (string, error) {
 	e := ff.engine
 	ff.mu.Lock()
 	rc, backend, workDir := ff.rc, ff.backend, ff.workDir
@@ -441,7 +441,7 @@ func (ff *FreeformSession) audit(ctx context.Context, sess *Session, o domain.Ob
 }
 
 // lastReply is the agent's last message on the session.
-func lastReply(sess *Session) string {
+func lastReply(sess *Conversation) string {
 	tr := sess.Snapshot().Transcript
 	for i := len(tr) - 1; i >= 0; i-- {
 		if tr[i].Author == AuthorAssistant && strings.TrimSpace(tr[i].Content) != "" {
