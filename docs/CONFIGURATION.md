@@ -1,14 +1,15 @@
 # Backends and configuration
 
-This page holds every backend's specifics, every key in the two config
-files, and the full environment table. Design rationale lives in `DESIGN.md` §4.4 and §5.
+This page holds every backend's specifics, every key in the config
+file, and the full environment table. Design rationale lives in `DESIGN.md` §4.4 and §29.
 
 ## Agent backends
 
-Sessions and a workflow run's steps are run by a pluggable agent layer.
-`GUMMI_AGENT` selects the default backend, and a role's `backend:` field in
-`profiles.yaml` overrides it, so one profile can mix providers: copilot for
-a run's writing steps, claude for its planner and reviews.
+Sessions and agents are run by a pluggable agent layer. The workspace's
+default agent and model are `config.yaml`'s `agent:` block (`GUMMI_AGENT`
+and `GUMMI_MODEL` override it for one process); a session may pick
+another at creation, an agent may name one for a session it starts, and
+the model picker switches one mid-conversation.
 
 - **copilot** *(default)*: the official Copilot SDK for Go, driving the
   `copilot` CLI in server mode. Full duplex: streaming, tool-call
@@ -69,39 +70,16 @@ main checkout, not the card's worktree. On claude and opencode it runs
 read-only: the backend's own write tools are stripped. copilot cannot strip them, so a consult
 there still answers but can write to the checkout; the consult says so
 where it opens (TUI and web), and `gummi doctor` reports it per backend as
-`consult:<backend>`. Route the profile's `consult` role (it falls back to
-the architect's) to a confining backend to avoid that.
+`consult:<backend>`. Run the card on a confining backend to avoid that.
 
-No usable agent leaves the board static. Creating sessions, their
-worktrees and specs all still work.
+No usable agent leaves the board static. Creating sessions and their
+worktrees still works.
 
-## Workflows and their runs
-
-A workflow recipe (DESIGN §25.4) is a YAML file. gummi reads
-`.gummi/workflows/<name>.yaml` first, then its bundled recipes
-(`deliver`, `investigate` and `fix-until-green`), so a workspace file of
-the same name overrides a bundled one. A session agent may also hand a
-recipe over inline. `.gummi/workflows/` is never created for you; make it
-when you keep a recipe of your own, or save one: a run whose recipe the
-session wrote inline offers **Save as recipe…** on its block (`s` in the
-terminal), which writes it to `.gummi/workflows/<name>.yaml` under a name no
-workspace or bundled recipe has. Only a person saves one; the session agent
-cannot write there.
-
-Each run keeps a directory of its own, `.gummi/runs/<session>/<n>/`: the
-recipe as allowed, the artifacts its steps write, the diff files a step
-reads as `{{run.diff}}`, each step's output and the run's report. It sits
-in the workspace, not the session's tree, so none of it shows in the
-session's diff.
-
-A run's **baseline** needs no setting. When a run is proposed, gummi runs
-its spec's done-when check commands in the session's tree as it is, and
-again before the first step if the tree or the spec has moved since. A
-check that already passes, or a `go test -run` that matches no test, is
-named on the proposal and told to the session; the run's report then
-reads each checked item before and after (`DW-1 failed before the run, now passes`). The
-checks run as they do at the run's end, so a slow check makes the first
-step wait for it; nothing is refused or paused over what they find.
+gummi does no git of its own beyond a session's branch and worktree: it
+cuts them when the session starts and removes the worktree — keeping the
+branch — when it closes. Committing, pushing and opening pull requests
+are the session's agent's, with the git, `gh` and credentials its
+environment already has.
 
 ## `.gummi/config.yaml`
 
@@ -110,112 +88,22 @@ Scaffolded on first run. Every key is optional.
 | key | meaning |
 |---|---|
 | `permissions` | `allow-all` (default; gummi assumes it runs in a sandbox) or `guarded` (agent tool calls need approval through the inbox) |
+| `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `headless`) and `model` (forwarded verbatim; empty is the backend's own default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
 | `sandbox` | workspace default for the tool-coverage refusal: `enforce`, `warn` (built-in default) or `off`. Only `enforce` refuses anything — `warn` and `off` both let a run start. It does not confine writes; the backend's own file-tool policy does that, and no backend confines the shell. See DESIGN §4.4 |
-| `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for whether it is work for a workflow recipe, and for a name for the session (its title and branch); the agent is told the recipe it names, and still proposes the run for the person to allow. Runs on the profile's `triage` slot, else `scout`, else `scribe`. See DESIGN §25.5. With workflows off, triage only names the session |
-| `workflows` | `on` or `off` (default): whether sessions are offered specs and workflow runs — the `spec_*` and `workflow_*` tools, their hints, gummi's `workflows` and `workflow-recipes` skills, `/workflow`, and triage's recipe read. A session's own switch, from its card menu, wins either way. `gummi run --workflow` turns it on for its session. Settable from the settings dialog in the TUI and on the web page; a running session picks a change up when it next starts |
-| `coauthors` | a list of people, each written `Name <email>`, named in a `Co-authored-by:` trailer on every commit made in the workspace: gummi appends them to the commits it makes (checkpoints, a person's commit from the board, squashes, landings, a message written in a rewrite), and a `commit-msg` hook adds them to every other commit made under it — a card's agent's, a person's in the web terminal. The hook lives under `.gummi/state/hooks` and is named to git through gummi's own environment (`core.hooksPath`), so nothing is written to the repository or its git configuration and no session is asked to go against the repository's own instructions; it runs the repository's own hooks first, names co-authors only in checkouts under the workspace root, and is skipped by `git commit --no-verify`. Unset means no trailer. A workspace list replaces a user-level one. The settings in the web page and the TUI write the workspace's. A configured co-author is the one `Co-authored-by:` line gummi's attribution checks let through |
+| `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title and branch). Runs on the session's own agent and model and is charged to it |
+| `coauthors` | a list of people, each written `Name <email>`, named in a `Co-authored-by:` trailer on every commit made in the workspace: a `commit-msg` hook adds them to every commit made under the workspace — a card's agent's, a person's in the web terminal. The hook lives under `.gummi/state/hooks` and is named to git through gummi's own environment (`core.hooksPath`), so nothing is written to the repository or its git configuration and no session is asked to go against the repository's own instructions; it runs the repository's own hooks first, names co-authors only in checkouts under the workspace root, and is skipped by `git commit --no-verify`. Unset means no trailer. A workspace list replaces a user-level one. The settings in the web page and the TUI write the workspace's. A configured co-author is the one `Co-authored-by:` line gummi's attribution checks let through |
 | `repo` | the git repository gummi manages when `.gummi` sits above it, named relative to the workspace root (e.g. `git/lxd`). Empty means the workspace root is the repo |
 | `repos` | a map of selectable names to repository paths under the workspace. Every card names one; `o` on the board picks it |
 | `checks.default` | a fixed list of checks, each `{name, cmd}`, validated at load |
 | `env` | environment prerequisites, each `{probe, describe}`; `gummi doctor` runs each probe and reports it |
 | `instructions` | extra instruction files (absolute paths) appended to the workspace environment card, user then workspace |
 
-## `.gummi/profiles.yaml`
-
-The first run seeds this file. Its default `thrifty` profile leaves
-`backend:` out, so the default backend drives it, and its model ids are
-written for that backend: the CLI's aliases for claude and
-`provider/model` for opencode. An existing file is never rewritten by a
-start; the one exception is the setup below, on the start that created it.
-
-The board start that creates the file also offers a first-run setup, on the
-terminal and on the web page: the agent (skipped when exactly one is
-usable; each one that is not installed or signed out says what to do;
-only copilot, claude and opencode are offered, and the one `agent:` or
-`GUMMI_AGENT` names is preselected when usable), a
-strong and an everyday model from that agent's list, and a confirm.
-Architect, planner and reviewer run on the strong model; implementer,
-tester, scribe and scout on the everyday one, each naming the backend.
-Saving rewrites the file to that one profile, `default`, as the default;
-Esc or Skip keeps the seeded file untouched, and so does Continue when no
-agent is usable (the starter profiles stay). `gummi run` and `gummi doctor`
-never show the setup, and a start that finds the file already there does
-not either. Edit the profile later with `P` in the terminal or Profiles on
-the page.
-
-A `default:` name plus a `profiles:` map. Each profile maps roles to
-`{backend, model}`. A session runs on `session`, else `implementer`: a
-strong `session` with cheaper step slots has the strong model write the
-specs and plan the runs that the cheaper ones carry out. A workflow run's step
-runs on its role's slot — `scout`, `planner`, `contractor`, `implementer`,
-`tester`, `scribe` or `reviewer` — or on the slot its recipe names
-(`slot:`, as `deliver`'s second reviewer names `reviewer-alt`), falling
-back to `architect` for a planner or contractor and then to `implementer`.
-`consult` falls back to `architect`, `scribe` also drafts landing
-messages, and `auditor` falls back to `scribe`. A recipe has no tiers: an
-older profile's `step-<tier>` and `crew-<tier>` slots are no longer read.
-
-```yaml
-default: thrifty
-profiles:
-  thrifty:
-    architect:   { backend: claude,  model: claude-opus-5 }
-    implementer: { backend: copilot, model: gpt-5 }
-    reviewer:    { backend: claude,  model: claude-sonnet-5 }
-    reviewer-alt: { backend: copilot, model: gpt-5 } # deliver's second review
-    scribe:      { backend: copilot, model: gpt-5-mini }
-  open: # everything on opencode
-    architect:   { backend: opencode, model: anthropic/claude-sonnet-5-5 }
-    implementer: { backend: opencode, model: openai/gpt-5 }
-    reviewer:    { backend: opencode, model: anthropic/claude-sonnet-5-5 }
-    scribe:      { backend: opencode, model: anthropic/claude-haiku-4-5 }
-```
-
-A recipe's planner step reads the work and may revise the run's
-remaining steps; its turns are paid from the session's envelope like
-every step's, and it plans without regard to money: a run estimates
-nothing, and goes on until the session's envelope is spent. A mid-size model is usually enough for it:
-`planner: { backend: claude, model: claude-sonnet-5-5 }` under an Opus
-architect, for example.
-
-A person may edit the file from the board instead: the web page's
-**Profiles** view (the More menu) and the terminal's (`P`) add, edit and
-delete a profile and make one the default. Each role is checked the way a
-session's agent and model are — a claude role given a gpt model is
-refused — a backend the board has not started is started, and the file is
-validated as a whole before it is written, so a save never leaves one the
-board refuses. Both list a file that does not load beside why, so the
-profile that breaks it can be fixed or deleted there. A misspelt key
-(`Default:`, a role's `adapter:`) is refused rather than ignored.
-
-`backend:` is optional; a role without one uses `GUMMI_AGENT`.
-`output_token_max` raises a role's cap on output tokens per turn; only
-the opencode backend reads it. Provider config
-(endpoints, keys, credit rates) stays in each backend's native store, so
-this file is safe to commit.
-
-A running board (TUI or `gummi web`) re-reads the file when it changes,
-and its **next** session resolves against the edit; a session already
-running keeps the model it started with. An edit that does not parse, or
-that routes a role to a backend the board did not start, is refused — the
-board keeps the profiles it had and says why (the web Doctor view's
-`profiles:live` line) — and a hand edit naming a backend the board did
-not start needs a restart; the same edit saved from the board does not.
-
-Sessions (freeform cards) are the one exception to "the profiles decide
-which backends start". A session picks its own agent and model in the web
-face, and the board starts an installed agent CLI the first time a
-session asks for it, even if no profile names it. The engine closes the
-agents it started. `headless` needs `GUMMI_AGENT_CMD` for this, as it does
-everywhere. A session's workflow steps still take their agents from the session's
-profile.
+## Model ids
 
 Model ids are forwarded verbatim, so their spelling is the backend's: the
 claude CLI takes `claude-haiku-4-5`, while Copilot's spells the same
-model `claude-haiku-4.5`. `gummi doctor` fails a claude-backed role
-spelled the dotted way without needing `--deep`, and a scribe the backend
-refuses says so on the first card it fails, since landing drafts run on
-it.
+model `claude-haiku-4.5`. `gummi doctor` fails a claude-backed default
+spelled the dotted way without needing `--deep`.
 
 ## Hooks
 
@@ -251,10 +139,10 @@ The event vocabulary (closed; a config typo is rejected at load):
 |---|---|
 | `card.created` | a card was minted (the new-card form, a schedule) |
 | `card.parked` | the card stopped and waits (`reason`: needs-you, gave-up, blocked, quit) |
-| `card.merged` | the branch was squash-merged onto its base (`commit` is the sha) |
+| `card.merged` | raised by nothing since gummi stopped landing branches (DESIGN §29); still accepted in `events:` so an existing config loads |
 | `question.waiting` | the card's agent asked and awaits an answer |
 | `budget.exhausted` | the card's envelope is spent |
-| `card.failed` | a rebase conflict, a session that could not run, or an idle stop (`decision_kind` distinguishes) |
+| `card.failed` | a session that could not run, or an idle stop (`decision_kind` distinguishes) |
 | `stage.enter`, `card.verified`, `gate.waiting` | raised by nothing since the workflow was retired (DESIGN §24); still accepted in `events:` so an existing config loads |
 
 A stop raises **two** events, general first: `card.parked` (the card
@@ -282,7 +170,7 @@ line begins with a path or a bare command name, so a typo is visible
 before an event needs it.
 
 Events fire where they are committed — the store reports parks,
-decisions and creations; the worktree layer reports squash-merges — so a hook fires once per committed row, from
+decisions and creations — so a hook fires once per committed row, from
 whichever process drove it, and the store's dedupe keys apply (a
 re-raised decision that deduped to a no-op raises nothing).
 
@@ -290,14 +178,14 @@ re-raised decision that deduped to a no-op raises nothing).
 
 | variable | effect |
 |---|---|
-| `GUMMI_AGENT` | default backend: `copilot` (default), `claude`, `opencode` (or `headless`, for tests and demos) |
+| `GUMMI_AGENT` | default backend, over `agent.backend` in `config.yaml`: `copilot` (default), `claude`, `opencode` (or `headless`, for tests and demos) |
 | `GUMMI_AGENT_CMD` | the headless adapter's command line |
 | `GUMMI_CLAUDE_BIN`, `GUMMI_OPENCODE_BIN` | a backend's binary, when it is not the default name on PATH |
 | `GUMMI_HEADLESS_CREDITS_PER_1K` | token→credit rate for a local endpoint; 0 uses the engine default |
-| `GUMMI_MODEL` | fallback model when a role isn't covered by a profile (unset: the backend's own default) |
+| `GUMMI_MODEL` | the default model, over `agent.model` in `config.yaml` (unset there too: the backend's own default) |
 | `GUMMI_ENVELOPE` | default budget for new cards, in dollars (`20`, `$12.50`). Unset, the board prefills $20. The envelope is checked between sessions, so a card stops a little over it — one session's worth |
 | `GUMMI_STAGE_BUDGET` | flat credit cap for a card's agent session when the card has no envelope |
-| `GUMMI_TURN_RESERVE` | one turn's credits: the floor under envelope-derived session budgets, and what a planner or curator run must have left to start |
+| `GUMMI_TURN_RESERVE` | one turn's credits: the floor under envelope-derived session budgets, and what a curator run must have left to start |
 | `GUMMI_COPILOT_HINT` | `off` hides the status-bar Copilot quota pill (needs an authenticated `gh`) |
 | `GUMMI_THEME` | `dark` (default), `light`, `neon` |
 | `GUMMI_NOTIFY` | needs-attention hook: `bell` (default), `desktop`, `off`; `gummi web` defaults to `off`, since its terminal is the server's log |
@@ -305,7 +193,7 @@ re-raised decision that deduped to a no-op raises nothing).
 | `TS_AUTHKEY` | a Tailscale auth key for `gummi web --tailscale` when `--ts-authkey` is not given; skips the browser login on the node's first run |
 | `GUMMI_MOTION` | `off` freezes every activity glyph and stops the clock tick |
 | `GUMMI_ATTACH_CMD` | command for the board's raw-attach (`a`) |
-| `GUMMI_DIR` | the gummi directory itself — state, worktrees, specs, runs, `config.yaml`, `profiles.yaml`, workflows — at any path, inside the repository or not and under any name (`GUMMI_DIR=/data/gummi-custom`). Unset, it is `.gummi` in the workspace root. With it set, the workspace root is the nearest enclosing git checkout of the directory you run in. Set it for every gummi command that should share the workspace |
+| `GUMMI_DIR` | the gummi directory itself — state, worktrees, homes, `config.yaml` — at any path, inside the repository or not and under any name (`GUMMI_DIR=/data/gummi-custom`). Unset, it is `.gummi` in the workspace root. With it set, the workspace root is the nearest enclosing git checkout of the directory you run in. Set it for every gummi command that should share the workspace |
 | `GUMMI_EVENT`, `GUMMI_CARD`, `GUMMI_WORKSPACE` | exported to `hooks:` scripts: the event name, the card id, the workspace root |
 
 ## The web host on a tailnet

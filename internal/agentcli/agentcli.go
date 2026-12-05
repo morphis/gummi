@@ -17,7 +17,7 @@ import (
 )
 
 // AgentCLI describes one coding-agent CLI gummi knows: its stable name
-// (matching GUMMI_AGENT, profiles.yaml's `backend:` values, and
+// (matching GUMMI_AGENT, config.yaml's `agent.backend`, and
 // agent.CapabilitiesFor's capsBase keys — internal/agent/capabilities.go)
 // and the binary Detect actually probes for it.
 type AgentCLI struct {

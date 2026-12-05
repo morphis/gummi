@@ -9,55 +9,42 @@ gummi web        # http://127.0.0.1:7878 — pair your browser, phone or tablet
 ```
 
 Every piece of work gets its own agent, worktree and branch. You talk to
-them, read their diffs and land what you like — from one page, not a pile
-of terminals. Each session spends from a dollar budget you set: when it
+them, or let an agent run a few of them for you — from one page, not a
+pile of terminals. Each session spends from a dollar budget you set: when it
 runs out, the work pauses for your top-up and never overspends.
 
 ## Sessions
 
 A session is a coding agent on a git worktree and branch of its own. Run
-as many as you like side by side; anything waiting on you lands in one
-**Needs you** inbox. Read the diff, comment on lines, then merge or open
-a PR — it lands only when you say so.
+as many as you like side by side; anything waiting on you shows in one
+**Needs you** inbox. What a session does with its branch — commit, push,
+open a pull request — is up to its agent and the git, `gh` and
+credentials its environment already has. Closing a session removes its
+worktree and keeps its branch.
 
 ## Agents
 
 An agent is a session with a home of its own instead of a repository —
-a standing assistant for research, triage or ops. Sessions and agents
-can come back on a schedule or a heartbeat, and an agent can **watch**:
-a schedule you allow runs a cheap command check, and only when it finds
-something does a model start work in a repository you named.
-
-## Dynamic workflows
-
-Once workflows are turned on (they are off by default; see
-[docs/workflows.md](docs/workflows.md#turning-workflows-on)), a session
-whose work deserves more than one agent writes a spec and
-proposes a **workflow**: design, build, review and validate, each step a
-fresh agent in the session's own tree, in sequence, in parallel or in a
-loop until the checks pass. You allow the run, follow every step live,
-and revert it in one click. Recipes are plain YAML — use the bundled
-`deliver`, `investigate` and `fix-until-green`, or write your own:
-[docs/workflows.md](docs/workflows.md) is the guide and the reference.
+a standing assistant for research, triage or ops, and the one that
+**orchestrates**: once you allow it, it starts sessions in your
+repositories with a prompt and an envelope carved out of its own, reads
+and steers them, answers their questions or hands them to you, and
+closes them. It is woken whenever one of its sessions ends a turn, asks
+something, runs out of money or closes. Sessions and agents can come
+back on a schedule or a heartbeat.
 
 ## And also
 
-- **Your models, per role** — Copilot CLI, Claude Code or opencode; the
-  session and each workflow role (planner, implementer, reviewer, …) pick
-  a model from a profile you edit on the board: a strong one where it
-  earns it, a cheap one elsewhere.
+- **Your models** — Copilot CLI, Claude Code or opencode; one default
+  agent and model for the workspace, another picked per session where it
+  earns it, and switched mid-conversation.
 - **Anywhere** — loopback or your tailnet (`gummi web --tailscale`),
   with push notifications.
-- **Across repositories** — a session may attach other repositories of
-  the workspace: the same branch in each, landed one repository at a
-  time, one pull request each.
 - **Terminal** — the same board as a TUI (`gummi`).
 - **Unattended** — `gummi run --envelope 5 "<prompt>"` runs one session
   with no one at the keyboard, for evals and CI: readable text on a
   terminal, NDJSON when piped (`--format`), and `--jsonl events.jsonl` keeps
-  the full NDJSON in a file beside either;
-  `gummi run --envelope 2 --workflow triage --input report=@bug.md` runs a
-  workflow on its inputs and streams its report and artifacts.
+  the full NDJSON in a file beside either.
 
 ## Get started
 
@@ -107,12 +94,11 @@ Prefer the terminal? Run `gummi` in the repo; `?` shows every key.
 
 The first time the board starts in a repository it offers a short setup, in
 the terminal and on the web page alike: which agent to run (skipped when
-only one is usable, with a hint for each that is not), a strong and an
-everyday model from that agent's list, and a confirm. Enter on each screen
-takes the preselections. It rewrites `.gummi/profiles.yaml` to one `default`
-profile; Esc or Skip keeps the starter file. `gummi run` and `gummi doctor`
-never show it, and neither does a later start. `P` in the terminal, or
-Profiles on the page, edits the profile afterwards.
+only one is usable, with a hint for each that is not) and which model.
+Enter on each screen takes the preselections. It writes the `agent:`
+block of `.gummi/config.yaml`; Esc or Skip keeps the starter file.
+`gummi run` and `gummi doctor` never show it, and neither does a later
+start. Settings on the page changes it afterwards.
 
 ## Docs
 

@@ -191,7 +191,7 @@ func (d *cardForm) submit() (bool, tea.Cmd) {
 const cardLabelW = 9 // "becomes" plus two spaces, the widest label
 
 // A row of options is a horizontal list, and its length is the
-// workspace's to decide: `repos:` names, profiles.yaml presets. On one
+// workspace's to decide: its `repos:` names. On one
 // line that list set the dialog's own width — a frame is as wide as its
 // widest line no matter how wide the terminal is — so a workspace with a
 // handful of repositories opened a new-card dialog wider than the

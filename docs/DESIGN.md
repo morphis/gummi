@@ -1,12 +1,13 @@
 # gummi — Design Document
 
-> A meta-harness for coding agents. Drive a fleet of agents through a
-> spec-driven workflow across git worktrees — from one beautiful TUI, or
-> headlessly from your own agents and CI.
+> A meta-harness for coding agents. Run a fleet of coding agent sessions,
+> each on its own git worktree, and let agents orchestrate them — from one
+> TUI, a browser, or headlessly from your own scripts and CI.
 
 **Status:** living design record — first written 2026-07-03, amended since.
 Sections marked *superseded in part* keep the record of what a change
-replaced; §3 is always the current workflow.
+replaced. §29 and decision 33 are the current model: everything §29
+names as removed is history.
 
 ---
 
@@ -2153,6 +2154,30 @@ Decided in the design interview (2026-07-03):
     approved, as its recipe says. Decision 28's three rules are
     unchanged: a handler at the watch's max, a repeated event, an
     unreadable trust filter and a long silence all reach the person.
+
+33. **Agents orchestrate sessions; gummi keeps money and the person's
+    say, and nothing else**, decided 2026-12-05 (§29). Workflows, recipes
+    and their runs, a session's specs, profiles, publishing (pushes, PRs,
+    their checks, stored credentials and commit signing), landing, stacks,
+    the log's rewrites, a person's hand edits to a tree, the diff view and
+    its line comments, attached repositories and the repositories view
+    are removed. Planning, review, committing, pushing and opening a pull
+    request are each harness's own business, on whatever its environment
+    (git, `gh`, credentials) is set up for. Of git, gummi keeps a worktree
+    and branch per session, cut at its start and removed — branch kept —
+    at its close. An **agent** orchestrates: under a person's standing
+    allowance it starts sessions with a prompt and an envelope carved out
+    of its own pool (never past what its pool has left), reads, steers,
+    stops and closes them, and is the first to hear a session's question
+    — it answers it or hands it to the person, who may always answer on
+    the session's own card, the first answer winning. It is woken when a
+    session it started ends a turn, asks, spends its envelope or closes.
+    No session starts another. Profiles give way to one workspace default
+    agent and model (`config.yaml`'s `agent:`), picked per session where
+    a person wants another. This **supersedes** §18, §21's rewrites, §22,
+    §25, §26's dispatch steps, §27, §28 and decisions 25, 28, 29's
+    dispatch, 30, 31 and 32; an old database's tables for them are left
+    in place and no longer read.
 
 Still open:
 
@@ -8521,3 +8546,101 @@ Where the code differs from, or adds to, the text above:
   shows no change.
 - Feedback past the first 100 reviews, comments or inner comments of a
   thread is not read.
+
+---
+
+## 29. Agents orchestrate sessions
+
+*Decided 2026-12-05 (decision 33). Supersedes §18, §21's rewrites, §22,
+§25, §26's dispatch steps, §27 and §28.*
+
+### 29.1 What gummi is now
+
+gummi runs coding agent sessions, each on a branch and worktree of its
+own, and lets an **agent** orchestrate them. It no longer carries a
+process of its own: no workflows or recipes, no specs, no profiles, no
+publishing, no landing, no stacks, no diff review. A session's harness
+plans, reviews, commits, pushes and opens pull requests the way it would
+outside gummi, with whatever its environment provides — git, `gh`, SSH
+keys, tokens. gummi keeps two things: **money** (every card's envelope,
+and no agent raises one) and **the person's say** (the allowances, and a
+question no agent may settle on its own).
+
+### 29.2 Sessions and their git
+
+A session is a freeform card in a repository. gummi cuts its branch and
+worktree when it starts and removes the worktree when it closes; the
+branch stays. That is all the git gummi does: it does not rebase, track
+whether a branch landed, read a tree's dirt or commit anything. Closing
+is a person's act (or an agent's, for the sessions it started) and means
+"done with this work", not "landed".
+
+### 29.3 Agents
+
+An agent is a session with a home instead of a repository (§19.3d). It
+reaches its sessions through tools on its own MCP endpoint
+(`engine/orchestrate.go`):
+
+| tool | does |
+|---|---|
+| `session_start` | mints a session in a repository with a prompt, a title, an envelope and optionally a backend and model; needs the allowance |
+| `session_list`, `session_status` | the sessions it started, their state, spend, envelope, worktree and last reply |
+| `session_send` | a turn into a session (a steer while it is busy) |
+| `session_stop` | interrupts a session's turn |
+| `session_close` | closes a session: done, worktree removed, branch kept |
+| `session_answer`, `session_escalate` | answers a session's open question, or hands it to the person |
+| `schedule_propose` | proposes a schedule that wakes the agent; the person enables it |
+
+Every tool answers only for the sessions the calling agent started (the
+dispatch table, `state.Dispatch`, reused as the parent link). No session
+starts another.
+
+### 29.4 The allowance
+
+Starting sessions takes a person's **standing allowance**, given and
+taken back from the agent's card on either face, like the old publish
+allowance: a line in the agent's thread records each change. Without it
+`session_start` is refused with a sentence saying so. Everything else an
+agent does to its own sessions needs no further leave.
+
+### 29.5 Money
+
+A child's envelope is **carved from its agent's pool**: an open child
+holds its envelope, a closed one its spend, and a start or a top-up past
+what the agent's pool has left is refused. Only a person raises an
+envelope, the agent's or a child's. A child that spends its envelope
+stops like any card, and its agent is told.
+
+### 29.6 Questions
+
+A session's `ask_user` goes to its agent first, as a turn naming the
+question and its options. The agent answers it with `session_answer` or
+hands it to the person with `session_escalate`, which raises it on the
+board as any question would. The person may always answer on the
+session's own card, escalated or not; **the first answer wins** and a
+later one is refused as stale.
+
+### 29.7 Wakes
+
+The agent is sent a turn when a session it started ends a turn (with its
+last reply), asks a question, spends its envelope or closes (with what it
+spent). A wake is skipped for a closed agent and one whose own pool is
+spent; the line still lands in its thread.
+
+### 29.8 Agent and model
+
+Profiles are gone. A workspace has one default agent and model,
+`config.yaml`'s `agent:` block (`backend`, `model`), written by the
+first-run wizard and changed from settings; `GUMMI_AGENT` and
+`GUMMI_MODEL` override it for one process. A session may pick another at
+creation (or an agent in `session_start`), and the model picker switches
+one mid-conversation. gummi's helpers — triage naming, the objective
+auditor — run on the card's own agent and model.
+
+### 29.9 An old database
+
+The tables of the removed features (runs, steps, specs, profiles' picks,
+annotations, stacks, attachments, credentials' settings) are left in
+place and never read. An old run's events in a thread fold to a plain
+line.
+

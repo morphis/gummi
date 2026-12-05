@@ -273,9 +273,8 @@ type Shell struct {
 	consultSending map[domain.FeatureID]string
 	// rewound is the line alt+z last put back in a freeform card's composer:
 	// pressed again over it, rewind goes one message further back.
-	rewound      map[domain.FeatureID]string
-	profileNames []string // profile names for the new-card dialog
-	repoNames    []string // configured managed-repo names for the new-card dialog
+	rewound   map[domain.FeatureID]string
+	repoNames []string // configured managed-repo names for the new-card dialog
 	// lastRepo is the repository the last card was created in: the
 	// new-card dialog's preselect.
 	lastRepo string
@@ -624,10 +623,6 @@ func (m *Shell) noAgent(tail string) string {
 	return "no agent started: " + sanitize(m.engineWhy) +
 		" — fix that in the environment gummi runs in, then restart it"
 }
-
-// SetProfileNames sets the profile names offered by the new-feature
-// form (from profiles.yaml). Empty leaves the built-in presets.
-func (m *Shell) SetProfileNames(names []string) { m.profileNames = names }
 
 // SetRepoNames sets the configured managed-repository names offered by the
 // new-feature and new-bug forms. Empty leaves only the workspace default.

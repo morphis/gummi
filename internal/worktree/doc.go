@@ -1,6 +1,6 @@
 // Package worktree manages the per-card git worktrees nested under
-// .gummi/worktrees/: creation when a session opens, tree snapshots for a
-// workflow run's steps, dirty-state and landed-branch detection, rebase onto
-// the base, a person's own staging and commits, and cleanup after a card
-// lands.
+// .gummi/worktrees/: a session's branch and worktree are cut when it
+// opens and the worktree is removed, branch kept, when it closes. An
+// agent's home is home.go. It does no other git for a card: committing,
+// pushing and opening pull requests are the session's own agent's.
 package worktree

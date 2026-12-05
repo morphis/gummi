@@ -428,7 +428,7 @@ func toNamedRepos(list []config.NamedRepo) []worktree.NamedRepo {
 }
 
 // ensureWorkspace returns the .gummi workspace at ws, creating it (and
-// scaffolding config.yaml + profiles.yaml) on first run. repo is the git
+// scaffolding config.yaml) on first run. repo is the git
 // repository root gummi manages, validated by state.Init. Idempotent: an
 // existing workspace and its files are left untouched.
 func ensureWorkspace(ws, repo string) (state.Workspace, error) {

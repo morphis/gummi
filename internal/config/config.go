@@ -702,27 +702,26 @@ func isGitRoot(dir string) bool {
 }
 
 // Template is the starter config.yaml written into a new workspace.
-const Template = `# gummi configuration. See docs/DESIGN.md.
-#
-# Verify-stage check commands are not configured here: gummi discovers
-# the repo's build/test/lint commands at spec approval and records them
-# in each feature's spec (Verification plan, gummi-checks block), where
-# you can review and edit them.
+const Template = `# gummi configuration. See docs/CONFIGURATION.md.
+
+# agent: — the backend and model a session starts on unless it picks
+# another. The first-run setup writes it; GUMMI_AGENT and GUMMI_MODEL win
+# over it. Absent, copilot runs on its own default model.
+# agent:
+#   backend: claude
+#   model: claude-sonnet-5-5
 
 # permissions: allow-all (default) or guarded.
 permissions: allow-all
 
-# sandbox: enforce|warn|off — the tool-coverage guarantee a run is held
-# to (default warn). enforce refuses to start any run whose profile routes
-# a role at a backend without tool coverage; warn and off let such a run
-# start anyway. Profiles may override this per-profile in
-# .gummi/profiles.yaml.
+# sandbox: enforce|warn|off — the tool-coverage guarantee a session is
+# held to (default warn). enforce refuses to start a session on a backend
+# without tool coverage; warn and off let it start anyway.
 # sandbox: warn
 
 # coauthors: — people named in a Co-authored-by trailer on every commit
-# made in this workspace, each written "Name <email>". gummi appends them
-# to the commits it makes and tells a card's agent to end its own with
-# them. Unset means no trailer. The web page's settings write this key.
+# made in this workspace, each written "Name <email>". A commit-msg hook
+# gummi names to git adds them to every commit made under the workspace. Unset means no trailer. The web page's settings write this key.
 # coauthors:
 #   - Ada Lovelace <ada@example.com>
 
@@ -780,10 +779,10 @@ permissions: allow-all
 # stdout goes nowhere, a slow script is killed after 15s, and none of it
 # can fail a run — but failures and undelivered events are counted and
 # reported in one line when the process exits. Event vocabulary:
-# card.created, stage.enter, card.verified, card.parked, card.merged,
-# gate.waiting, question.waiting, budget.exhausted, card.failed.
+# card.created, card.parked, question.waiting, budget.exhausted,
+# card.failed.
 # hooks:
 #   - run: ~/bin/gummi-hook "$1"       # every event
 #   - run: page-oncall.sh "$1"
-#     events: [gate.waiting, budget.exhausted]
+#     events: [question.waiting, budget.exhausted]
 `

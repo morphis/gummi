@@ -631,7 +631,7 @@ func (bi backendInfo) installHint(isDefault bool) string {
 		return "install " + bi.bin + " (the GUMMI_AGENT_CMD agent), or point GUMMI_AGENT_CMD at an available one"
 	}
 	if !isDefault {
-		return "install the " + bi.name + " CLI (" + bi.bin + "), or re-point the roles that need it in .gummi/profiles.yaml"
+		return "install the " + bi.name + " CLI (" + bi.bin + "), or pick another agent in .gummi/config.yaml's agent:"
 	}
 	return "install the " + bi.name + " CLI (" + bi.bin + "), or select another backend via GUMMI_AGENT"
 }

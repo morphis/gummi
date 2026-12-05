@@ -15,7 +15,7 @@ var dottedClaudeVersion = regexp.MustCompile(`^(claude-(?:[a-z]+-)?)(\d+)\.(\d+)
 //
 // Anthropic's model ids spell a version with dashes (claude-haiku-4-5);
 // other backends that serve the same models — GitHub Copilot's CLI among
-// them — spell it with a dot (claude-haiku-4.5). A profiles.yaml written
+// them — spell it with a dot (claude-haiku-4.5). A model id written
 // for one and pointed at the other names a model the claude CLI rejects
 // at the first turn ("There's an issue with the selected model"), and
 // nothing short of a live probe said so. The dotted form is never a valid

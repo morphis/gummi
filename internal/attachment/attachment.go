@@ -1,6 +1,6 @@
 // Package attachment is the content-addressed store for images (PNG, JPEG,
 // GIF, WebP, SVG) a person attaches through the web page — a card
-// description, a spec note, or a
+// description or a
 // thread turn. Every accepted image is written once under a workspace's
 // gitignored .gummi/attachments, keyed by the hex sha256 of its bytes, so
 // the same screenshot uploaded twice (or named twice, from the composer
