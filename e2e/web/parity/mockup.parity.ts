@@ -262,7 +262,10 @@ for (const theme of ['light', 'dark'] as const) {
   test(`parity nesting ${theme}`, async ({ browser }) => {
     fs.mkdirSync(out, { recursive: true });
     const scriptFile = path.join(out, `script-nesting.json`);
+    const start = (title: string, prompt: string) => ({ call: 'session_start', args: { title, prompt, envelope: 3 }, seconds: 1 });
     fs.writeFileSync(scriptFile, JSON.stringify({
+      'Cut the release': [start('Pick the changelog wording', 'child-asks'), start('Collect the changes', 'child-runs'), { say: 'I started two sessions: one picks the wording, one collects the changes.' }],
+      'is asking:': [{ say: 'That one is yours to decide; it is waiting under Needs you.' }],
       'child-asks': [{ ask }, { say: 'Done.' }],
       'child-runs': [{ tool: 'read', detail: 'CHANGELOG.md', hang: true }],
     }));
@@ -278,9 +281,7 @@ for (const theme of ['light', 'dark'] as const) {
         if (!r.ok) throw new Error(`${p} → ${r.status}: ${r.text}`);
         return r.json;
       };
-      // escaped, so the agent's own line does not play its children's turns
-      const start = (title: string, key: string) => `[call session_start {"title":"${title}","prompt":"Please: \\u0063${key.slice(1)}","envelope":3}]`;
-      const made = await call('/api/sessions', { kind: 'freeform', title: 'Release train', description: `${start('Pick the changelog wording', 'child-asks')}\n${start('Collect the changes', 'child-runs')}`, envelope: 2000, backend: 'headless', model: 'claude-sonnet-5-5' });
+      const made = await call('/api/sessions', { kind: 'freeform', title: 'Release train', description: 'Cut the release', envelope: 2000, backend: 'headless', model: 'claude-sonnet-5-5' });
       const agent = String(made.id ?? made.session?.id);
       const rows = async () => (await call('/api/workspace')).rows as Array<{ id: string; title: string; status: string; dispatchedBy?: string }>;
       await expect.poll(async () => (await rows()).filter(r => r.dispatchedBy === agent).map(r => r.status).sort(), { timeout: 30_000 }).toEqual(['needs', 'running']);
@@ -296,6 +297,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('rail-group-needs').getByTestId(`rail-row-word-${asks}`).first()).toContainText('via Release train');
       await expect(page.getByTestId('rail-group-running')).toHaveCount(0);
       await expect(page.getByTestId('session-started-sessions')).toHaveText('started 2 sessions');
+      await expect(page.getByTestId('thread-empty')).toHaveCount(0);
+      await expect(page.getByTestId('thread-relay')).toContainText('Pick the changelog wording asks: Where should');
+      await expect(page.getByTestId('thread')).not.toContainText(/session_answer|you are woken/);
+      await expect(page.getByTestId('activity').first()).toContainText(/Worked for .*2 tool calls/);
       await removed(page);
       await expect(page.locator('#sessions .row')).not.toContainText([/^(Agent|Session)$/]);
       await page.screenshot({ path: path.join(out, `nesting-agent-${theme}.png`) });

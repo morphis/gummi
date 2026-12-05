@@ -237,6 +237,9 @@ func webTurns(snap engine.Snapshot, tr []engine.Message, idx []int, inflight int
 			Text:   boundTail(threadfold.Sanitize(msg.Content), webapi.LiveText),
 			Time:   msg.At,
 		}
+		if _, ok := threadfold.RelayFrom(turn.By); ok {
+			turn.Text = threadfold.RelayLine(turn.Text)
+		}
 		for _, r := range msg.Images {
 			turn.Attachments = append(turn.Attachments, webapi.AttachmentRef{ID: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size})
 		}

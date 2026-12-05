@@ -6,6 +6,7 @@ package threadfold
 // cannot drift apart on what an ask or a park reads as.
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -167,5 +168,39 @@ func TurnBy(by string) string {
 	case state.ActorReview:
 		return "review"
 	}
+	if _, ok := RelayFrom(by); ok {
+		return by
+	}
 	return state.PersonName(by)
+}
+
+// relayActorPrefix is the actor of the turn that wakes an agent with what
+// happened to a session it started (DESIGN §29): the prefix and that
+// session's id.
+const relayActorPrefix = "session:"
+
+// RelayFrom is the session such a turn is about; false for any other actor.
+func RelayFrom(by string) (string, bool) {
+	id, ok := strings.CutPrefix(by, relayActorPrefix)
+	return id, ok && id != ""
+}
+
+// relayRE takes apart the engine's wake: "Session <id> (<name>) <what>".
+var relayRE = regexp.MustCompile(`^Session \S+ \((“[^”]*”|[^()]*)\) (.*)`)
+
+// RelayLine is such a turn as a thread says it, in one line. The turn's
+// text is written to the agent, options and instructions included; a
+// reader needs only which session and what happened. Text of another shape
+// is cut to its first line.
+func RelayLine(text string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	m := relayRE.FindStringSubmatch(first)
+	if m == nil {
+		return first
+	}
+	what := strings.TrimSuffix(m[2], "; its last reply:")
+	if q, ok := strings.CutPrefix(what, "is asking: "); ok {
+		what = "asks: " + q
+	}
+	return strings.Trim(m[1], "“”") + " " + what
 }

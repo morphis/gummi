@@ -139,7 +139,7 @@ async function startWorkspace () {
   initTop({ nextNeeding: () => nextNeeding(toast), nextRunning: () => nextRunning(toast), palette: openPalette, toggleRail })
   initRail({ select: ctx.select, unpair, newSession, palette: openPalette })
   initHead(ctx)
-  initThread()
+  initThread(ctx)
   initDecision(ctx)
   initComposer(ctx)
   initSession(ctx)

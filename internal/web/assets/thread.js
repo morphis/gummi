@@ -43,7 +43,10 @@ function tickElapsed () {
   }
 }
 
-export function initThread () {
+let openSession = () => {}
+
+export function initThread ({ select }) {
+  openSession = select
   setInterval(tickElapsed, 1000)
   on(['thread', 'sel', 'session', 'sessionDraft'], render)
   // a workspace opened with nothing selected changes none of those: draw the
@@ -276,6 +279,7 @@ function copyButton (text, title, testid, word = 'copy') {
 // in another's mouth in a workspace several people share.
 function you (it) {
   if (it.by === 'review') return reviewSent(it)
+  if (String(it.by).startsWith('session:')) return relayed(it)
   const who = it.by || 'you'
   const text = String(it.text || '')
   // a long prompt is cut to a few lines, with a way to read it whole —
@@ -319,6 +323,16 @@ function reviewSent (it) {
     h('div', { class: 'who' },
       h('b', { title: 'sent from the diff' }, 'you'),
       it.time ? h('span', { class: 'mono' }, clock(it.time)) : null))
+}
+
+// relayed is the wake an agent got about a session it started: a line of
+// the workspace's, with the way to that session, never the person's bubble.
+function relayed (it) {
+  const id = it.by.slice('session:'.length)
+  return h('div', { class: 'msg relay', testid: 'thread-relay' },
+    h('span', null, it.text),
+    h('a', { href: `#${id}`, testid: 'thread-relay-open', onclick: (e) => { e.preventDefault(); openSession(id) } }, 'Open'),
+    it.time ? h('span', { class: 'mono' }, clock(it.time)) : null)
 }
 
 // attachmentThumbs renders a you turn's images as thumbnails linking to
@@ -392,7 +406,7 @@ const ACTIVITY_SHOWN = 6
 // fold is the row's identity, what the person's fold is remembered by.
 export function activity (items, fold, live = false, ms = 0) {
   // a question put to the person is the card under the run, not a step of it
-  const calls = items.flatMap(i => i.tools || []).filter(t => !/ask_user$|^ask$/i.test(t.tool))
+  const calls = items.flatMap(i => i.tools || []).filter(t => !/ask_user$|^ask$/i.test(t.tool) && !/^(dispatch|escalated):/.test(t.label || t.tool))
   const thoughts = items.filter(i => i.t === 'message').length
   const fails = calls.filter(t => t.status === 'fail').length
   const inFlight = calls.find(t => t.status === 'running')
@@ -402,7 +416,7 @@ export function activity (items, fold, live = false, ms = 0) {
   // to send.
   const watching = calls.some(t => t.status === 'watching')
   const took = ms || calls.reduce((n, t) => n + (t.ms || 0), 0)
-  const parts = [h('b', null, live ? 'Working' : took >= 1000 ? `Worked for ${dur(took)}` : 'Worked')]
+  const parts = [h('b', null, live ? 'Working' : took > 0 ? `Worked for ${dur(took)}` : 'Worked')]
   if (calls.length) parts.push(plural(calls.length, 'tool call'))
   if (fails) parts.push(h('span', { class: 'fails' }, `${fails} failed`))
   if (thoughts && !calls.length) parts.push(plural(thoughts, 'thought'))
@@ -495,6 +509,8 @@ function renderLive () {
   const box = $('#thread-live')
   const r = state.session || row(state.sel)
   const l = state.live
+  // the log may have drawn "has not started" before the conversation came
+  if (talking(l)) $('#thread-items [data-testid="thread-empty"]')?.remove()
   if (turnsFor !== state.sel) { turnNodes.clear(); earlier.clear(); turnsFor = state.sel }
   const parts = []
   if (r) {

@@ -64,6 +64,7 @@ func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bo
 		}
 		var label string
 		style := s.Base
+		content := msg.Content
 		switch msg.Author {
 		case engine.AuthorUser:
 			label = s.KeyHint.Render("you")
@@ -81,6 +82,10 @@ func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bo
 			case "review":
 				// the person's diff comments, as gummi worded them for the agent
 				label = s.KeyHint.Render("you") + s.Faint.Render(" · diff comments")
+			}
+			if _, ok := threadfold.RelayFrom(msg.By); ok {
+				// the wake about a session this one started, never the person's
+				label, content = s.Faint.Render("gummi · its session"), threadfold.RelayLine(content)
 			}
 		case engine.AuthorSystem:
 			// the label is what marks a turn as gummi's own; the body is
@@ -108,7 +113,7 @@ func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bo
 			style = s.Subtle
 		}
 		// assistant text is untrusted model output; strip escapes before render
-		wrapped := wrapText(sanitize(msg.Content), max(w-4, 8))
+		wrapped := wrapText(sanitize(content), max(w-4, 8))
 		block := strings.Split(wrapped, "\n")
 		lines = append(lines, label)
 		for _, l := range block {

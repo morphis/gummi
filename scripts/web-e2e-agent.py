@@ -294,6 +294,11 @@ def played(turn, text):
                             raise Interrupted()
                 time.sleep(step.get("seconds", 0))
                 turn.tool_result(call, step["tool"])
+            elif "call" in step:
+                # a gummi tool as a real agent calls it: its answer read
+                # and not said back
+                time.sleep(step.get("seconds", 0))
+                call_tool(step["call"], args=step["args"])
             elif "say" in step:
                 turn.say(step["say"])
             elif "ask" in step:
