@@ -260,7 +260,8 @@ func (c *catalogAgent) asked() int {
 }
 
 // TestSessionModelChoicesWithoutAnAgent: nil-safe on every axis — no
-// profiles, no agent, no probe.
+// profiles, no agent, no probe — and still offers the model a session on
+// the agent is pinned to, the first-run preselection.
 func TestSessionModelChoicesWithoutAnAgent(t *testing.T) {
 	old := agent.ClaudeModelCatalog
 	t.Cleanup(func() { agent.ClaudeModelCatalog = old })
@@ -268,8 +269,8 @@ func TestSessionModelChoicesWithoutAnAgent(t *testing.T) {
 		return nil, errors.New("no claude CLI in this test")
 	}
 	e := &Engine{cfg: Config{Model: "fallback"}}
-	if got := e.SessionModelChoices(context.Background(), "claude"); got != nil {
-		t.Errorf("choices = %v, want nil", got)
+	if got := e.SessionModelChoices(context.Background(), "claude"); !slices.Equal(got, []string{"sonnet"}) {
+		t.Errorf("choices = %v, want the pinned [sonnet]", got)
 	}
 }
 
@@ -594,5 +595,30 @@ func TestASessionRunsOnTheModelItNamed(t *testing.T) {
 	h := freeformSession(3, "a default session")
 	if backend, model := e.SessionModel(h); backend != "claude" || model != "claude-sonnet-5-5" {
 		t.Errorf("SessionModel for a session naming nothing = %s/%s, want the default claude/claude-sonnet-5-5", backend, model)
+	}
+}
+
+// TestAModelIsAlwaysNamed: gummi never hands an agent "no model", so it can
+// always say which model runs. A named model is kept; else the workspace's
+// default model on the default agent; else the first-run preselection for
+// the agent, out of its catalog once the engine holds one.
+func TestAModelIsAlwaysNamed(t *testing.T) {
+	e := &Engine{cfg: Config{Backend: "claude", Model: "opus"}}
+	if got := e.concreteModel("claude", "haiku"); got != "haiku" {
+		t.Errorf("a named model became %q", got)
+	}
+	if got := e.concreteModel("claude", ""); got != "opus" {
+		t.Errorf("the default agent ran %q, want the workspace's opus", got)
+	}
+	if got := e.concreteModel("copilot", ""); got != "claude-sonnet-5" {
+		t.Errorf("copilot with no catalog ran %q, want its preselection", got)
+	}
+	e.modelCatalog = map[string]modelCatalogEntry{"copilot": {ids: []string{"gpt-5-mini", "o9"}, ok: true}}
+	if got := e.concreteModel("copilot", ""); got != "gpt-5-mini" {
+		t.Errorf("copilot ran %q, want the preselection its catalog offers", got)
+	}
+	e.cfg.Model = ""
+	if b, m := e.DefaultChoice(); b != "claude" || m != "sonnet" {
+		t.Errorf("DefaultChoice = %q/%q, want claude/sonnet", b, m)
 	}
 }

@@ -4401,6 +4401,19 @@ separate work (`ConflictNewSession`) opens a draft with that line in its
 composer, ready to send. The title is the first message's first line until
 gummi names the session from it; `/rename` retitles it later.
 
+**A model is always named.** gummi cannot see which model an agent picks
+when it is handed none, so it never hands it none (`engine.concreteModel`).
+A session, the skill curator or a consult that names no model runs on the
+workspace's default model on the default agent, else on the model the
+first-run setup would preselect for that agent (`firstrun.Preselect`, out
+of its catalog when the engine holds one). The same rule answers what a
+session is shown on and what it is spawned on, so the two agree; nothing is
+written to the session's record for it, since opening a session is also how a
+person reads it. No
+face says "the default model": the pickers list the pinned model where
+they once had a default row, and the web page, the terminal and doctor
+name the pair.
+
 **Writing a spec continues the work on a branch of the spec's own.** The
 session is handed off: its branch kept, and the one floor it has (open
 diff comments) checked first. It is refused while the worktree holds
@@ -8655,11 +8668,20 @@ starts another.
 
 ### 29.4 The allowance
 
-Starting sessions takes a person's **standing allowance**, given and
-taken back from the agent's card on either face, like the old publish
-allowance: a line in the agent's thread records each change. Without it
-`session_start` is refused with a sentence saying so. Everything else an
-agent does to its own sessions needs no further leave.
+Starting sessions takes a person's **standing allowance**, and every
+session has it **from the moment it exists**: `state.insertSession` writes
+`may_start_sessions` on for every freeform session (a retired workflow
+step never). A person takes it back, and gives it again, from the session's
+card on either face, like the old publish allowance: a line in the
+session's thread records each change. With it taken back `session_start`
+is refused with a sentence saying so. Everything else an agent does to its
+own sessions needs no further leave. Money still bounds it: a session a
+session starts is paid from the starter's own envelope (§29.5), so a tree
+of sessions never spends past the envelope a person gave its root.
+
+Because every session may start sessions, the allowance does not make one
+an agent on the page: a session is shown as an agent once it has started
+one (`webapi.Row.Orchestrates`, read from the dispatch table).
 
 ### 29.5 Money
 

@@ -163,7 +163,7 @@ registerView('skills', {
       const cfg = c
         ? h('div', { class: 'sk-config', testid: 'skills-config' },
             h('b', null, 'Curator'), ' ',
-            `${c.backend} on ${c.model || 'its default model'} · ${c.schedule} · ${cr(c.budget)} a run · ${c.reviewGap === 'off' ? 'staged changes wait for the schedule' : `staged changes reviewed at most every ${c.reviewGap || '6h'}`}`)
+            `${c.model ? `${c.backend} on ${c.model}` : c.backend} · ${c.schedule} · ${cr(c.budget)} a run · ${c.reviewGap === 'off' ? 'staged changes wait for the schedule' : `staged changes reviewed at most every ${c.reviewGap || '6h'}`}`)
         : h('div', { class: 'sk-config', testid: 'skills-config' },
             h('b', null, 'Curator off'), ' — set it up to have sessions’ lessons distilled into the pack. The pack still reaches sessions, and pin and revert still work.')
       const facts = h('div', { class: 'sk-facts' })

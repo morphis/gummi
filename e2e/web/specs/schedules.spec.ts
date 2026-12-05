@@ -116,10 +116,11 @@ test('the schedule form previews its cadence, picks a pair from the catalog, and
   await expect(form).toBeVisible();
 
   // the agent and model are the composer's own picker, opening on the
-  // workspace's default; headless is installed here (the workspace runs the
-  // scripted agent), so it is offered
+  // workspace's default, named as the model it runs on; headless is
+  // installed here (the workspace runs the scripted agent), so it is offered
   const pair = page.getByTestId('schedule-form-pair');
-  await expect(pair).toContainText('workspace default');
+  await expect(pair).toContainText('e2e-implementer');
+  await expect(pair).not.toContainText(/default model/i);
 
   // the cadence preview: the default preset compiles and shows when the
   // schedule would fire, before anything is stored

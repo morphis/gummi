@@ -115,18 +115,14 @@ func (m *Shell) handleSessionModelsMsg(msg sessionModelsMsg) {
 
 // newSessionModelMenu builds the model tier: the agent's own models and
 // the workspace's ids, the pair this session runs on marked, the agent's
-// default model where it takes none, and — last, growing out of the
+// and — last, growing out of the
 // filter itself — the row that runs the id nobody offered. A typed id
 // that the backend would refuse is refused by checkSessionPick at the
 // pick, in the engine's own words, the same courtesy rule the web
 // picker's pattern row follows.
 func (m *Shell) newSessionModelMenu(f domain.Session, backend string, models []string) *commandMenu {
 	curBackend, curModel := m.engine.SessionModel(f)
-	needs, _, _ := engine.SessionModelRule(backend)
 	var rows []command
-	if !needs {
-		rows = append(rows, m.sessionModelRow(backend, "", curBackend, curModel, "the agent's default model"))
-	}
 	for _, model := range models {
 		rows = append(rows, m.sessionModelRow(backend, model, curBackend, curModel, model))
 	}

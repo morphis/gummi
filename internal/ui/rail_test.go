@@ -23,7 +23,7 @@ func TestTheRailStandsBesideAnOpenPage(t *testing.T) {
 
 	m.leaveSession()
 	m.draft = m.newSessionDraft()
-	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "SESSIONS") || !strings.Contains(v, "+ new session") {
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "SESSIONS") || !strings.Contains(v, "+ "+draftPrompt) {
 		t.Error("a draft should have the rail beside it, naming the draft")
 	}
 

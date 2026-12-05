@@ -105,9 +105,10 @@ function word (r) {
   return ''
 }
 
-// isAgent is a session that orchestrates sessions of its own: one the person
-// let start them, or one that has. It heads its own group on the rail.
-const isAgent = (r) => !r.dispatchedBy && (r.mayStartSessions || r.dispatched > 0)
+// isAgent is a session that orchestrates sessions of its own: one that has
+// started any. Every session may (the allowance is on by default), so the
+// allowance alone does not make one. It heads its own group on the rail.
+const isAgent = (r) => !r.dispatchedBy && (r.orchestrates || r.dispatched > 0)
 
 function matches (r) {
   if (state.kinds.length && !state.kinds.includes(kindTag(r))) return false
@@ -360,7 +361,9 @@ function renderFoot (unpair, newSession) {
   })
   foot.append(
     h('div', { class: 'split' },
-      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'New session: one agent in this workspace', type: 'button', onclick: () => newSession?.() }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '◆'), h('span', { class: 'lbl' }, 'New session'))),
+      // not a "new session" button: a box that reads like the composer it
+      // opens, since typing there is all starting one takes
+      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'Say what you want done; the first message starts it', 'aria-label': 'What should we work on?', type: 'button', onclick: () => newSession?.() }, icon('plus'), h('span', { class: 'lbl' }, 'What should we work on?'))),
     h('button', { class: 'iconbtn', testid: 'rail-fleet', title: 'Fleet stats (last 7 days)', 'aria-label': 'Fleet stats', type: 'button', onclick: () => openView('fleet') }, icon('fleet')),
     more)
 }

@@ -1,14 +1,17 @@
 package engine
 
 import (
+	"context"
 	"sync"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/firstrun"
 )
 
 // agentChoice is the backend and model a session, or one of gummi's own
 // one-shot reads of it, runs on. An empty backend is the engine's default
-// agent; an empty model is that agent's own default.
+// agent; an empty model is the one gummi pins for that agent
+// (concreteModel), never the agent's own unseen default.
 type agentChoice struct {
 	Backend string
 	Model   string
@@ -27,11 +30,80 @@ func (e *Engine) defaultChoice() agentChoice {
 }
 
 // DefaultChoice is the agent and model a new session runs on when nobody
-// picked anything; either may be empty (the default agent, its own
-// default model).
+// picked anything, both named: the default agent by its name, and a
+// workspace that names no model by the one gummi pins for that agent
+// (concreteModel). Either is empty only when there is no agent at all, or
+// gummi knows no model for it.
 func (e *Engine) DefaultChoice() (backend, model string) {
 	c := e.defaultChoice()
-	return c.Backend, c.Model
+	backend = e.backendName(c.Backend)
+	return backend, e.concreteModel(backend, c.Model)
+}
+
+// backendName is backend, with the empty name (the default agent) said
+// as that agent's own name.
+func (e *Engine) backendName(backend string) string {
+	if backend == "" {
+		if a := e.agentFor(""); a != nil {
+			return a.Name()
+		}
+	}
+	return backend
+}
+
+// concreteModel is the model a session on backend runs on, never "the
+// agent's own default": gummi cannot see which model an agent picks when
+// it is handed none, so it never hands it none. model, when named; else
+// the workspace's default model, when backend is the default agent; else
+// the one the first-run setup would preselect for backend, out of the
+// agent's catalog when the engine holds it (firstrun.Preselect). It never
+// asks the agent: callers that may wait ask SessionModelCatalog first.
+func (e *Engine) concreteModel(backend, model string) string {
+	if m := e.namedModel(backend, model); m != "" {
+		return m
+	}
+	var ids []string
+	e.catalogMu.Lock()
+	if c, ok := e.modelCatalog[backend]; ok && c.ok {
+		ids = c.ids
+	}
+	e.catalogMu.Unlock()
+	_, m := firstrun.Preselect(backend, ids)
+	return m
+}
+
+// PinnedModel is the model a session on backend runs on when it names
+// none (concreteModel), for a picker to offer under that agent.
+func (e *Engine) PinnedModel(backend string) string {
+	return e.concreteModel(e.backendName(backend), "")
+}
+
+// pinModel is concreteModel for a session about to start: it waits for
+// the agent's catalog (cached, and bounded by ctx), so the model pinned is
+// one the agent offers rather than a guess at one.
+//
+// It asks only when nothing else names a model: a session on the default
+// agent of a workspace that names one starts at once.
+func (e *Engine) pinModel(ctx context.Context, backend, model string) string {
+	if m := e.namedModel(backend, model); m != "" {
+		return m
+	}
+	_, _ = e.SessionModelCatalog(ctx, backend)
+	return e.concreteModel(backend, "")
+}
+
+// namedModel is the model a person named for a session on backend: model
+// itself, else the workspace's default model when backend is the default
+// agent. Empty when they named none.
+func (e *Engine) namedModel(backend, model string) string {
+	if model != "" {
+		return model
+	}
+	d := e.defaultChoice()
+	if d.Model != "" && e.backendName(d.Backend) == backend {
+		return d.Model
+	}
+	return ""
 }
 
 // SetDefaultChoice changes what a new session runs on when nobody picked

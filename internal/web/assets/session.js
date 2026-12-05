@@ -2,7 +2,7 @@
 // a freeform session: one agent in the workspace, on the model its person
 // picked, with no stages. Two things live here.
 //
-// The draft: "New session" opens no dialog. The conversation column becomes
+// The draft: starting a session opens no dialog. The conversation column becomes
 // an empty session whose budget and model sit in the composer,
 // and the first message sent is what creates it (POST /api/sessions) and its
 // first turn.
@@ -32,6 +32,7 @@ export function initSession (c) {
   // only while the draft is what it was typed into
   on(['sel'], () => { if (state.sel && state.sessionDraft) set({ sessionDraft: null }) })
   on(['sessionDraft', 'session', 'sel', 'conn'], render)
+  on(['draft'], retitleDraft)
   render()
 }
 
@@ -136,7 +137,27 @@ export async function startSession (text, atts = []) {
 }
 
 export function pairLabel (p) {
-  return `${p.model || 'the default model'} · ${p.backend || 'default agent'}`
+  return [p.model, p.backend].filter(Boolean).join(' · ') || 'its agent'
+}
+
+// A draft's head is named the way the session will be: by the first line
+// of what is typed, live (it is the title until gummi names the session
+// from its first message). Nothing typed yet, it says how a session starts.
+const DRAFT_TITLE_EMPTY = 'Your first message starts it'
+
+function draftTitle () {
+  return (state.draft || '').trim().split('\n')[0].trim()
+}
+
+// retitleDraft keeps the open draft's heading on the composer's first line
+// without redrawing the head under the person's typing.
+function retitleDraft () {
+  if (state.sel || !state.sessionDraft) return
+  const t = $('#head .draft-title')
+  if (!t) return
+  const line = draftTitle()
+  t.textContent = line || DRAFT_TITLE_EMPTY
+  t.classList.toggle('empty', !line)
 }
 
 // draftHead is the conversation's head while a draft is open.
@@ -145,7 +166,7 @@ export function draftHead () {
   return [
     h('div', { class: 'head-row' },
       h('span', { class: 'kind', testid: 'session-kind' }, 'session'),
-      h('h1', { testid: 'session-title' }, 'New session'),
+      h('h1', { testid: 'session-title', class: ['draft-title', !draftTitle() && 'empty'] }, draftTitle() || DRAFT_TITLE_EMPTY),
       h('div', { class: 'head-actions' },
         h('button', { class: 'btn', type: 'button', testid: 'draft-cancel', onclick: cancelDraft }, 'Cancel'))),
     h('div', { class: 'subline' },
@@ -211,7 +232,7 @@ function render () {
       title: 'The agent and model this session runs on',
       'aria-haspopup': 'dialog', 'aria-expanded': 'false',
       onclick: () => (popKind() === 'model' ? closePop() : openPicker(btn))
-    }, h('span', { class: 'mono m' }, p.model || 'default model'), h('span', { class: 'mono a' }, p.backend || 'agent'), h('span', { class: 'caret', 'aria-hidden': 'true' }, '▴'))
+    }, h('span', { class: 'mono m' }, p.model || p.backend || 'agent'), h('span', { class: 'mono a' }, p.model ? p.backend : ''), h('span', { class: 'caret', 'aria-hidden': 'true' }, '▴'))
     slot.append(btn)
   }
   const d = state.sessionDraft

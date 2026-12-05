@@ -76,7 +76,7 @@ func (m *Shell) webSessionModels() webapi.SessionModels {
 		out.Agents = append(out.Agents, webapi.SessionAgent{
 			Name:       name,
 			Installed:  (m.engine != nil && m.engine.HasAgent(name)) || agentInstalled(name),
-			Models:     append([]string{}, suggest[name]...),
+			Models:     pinnedFirst(m.engine, name, suggest[name]),
 			NeedsModel: needs, Hint: hint, Pattern: pattern,
 			Images: caps.Images,
 		})
@@ -183,12 +183,7 @@ func (m *Shell) switchSessionModel(id domain.SessionID, backend, model string) t
 		if err := eng.SwitchSessionModel(context.Background(), id, backend, model); err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true, id: id}
 		}
-		label := strings.TrimSpace(model)
-		if label == "" {
-			label = backend + "'s default model"
-		} else {
-			label += " · " + backend
-		}
+		label := pairWords(backend, strings.TrimSpace(model))
 		return sessionSwitchedMsg{id: id, text: name + " now runs on " + label}
 	}
 }
@@ -254,4 +249,18 @@ func (b *Bridge) WarmModelCatalogs() {
 		}
 	}
 	eng.WarmModelCatalogs(names...)
+}
+
+// pinnedFirst is an agent's suggested models with the one a session on it
+// is pinned to (Engine.PinnedModel) among them: every agent the picker
+// lists offers at least one concrete model.
+func pinnedFirst(eng *engine.Engine, backend string, suggest []string) []string {
+	out := append([]string{}, suggest...)
+	if eng == nil {
+		return out
+	}
+	if pm := eng.PinnedModel(backend); pm != "" && !slices.Contains(out, pm) {
+		out = append([]string{pm}, out...)
+	}
+	return out
 }

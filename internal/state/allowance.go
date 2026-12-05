@@ -11,7 +11,9 @@ import (
 
 // SetMayStartSessions records a person's standing allowance for the agent
 // id to start sessions in their repositories (DESIGN §29), or takes it
-// back. Only a person's face calls it; no agent reaches it.
+// back. A session is created with it on (insertSession); this is how a
+// person turns it off, or on again. Only a person's face calls it; no agent
+// reaches it.
 func (s *Store) SetMayStartSessions(ctx context.Context, id domain.SessionID, allow bool) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET may_start_sessions = ? WHERE id = ?`, allow, string(id))
 	if err != nil {

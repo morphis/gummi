@@ -132,7 +132,7 @@ async function startWorkspace () {
   }))
   // the palette opens what the rail's foot does, besides the sessions and views
   const openPalette = () => palette(ctx.select, [
-    { id: 'draft', label: 'New session', run: newSession },
+    { id: 'draft', label: 'Start a session', run: newSession },
     { id: 'push', label: 'Notifications on this device', run: openPush }
   ])
   initTop({ nextNeeding: () => nextNeeding(toast), nextRunning: () => nextRunning(toast), palette: openPalette, keysHelp, toggleRail })

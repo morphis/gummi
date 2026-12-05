@@ -49,7 +49,11 @@ func (m *Shell) railView(w, h int) string {
 	add(" " + s.PaneTitleActive.Render("SESSIONS") + "  " + s.Faint.Render(strconv.Itoa(n)))
 	add("")
 	if m.draft != nil {
-		add(s.Band(" "+s.SelMarker.Render("+")+" new session", inner, true))
+		label := draftLine(m.draft.form.Text())
+		if label == "" {
+			label = draftPrompt
+		}
+		add(s.Band(" "+s.SelMarker.Render("+")+" "+ansi.Truncate(label, max(inner-4, 1), "…"), inner, true))
 		add("")
 	}
 

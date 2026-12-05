@@ -177,6 +177,9 @@ func (e *Engine) OpenFreeform(ctx context.Context, f domain.Session) (*FreeformS
 	}
 	e.mu.Unlock()
 
+	// sessionRole names the model even when the session names none
+	// (concreteModel). Nothing is written here: opening a session is also
+	// how a person reads it, and a write would redraw it under them.
 	rc, backend := e.sessionRole(f)
 	ff := &FreeformSession{engine: e, id: f.ID, rc: rc, backend: backend}
 

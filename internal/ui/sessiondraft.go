@@ -86,6 +86,7 @@ func (m *Shell) newSessionDraft() *sessionDraft {
 	in.Placeholder = draftPlaceholder
 	f.text = in
 	d := &sessionDraft{form: f, models: m.engine != nil}
+	m.draftDefaultPair(f)
 	f.onSubmit = func(res formResult) tea.Cmd {
 		create := m.createSession(res)
 		return func() tea.Msg {
@@ -370,7 +371,10 @@ func (m *Shell) openDraftModelPicker() tea.Cmd {
 	}
 	cur := m.draft.form.sessionBackend
 	var rows []command
-	rows = append(rows, command{id: "draft-backend:", label: "the workspace's default agent and model", available: true})
+	if m.engine != nil {
+		b, mo := m.engine.DefaultChoice()
+		rows = append(rows, command{id: "draft-backend:", label: pairWords(b, mo) + " — the workspace's default", available: true})
+	}
 	for _, name := range engine.SessionBackends {
 		if name != cur && m.signedOut(name) {
 			continue
@@ -396,7 +400,7 @@ func (m *Shell) runDraftBackend(id string) tea.Cmd {
 		return nil
 	}
 	if backend == "" {
-		m.draft.form.sessionBackend, m.draft.form.sessionModel = "", ""
+		m.draftDefaultPair(m.draft.form)
 		return nil
 	}
 	eng := m.engine
@@ -415,11 +419,7 @@ func (m *Shell) openDraftModelMenu(backend string, models []string) {
 		return
 	}
 	f := m.draft.form
-	needs, _, _ := engine.SessionModelRule(backend)
 	var rows []command
-	if !needs {
-		rows = append(rows, m.sessionModelRow(backend, "", f.sessionBackend, f.sessionModel, "the agent's default model"))
-	}
 	for _, model := range models {
 		rows = append(rows, m.sessionModelRow(backend, model, f.sessionBackend, f.sessionModel, model))
 	}
@@ -447,6 +447,27 @@ func (m *Shell) openDraftModelMenu(backend string, models []string) {
 
 // --- view -----------------------------------------------------------------------
 
+// draftPrompt is what a draft is called before anything is typed in it,
+// in the head and the session list: a question, not "new session".
+const draftPrompt = "what should we work on?"
+
+// draftLine is the first line of what is typed in a draft: the session's
+// title until gummi names it from its first message.
+func draftLine(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(line)
+}
+
+// draftHeadline is the draft's head: the first line typed, named the way the
+// session will be, or — nothing typed yet — the question it starts from.
+func draftHeadline(s *theme.Styles, text string, w int) string {
+	line := draftLine(text)
+	if line == "" {
+		return s.DialogTitle.Render(draftPrompt) + s.Faint.Render("  ·  your first message starts it")
+	}
+	return s.DialogTitle.Render(ansi.Truncate(line, max(w, 1), "…"))
+}
+
 // draftView draws the draft over the whole pane: a head saying what this
 // is, the room the conversation will fill, and at the bottom — where the
 // session's own composer will be — the settings strip and the composer.
@@ -456,7 +477,7 @@ func (m *Shell) draftView(w, h int) string {
 	f := d.form
 
 	head := []string{
-		s.DialogTitle.Render("new session") + s.Faint.Render("  ·  starts when you send the first message"),
+		draftHeadline(s, f.Text(), max(w, 0)),
 		s.Faint.Render(strings.Repeat("─", max(w, 0))),
 	}
 
@@ -562,6 +583,26 @@ func (m *Shell) draftStrip(w int) []string {
 	// carry a space each side already, so the strip reads as one line of
 	// settings rather than columns of a table
 	return foldChoices(s, cells, sel, max(w, 1), 3, s.Faint.Render("·"))
+}
+
+// draftDefaultPair puts the workspace's default agent and model on a draft's
+// form, both named (Engine.DefaultChoice), so its strip shows the model the
+// session will run on rather than "the default".
+func (m *Shell) draftDefaultPair(f *sessionForm) {
+	if m.engine == nil {
+		f.sessionBackend, f.sessionModel = "", ""
+		return
+	}
+	f.sessionBackend, f.sessionModel = m.engine.DefaultChoice()
+}
+
+// pairWords is an agent and model as a person reads them: "sonnet · claude",
+// or the agent alone when gummi knows no model for it.
+func pairWords(backend, model string) string {
+	if model == "" {
+		return backend
+	}
+	return model + " · " + backend
 }
 
 // chipText is a chip's label and its value as the strip shows it.

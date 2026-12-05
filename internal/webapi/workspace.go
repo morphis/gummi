@@ -92,6 +92,10 @@ type Row struct {
 	// MayStartSessions is, on an agent, the person's standing allowance
 	// for it to start sessions of its own (DESIGN §29).
 	MayStartSessions bool `json:"mayStartSessions,omitempty"`
+	// Orchestrates is whether this session has started sessions of its
+	// own, open or closed: what makes it an agent on the page. The
+	// allowance is on by default, so it alone says nothing.
+	Orchestrates bool `json:"orchestrates,omitempty"`
 }
 
 // NeedsKind is why a session is waiting on a person.

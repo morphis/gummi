@@ -118,6 +118,7 @@ func (e *Engine) OpenConsult(ctx context.Context, f domain.Session) (*ConsultSes
 
 	rc := e.defaultChoice()
 	backend := rc.Backend
+	rc.Model = e.concreteModel(e.backendName(backend), rc.Model)
 	c := &ConsultSession{engine: e, id: f.ID, stage: f.Stage, rc: rc, backend: backend}
 	if err := c.spawn(ctx, nil); err != nil {
 		return nil, err

@@ -19,6 +19,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/envprobe"
+	"github.com/morphis/gummi/internal/firstrun"
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui"
@@ -147,6 +148,9 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	// backend the workspace starts up front. Any other a session picks starts
 	// when it is first asked for.
 	def, model := defaultAgent(wsCfg.Agent)
+	// a workspace naming no model runs on the one gummi pins for its agent
+	// (engine.concreteModel), so doctor names and probes that one
+	model = pinnedModel(def, model)
 	bi := backendInfoFor(def)
 	switch {
 	case bi.bin == "":
@@ -157,7 +161,7 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		add("backend:"+bi.name, statusFail, fmt.Sprintf("%s backend selected but %q is not on PATH", bi.name, bi.bin), bi.installHint(true))
 	}
 	if model == "" {
-		add("agent", statusOK, "sessions start on "+def+" with its own default model", "pick a model from the workspace's settings to pin one")
+		add("agent", statusOK, "sessions start on "+def+"; gummi knows no model to name for it", "pick a model from the workspace's settings to pin one")
 	} else {
 		add("agent", statusOK, "sessions start on "+def+" with "+model, "")
 	}
@@ -237,10 +241,7 @@ func authCheck(bi backendInfo, _ doctorOpts) doctorCheck {
 // readiness; unknown never does.
 func reachCheck(ws state.Workspace, bi backendInfo, model string, opts doctorOpts, now time.Time) doctorCheck {
 	name := "reach:" + bi.name
-	shown := model
-	if shown == "" {
-		shown = "its default model"
-	}
+	shown := cmp.Or(model, bi.name)
 	// A model id the backend refuses by its spelling alone needs no live
 	// probe to call.
 	if suggest, bad := modelIDRefused(bi, model); bad {
@@ -399,7 +400,7 @@ func skillPackChecks(ctx context.Context, cfg config.Config, ws state.Workspace,
 // may spend, when it runs, and whether its backend can reach the tools it
 // curates through.
 func curatorCheck(c *config.Curator) doctorCheck {
-	model := cmp.Or(c.Model, "the backend's default model")
+	model := cmp.Or(pinnedModel(c.Backend, c.Model), "no model named")
 	monthly := "no monthly cap"
 	if c.Monthly > 0 {
 		monthly = fmt.Sprintf("%g credits a month", c.Monthly)
@@ -898,4 +899,15 @@ func statusGlyph(status string) string {
 	default:
 		return "?"
 	}
+}
+
+// pinnedModel is model, or — when it names none — the one gummi pins for
+// backend without asking it (firstrun.Preselect over no catalog), the model
+// a session on it runs on. Doctor never says "the default model".
+func pinnedModel(backend, model string) string {
+	if model != "" {
+		return model
+	}
+	_, m := firstrun.Preselect(backend, nil)
+	return m
 }

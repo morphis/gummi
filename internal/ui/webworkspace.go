@@ -56,6 +56,7 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		Envelope: f.Budget.Envelope,
 	}
 	row.MayStartSessions = r.MayStartSessions
+	row.Orchestrates = r.Orchestrates
 	row.Dispatched = r.Dispatched
 	if r.DispatchedBy != "" {
 		row.DispatchedBy = string(r.DispatchedBy)

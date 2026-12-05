@@ -519,6 +519,13 @@ func (e *Engine) runCurator(ctx context.Context, why string) (CuratorRun, error)
 	if c == nil {
 		return run, errors.New("no curator is configured")
 	}
+	if c.Model == "" {
+		// a curator naming no model runs on the one gummi pins, so the run
+		// records, and the page shows, the model that ran
+		pinned := *c
+		pinned.Model = e.pinModel(ctx, e.backendName(c.Backend), "")
+		c = &pinned
+	}
 	run.Backend, run.Model = c.Backend, c.Model
 	finish := func(outcome, detail string, err error) (CuratorRun, error) {
 		run.Outcome, run.Detail, run.End = outcome, clip(detail, 2000), time.Now()

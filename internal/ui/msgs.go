@@ -21,10 +21,12 @@ type sessionRow struct {
 	// DispatchedBy is the agent that started the session, empty for one
 	// no agent started; Dispatched counts an agent's open sessions, and
 	// MayStartSessions is an agent's standing allowance to start them
-	// (DESIGN §29).
+	// (DESIGN §29), on by default; Orchestrates is whether it has started
+	// any, open or closed — what makes a session an agent on the rail.
 	DispatchedBy     domain.SessionID
 	Dispatched       int
 	MayStartSessions bool
+	Orchestrates     bool
 	// ClosedAt is when a closed session was closed (Store.ClosedAt); zero
 	// on an open one, or one the record cannot date.
 	ClosedAt   time.Time
@@ -117,6 +119,11 @@ func (m *Shell) loadRows() tea.Msg {
 	if err != nil {
 		dispatches = nil // the badges are a nicety; a failed read draws none
 	}
+	// every session that has started one, open or closed
+	orchestrators := map[domain.SessionID]bool{}
+	for _, d := range dispatches {
+		orchestrators[d.Agent] = true
+	}
 	openChildren := map[domain.SessionID]int{}
 	for _, f := range feats {
 		if d, ok := dispatches[f.ID]; ok && f.Stage != domain.StageDone {
@@ -140,7 +147,7 @@ func (m *Shell) loadRows() tea.Msg {
 		if f.Kind == domain.KindGoal {
 			continue
 		}
-		row := sessionRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID]}
+		row := sessionRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID], Orchestrates: orchestrators[f.ID]}
 		if d, ok := dispatches[f.ID]; ok {
 			row.DispatchedBy = d.Agent
 		}

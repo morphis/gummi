@@ -345,7 +345,8 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
     catalog,
     value: { backend: row?.backend, model: row?.model },
     testid: 'schedule-form-pair',
-    blank: { label: 'workspace default', sub: 'the default agent in Settings' },
+    // named as the pair it runs on today; it follows Settings when they change
+    blank: { label: [catalog?.default?.model, catalog?.default?.backend].filter(Boolean).join(' · ') || 'the workspace’s agent', sub: 'the workspace default, as set in Settings' },
     note: 'Each session it starts runs on this agent and model.',
     onchange: () => askPreview()
   })
@@ -353,7 +354,7 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
   const tzList = h('datalist', { id: 'schedule-tz-list' }, timezones.map(z => h('option', { value: z })))
 
   const targetField = field('Session to wake', target)
-  const pairFieldEl = field('Agent and model', pair.el, { testid: 'schedule-form-pair-field', hint: 'optional — the workspace default agent if empty' })
+  const pairFieldEl = field('Agent and model', pair.el, { testid: 'schedule-form-pair-field', hint: 'optional — the workspace default if left as it is' })
   const envelopeField = field('Budget per session (dollars)', envelope, { hint: 'the brake — what each session it starts may spend' })
 
   // ---- the cadence preview: the server answers what the store would

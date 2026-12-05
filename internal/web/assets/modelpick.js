@@ -110,7 +110,7 @@ export function openModelPicker (anchor, { catalog, current = {}, onPick, blank,
     type: 'button', role: 'option', testid, data: { model },
     'aria-selected': String(isCur(backend, model)),
     onclick: () => pick(backend, model)
-  }, h('span', { class: 'mono m' }, label || model || 'default model'), h('span', { class: 'sub' }, sub))
+  }, h('span', { class: 'mono m' }, label || model || backend), h('span', { class: 'sub' }, sub))
 
   // enter takes what was typed at its word: the row that is exactly that
   // id, else the typed id itself — a suggestion that merely contains it
@@ -140,13 +140,13 @@ export function openModelPicker (anchor, { catalog, current = {}, onPick, blank,
     for (const a of cat.agents || []) {
       if (!a.installed) { missing.push(a.name); continue }
       installed.push(a)
-      const models = [...(a.needsModel ? [] : ['']), ...(a.models || [])]
+      const models = [...(a.models || [])]
       if (q && models.includes(q)) exact = true
       const shown = models.filter(m => hit(m) || hit(a.name))
       if (!shown.length) continue
       const cap = shown.slice(0, modelShownMax)
       append(list, [h('div', { class: 'mgh' }, a.name, a.hint ? h('span', { class: 'hint' }, a.hint) : null),
-        cap.map(m => rowEl(a.name, m, m ? '' : `${a.name} picks`, `model-${a.name}-${m || 'default'}`)),
+        cap.map(m => rowEl(a.name, m, '', `model-${a.name}-${m}`)),
         shown.length > cap.length
           ? h('div', { class: 'mgh more' }, `+${shown.length - cap.length} more — search to narrow`)
           : null])
@@ -217,8 +217,9 @@ export function pairField ({ catalog, value = {}, testid, blank, note, onchange 
   function draw () {
     btn.dataset.backend = cur.backend
     btn.dataset.model = cur.model
-    m.textContent = cur.backend || !blank ? (cur.model || 'default model') : blank.label
-    a.textContent = cur.backend || (blank ? '' : 'pick an agent')
+    // a pair is shown by its names: the model, else the agent alone
+    m.textContent = cur.backend || !blank ? (cur.model || cur.backend || 'pick an agent') : blank.label
+    a.textContent = cur.model ? cur.backend : ''
   }
   draw()
   return { el: btn, value: () => ({ ...cur }) }

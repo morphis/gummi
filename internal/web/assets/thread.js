@@ -123,8 +123,8 @@ function render () {
   if (!state.sel) {
     placeholder(box, h('div', { class: 'empty start', testid: 'thread-none' },
       h('b', null, 'Nothing open'),
-      'A session is an agent working in this workspace while you talk to it. Start one, or pick a session from the list.',
-      h('button', { class: 'btn pri', type: 'button', testid: 'thread-new-session', onclick: () => newSession() }, 'New session')))
+      'A session is an agent working in this workspace while you talk to it. Say what you want done, or pick a session from the list.',
+      h('button', { class: 'btn pri', type: 'button', testid: 'thread-new-session', onclick: () => newSession() }, 'Start typing')))
     return
   }
   if (!t) { placeholder(box, h('div', { class: 'empty', testid: 'thread-loading' }, h('span', { class: 'spinner' }))); return }

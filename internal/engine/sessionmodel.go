@@ -34,12 +34,15 @@ var ErrSessionBusy = errors.New("the session is mid-turn; stop the turn or wait 
 
 // sessionRole is a freeform session's agent and backend: the agent and model
 // chosen for it when it names them, else the workspace default.
+// A session that names no model runs on the one concreteModel pins, so the
+// model shown for it is the model it runs on.
 func (e *Engine) sessionRole(f domain.Session) (agentChoice, string) {
+	rc := e.defaultChoice()
 	if f.SessionBackend != "" || f.SessionModel != "" {
-		return agentChoice{Model: f.SessionModel, Backend: f.SessionBackend}, f.SessionBackend
+		rc = agentChoice{Model: f.SessionModel, Backend: f.SessionBackend}
 	}
-	d := e.defaultChoice()
-	return d, d.Backend
+	rc.Model = e.concreteModel(e.backendName(rc.Backend), rc.Model)
+	return rc, rc.Backend
 }
 
 // SessionModel reports the backend and model a session's conversation
@@ -223,7 +226,7 @@ func (e *Engine) SwitchSessionModel(ctx context.Context, id domain.SessionID, ba
 
 func modelLabel(model string) string {
 	if model == "" {
-		return "the agent's default model"
+		return "a model of its own choosing"
 	}
 	return model
 }
@@ -242,10 +245,11 @@ func (e *Engine) SessionSuggestions() map[string][]string {
 			b = a.Name()
 		}
 	}
-	if b == "" || d.Model == "" {
+	m := e.concreteModel(b, d.Model)
+	if b == "" || m == "" {
 		return map[string][]string{}
 	}
-	return map[string][]string{b: {d.Model}}
+	return map[string][]string{b: {m}}
 }
 
 // HasAgent reports whether this engine already holds a backend named name,
@@ -282,7 +286,7 @@ func SessionModelRule(backend string) (needsModel bool, hint, pattern string) {
 		for _, p := range agent.ForeignModelPrefixes() {
 			alts = append(alts, regexp.QuoteMeta(p))
 		}
-		return false, "versions with dashes, e.g. claude-haiku-4-5; empty is the CLI's default", `^(?!(` + strings.Join(alts, "|") + `))(?!\S*\d\.\d)`
+		return false, "versions with dashes, e.g. claude-haiku-4-5", `^(?!(` + strings.Join(alts, "|") + `))(?!\S*\d\.\d)`
 	}
 	return false, "", ""
 }
@@ -469,7 +473,9 @@ func (e *Engine) probeModelCatalog(ctx context.Context, backend string) ([]strin
 // SessionSuggestions alone and takes the merged view off it.
 func (e *Engine) SessionModelChoices(ctx context.Context, backend string) []string {
 	catalog, _ := e.SessionModelCatalog(ctx, backend)
-	suggest := e.SessionSuggestions()[backend]
+	// the model a session on backend is pinned to is always on offer, so
+	// a picker never needs a row for "the agent's default"
+	suggest := append(e.SessionSuggestions()[backend], e.concreteModel(e.backendName(backend), ""))
 	seen := make(map[string]bool, len(catalog)+len(suggest))
 	var out []string
 	for _, src := range [2][]string{catalog, suggest} {

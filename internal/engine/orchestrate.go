@@ -111,7 +111,7 @@ func agentTools() []agent.ToolDef {
 
 const agentToolHint = `You work in the person's one workspace, beside the other sessions in it; where in it you work, and how you keep out of another session's way (a git worktree or clone of your own, say), is yours to decide. You may hand work to sessions of your own: session_start opens one with a prompt and an envelope out of your own, in this same workspace, with whatever git, gh and credentials its environment has. Tell it where to work. Watch them with session_list and session_status, steer them with session_send, interrupt a turn with session_stop and close one with session_close when you are done with it. A session's questions come to you first: answer it with session_answer, or hand it to the person with session_escalate when it is theirs to decide. You are woken with a turn when a session you started ends a turn, asks a question, spends its envelope or closes. What each spends, and its envelope while it is open, comes out of your own envelope; you cannot raise yours or theirs. schedule_propose proposes a schedule that wakes you on a cadence; the person enables it.`
 
-const agentToolHintNoAllowance = ` The person has not yet allowed you to start sessions: session_start is refused until they turn that on from your session, so say what you would start and why, and wait.`
+const agentToolHintNoAllowance = ` The person has turned off your allowance to start sessions: session_start is refused until they turn it back on from your session, so say what you would start and why, and wait.`
 
 // handleAgentTool serves an agent's tools.
 func (e *Engine) handleAgentTool(s *Conversation, tc *agent.ToolCall) {
@@ -219,7 +219,7 @@ func (e *Engine) sessionStartText(ctx context.Context, agentSession domain.Sessi
 	case agentSession.Stage == domain.StageDone:
 		return "", errors.New("this agent is closed")
 	case !e.MayStartSessions(ctx, agentSession.ID):
-		return "", errors.New("the person has not allowed this agent to start sessions; they turn that on from your session")
+		return "", errors.New("the person has turned off this agent's allowance to start sessions; they turn it back on from your session")
 	case prompt == "":
 		return "", errors.New("a session needs a prompt")
 	case a.Envelope <= 0:

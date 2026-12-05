@@ -137,7 +137,6 @@ func TestTheSessionModelPickerOffersTheAgentsCatalog(t *testing.T) {
 		ids = append(ids, tier2.cmds[c].id)
 	}
 	wantModels := []string{
-		"session-model:", // claude takes no model id: the default is offered
 		"session-model:claude-haiku-4-5",
 		"session-model:claude-opus-5-5",
 		"session-model:claude-sonnet-5-5",
@@ -314,9 +313,9 @@ func TestTheSessionModelPickerTakesATypedId(t *testing.T) {
 }
 
 // TestTheSessionModelTierOfAnAgentThatNeedsAModel: an agent that refuses
-// to start without a model id offers no default row, and — this one
-// staged without a catalog and no profile naming it — nothing but the
-// typed id: its tier is one row, and it is the filter's own. The pick
+// to start without a model id, staged without a catalog, offers the one
+// model gummi pins for it (the first-run preselection) and the typed id:
+// typing narrows the tier to the filter's own row. The pick
 // rides the same install check the listed ids do, so an agent this host
 // cannot start is refused before anything is stored.
 func TestTheSessionModelTierOfAnAgentThatNeedsAModel(t *testing.T) {
@@ -326,8 +325,8 @@ func TestTheSessionModelTierOfAnAgentThatNeedsAModel(t *testing.T) {
 	menu := m.Overlay.Top().(*commandMenu)
 	m = pump(t, m, menu.onRun("session-backend:opencode"))
 	tier2 := m.Overlay.Top().(*commandMenu)
-	if len(tier2.cmds) != 0 {
-		t.Fatalf("opencode's tier offers %v, want nothing but the typed row", tier2.cmds)
+	if len(tier2.cmds) != 1 || tier2.cmds[0].id != "session-model:anthropic/claude-sonnet-4-5" {
+		t.Fatalf("opencode's tier offers %v, want its pinned model alone", tier2.cmds)
 	}
 	m = typeString(t, m, "anthropic/claude-sonnet-5-5")
 	rows := tier2.visible()

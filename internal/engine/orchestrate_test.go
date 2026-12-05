@@ -109,9 +109,16 @@ func TestAnAgentStartsASessionOnlyUnderTheAllowance(t *testing.T) {
 	e, ag, agentSession := orchestraEngine(t)
 	ctx := context.Background()
 
+	// a session may start sessions from the moment it exists
+	if !e.MayStartSessions(ctx, agentSession.ID) {
+		t.Fatal("a new session does not have the allowance to start sessions")
+	}
+	if err := e.SetMayStartSessions(ctx, agentSession.ID, false); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "fix the flaky test", 5)); err == nil ||
-		!strings.Contains(err.Error(), "not allowed this agent to start sessions") {
-		t.Fatalf("a start without the allowance = %v, want it refused", err)
+		!strings.Contains(err.Error(), "turned off this agent's allowance to start sessions") {
+		t.Fatalf("a start with the allowance turned off = %v, want it refused", err)
 	}
 	if ds, _ := e.cfg.Store.Dispatched(ctx, agentSession.ID); len(ds) != 0 {
 		t.Fatalf("a refused start left %d sessions", len(ds))

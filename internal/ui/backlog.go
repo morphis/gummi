@@ -298,7 +298,7 @@ func (m *Shell) backlogView(w, h int) string {
 		var b strings.Builder
 		b.WriteString("\n " + s.PaneTitleActive.Render("WORKSPACE") + "\n\n")
 		b.WriteString(" " + s.Faint.Render("nothing on the workspace yet") + "\n")
-		b.WriteString(" " + s.Muted.Render("press ") + s.KeyHint.Render("n") + s.Muted.Render(" for a new session — a feature, a bug, or research") + "\n")
+		b.WriteString(" " + s.Muted.Render("press ") + s.KeyHint.Render("n") + s.Muted.Render(" and say what you want done") + "\n")
 		return b.String()
 	}
 

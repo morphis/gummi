@@ -1150,8 +1150,9 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 			base, branch_scheme, branch, stack_id, stack_pos,
 			session_backend, session_model, main_checkout, home,
 			parent_id,
-			crew_of, crew_seq, crew_node)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			crew_of, crew_seq, crew_node,
+			may_start_sessions)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		string(f.ID), f.Num, f.Title, f.OneLiner, f.Slug, string(f.Stage),
 		// the two false values are skip_brainstorm/skip_plan: vestigial
 		false, false, "",
@@ -1170,7 +1171,12 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 		f.SessionBackend, f.SessionModel, false, false, // main_checkout, home are vestigial
 		// delegate_budget/delegate_all are vestigial: delegation is gone
 		string(f.ParentID),
-		string(f.Child.Of), f.Child.Seq, f.Child.Node)
+		string(f.Child.Of), f.Child.Seq, f.Child.Node,
+		// a session may start sessions from the moment it exists: the
+		// person's allowance is on by default, and theirs to take back
+		// (SetMayStartSessions); its children's envelopes still come out
+		// of its own
+		f.IsFreeform() && !f.IsChild())
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", f.ID, err)
 	}

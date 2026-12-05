@@ -61,7 +61,7 @@ func (m *Shell) activeSurface() (string, []binding) {
 	live := m.workspaceSurfacesLive()
 	switch {
 	case live && m.draft != nil:
-		return "new session", m.draftBindings()
+		return "first message", m.draftBindings()
 	// the inbox owns the main pane whenever it's active. It has its own
 	// table now (inboxview.go), not a placeholder.
 	case m.tab == TabStats:
@@ -240,7 +240,7 @@ func (m *Shell) workspaceBindings() []binding {
 		{key: "W", label: "this week", help: "what the last seven days produced: endings, cost, rework"},
 		{key: "L", label: "schedules", help: "schedules and heartbeats — what comes back on a clock without a person typing"},
 		{key: "E", label: "skills", help: "the skill pack and its curator — pin, revert, run now"},
-		{key: "n", label: "new", help: "new session — say what you want done, or paste an issue link to import one", bar: true},
+		{key: "n", label: "start", help: "start a session — type what you want done; your first message starts it, or paste an issue link to import one", bar: true},
 		{key: "f", label: "fold archive", help: "fold or unfold the archive of sessions that settled a while ago"},
 		{key: "D", label: "delete", help: "delete it (uppercase: it destroys work)"},
 		{key: "?", label: "help", bar: true},
@@ -277,7 +277,7 @@ func (m *Shell) splashBindings() []binding {
 	}
 	return []binding{
 		{key: "space", label: "commands", help: "open the command menu — everything that belongs to no session", bar: true},
-		{key: "n", label: "new", help: "new session — say what you want done, or paste an issue link to import one", bar: true},
+		{key: "n", label: "start", help: "start a session — type what you want done; your first message starts it, or paste an issue link to import one", bar: true},
 		{key: "?", label: "help", bar: true},
 		{key: "q", label: "quit", bar: true},
 	}

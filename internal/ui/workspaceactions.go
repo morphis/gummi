@@ -91,7 +91,7 @@ func (m *Shell) syncActionFocus() {
 func (m *Shell) globalCommands() []command {
 	attached := m.attached()
 	cmds := []command{
-		{id: "n", name: "new", label: "New session — a coding agent in the workspace", key: "n", available: attached},
+		{id: "n", name: "start", label: "Start a session — say what you want done", key: "n", available: attached},
 		{id: "i", name: "inbox", label: "Open the needs-you inbox", key: "i", available: attached},
 		{id: "L", name: "schedules", label: "Schedules and heartbeats", key: "L", available: attached},
 		{id: "E", name: "skills", label: "Skill pack and its curator", key: "E", available: attached},

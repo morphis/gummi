@@ -44,10 +44,10 @@ func TestTheFormOffersTheModelsTheAgentSaysItProvides(t *testing.T) {
 	if got := form.Models.Agents[i].Models; !slices.Equal(got, []string{"fake-model", "openai/a-model", "openai/z-model"}) {
 		t.Errorf("opencode's models = %v, want the agent's own catalog", got)
 	}
-	// an agent this host cannot start is not probed: its row keeps
-	// whatever the workspace already runs there, and nothing more
-	if j := slices.IndexFunc(form.Models.Agents, func(a webapi.SessionAgent) bool { return a.Name == "claude" }); j < 0 || form.Models.Agents[j].Installed || len(form.Models.Agents[j].Models) != 0 {
-		t.Errorf("claude = %+v, want not installed and no catalog", form.Models.Agents)
+	// an agent this host cannot start is not probed: its row holds only the
+	// model a session on it would be pinned to, never a catalog
+	if j := slices.IndexFunc(form.Models.Agents, func(a webapi.SessionAgent) bool { return a.Name == "claude" }); j < 0 || form.Models.Agents[j].Installed || !slices.Equal(form.Models.Agents[j].Models, []string{"sonnet"}) {
+		t.Errorf("claude = %+v, want not installed and only its pinned model", form.Models.Agents)
 	}
 }
 

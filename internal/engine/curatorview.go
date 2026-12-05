@@ -42,6 +42,12 @@ type StagedChange struct {
 func (e *Engine) CuratorView(ctx context.Context, now time.Time) (CuratorView, error) {
 	pack := e.SkillPack()
 	v := CuratorView{Config: e.CuratorConfig(), Running: e.CuratorRunning(), PackDir: pack.Dir, Published: pack.Published(ctx)}
+	if v.Config != nil && v.Config.Model == "" {
+		// shown as the model it runs on (concreteModel), never "its default"
+		c := *v.Config
+		c.Model = e.concreteModel(e.backendName(c.Backend), "")
+		v.Config = &c
+	}
 	runs, err := e.CuratorRuns()
 	if err != nil {
 		return v, err
