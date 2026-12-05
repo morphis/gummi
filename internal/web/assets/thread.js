@@ -31,7 +31,20 @@ let shownFor = null
 // otherwise read as the reader having scrolled away before the next.
 let following = true
 
+// the step in flight says how long it has been at it
+function tickElapsed () {
+  for (const el of document.querySelectorAll('.activity.livelist[data-since]')) {
+    const head = el.querySelector('.tool.running .thead')
+    if (!head) continue
+    let t = head.querySelector('.elapsed')
+    if (!t) head.append(t = Object.assign(document.createElement('span'), { className: 'elapsed' }))
+    const sec = Math.max(0, Math.round((Date.now() - new Date(el.dataset.since)) / 1000))
+    t.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+  }
+}
+
 export function initThread () {
+  setInterval(tickElapsed, 1000)
   on(['thread', 'sel', 'session', 'sessionDraft'], render)
   // a workspace opened with nothing selected changes none of those: draw the
   // empty column once now
@@ -716,7 +729,10 @@ function conversation (kind, c, role) {
     const key = `${kind}:act:${first + start}`
     const span = runSpan(run)
     head1(start, run[0].time)
-    out.push(cached(key, sig, () => activity(activityItems(run), key, live, span)))
+    const el = cached(key, sig, () => activity(activityItems(run), key, live, span))
+    const last = run[run.length - 1]
+    if (live && last.tool?.status === 'running' && last.time) el.dataset.since = last.time
+    out.push(el)
     run = []
   }
   turns.forEach((t, i) => {

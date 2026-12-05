@@ -466,3 +466,6 @@ svg.i{display:block;flex:none}
   .app:not(.drafting) .composer .send{grid-row:9;grid-column:4;margin-left:8px}
   .app.drafting .center .composer .bar .send{width:100%;max-width:none;flex:1 0 100%;margin:8px 0 0}
 }
+#decision .decision .opt .l .d,.mdec .opt .l .d{display:block;margin:0;text-align:left;justify-self:start;padding:0}
+.activity.livelist .tool.running .thead b{color:var(--fg)}
+.activity.livelist .tool .elapsed{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--fg4)}
