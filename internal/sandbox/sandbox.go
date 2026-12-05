@@ -1,14 +1,13 @@
 // Package sandbox resolves the effective sandbox mode for a run from the
-// workspace config, the selected profile, and the backends that profile
-// actually routes its roles through. It is the single canonical place
-// that turns "sandbox: enforce|warn|off" plus backend capabilities into
-// (mode, coverage gaps), so the engine's session-start refusal and the
-// doctor's per-profile report cannot drift apart.
+// workspace config and the backends a session runs on. It is the single
+// canonical place that turns "sandbox: enforce|warn|off" plus backend
+// capabilities into (mode, coverage gaps), so the engine's session-start
+// refusal and doctor's report cannot drift apart.
 //
 // The mode governs TOOL COVERAGE, not containment: enforce refuses a
 // backend that cannot reach gummi's tools; warn and off let the run
-// start. No mode confines a write. What keeps a role's file writes inside
-// its worktree is the backend's own policy (agent.WriteCage), which
+// start. No mode confines a write. What keeps a session's file writes
+// inside the workspace is the backend's own policy (agent.WriteCage), which
 // doctor reports per role; nothing at all confines shell commands.
 // DESIGN §4.4 carries the full shape.
 //
@@ -21,7 +20,6 @@
 package sandbox
 
 import (
-	"fmt"
 	"sort"
 
 	"github.com/morphis/gummi/internal/agent"
@@ -34,8 +32,8 @@ import (
 type Mode string
 
 const (
-	// ModeEnforce refuses to start any run whose profile names a backend
-	// without tool coverage.
+	// ModeEnforce refuses to start any run on a backend without tool
+	// coverage.
 	ModeEnforce Mode = "enforce"
 	// ModeWarn reports coverage gaps without refusing on them.
 	ModeWarn Mode = "warn"
@@ -45,19 +43,6 @@ const (
 	// differ on.
 	ModeOff Mode = "off"
 )
-
-// Normalize validates a raw sandbox value. An empty string yields the
-// built-in default (warn); any other value must be one of the three modes.
-func Normalize(s string) (Mode, error) {
-	if s == "" {
-		return ModeWarn, nil
-	}
-	switch Mode(s) {
-	case ModeEnforce, ModeWarn, ModeOff:
-		return Mode(s), nil
-	}
-	return "", fmt.Errorf("sandbox must be \"enforce\", \"warn\", or \"off\", got %q", s)
-}
 
 // Gap names one coverage failure: a backend a session runs on does not
 // advertise any path to gummi's tools.

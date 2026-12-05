@@ -26,7 +26,7 @@ func wsTestWindow() fleetrun.Window {
 }
 
 func wsTestSession(num int, title string) fleetrun.Session {
-	id, _ := domain.NewSessionID(num)
+	id, _ := domain.NewID(domain.KindFeature, num)
 	return fleetrun.Session{
 		Session: domain.Session{ID: id, Num: num, Title: title, Slug: "x", Stage: domain.StageImplement},
 	}

@@ -14,7 +14,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/hooks"
 	"github.com/morphis/gummi/internal/schedule"
 )
@@ -52,7 +51,7 @@ type Config struct {
 	// at Verify kickoff and in `gummi doctor`.
 	Env map[string]EnvPrereq `yaml:"env"`
 	// Instructions is a list of extra instruction-file paths that are
-	// appended to the workspace environment session, in user-then-workspace
+	// appended to the workspace environment note, in user-then-workspace
 	// order. Every entry must be an absolute path; Load rejects relative or
 	// empty entries so a path cannot silently walk out of the workspace.
 	Instructions []string `yaml:"instructions"`
@@ -61,10 +60,6 @@ type Config struct {
 	// skills would load and its skills would silently stop arriving.
 	// Sessions now see what each backend discovers itself (DESIGN §4.1a).
 	RemovedSkills any `yaml:"skills"`
-	// Checks supplied workspace-wide default checks to a workflow session's
-	// check discovery. Nothing reads it since workflow sessions were retired;
-	// it is still parsed so an existing config loads.
-	Checks ChecksConfig `yaml:"checks"`
 	// Hooks are the scripts run on workspace events (the notification surface
 	// beside GUMMI_NOTIFY's bell/desktop). Each entry runs on every event,
 	// or on the events its filter names; see internal/hooks for the
@@ -176,12 +171,6 @@ func CuratorCron(c *Curator) (string, error) {
 	return expr, nil
 }
 
-// ChecksConfig holds workspace-wide check settings.
-type ChecksConfig struct {
-	// Default is a list of checks used in place of scribe discovery.
-	Default []domain.Check `yaml:"default"`
-}
-
 // EnvPrereq is one operator-configured environment prerequisite.
 type EnvPrereq struct {
 	// Probe is the shell command that decides whether the prerequisite is
@@ -282,14 +271,6 @@ func Load(path string) (Config, error) {
 			"each backend loads the skills it discovers itself, so move them into the repository's or your "+
 			"own skill directory for that agent and delete the key", path)
 	}
-	for i, ch := range c.Checks.Default {
-		if strings.TrimSpace(ch.Cmd) == "" {
-			return Config{}, fmt.Errorf("%s: checks.default: entry %d has an empty cmd", path, i)
-		}
-		if err := validateCheckTimeout(ch); err != nil {
-			return Config{}, fmt.Errorf("%s: checks.default: entry %d: %w", path, i, err)
-		}
-	}
 	for i, h := range c.Hooks {
 		if strings.TrimSpace(h.Run) == "" {
 			return Config{}, fmt.Errorf("%s: hooks: entry %d has an empty run", path, i)
@@ -302,23 +283,6 @@ func Load(path string) (Config, error) {
 		}
 	}
 	return c, nil
-}
-
-// validateCheckTimeout mirrors the same validation in internal/spec so the
-// config loader rejects per-check timeouts that would fail later parsing.
-func validateCheckTimeout(c domain.Check) error {
-	if c.Timeout == "" {
-		return nil
-	}
-	d, err := time.ParseDuration(c.Timeout)
-	if err != nil {
-		return fmt.Errorf("check %q: invalid timeout %q: %w", c.Name, c.Timeout, err)
-	}
-	const maxCheckTimeout = 30 * time.Minute
-	if d > maxCheckTimeout {
-		return fmt.Errorf("check %q: timeout %s exceeds maximum %s", c.Name, d, maxCheckTimeout)
-	}
-	return nil
 }
 
 // Guarded reports whether the config selects guarded permission mode
@@ -455,18 +419,6 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["instructions"] = "default"
 	}
 
-	// checks.default is layered like permissions/sandbox: a workspace list
-	// takes precedence, and a user-level list is the fallback.
-	if len(ws.Checks.Default) > 0 {
-		merged.Checks.Default = ws.Checks.Default
-		sources["checks.default"] = workspacePath
-	} else if len(user.Checks.Default) > 0 {
-		merged.Checks.Default = user.Checks.Default
-		sources["checks.default"] = userPath
-	} else {
-		sources["checks.default"] = "default"
-	}
-
 	// hooks layer like instructions: user entries then workspace entries,
 	// both running — a personal notification script beside the workspace's
 	// own pipeline is not a conflict to resolve but two hooks to run.
@@ -524,7 +476,7 @@ permissions: allow-all
 #   - Ada Lovelace <ada@example.com>
 
 # instructions: — a list of absolute paths to extra instruction files that
-# are appended to the workspace environment session, in user-then-workspace
+# are appended to the workspace environment note, in user-then-workspace
 # order. User-level instructions live at $XDG_CONFIG_HOME/gummi/config.yaml
 # (falling back to ~/.config/gummi/config.yaml); workspace instructions live
 # here. Every path must be absolute.

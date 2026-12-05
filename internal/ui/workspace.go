@@ -300,8 +300,8 @@ func severityAbbrev(sev domain.Severity) string {
 // any were metered, else BYOK tokens. A "~" prefix flags a credit figure
 // that is not the settled total: either a token-derived estimate
 // (estMark) or, while live is nonzero, the driving session's own running
-// credit-equivalent (Session.CardSpent, reached through
-// Shell.liveCardSpent — the same accessor the session masthead's budget
+// credit-equivalent (Session.SessionSpent, reached through
+// Shell.liveSessionSpent — the same accessor the session masthead's budget
 // line already reads). Without the live branch the workspace's cost column
 // held the row's last-reload snapshot for as long as a turn ran — a
 // live drive watched one sit at "~317.4cr" for seven minutes while the

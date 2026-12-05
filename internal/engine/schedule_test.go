@@ -121,7 +121,7 @@ func nextDue(t *testing.T, store *state.Store, id domain.ScheduleID) time.Time {
 	return row.NextRun.Add(time.Minute)
 }
 
-// deleteCard takes a session off the workspace: its record goes.
+// deleteSession takes a session off the workspace: its record goes.
 func deleteSession(t *testing.T, e *Engine, id domain.SessionID) error {
 	t.Helper()
 	return e.cfg.Store.DeleteSession(context.Background(), id)

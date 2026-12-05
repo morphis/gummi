@@ -10,7 +10,7 @@ import (
 
 // This file joins the two action surfaces to the workspace's key handler.
 // Both a session action and a command carry the workspace key they stand for,
-// so invoking one is boardKey(key) — the guards each case already
+// so invoking one is workspaceKey(key) — the guards each case already
 // carries (a research session refusing a merge, a session with no worktree
 // refusing a diff) run exactly once, in one place, whichever surface
 // the user came through.
@@ -69,15 +69,15 @@ func (m *Shell) syncActionFocus() {
 
 // globalCommands is the space menu's contents: the workspace-level actions
 // that belong to no particular session, plus — when a session page is open —
-// that same session's own action inventory (cardactions.go), via
-// cardCommands below.
+// that same session's own action inventory (sessionactions.go), via
+// sessionCommands below.
 //
 // On the plain workspace dashboard the session actions stay left out: they are
 // already on screen in the dashboard's list there, so repeating them
 // would only make the menu longer without making anything more
 // reachable. The session's thread page is a different surface — nothing of
 // the inventory is visible there until ↑ opens it as a modal
-// (openCardActions), which "/" cannot reach — so that is where this menu
+// (openSessionActions), which "/" cannot reach — so that is where this menu
 // and the inventory actually diverge, and merging them is what makes
 // "/park", "/diff" and "/envelope" alike find something instead of "no
 // commands match" (verbs already short-circuit the menu entirely before
@@ -85,9 +85,9 @@ func (m *Shell) syncActionFocus() {
 // only what carries the words verbs.go never covered: envelope,
 // duplicate, delete, dependencies, gate, and the rest of the inventory).
 //
-// A command's id is the workspace key it stands for, so onRun is boardKey
+// A command's id is the workspace key it stands for, so onRun is workspaceKey
 // itself and there is no second mapping to drift — except the handful of
-// session actions with no key of their own (cardCommands' doc has why).
+// session actions with no key of their own (sessionCommands' doc has why).
 func (m *Shell) globalCommands() []command {
 	attached := m.attached()
 	cmds := []command{
@@ -106,20 +106,20 @@ func (m *Shell) globalCommands() []command {
 	return cmds
 }
 
-// cardCommands converts the selected session's action inventory — the exact
-// list ↑ opens as a modal (cardActionsFor) — into command-menu entries.
-// cardActionsFor already filters to what is valid for this session right
+// sessionCommands converts the selected session's action inventory — the exact
+// list ↑ opens as a modal (sessionActionsFor) — into command-menu entries.
+// sessionActionsFor already filters to what is valid for this session right
 // now, so every entry is available.
 //
 // A keyed action reuses its own key as the command id, the same "id is
 // the workspace key" contract globalCommands' entries carry, so runCommand
-// needs no new dispatch for it — it lands on the identical boardVerb case
+// needs no new dispatch for it — it lands on the identical workspaceVerb case
 // its accelerator does. An entry whose key already belongs to a global
 // command (only "i", the inbox, both ways) is skipped rather than shown
 // twice for one keystroke. The few genuinely keyless actions (envelope's
 // gate toggle, duplicate) keep their own id, since there is no key to
 // borrow — runCommand answers those two by id, the same functions
-// runCardAction already calls for them, so there is still exactly one
+// runSessionAction already calls for them, so there is still exactly one
 // place each performs its action.
 // cardCommandNames gives a session action the words a reader types for it
 // after a "/" on the SESSION page. It is the inverse of threadinput.go's
@@ -196,10 +196,10 @@ func helpKeyFor(sessionOpen bool) string {
 }
 
 // runCommand is the space menu's invoke path. q and ? are answered by
-// handleKey above the attached check, so they never reach boardKey and
-// have to be routed here explicitly. duplicate and gate are cardCommands'
-// two keyless entries (cardCommands' doc has why) and route to the same
-// functions runCardAction calls for them, rather than a second copy of
+// handleKey above the attached check, so they never reach workspaceKey and
+// have to be routed here explicitly. duplicate and gate are sessionCommands'
+// two keyless entries (sessionCommands' doc has why) and route to the same
+// functions runSessionAction calls for them, rather than a second copy of
 // that dispatch. Everything else is a workspace key.
 func (m *Shell) runCommand(id string) tea.Cmd {
 	if name, ok := strings.CutPrefix(id, "project-command:"); ok {
@@ -265,8 +265,8 @@ func (m *Shell) confirmDuplicate() tea.Cmd {
 	return nil
 }
 
-// runCardAction performs one entry from the session's action list. A keyed
-// action goes through boardVerb so it hits the same guarded case body as
+// runSessionAction performs one entry from the session's action list. A keyed
+// action goes through workspaceVerb so it hits the same guarded case body as
 // its accelerator; a keyless one (duplicate, gate, and the fold row) is
 // handled here, since there is no key to route it by.
 func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
@@ -322,7 +322,7 @@ func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
 			return m.openBugFromSession(r)
 		}
 	case "model":
-		// the freeform session's model row (cardactions.go): the two-tier
+		// the freeform session's model row (sessionactions.go): the two-tier
 		// picker, the same offer the web face's picker makes
 		return m.openSessionModelPicker()
 	case "objective":
@@ -342,7 +342,7 @@ func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
 		}
 		return nil
 	case "heartbeat":
-		// the freeform session's recurring turn (cardactions.go): the
+		// the freeform session's recurring turn (sessionactions.go): the
 		// schedule dialog, already a heartbeat aimed at this session
 		if r, ok := m.selected(); ok {
 			return m.openHeartbeatForm(r.F)

@@ -18,11 +18,11 @@ import (
 )
 
 // consultMCPSockPath is the per-open unix socket address a ConsultSession's
-// MCPTools backend dials — distinct from mcpSockPath's own per-feature path
-// (mcpsock.go) because a session can have both a live stage session and a live
-// consult session bound to the same feature id at once (asking a question
-// about a session whose stage is still running), and the two must never share
-// a socket. The nonce half (mcpNonce) covers the
+// MCPTools backend dials — distinct from mcpSockPath's own per-session path
+// (mcpsock.go) because a session can have both a live conversation and a
+// live consult bound to the same session id at once (asking a question
+// about a session whose turn is still running), and the two must never
+// share a socket. The nonce half (mcpNonce) covers the
 // same case it covers there: this session's consult backend respawning after
 // an idle timeout must never collide with the endpoint it is replacing.
 func consultMCPSockPath(w state.Workspace, id domain.SessionID, nonce string) string {
@@ -36,11 +36,10 @@ func consultMCPSockPath(w state.Workspace, id domain.SessionID, nonce string) st
 
 // consultEndpoint is one ConsultSession spawn's inbound tool-call listener
 // for an MCPTools backend — the session-scoped sibling of workspaceEndpoint,
-// serving only the read-only card_status (consultTools) with id forced to the
-// one session this session is bound to, never the model's own argument.
-// Structurally mcpEndpoint's own shape (mcpsock.go), minus the
-// flavor/readOnly fields a stage session needs and this never does, and
-// answering through dispatchConsultTool instead of DispatchClientTool.
+// serving only the read-only session_info (consultTools) with id forced to
+// the one session this consult is bound to, never the model's own argument.
+// Structurally mcpEndpoint's own shape (mcpsock.go), answering through
+// dispatchConsultTool instead of DispatchClientTool.
 type consultEndpoint struct {
 	engine *Engine
 	id     domain.SessionID
@@ -60,8 +59,7 @@ type consultEndpoint struct {
 // listener is accepting before this returns, and the returned teardown is
 // single-shot and idempotent — stashed on the session via setMCPTeardown so
 // Session.stop releases it exactly once, the same path a respawn (idle
-// timeout) or Engine.Close already drives for a stage session's own
-// endpoint.
+// timeout) or Engine.Close already drives for a session's own endpoint.
 func (e *Engine) startConsultMCPEndpoint(ctx context.Context, id domain.SessionID) (string, func(), error) {
 	path := consultMCPSockPath(e.cfg.Workspace, id, mcpNonce())
 	dir := filepath.Dir(path)
@@ -177,9 +175,8 @@ func (ep *consultEndpoint) serveConn(conn net.Conn) {
 		}
 		switch req.Method {
 		case "list_tools", "call_tool":
-			// each request in its own goroutine so one slow call (card_diff
-			// on a large worktree) never blocks a peer call on this
-			// connection.
+			// each request in its own goroutine so one slow call never
+			// blocks a peer call on this connection.
 			ep.wg.Add(1)
 			go func(req *mcp.Request) {
 				defer ep.wg.Done()
@@ -204,7 +201,7 @@ func (ep *consultEndpoint) writeFrame(conn net.Conn, wmu *sync.Mutex, v any) {
 }
 
 // dispatch answers one list_tools / call_tool request against this
-// session's read-only card_status.
+// session's read-only session_info.
 func (ep *consultEndpoint) dispatch(conn net.Conn, wmu *sync.Mutex, req *mcp.Request) {
 	var result json.RawMessage
 	var err error
@@ -225,7 +222,7 @@ func (ep *consultEndpoint) dispatch(conn net.Conn, wmu *sync.Mutex, req *mcp.Req
 }
 
 // listTools advertises consultTools() — the fixed, zero-argument
-// read-only card_status and nothing else.
+// read-only session_info and nothing else.
 func (ep *consultEndpoint) listTools() (json.RawMessage, error) {
 	return mcp.MarshalTools(consultTools())
 }

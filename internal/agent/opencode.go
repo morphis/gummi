@@ -1610,17 +1610,6 @@ type ocMsgText interface {
 	Reset()
 }
 
-// mapEvent converts one JSON line of the event grammar into zero or more
-// gummi Events. The CLI-run lines this once read are gone; it remains the
-// line-shaped entry the mapping's own tests drive.
-func (s *opencodeSession) mapEvent(line []byte, msg *strings.Builder) []Event {
-	var e ocEvent
-	if err := json.Unmarshal(line, &e); err != nil {
-		return nil // opencode also prints non-event lines; ignore quietly
-	}
-	return s.mapOcEvent(&e, msg)
-}
-
 // mapOcEvent converts one event of the grammar into zero or more gummi
 // Events, accumulating assistant text into msg for a final EventMessage.
 func (s *opencodeSession) mapOcEvent(e *ocEvent, msg ocMsgText) []Event {

@@ -65,37 +65,3 @@ func TestBugValidateAndPaths(t *testing.T) {
 		t.Errorf("feature ArtifactPath = %q, want SpecPath %q", got, f.SpecPath())
 	}
 }
-
-func TestNormalizeSeverity(t *testing.T) {
-	cases := map[string]Severity{
-		"P0": SeverityCritical, "blocker": SeverityCritical, "SEV1": SeverityCritical,
-		"high": SeverityHigh, "major": SeverityHigh,
-		"medium": SeverityMedium, "normal": SeverityMedium,
-		"low": SeverityLow, "trivial": SeverityLow,
-		"needs-triage": "", "": "", "wishlist": "",
-	}
-	for in, want := range cases {
-		if got := NormalizeSeverity(in); got != want {
-			t.Errorf("NormalizeSeverity(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestBugProposalSlugAndProvenance(t *testing.T) {
-	p := BugProposal{Title: "Crash on Empty Input!", Source: "github", ExternalRef: "https://x/issues/9", Number: 9}
-	if s, err := p.Slug(); err != nil || s != "crash-on-empty-input" {
-		t.Errorf("Slug() = %q, %v", s, err)
-	}
-	if p.Number != 9 {
-		t.Errorf("Number = %d, want 9", p.Number)
-	}
-	if prov := p.Provenance(); prov.Source != "github" || prov.ExternalRef != "https://x/issues/9" {
-		t.Errorf("Provenance() = %+v", prov)
-	}
-	if (BugProvenance{}).Empty() != true {
-		t.Error("zero provenance should be Empty")
-	}
-	if (BugProvenance{Source: "manual"}).Empty() {
-		t.Error("provenance with a source is not Empty")
-	}
-}

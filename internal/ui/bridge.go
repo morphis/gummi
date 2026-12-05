@@ -358,7 +358,7 @@ func (m *Shell) setWebState(id domain.SessionID, busy, watching bool) {
 	m.webWatching[id] = watching
 }
 
-// webCardWatching is whether session id has a watch open, gummi's or the
+// webSessionWatching is whether session id has a watch open, gummi's or the
 // backend's own, whether or not a turn is running (freeform sessions only).
 func (m *Shell) webSessionWatching(id domain.SessionID) bool {
 	if m.engine == nil {
@@ -368,7 +368,7 @@ func (m *Shell) webSessionWatching(id domain.SessionID) bool {
 	return ff != nil && ff.Watching()
 }
 
-// webCardBusy is whether session id has an agent mid-turn in its session.
+// webSessionBusy is whether session id has an agent mid-turn in its session.
 func (m *Shell) webSessionBusy(id domain.SessionID) bool {
 	if m.engine != nil {
 		if ff := m.engine.Freeform(id); ff != nil {

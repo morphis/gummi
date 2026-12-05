@@ -21,7 +21,7 @@ import (
 // event's own session, a notice not bound to a session), and the channels
 // still firing on every suppressed event.
 
-// twoCardBoard is a chatWorkspace workspace with a second session (FD-002, in
+// twoSessionWorkspace is a chatWorkspace workspace with a second session (FD-002, in
 // todo) beside the fixture's FD-001 (in plan), the bell's buffer
 // attached, and the notice line zeroed so a test asserts exactly what its
 // pumped event wrote. Tests pick which session's page is open from here.

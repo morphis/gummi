@@ -31,7 +31,7 @@ import (
 //
 // The thread never blocks a frame on IO: its per-stage history comes
 // from featureRow.Events, populated lazily and only for the selected
-// session (msgs.go, shell.go's loadCardEvents). With nothing loaded yet it
+// session (msgs.go, shell.go's loadSessionEvents). With nothing loaded yet it
 // simply omits the folded receipts and falls back to whatever a live
 // engine session already holds in memory.
 
@@ -78,7 +78,7 @@ const stageJoin = " ─ "
 // a row on it; on a short terminal an option you can see is worth more
 // than air, and the two rows touch again.
 //
-// Both cardPageView and threadSize resolve it here, so the height the
+// Both sessionPageView and threadSize resolve it here, so the height the
 // thread is rendered at and the height its scroll clamp is measured
 // against can never disagree — a clamp computed from a different budget
 // than the render uses stops paging in the wrong place.
@@ -1288,7 +1288,7 @@ func stageEventLine(s *theme.Styles, ev state.SessionEvent, w int, role string, 
 			// and that answer is the gate or ask event already rendered
 			// beside this one, correlated by DecisionPayload.ID (see the
 			// doc comments on GatePayload.ID and AskPayload.ID in
-			// state/cardevents.go). A row for the question and a row for
+			// state/sessionevents.go). A row for the question and a row for
 			// its answer would say one stop twice, so the question's own
 			// row renders nothing at all once it has one.
 			return ""
@@ -1309,7 +1309,7 @@ func stageEventLine(s *theme.Styles, ev state.SessionEvent, w int, role string, 
 			// period: the thread draws nothing for it
 			return ""
 		}
-		// Event == "" is appendAutopilotEvent's shape (state/cardevents.go):
+		// Event == "" is appendAutopilotEvent's shape (state/sessionevents.go):
 		// every SetGateApproval mode change, human or driver, gets a row
 		// here regardless of whether the session is under autopilot at all —
 		// this is not a boundary crossing, just the stored mode changing to

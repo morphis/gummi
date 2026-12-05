@@ -110,7 +110,7 @@ func wireHooks(st *state.Store, ws state.Workspace) *hooks.Dispatcher {
 	return d
 }
 
-// runBoard is `gummi` with no arguments: the workspace in this terminal.
+// runWorkspace is `gummi` with no arguments: the workspace in this terminal.
 func runWorkspace() error {
 	h, err := openWorkspace(workspaceOpts{
 		holder: state.InstanceHolder{Host: state.HostTUI},
@@ -133,7 +133,7 @@ func runWorkspace() error {
 
 // quitOnHangup makes SIGHUP — the terminal closed, the tmux pane killed —
 // quit the workspace the way SIGTERM does (Bubble Tea handles that one), so
-// Run returns and openBoard's host is closed: the instance record removed
+// Run returns and openWorkspace's host is closed: the instance record removed
 // and the lock released. Left to the default, SIGHUP kills the process
 // where it stands and the record outlives it. A program that cannot quit
 // cleanly on a terminal that is gone is killed after webGrace, which
@@ -165,10 +165,10 @@ func quitOnHangup(p *tea.Program) func() {
 // config. Returns (nil, nil) when no agent can be started, so the workspace
 // degrades to static rather than failing to launch.
 //
-// Env config (M1 stand-in for profiles):
+// Env config (over config.yaml's agent block):
 //
-//	GUMMI_MODEL             model id for a role no profile covers (default
-//	                        none: the backend's own default model)
+//	GUMMI_MODEL             model id a session starts on when nobody picked
+//	                        one (default none: the backend's own default)
 //	GUMMI_AGENT             default backend (copilot|claude|opencode|headless)
 //	GUMMI_HEADLESS_CREDITS_PER_1K
 //	                        headless adapter's token→credit rate, for a
@@ -192,7 +192,7 @@ func buildEngine(store *state.Store, ws state.Workspace, locks *state.SessionLoc
 	// `gummi web`) on the same session is refused rather than racing it.
 	eng.UseSessionLocks(locks)
 	// reload any sessions from a previous run so the workspace shows where
-	// each feature left off.
+	// each one left off.
 	if err := eng.Restore(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "gummi: restoring sessions:", err)
 	}
@@ -253,13 +253,13 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		return nil, nil, err.Error(), nil
 	}
 	agents := map[string]agent.Agent{backend: ag, "": ag}
-	var stageBudget float64
-	if v := os.Getenv("GUMMI_STAGE_BUDGET"); v != "" {
+	var sessionBudget float64
+	if v := os.Getenv("GUMMI_SESSION_BUDGET"); v != "" {
 		if b, err := strconv.ParseFloat(v, 64); err == nil && b > 0 {
-			stageBudget = b
+			sessionBudget = b
 		}
 	}
-	// one turn's credits, the floor for envelope-derived stage budgets
+	// one turn's credits, the floor for envelope-derived session budgets
 	// (default domain.TurnReserveCredits; override for unusual models)
 	var turnReserve float64
 	if v := os.Getenv("GUMMI_TURN_RESERVE"); v != "" {
@@ -270,7 +270,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 	eng := engine.New(engine.Config{
 		Agents: agents, Store: store, Workspace: ws,
 		Backend: backend, Model: model, Persist: true,
-		StageBudget: stageBudget, TurnReserve: turnReserve,
+		StageBudget: sessionBudget, TurnReserve: turnReserve,
 		Permission: perm, Sandbox: sandboxMode, Instructions: instructions,
 		Curator: curator, Triage: triage,
 		// A session may run on any installed agent, not only the default

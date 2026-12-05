@@ -30,12 +30,12 @@ import (
 
 // `gummi web` serves the workspace to a browser (DESIGN §20). It is a workspace
 // host without a terminal: it builds the workspace exactly as the TUI does
-// (openBoard), runs the TUI's own model with no renderer, and serves the
+// (openWorkspace), runs the TUI's own model with no renderer, and serves the
 // page from the same process. It takes the workspace's instance lock like
 // the TUI, so one workspace has one interactive host at a time.
 const (
 	// defaultWebAddr is loopback on purpose: a workspace on 0.0.0.0 is a
-	// terminal on your repository, open to the network. --tailscale is how
+	// terminal on your workspace, open to the network. --tailscale is how
 	// a phone reaches it (or `tailscale serve` in front of it).
 	defaultWebAddr = "127.0.0.1:7878"
 	// defaultTSHostname is the workspace's node name on the tailnet.

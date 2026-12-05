@@ -39,8 +39,8 @@ func ConsultNotice(backend string) string {
 	return "consult is not confined on " + backend + ": it can write to the checkout"
 }
 
-// consultIdleTimeout is the golden value (Implementation notes): long
-// enough to survive reading a diff or spec before a follow-up question,
+// consultIdleTimeout is long enough to survive reading the workspace
+// before a follow-up question,
 // short enough that an abandoned conversation's subprocess doesn't
 // outlive the rest of a multi-hour gummi run. Engine.consultIdleTimeout
 // is seeded from this in New() and is what every ConsultSession actually
@@ -48,12 +48,12 @@ func ConsultNotice(backend string) string {
 // deterministically instead of waiting out the golden value.
 const consultIdleTimeout = 20 * time.Minute
 
-// ConsultSession is a session-scoped read-only conversation beside a session's
-// stage sessions: an engine.Conversation wrapped the same way as every other,
-// with its own absences — no lockCard, no attention-pool slot, no
-// live-file binding, no checkpoint, no store row, no MaxCredits. Its tool
-// surface is the read-only card_status (card_status),
-// each call implicitly scoped to its own bound session.
+// ConsultSession is a session-scoped read-only conversation beside a
+// session's own: an engine.Conversation wrapped the same way as every
+// other, with its own absences — no lockSession, no attention-pool slot,
+// no live-file binding, no checkpoint, no store row, no MaxCredits. Its
+// tool surface is the read-only session_info (consultTools), each call
+// implicitly scoped to its own bound session.
 //
 // One ConsultSession exists per session for this engine's whole lifetime
 // (OpenConsult is idempotent per session) — but the backend it holds is not
@@ -70,8 +70,7 @@ type ConsultSession struct {
 	// any one stage, but the spend it costs still has to land somewhere.
 	stage domain.Stage
 	// rc/backend are resolved once, at OpenConsult, and reused by every
-	// respawn — a session's profile does not change mid-conversation, so
-	// there is nothing to re-resolve.
+	// respawn, so a consult keeps the agent it was opened on.
 	rc      agentChoice
 	backend string
 
@@ -93,10 +92,9 @@ type ConsultSession struct {
 
 // OpenConsult starts (or reuses) the session's consult session. The first
 // call for a session in this engine's lifetime spawns a backend, seeded
-// from that session's live stage session's transcript (if one exists, in
-// any state — done, paused, restored) so a finished autonomous stage's
-// "best conversation available" carries into the read-only channel
-// rather than being lost. Every later call — another question, reopening
+// from that session's live conversation's transcript (if one exists, in
+// any state — done, paused, restored) so the "best conversation
+// available" carries into the read-only channel rather than being lost. Every later call — another question, reopening
 // the session page — returns the identical *ConsultSession: reopening while
 // one is already live returns it as-is.
 func (e *Engine) OpenConsult(ctx context.Context, f domain.Session) (*ConsultSession, error) {
@@ -166,12 +164,12 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 		notice = ConsultNotice(ag.Name())
 	}
 
-	// The same two-way wiring a session's stage session gets, scoped to this
-	// conversation: native client tools (Tools, answered via
+	// The same two-way wiring a session's own conversation gets, scoped to
+	// this one: native client tools (Tools, answered via
 	// dispatchConsultClientTool) for a ClientTools backend, or a dedicated
-	// per-open MCP endpoint (startConsultMCPEndpoint — never a stage
-	// session's own mcpSockPath, to keep this session's tool surface
-	// pinned to the read-only card_status and this one session) for an MCPTools
+	// per-open MCP endpoint (startConsultMCPEndpoint — never the session's
+	// own mcpSockPath, to keep this tool surface pinned to the read-only
+	// session_info and this one session) for an MCPTools
 	// backend. A backend with neither capability gets no tools at all: it
 	// can still converse, just without reading the session.
 	var tools []agent.ToolDef
@@ -205,26 +203,23 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 	}
 
 	agentSess, err := ag.NewSession(ctx, agent.SessionOpts{
-		// The workspace root, never a worktree: a consult session has no
-		// write access to earn one, and its one file-shaped answer
-		// (card_diff) comes back as tool output text, not a checkout.
+		// The workspace root, where every session works (DESIGN §30).
 		WorkDir:    e.cfg.Workspace.Root,
 		Role:       agent.RoleConsult,
 		Model:      c.rc.Model,
 		Permission: consultPermission,
 		// Read-only wherever the backend can enforce it: a consult runs in
-		// the main checkout with no worktree and no cage of its own, so
-		// only the stripped tool surface keeps it from writing there.
+		// the workspace with no cage of its own, so only the stripped tool
+		// surface keeps it from writing there.
 		ReadOnly:       readOnly,
 		Tools:          tools,
 		GummiSessionID: string(c.id),
 		MCPSockPath:    mcpPath,
 		ScratchDir:     e.scratchFilesDirFor(c.id),
-		// No ArtifactPath, no MaxCredits: a consult session has no spec
-		// prompt to seed (card_spec answers that on demand instead) and no
-		// budget to enforce. An MCP-reaching backend here always dials in
-		// --feature <id> mode (FeatureID above) — this endpoint is scoped
-		// to the one session it serves.
+		// No MaxCredits: a consult session has no budget to enforce. An
+		// MCP-reaching backend here always dials in --feature <id> mode
+		// (GummiSessionID above): this endpoint is scoped to the one
+		// session it serves.
 	})
 	if err != nil {
 		if mcpTeardown != nil {
@@ -347,8 +342,8 @@ func (c *ConsultSession) SendTurn(ctx context.Context, msg string, images []Atta
 // a read-only side conversation — but what was asked and answered is part
 // of the session's history: without this it was drawn only from the live
 // session, below everything else on the page however early it was asked,
-// and was gone after a restart. The turns seeded from a stage session are
-// never recorded here; they are that stage's, and its own log has them.
+// and was gone after a restart. The turns seeded from the session's own
+// conversation are never recorded here; its own log has them.
 func (e *Engine) recordConsult(id domain.SessionID, author Author, content, by string, images ...AttachmentRef) {
 	if !e.cfg.Persist || e.cfg.Store == nil || strings.TrimSpace(content) == "" {
 		return
@@ -565,10 +560,8 @@ func (e *Engine) handleConsult(c *ConsultSession, sess *Conversation, ev agent.E
 
 // dispatchConsultClientTool answers a consult session's client-tool call
 // (the copilot-style path, for a ClientTools backend) by routing it
-// through dispatchConsultTool, run on its own goroutine — card_diff
-// shells out to git, and running it inline on the pump goroutine would
-// stall every other event behind it (dispatchBoardClientTool's own
-// comment has the full reasoning; it applies unchanged here).
+// through dispatchConsultTool, run on its own goroutine, so a slow call
+// never stalls every other event on the pump goroutine behind it.
 func (e *Engine) dispatchConsultClientTool(c *ConsultSession, sess *Conversation, tc *agent.ToolCall) {
 	if tc == nil {
 		return

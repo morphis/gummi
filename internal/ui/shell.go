@@ -74,10 +74,10 @@ type Shell struct {
 	// tab, same as the chat pane's own m.chat.
 	threadInput textarea.Model
 	// threadDrafts holds every session's unsent line except the one currently
-	// live in threadInput, keyed by feature. openCard/stepCard
+	// live in threadInput, keyed by feature. openSession/stepSession
 	// swap the composer's buffer to the newly selected session's entry (empty
 	// if it has none) after stashing the outgoing session's own text here;
-	// closeCard stashes on the way out. Without this a line typed on one
+	// leaveSession stashes on the way out. Without this a line typed on one
 	// session was still sitting in the box on the next one (F5).
 	threadDrafts map[domain.SessionID]string
 	// openOnLoad is a session to land on once the next row load arrives,
@@ -93,13 +93,13 @@ type Shell struct {
 
 	// The dashboard's action list is the second focus region on the workspace:
 	// → moves into it, ← back to the sessions. Only the cursor and the focus
-	// flag live here — the list itself is rebuilt from cardActionsFor on
+	// flag live here — the list itself is rebuilt from sessionActionsFor on
 	// each use, so it can never go stale against the selected session.
 	actionFocused bool
 	actionCursor  int
 	actionSession domain.SessionID // whose list actionCursor belongs to
 	// the list folds everything that is legal here but not the advice
-	// (cardactions.go); this is whether the fold is currently open. It
+	// (sessionactions.go); this is whether the fold is currently open. It
 	// lives here, not on the list, because the list is rebuilt per frame.
 	actionsExpanded bool
 	// decision selection belongs to the pinned control in the session thread.
@@ -135,7 +135,7 @@ type Shell struct {
 	// follow is the live tail of a session another process is driving, opened
 	// by watchForeign and rendered read-only by the session thread's live
 	// stage block. Non-nil only while the session page is open on that session;
-	// openCard/closeCard/stepCard stop it (follow.go).
+	// openSession/leaveSession/stepSession stop it (follow.go).
 	follow *followSource
 	// threadOutputs expands every captured tool output in the thread
 	// (alt+o); failures always show their tail either way. Sticky, like
@@ -156,7 +156,7 @@ type Shell struct {
 	// the same as threadFreeForm.
 	threadAsk bool
 	// nestedRows are the sessions the last workspace frame drew under their
-	// agent (boardnest.go).
+	// agent (workspacenest.go).
 	nestedRows map[domain.SessionID]bool
 	// archiveOpen is whether the workspace's folded archive — every session that
 	// settled longer ago than archiveWindow — is showing its rows. It is
@@ -189,8 +189,8 @@ type Shell struct {
 	// (AttachCardLocks). Nil leaves the workspace's git verbs unlocked.
 	locks *state.SessionLocks
 	inbox *inbox // needs-attention queue
-	// cardEvents caches the session-event log (state.CardEvent, card_events
-	// table) per feature, loaded lazily by loadCardEvents and applied to
+	// cardEvents caches the session-event log (state.SessionEvent, card_events
+	// table) per feature, loaded lazily by loadSessionEvents and applied to
 	// the selected row's featureRow.Events at render time (msgs.go). It is
 	// never populated for a row that has not been the selected session on an
 	// open session page — loading every session's log on each workspace refresh
@@ -202,7 +202,7 @@ type Shell struct {
 	// back from the end rather than forward from the start is what keeps
 	// arriving output from shoving the view out from under a reader.
 	threadScroll int
-	// threadBodyCard and threadBodyLen are the previous frame's body
+	// threadBodySession and threadBodyLen are the previous frame's body
 	// length for the session threadScroll is scrolled on. threadScroll is a
 	// distance from the end, so when the body grows out from under a
 	// scrolled-back reader, threadRender advances threadScroll by the same
@@ -214,7 +214,7 @@ type Shell struct {
 	threadBodyLen     int
 	// threadTopEvent is the event index (featureRow.Events) rendered at
 	// the top of the current scrolled window, refreshed by threadBody on
-	// every non-measure render for the session named by threadBodyCard. A
+	// every non-measure render for the session named by threadBodySession. A
 	// resize reads it before applying the new width, because threadScroll
 	// on its own is a raw row count with no notion of which content it
 	// points at — a width change rewraps the body underneath it and the
@@ -265,7 +265,7 @@ type Shell struct {
 	firstRunProbe FirstRunProbe
 	firstRunWiz   *firstrun.Wizard
 	// today is the workspace's spend since local midnight, measured off the
-	// loop after a row load (webboard.go) for the web face's header.
+	// loop after a row load (webworkspace.go) for the web face's header.
 	today todaySpend
 	// intent is the web intent whose commands are being handled right now
 	// (webintent.go), nil between them.
@@ -762,7 +762,7 @@ func (m *Shell) threadShowsFailure(id domain.SessionID) bool {
 	return !m.rows[m.sel].DrivenAbroad && m.engine.Freeform(id) != nil
 }
 
-// crossCardOpen reports whether a session page is open on a session other than
+// crossSessionOpen reports whether a session page is open on a session other than
 // id — the case where an engine-raised failure or budget stop about id
 // must not write the transient notice. The surface the reader is on
 // belongs to the session they opened, and a notice about a different session
@@ -797,7 +797,7 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 	case engine.EventSessionCreated:
 		// a session was minted or filed onto the open workspace by a caller that
 		// touches no session machinery — a goal's lead — the only
-		// announcement it gets, since cardmint writes straight to the
+		// announcement it gets, since sessionmint writes straight to the
 		// store with no event of its own. Reload rows the same way
 		// EventIdle does for a finished stage.
 		return m.loadRows
@@ -889,13 +889,13 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 	return nil
 }
 
-// refreshOpenCardEvents re-reads the open session's event log when the event
+// refreshOpenSessionEvents re-reads the open session's event log when the event
 // just handled means the log grew. The thread's history above the live
 // stage — the folded receipt for every finished stage session, the
 // autopilot period rules drawn around them — is composed from
 // featureRow.Events (thread.go), and that snapshot is otherwise taken
 // once, when the session page opens or the selection moves on it
-// (loadCardEvents). A stage that starts and finishes while the page is
+// (loadSessionEvents). A stage that starts and finishes while the page is
 // already open therefore left nothing behind: the live block moved on to
 // the next stage and the one before it simply vanished from the history,
 // with no receipt, no crossing line and a live header still stamped with
@@ -922,16 +922,16 @@ func (m *Shell) refreshOpenSessionEvents(ev engine.Event) tea.Cmd {
 	return nil
 }
 
-// reloadOpenCardEvents re-reads id's event log when id is the session whose
+// reloadOpenSessionEvents re-reads id's event log when id is the session whose
 // page is open, and does nothing otherwise. It is the crossing-shaped
-// counterpart to refreshOpenCardEvents above: a gate records its
+// counterpart to refreshOpenSessionEvents above: a gate records its
 // transition in the same log the thread's history is composed from, but
 // a crossing's outcome only ever asked for a row reload, and rows are
 // where the masthead and the stage rail come from — never the history.
 //
 // That gap only shows when nothing is running at the gate. A crossing
 // made from a live stage drops that stage's session, and the Stopped
-// event which follows reloads the log through refreshOpenCardEvents, so
+// event which follows reloads the log through refreshOpenSessionEvents, so
 // its receipt lands; a crossing made at an idle stage emits no engine
 // event at all, and used to move the rail while leaving the thread
 // showing the previous transition as its newest line. One session could
@@ -1274,7 +1274,7 @@ func (m *Shell) quitCmd() tea.Cmd {
 //	tier 1  alt+1/2/3/4 — answered here, above every surface, so a tab is
 //	        always one keystroke away no matter what holds the keyboard.
 //	        (ctrl+c is hoisted higher still, above the overlay stack, in
-//	        update.) These used to be answered in boardKey, below the
+//	        update.) These used to be answered in workspaceKey, below the
 //	        early returns for chat/spec/diff/…, which meant they did
 //	        nothing at all from inside a view — you had to esc out first.
 //	tier 2  tab and ? — the two grammar keys this level owns. The rest of
@@ -1318,7 +1318,7 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.handleDraftKey(msg)
 		}
 		// the session page's tabs, answered before any of the three surfaces
-		// they switch between gets the key (cardtabs.go)
+		// they switch between gets the key (sessiontabs.go)
 		if m.sessionOpen {
 			if cmd, ok := m.sessionTabKey(key); ok {
 				return cmd
@@ -1405,7 +1405,7 @@ func (m *Shell) textEntry() bool {
 	return m.sessionOpen && m.threadInput.Focused()
 }
 
-// boardKey answers the workspace's keys. It is split out from handleKey so
+// workspaceKey answers the workspace's keys. It is split out from handleKey so
 // the session action list and the command menu can invoke an action by name
 // without a second copy of the guards each case carries (a research session
 // refusing a merge, a session with no worktree refusing a diff). Both paths
@@ -1460,7 +1460,7 @@ func (m *Shell) workspaceKey(key string) tea.Cmd {
 
 // threadSize is the width and height the session thread is rendered into:
 // the main pane less the session page's own breadcrumb row (backlog.go's
-// cardPageView). The key handler needs it to page by a screenful, and
+// sessionPageView). The key handler needs it to page by a screenful, and
 // getting it from the layout rather than a remembered number keeps a
 // resize from leaving the scroll step stale.
 func (m *Shell) threadSize() (int, int) {
@@ -1486,7 +1486,7 @@ func (m *Shell) scrollThread(up bool) {
 	m.threadScroll = max(m.threadScroll-step, 0)
 }
 
-// boardVerb performs a workspace action. It is the layer below boardKey's
+// workspaceVerb performs a workspace action. It is the layer below workspaceKey's
 // focus handling, so an action invoked by name (from the session list or the
 // command menu) reaches the same guarded case body as its key without
 // passing back through the focus interception.
@@ -1938,7 +1938,7 @@ func (m *Shell) openThread(f domain.Session) tea.Cmd {
 
 // parkVerb is fireVerb's landing spot for the composer's "park" verb
 // (threadinput.go): stopping the session's turn in flight, the act
-// boardVerb's "p" takes. On a session with nothing to stop, it says so.
+// workspaceVerb's "p" takes. On a session with nothing to stop, it says so.
 func (m *Shell) parkVerb() tea.Cmd {
 	r, ok := m.selected()
 	if !ok {
@@ -1966,15 +1966,15 @@ func (m *Shell) consultFor(id domain.SessionID) *engine.ConsultSession {
 	return m.engine.Consult(id)
 }
 
-// cardEventsMsg delivers one session's event log (state.CardEvent), loaded
-// by loadCardEvents.
+// cardEventsMsg delivers one session's event log (state.SessionEvent), loaded
+// by loadSessionEvents.
 type sessionEventsMsg struct {
 	id     domain.SessionID
 	events []state.SessionEvent
 	err    error
 }
 
-// loadCardEvents reads one session's event log from the store — the
+// loadSessionEvents reads one session's event log from the store — the
 // thread's folded stage receipts and live-stage fallback (thread.go).
 // Fired only for the selected session, when the session page opens and when
 // J/K moves the selection on it, never for the whole workspace: an unbounded
@@ -1995,7 +1995,7 @@ func (m *Shell) loadSessionEvents(id domain.SessionID) tea.Cmd {
 // openInbox switches to the needs-attention tab. It used to push a modal
 // dialog (inbox_dialog.go); that dialog is gone now that the queue is a
 // first-class tab, so this is just the tab switch — kept as its own
-// function because `i` (boardVerb) still names it, not setTab directly.
+// function because `i` (workspaceVerb) still names it, not setTab directly.
 func (m *Shell) openInbox() {
 	m.setTab(TabInbox)
 }
@@ -2083,7 +2083,7 @@ func (m *Shell) mainView(w, h int) string {
 	if m.workspaceSurfacesLive() {
 		// With a session page open, the artifact and the diff are that page's
 		// tabs rather than surfaces that replaced it, so each draws the
-		// bar naming where it is and how to get back (cardtabs.go).
+		// bar naming where it is and how to get back (sessiontabs.go).
 		// Reached from the backlog list there is no page underneath and no
 		// bar — the same surface, mounted without a session page around it.
 		if m.draft != nil {
@@ -2108,7 +2108,7 @@ func (m *Shell) mainView(w, h int) string {
 		if m.sessionOpen {
 			// no cardSurface here: the thread tab's bar rides the session
 			// page's own chrome line rather than taking a second row of
-			// its own (cardPageView). The artifact and diff have no such
+			// its own (sessionPageView). The artifact and diff have no such
 			// line, so those two get the standalone bar above.
 			return m.sessionPageView(w, h)
 		}

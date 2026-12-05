@@ -191,7 +191,7 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []sessionRow
 	// freeform session logs none at all (DESIGN §19.3a), and a goal's lead
 	// or a one-shot books spend beside no stage session. The fold charges
 	// that spend by its row's last sample, or the session's creation for a
-	// counter no row holds (cardrun.Charge), so a session whose row or
+	// counter no row holds (sessionrun.Charge), so a session whose row or
 	// creation falls in the window is in it too — without that, the lane
 	// could not add up to the session, and a freeform session had no lane.
 	for i := range rows {

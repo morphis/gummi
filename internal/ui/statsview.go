@@ -25,7 +25,7 @@ import (
 // session, never totalled and never compared.
 //
 // It is a tab and not a section of the thread for the same reason the
-// artifact and the diff are tabs (cardtabs.go): reading is what you do
+// artifact and the diff are tabs (sessiontabs.go): reading is what you do
 // before answering, and a reading surface offered among the answers is a
 // row the reader has to rule out every visit. And it is a tab rather than
 // part of the session's closing block because the most useful thing it says

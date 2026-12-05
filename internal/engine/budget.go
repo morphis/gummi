@@ -62,7 +62,7 @@ func (e *Engine) currentSession(f domain.Session) domain.Session {
 	return f
 }
 
-// seedCardSpend stamps a spawning session with the session's spend as the
+// seedSessionSpend stamps a spawning session with the session's spend as the
 // store holds it right now, priced at the session's own adapter rate —
 // the same figure sessionBudget just subtracted from the envelope. From
 // here recordUsage moves it by each booked sample, so a render path has

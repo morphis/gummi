@@ -2,7 +2,6 @@ package ui
 
 import (
 	"testing"
-	"time"
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
@@ -36,28 +35,5 @@ func TestSessionBusyForeignRow(t *testing.T) {
 	}
 	if word := m.sessionBusyWord(idle); word != "" {
 		t.Errorf("cardBusyWord = %q, want empty for elsewhere-idle", word)
-	}
-}
-
-// TestBusyLabelElapsed covers the busy line's clock: a known start time
-// appends a compact "· Ns"/"· NmNNs" clause, using a fixed now rather than
-// the wall clock so the assertion is exact; an unknown (zero) start time
-// carries no clause at all.
-func TestBusyLabelElapsed(t *testing.T) {
-	now := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		name  string
-		since time.Time
-		want  string
-	}{
-		{"unknown", time.Time{}, "working"},
-		{"seconds", now.Add(-42 * time.Second), "working · 42s"},
-		{"minutes", now.Add(-(4*time.Minute + 12*time.Second)), "working · 4m12s"},
-		{"hours", now.Add(-(1*time.Hour + 5*time.Minute)), "working · 1h05m"},
-	}
-	for _, c := range cases {
-		if got := withElapsed("working", now, c.since); got != c.want {
-			t.Errorf("%s: withElapsed = %q, want %q", c.name, got, c.want)
-		}
 	}
 }

@@ -78,10 +78,6 @@ func (e *Engine) missingInWorkspace(_ context.Context, _ string, paths []string)
 	return missing
 }
 
-// PackRepos names the repositories a skill's scope may name: none, since
-// gummi keeps one workspace and no repositories of its own (DESIGN §30).
-func (e *Engine) PackRepos() []string { return nil }
-
 // skillUsage is the pack's use: a file of its own, counted as sessions
 // call a skill, because no log keeps a session's tool calls whole — a
 // freeform session's never reach the session-event log, and a stage's details

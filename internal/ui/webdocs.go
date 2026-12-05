@@ -194,7 +194,7 @@ func (d *WebDocs) rel(path string) string {
 
 // Memory is a freeform session's project memory as it stands: the
 // workspace's global memory and the session's own session memory — the
-// documents its session reads at spawn (engine.memoryCard) and fills as
+// documents its session reads at spawn (engine.memorySession) and fills as
 // it works, shown the way a workflow session's spec is. A workflow session
 // answers None with Why, the way Spec answers a freeform session: its
 // document is its spec, and memory belongs to no stage of it.
@@ -281,8 +281,8 @@ func filesDir(ws state.Workspace, f domain.Session) (string, bool) {
 
 // ----------------------------------------------------------------- stats
 
-// Stats is the session's run: cardrun's report over the inputs every
-// surface gathers (cardrun.Gather).
+// Stats is the session's run: sessionrun's report over the inputs every
+// surface gathers (sessionrun.Gather).
 func (d *WebDocs) Stats(ctx context.Context) (webapi.SessionStats, error) {
 	f := d.fresh(ctx)
 	in, err := sessionrun.Gather(ctx, d.store, f)

@@ -113,7 +113,7 @@ type Schedule struct {
 	Spec int
 	// Backend and Model are the mint's session backend and model (the
 	// same pair a hand-minted freeform session can name); empty is the
-	// profile's implementer. A heartbeat spends its target's session and
+	// workspace's default agent and model. A heartbeat spends its target's session and
 	// carries neither.
 	Backend string
 	Model   string

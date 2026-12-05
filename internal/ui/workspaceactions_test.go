@@ -52,7 +52,7 @@ func TestSpaceOpensCommandMenu(t *testing.T) {
 }
 
 // TestRunCommandRoutesGlobalKeys: q and ? are answered above handleKey's
-// attached check and never reach boardVerb, so the menu has to route
+// attached check and never reach workspaceVerb, so the menu has to route
 // them itself or those entries are silent no-ops.
 func TestRunCommandRoutesGlobalKeys(t *testing.T) {
 	m := populatedShell(100, 30)
@@ -95,7 +95,7 @@ func TestActionFocusResetsOnAttentionJump(t *testing.T) {
 
 // TestCardActionEnterDispatchesOnce guards the recursion that
 // backlogKey's enter branch documents in a comment: the run action's own
-// accelerator IS enter, so dispatching it back through boardKey would
+// accelerator IS enter, so dispatching it back through workspaceKey would
 // reselect this same row and recurse until the stack blew. The original
 // guard was deleted along with the split layout during the tab rework,
 // but a focused action list still exists on the session page — the hazard

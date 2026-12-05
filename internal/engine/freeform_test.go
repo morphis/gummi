@@ -17,7 +17,7 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// freeformCard builds a freeform work item (FF-NNN) at the one stage such
+// freeformSession builds a freeform work item (FF-NNN) at the one stage such
 // a session ever holds, with an envelope, since the envelope is the single
 // floor a freeform session keeps.
 func freeformSession(num int, title string) domain.Session {
@@ -111,9 +111,6 @@ func TestAFreeformSessionGetsNoArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := r.opts()
-	if opts.ArtifactPath != "" {
-		t.Errorf("freeform session was given an artifact at %q", opts.ArtifactPath)
-	}
 	if opts.WorkDir != ws.Root {
 		t.Errorf("WorkDir = %q, want the workspace %q", opts.WorkDir, ws.Root)
 	}

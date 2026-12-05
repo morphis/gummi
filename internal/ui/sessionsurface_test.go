@@ -14,9 +14,9 @@ import (
 // can see, a narration generated for a session nobody is waiting on. They
 // are cheap to state here and expensive to find on a workspace.
 
-// runnableIDs are the ids runCardAction can actually perform without a
+// runnableIDs are the ids runSessionAction can actually perform without a
 // key: its own switch. Everything else has to carry an accelerator
-// boardVerb answers, which is what runCardAction does with a keyed
+// workspaceVerb answers, which is what runSessionAction does with a keyed
 // action.
 var runnableIDs = map[string]bool{
 	expandID: true, "topup": true, "duplicate": true, "wait": true, "settle": true,
@@ -25,7 +25,7 @@ var runnableIDs = map[string]bool{
 	"prunlink": true, "prpull": true, "prchecks": true,
 }
 
-// boardKeyTable is the set of accelerators boardVerb answers, taken from
+// boardKeyTable is the set of accelerators workspaceVerb answers, taken from
 // the workspace's own binding table so this test cannot drift from the
 // handler the way a hand-written list would.
 func workspaceKeyTable() []string {
@@ -107,7 +107,7 @@ func surfaceInputs() []nextInput {
 
 // TestInvariantCompleteness — invariant 1. Every id the answer set can
 // return is something the reader can reach and enter can run: either it
-// carries a key boardVerb answers, or runCardAction has a case for it.
+// carries a key workspaceVerb answers, or runSessionAction has a case for it.
 // No workflow answer may live only in "/".
 //
 // The failure this prevents is a row on screen, highlighted, named, that
@@ -121,7 +121,7 @@ func TestInvariantCompleteness(t *testing.T) {
 			}
 			seen[a.id+"/"+a.key] = true
 			if a.key != "" {
-				// keyed: runCardAction hands it to boardVerb, which must
+				// keyed: runSessionAction hands it to workspaceVerb, which must
 				// have a case for the letter. The workspace's own table is the
 				// list of letters it answers.
 				var known bool
@@ -136,7 +136,7 @@ func TestInvariantCompleteness(t *testing.T) {
 				continue
 			}
 			if !runnableIDs[a.id] {
-				t.Errorf("answer %q has no key and no runCardAction case — enter would do nothing with it", a.id)
+				t.Errorf("answer %q has no key and no runSessionAction case — enter would do nothing with it", a.id)
 			}
 		}
 	}

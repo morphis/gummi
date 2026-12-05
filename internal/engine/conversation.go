@@ -272,7 +272,6 @@ type Conversation struct {
 	agentName      string        // backend identity, for display
 	agentSessionID string        // backend session id (agent.Identified), "" if none
 	model          string        // model resolved at spawn
-	specPath       string        // a retired stage's spec path; a session's specs resolve per call (specTarget)
 	state          ConversationState
 	transcript     []Message
 	// streamOpen and streamIdx name the transcript entry that is
@@ -329,7 +328,7 @@ type Conversation struct {
 	clientTools  bool // resolved backend's ClientTools capability (spawn-time cache)
 
 	// cardUnlock retires this session's hold on the workspace's per-session
-	// lock (state.CardLocks), taken before the session was created so a
+	// lock (state.SessionLocks), taken before the session was created so a
 	// headless drive of the same session is refused rather than racing it.
 	// It is idempotent and nil when session locking is off (the headless
 	// driver, which holds the lock itself; tests).
@@ -403,11 +402,6 @@ func (s *Conversation) snapshotLocked() Snapshot {
 		Err:            s.err,
 		StartedAt:      s.startedAt,
 	}
-}
-
-// flavor recovers which autonomous pass this session runs (see runFlavor).
-func (s *Conversation) flavor() runFlavor {
-	return flavorStage
 }
 
 // State returns the session's scheduling status.
@@ -488,25 +482,13 @@ func (s *Conversation) attachAgent(a agent.Session) bool {
 
 // setAgentSessionID restores a persisted backend session id (Restore
 // has no live agent to ask).
-// clearAgent drops the session's backend handle: the shape a session has
-// once its backend is gone (a restore, an idle-out).
-func (s *Conversation) clearAgent() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.agentSess = nil
-}
-
 func (s *Conversation) setAgentSessionID(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.agentSessionID = id
 }
 
-func (s *Conversation) appendUser(text, by string) {
-	s.appendUserImages(text, by, nil)
-}
-
-// appendUserImages is appendUser's image-carrying form: the refs a turn's
+// appendUserImages records a user turn with its images: the refs a turn's
 // images were resolved to land on the transcript entry itself, so the
 // thread shows what was sent and a restart restores it (state.ConversationMessage.Images).
 func (s *Conversation) appendUserImages(text, by string, images []AttachmentRef) {
@@ -804,13 +786,6 @@ func (s *Conversation) creditEquivalent(u agent.Usage) float64 {
 		CreditEquivalentAt(rate)
 }
 
-// SpecPath returns the session's resolved spec/draft path.
-func (s *Conversation) SpecPath() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.specPath
-}
-
 // PendingAsk is the agent's open ask_user question, nil when none: the
 // one field of Snapshot that costs no copy of the transcript.
 func (s *Conversation) PendingAsk() *Ask {
@@ -1000,15 +975,6 @@ func (s *Conversation) resolverWaiting(callID string) bool {
 	return s.resolverWait[callID]
 }
 
-// resolverCount reports how many MCP call-waiters are still registered
-// (test and lifecycle probes: there must be zero orphans after a session
-// ends).
-func (s *Conversation) resolverCount() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.resolvers)
-}
-
 // setMCPTeardown installs the session's MCP inbound-endpoint release
 // function, or runs it inline when the session is already stopped. It is
 // atomic with stop (both take s.mu): a teardown arriving after stop fired
@@ -1098,7 +1064,7 @@ func (s *Conversation) setBudget(b float64) {
 	s.budget = b
 }
 
-// CardSpent returns the session's running total spend in credit-equivalent
+// SessionSpent returns the session's running total spend in credit-equivalent
 // terms — the feature row's figure, kept live here so a render path can
 // read it without touching the store (0 = never seeded).
 func (s *Conversation) SessionSpent() float64 {
@@ -1107,14 +1073,14 @@ func (s *Conversation) SessionSpent() float64 {
 	return s.sessionSpent
 }
 
-// seedCardSpent records the session's spend as the store holds it at spawn.
+// seedSessionSpent records the session's spend as the store holds it at spawn.
 func (s *Conversation) seedSessionSpent(v float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sessionSpent = v
 }
 
-// addCardSpent moves the session total by one booked usage sample. It takes
+// addSessionSpent moves the session total by one booked usage sample. It takes
 // the same signed figure recordUsage hands Store.AddSpend, and is called
 // beside it, so the two never drift.
 func (s *Conversation) addSessionSpent(credits float64) {
@@ -1208,9 +1174,9 @@ func (s *Conversation) stop() {
 	})
 }
 
-// releaseCard retires this session's hold on the session lock. Safe to call
+// releaseSession retires this session's hold on the session lock. Safe to call
 // on a session that never took one, and safe to call twice: the release
-// CardLocks hands out is one-shot, so the death path and the teardown
+// SessionLocks hands out is one-shot, so the death path and the teardown
 // path can both call it.
 func (s *Conversation) releaseSession() {
 	if s.sessionUnlock != nil {

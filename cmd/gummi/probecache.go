@@ -17,7 +17,7 @@ const probeCacheTTL = 6 * time.Hour
 // probeCacheFile is the workspace sidecar recording the last-known-good
 // (or known-bad) probe result per backend|model. It is a plain JSON map,
 // written crash-safely via atomicfile, and is deliberately separate from
-// the feature store: the probe cache is never part of a feature's audit
+// the state store: the probe cache is never part of a session's audit
 // trail and needs no schema migration.
 const probeCacheFile = "model-probe-cache.json"
 
@@ -29,7 +29,7 @@ type probeCacheEntry struct {
 }
 
 // probeCacheKey keys a probe result by backend and model — "backend|model"
-// — so two roles that resolve to the same model on the same backend share
+// — so two sessions that resolve to the same model on the same backend share
 // one cache entry and one live probe.
 func probeCacheKey(backend, model string) string { return backend + "|" + model }
 

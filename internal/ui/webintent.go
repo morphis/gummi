@@ -80,7 +80,7 @@ type webOutcome struct {
 	// restore is a composer line the workspace handed back unsent (the agent
 	// was mid-turn).
 	restore string
-	// newCard is a line the flow wanted to start a new session with (the
+	// newSession is a line the flow wanted to start a new session with (the
 	// re-entry's "not this session's work").
 	newSession string
 	// created is a session the intent minted.
@@ -258,7 +258,7 @@ func (t *webIntent) noticed(m *Shell, before noticeMsg) {
 	}
 }
 
-// enterCard makes id the selected session — and, with open, the open session
+// enterSession makes id the selected session — and, with open, the open session
 // page — for the length of a web intent or projection: the page the TUI's
 // own handlers assume they were reached from. It returns what puts the
 // workspace back.

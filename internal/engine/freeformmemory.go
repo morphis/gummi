@@ -22,7 +22,7 @@ import (
 // spawn and fills as it works: the offrun.dev idea translated to gummi's
 // runtime. Where offrun hands every agent its conventions at session
 // start and has each one write back as it goes, a freeform session's spawn
-// inlines what memory holds (memoryCard) and offers two gummi tools to
+// inlines what memory holds (memorySession) and offers two gummi tools to
 // read all of it and fill the session's own. The tiers are named for their
 // scope, not their content:
 //
@@ -121,7 +121,7 @@ func memoryWriteTool() agent.ToolDef {
 }
 
 // freeformMemoryHint is added to the hints of a freeform session offered
-// the memory tools; the "read at the start" half is memoryCard, which
+// the memory tools; the "read at the start" half is memorySession, which
 // inlines what memory already holds — and the hint says so, because a
 // session told only that it has a memory opens by reading it, paying a
 // tool call for what its own prompt already carries.
@@ -140,10 +140,9 @@ move up, record it in your own memory and say so in the thread. A
 curator reads every session's memory and dead-ends to write the skills
 later sessions start with, so write a lesson as the rule to follow, not
 the story of how it was learned. None of
-it is required — no gate reads it and no section is demanded; this is
-not the spec process the workflow sessions run.`
+it is required — nothing checks it and no section is demanded.`
 
-// memoryCardEmpty is the whole memory session while nothing has been
+// memorySessionEmpty is the whole memory note while nothing has been
 // written: the answer to the read a fresh session would otherwise make.
 const memorySessionEmpty = "Project memory is empty as this session starts: global memory and this\n" +
 	"session's own memory and dead-ends hold nothing yet, so there is nothing to read.\n"
@@ -357,16 +356,16 @@ func ensureMemoryDir(path string) error {
 	return state.MkdirChecked(sessionDir, 0o750)
 }
 
-// memoryCard is the read half at spawn: what global and this session's
+// memorySession is the read half at spawn: what global and this session's
 // session memory hold, inlined into the system hints so a backend starts
 // oriented without paying a read — the "read at the start" half of the
 // deal, and the reason a respawn or a restart of the workspace starts where
 // the conversation left off even when the backend cannot replay its own
 // turns. Nothing is inlined for files that are empty or absent, and an
-// empty memory is still said in a line (memoryCardEmpty): a session that
+// empty memory is still said in a line (memorySessionEmpty): a session that
 // is shown nothing cannot tell an empty memory from one it was not shown,
 // and spends its first tool call finding out. Contents are capped per
-// file with the cap noted, because the session rides every system prompt
+// file with the cap noted, because the note rides every system prompt
 // this session spawns.
 func (e *Engine) memorySession(id domain.SessionID) string {
 	w := e.cfg.Workspace

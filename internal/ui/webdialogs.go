@@ -45,7 +45,7 @@ type webAnswer struct {
 	option string
 	// refused is the dialog's own refusal of the value it was given.
 	refused string
-	// newCard is a line the dialog would start a new session with.
+	// newSession is a line the dialog would start a new session with.
 	newSession string
 }
 

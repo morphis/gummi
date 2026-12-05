@@ -12,7 +12,7 @@ import (
 // an inbox item, drop a proposal, remove a dependency — and on the workspace
 // it deleted a feature outright. It must now do nothing there.
 func TestWorkspaceDeleteIsUppercaseOnly(t *testing.T) {
-	// straight at boardVerb: handleKey refuses every workspace key on a shell
+	// straight at workspaceVerb: handleKey refuses every workspace key on a shell
 	// with no store attached, and what is under test is which letter the
 	// verb answers to, not the attach guard above it.
 	m := populatedShell(100, 30)

@@ -17,7 +17,7 @@ import (
 var fixedTime = time.Date(2026, 7, 3, 12, 0, 0, 0, time.UTC)
 
 func row(num int, title string, stage domain.Stage, _ string, wt bool) sessionRow {
-	id, _ := domain.NewSessionID(num)
+	id, _ := domain.NewID(domain.KindFeature, num)
 	slug, _ := domain.Slugify(title)
 	f := domain.Session{
 		ID: id, Num: num, Title: title, Slug: slug, Stage: stage,

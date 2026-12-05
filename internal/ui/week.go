@@ -36,7 +36,7 @@ import (
 // a review and becomes an archive — which the workspace already has.
 const weekWindow = 7 * 24 * time.Hour
 
-// weekCard is one settled session as the view lists it.
+// weekSession is one settled session as the view lists it.
 type weekSession struct {
 	ID         domain.SessionID
 	Title      string
@@ -48,7 +48,7 @@ type weekSession struct {
 
 	// Rework is what the session spent doing work it had already done, and
 	// Waiting/Elapsed how much of its life nothing was running. Both come
-	// from cardrun, which is the same derivation the session's own run tab
+	// from sessionrun, which is the same derivation the session's own run tab
 	// reads — so a week cannot disagree with the sessions it is made of.
 	Rework   float64
 	Waiting  time.Duration

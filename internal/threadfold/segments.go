@@ -1,7 +1,7 @@
 // Package threadfold folds a session's event log into the shape a thread is
 // drawn from.
 //
-// A fold is a pure function of a session's card_events rows (state.CardEvent,
+// A fold is a pure function of a session's card_events rows (state.SessionEvent,
 // as Store.Events returns them, oldest first): it reconstructs the stage
 // sessions the log describes (Segments), the decisions it has already
 // answered (AnsweredDecisions), and the periods the session spent running
@@ -240,7 +240,7 @@ func ReceiptCredits(seg Segment, spend map[domain.Stage]float64, stageSegs int, 
 // has already answered: every GatePayload.ID and AskPayload.ID that shows
 // up on a gate or ask event anywhere in events. Those two fields are the
 // correlation EventDecisionOpen's own doc comment describes
-// (state/cardevents.go) — a decision_open row and the gate/ask row that
+// (state/sessionevents.go) — a decision_open row and the gate/ask row that
 // answers it share one id — so a decision whose id appears here has
 // collapsed into that answer's row per DESIGN §6.3, and a reader uses
 // this set to say nothing for it rather than saying the same stop twice.

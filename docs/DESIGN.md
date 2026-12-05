@@ -1,17 +1,20 @@
 # gummi — Design Document
 
-> A meta-harness for coding agents. Run a fleet of coding agent sessions,
-> each on its own git worktree, and let agents orchestrate them — from one
+> A meta-harness for coding agents. Run a fleet of coding agent sessions
+> in one shared workspace, and let agents orchestrate them — from one
 > TUI, a browser, or headlessly from your own scripts and CI.
 
 **Status:** living design record — first written 2026-07-03, amended since.
 Sections marked *superseded in part* keep the record of what a change
-replaced. §29 and decision 33 are the current model: everything §29
-names as removed is history.
+replaced. §29–§31 and decisions 33–35 are the current model: everything
+they name as removed or renamed is history.
 
 ---
 
 ## 1. The problem
+
+> Where §29–§31 (decisions 33–35) supersede them, this and the sections
+> after it are kept as history, not as the current model.
 
 Working on multiple independent features in one codebase with coding agents
 today means juggling terminals, tmux panes, worktrees, and your own memory of
@@ -1545,6 +1548,9 @@ opencode adapter, generic headless adapter, additional themes
 (Demo GIFs and a docs site were dropped from scope.)
 
 ## 10. Decisions & open questions
+
+> Where decisions 33–35 (§29–§31) supersede an earlier decision, the
+> earlier one is kept as history, not as the current model.
 
 Decided in the design interview (2026-07-03):
 

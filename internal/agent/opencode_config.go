@@ -16,11 +16,12 @@ import (
 // keybinds, bash tool policies — stays under operator control in the
 // global opencode.jsonc, which this file merges on top of.
 //
-// The permission block cages opencode's file tools to the worktree: edit
-// (which gates both opencode's edit and write tools) is pinned to a
-// pattern→action map allowing only `<worktree>/**` and denying everything
-// else, and external_directory is denied. The map is worktreeCage's, which
-// allows the worktree by its relative form too (see worktreeCage). When the caller names specific
+// The permission block cages opencode's file tools to the session's working
+// directory (the workspace): edit (which gates both opencode's edit and
+// write tools) is pinned to a pattern→action map allowing only
+// `<workdir>/**` and denying everything else, and external_directory is
+// denied. The map is workdirCage's, which allows the working directory by
+// its relative form too (see workdirCage). When the caller names specific
 // extra reads (ExtraReadAllows), external_directory must be opened
 // (opencode's deny gates the fs tools generally, so a per-file read
 // allowance cannot slip through otherwise) and the named paths are then
@@ -32,9 +33,9 @@ import (
 // server surfaces each unmatched call as a permission request the session
 // answers. The cage itself is identical between the two: guarded only
 // adds surfaced approvals on top of it. That has a consequence worth
-// stating: an edit or write inside the worktree matches the cage's allow,
-// not the catch-all, so guarded never asks for one — it asks for the
-// shell, the web and every other tool the cage leaves unnamed.
+// stating: an edit or write inside the working directory matches the
+// cage's allow, not the catch-all, so guarded never asks for one — it asks
+// for the shell, the web and every other tool the cage leaves unnamed.
 //
 // opencode's own `question` tool is denied outright, in both modes. It
 // holds the turn until someone answers through opencode's question API,
@@ -46,7 +47,7 @@ import (
 // requires process-level confinement, which is out of scope for this feature
 // (see FD-014 sandbox mode). opencode strips // comments from its JSON config,
 // so this note lives in the Go source only.
-// openDirs are the places outside the worktree a session is sent to
+// openDirs are the places outside the working directory a session is sent to
 // write: the session's scratch directory (SessionOpts.ScratchDir), which the
 // stage hints name, and a workflow step's run directory
 // (SessionOpts.WriteDirs), where its artifacts go. Each is opened to every
@@ -60,7 +61,7 @@ import (
 // win and on encoding/json writing keys sorted: "*" sorts before any
 // absolute path, so the catch-all deny lands first and each allow after.
 func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extraReadAllows []string, readOnly bool, openDirs []string, permission Permission) ([]byte, error) {
-	worktreeOnly := worktreeCage(workdir)
+	workdirOnly := workdirCage(workdir)
 	var external any = "deny"
 	var opened []string
 	for _, d := range openDirs {
@@ -71,28 +72,28 @@ func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extr
 	if len(opened) > 0 {
 		ext := map[string]string{"*": "deny"}
 		for _, o := range opened {
-			worktreeOnly[o] = "allow"
+			workdirOnly[o] = "allow"
 			ext[o] = "allow"
 		}
 		external = ext
 	}
 
 	perm := map[string]any{
-		"edit":               worktreeOnly,
-		"write":              worktreeOnly,
+		"edit":               workdirOnly,
+		"write":              workdirOnly,
 		"external_directory": external,
 	}
-	// A ReadOnly research session runs in the main checkout with no
-	// worktree: pin edit and write to "deny" outright so opencode's file
-	// tools are structurally absent regardless of the operator's sandbox
-	// mode, while read (and external_directory, above) stay open.
+	// A ReadOnly session (a consult): pin edit and write to "deny" outright
+	// so opencode's file tools are structurally absent regardless of the
+	// operator's sandbox mode, while read (and external_directory, above)
+	// stay open.
 	if readOnly {
 		perm["edit"] = "deny"
 		perm["write"] = "deny"
 	}
 	if len(extraReadAllows) > 0 {
 		perm["external_directory"] = "allow"
-		readOnly := worktreeCage(workdir)
+		readOnly := workdirCage(workdir)
 		for _, p := range extraReadAllows {
 			readOnly[p] = "allow"
 		}
@@ -122,18 +123,18 @@ func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extr
 	return json.Marshal(out)
 }
 
-// worktreeCage is the pattern map that keeps a file tool inside workdir. It
+// workdirCage is the pattern map that keeps a file tool inside workdir. It
 // has to allow the relative form as well as the absolute one: opencode checks
-// an in-worktree file against its path relative to the project root, whatever
-// form the call used (an absolute edit of <worktree>/b.txt is checked as
+// an in-workdir file against its path relative to the project root, whatever
+// form the call used (an absolute edit of <workdir>/b.txt is checked as
 // "b.txt"), so an allow for <workdir>/** alone never matches and every edit is
-// refused. Relative inputs that escape the worktree are rejected by opencode
+// refused. Relative inputs that escape workdir are rejected by opencode
 // before the rule check, and files outside it are checked by absolute path, so
-// "**" allows the in-worktree relative paths and "/**" then denies every
-// absolute path, with the worktree's own absolute allow after it. Keys are
+// "**" allows the in-workdir relative paths and "/**" then denies every
+// absolute path, with workdir's own absolute allow after it. Keys are
 // sorted by encoding/json, so "*" < "**" < "../**" < "/**" < "<workdir>/**"
 // and the later rules win.
-func worktreeCage(workdir string) map[string]string {
+func workdirCage(workdir string) map[string]string {
 	return map[string]string{
 		"*":             "deny",
 		"**":            "allow",

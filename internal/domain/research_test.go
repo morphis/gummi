@@ -2,7 +2,6 @@ package domain
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -109,76 +108,6 @@ func renderResearchSurface(f Session) string {
 func TestResearchKindSurface(t *testing.T) {
 	f := researchSession()
 	golden.RequireEqual(t, []byte(renderResearchSurface(f)))
-}
-
-// TestResearchSeedShape locks the seed surface a creation form (FD-083)
-// drives: exactly the two request-owned sections — Brief and Questions —
-// and nothing the investigate/shape stages are supposed to own.
-func TestResearchSeedShape(t *testing.T) {
-	tp := reflect.TypeOf(ResearchSeed{})
-	var fields []string
-	for i := 0; i < tp.NumField(); i++ {
-		fields = append(fields, tp.Field(i).Name)
-	}
-	want := []string{"Brief", "Questions"}
-	if len(fields) != len(want) || !reflect.DeepEqual(fields, want) {
-		t.Errorf("ResearchSeed fields = %v, want %v", fields, want)
-	}
-	got := ResearchSeed{Brief: "ask", Questions: []string{"why?"}}
-	if got.Brief != "ask" || got.Questions[0] != "why?" {
-		t.Errorf("ResearchSeed field round-trip failed: %+v", got)
-	}
-}
-
-// TestParseCardType: the one name that is not a Kind resolves, every
-// kind's own word resolves, and nothing else does.
-func TestParseSessionType(t *testing.T) {
-	for name, want := range map[string]SessionType{
-		"feature":   {Kind: KindFeature},
-		"bug":       {Kind: KindBug},
-		"research":  {Kind: KindResearch},
-		"diagnosis": {Kind: KindResearch, Mode: ModeDiagnosis},
-		"goal":      {Kind: KindGoal},
-		"  BUG  ":   {Kind: KindBug},
-	} {
-		got, ok := ParseSessionType(name)
-		if !ok || got != want {
-			t.Errorf("ParseCardType(%q) = %+v, %v; want %+v", name, got, ok, want)
-		}
-	}
-	for _, bad := range []string{"", "chore", "survey", "dx", "RS"} {
-		if _, ok := ParseSessionType(bad); ok {
-			t.Errorf("ParseCardType(%q) should not resolve", bad)
-		}
-	}
-}
-
-// TestCardTypeValidIsMembership: a mode on a kind that has none is
-// invalid even though both halves are — the combination is what a
-// creation surface can produce by presetting one row and moving another.
-func TestSessionTypeValidIsMembership(t *testing.T) {
-	if !(SessionType{Kind: KindResearch, Mode: ModeDiagnosis}).Valid() {
-		t.Error("diagnosis should be an offered type")
-	}
-	if (SessionType{Kind: KindBug, Mode: ModeDiagnosis}).Valid() {
-		t.Error("a mode on a bug names no offered type")
-	}
-	if (SessionType{Kind: "chore"}).Valid() {
-		t.Error("an unknown kind names no offered type")
-	}
-}
-
-// TestCardTypeNamingAndPrefix: the two research modes are two names and
-// one prefix, which is the whole shape of the decision.
-func TestSessionTypeNamingAndPrefix(t *testing.T) {
-	survey := SessionType{Kind: KindResearch}
-	diag := SessionType{Kind: KindResearch, Mode: ModeDiagnosis}
-	if survey.Name() != "research" || diag.Name() != "diagnosis" {
-		t.Errorf("names = %q / %q", survey.Name(), diag.Name())
-	}
-	if survey.Prefix() != "RS" || diag.Prefix() != "RS" {
-		t.Errorf("prefixes = %q / %q, want RS for both", survey.Prefix(), diag.Prefix())
-	}
 }
 
 // TestModeOnlyOnResearch: Validate refuses a mode stored on a kind that

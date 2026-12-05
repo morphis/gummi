@@ -33,9 +33,9 @@ type sessionRow struct {
 	// that would fight the other process — it can still be watched.
 	Foreign      state.ForeignDrive
 	DrivenAbroad bool
-	// Events is the session's event log (state.CardEvent, card_events table),
+	// Events is the session's event log (state.SessionEvent, card_events table),
 	// populated for the SELECTED session only, lazily, once the session page
-	// opens or the selection changes on it (Shell.loadCardEvents). Every
+	// opens or the selection changes on it (Shell.loadSessionEvents). Every
 	// other row's Events is nil — loading every session's log on each workspace
 	// refresh would be unbounded IO, which is exactly what the row
 	// snapshot above exists to avoid.
@@ -194,7 +194,7 @@ type formResult struct {
 	SessionModel   string
 }
 
-// cardCreatedMsg is createCard's success: the shell reloads rows.
+// sessionCreatedMsg is createSession's success: the shell reloads rows.
 type sessionCreatedMsg struct {
 	f domain.Session
 	// opening is the text a freeform session was created with, verbatim: its
@@ -211,7 +211,7 @@ type sessionCreatedMsg struct {
 	open bool
 }
 
-// createCard mints a session through cardmint.Mint — the same recipe
+// createSession mints a session through sessionmint.Mint — the same recipe
 // `gummi run` uses.
 func (m *Shell) createSession(res formResult) tea.Cmd {
 	return func() tea.Msg {
@@ -315,7 +315,7 @@ func (m *Shell) deleteSession(id domain.SessionID) tea.Cmd {
 	})
 }
 
-// deleteCard takes one session out of the store, with the workspace files
+// deleteSession takes one session out of the store, with the workspace files
 // keyed to it. What it left in the workspace stays.
 func (m *Shell) removeSession(ctx context.Context, f *domain.Session) error {
 	if err := m.store.DeleteSession(ctx, f.ID); err != nil {

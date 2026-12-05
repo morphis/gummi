@@ -54,7 +54,7 @@ const (
 	sessionStopEnvelope
 )
 
-// newCardForm builds the model of a new session; defaultEnvelope prefills
+// newSessionForm builds the model of a new session; defaultEnvelope prefills
 // the budget.
 func newSessionForm(defaultEnvelope int, onSubmit func(formResult) tea.Cmd) *sessionForm {
 	text := textarea.New()
@@ -304,7 +304,7 @@ func wrapHint(hint string, width int) []string {
 func (d *sessionForm) named() string { return strings.TrimSpace(d.name.Value()) }
 
 // title is the session's title as Create would mint it: the name the person
-// gave it, else the text's first line (cardmint.Mint).
+// gave it, else the text's first line (sessionmint.Mint).
 func (d *sessionForm) title() string {
 	if n := d.named(); n != "" {
 		return domain.DeriveTitle(n)

@@ -7,14 +7,14 @@ import (
 	"strings"
 )
 
-// maxEnvironmentCard caps the workspace environment session that is prepended
-// to every stage session's hints. The session rides every system prompt, so an
+// maxEnvironmentNote caps the workspace environment note that is prepended
+// to every session's hints. The note rides every system prompt, so an
 // unbounded file would be a per-turn token tax; the cap is the guardrail.
 const maxEnvironmentNote = 8 << 10
 
-// environmentCard returns the workspace's environment session — the operator-
+// environmentNote returns the workspace's environment note — the operator-
 // authored description of machinery outside the repo (dev VMs, hardware,
-// services) that stage agents must know exists. It reads
+// services) that a session's agent must know exists. It reads
 // <workspaceRoot>/.gummi/environment.md once per Engine lifetime, then
 // appends any configured instruction files. Edits to these files require an
 // Engine restart. A missing or unreadable file yields "" and never returns
@@ -46,7 +46,7 @@ func (e *Engine) environmentNote() string {
 		if len(raw) > maxEnvironmentNote {
 			e.envNote = raw[:maxEnvironmentNote]
 			if e.envWarn != nil {
-				e.envWarn(fmt.Sprintf("environment session exceeds %d bytes; using the first %d", maxEnvironmentNote, maxEnvironmentNote))
+				e.envWarn(fmt.Sprintf("environment note exceeds %d bytes; using the first %d", maxEnvironmentNote, maxEnvironmentNote))
 			}
 		} else {
 			e.envNote = raw
@@ -55,7 +55,7 @@ func (e *Engine) environmentNote() string {
 	return e.envNote
 }
 
-// flushEnvNotices drains buffered environment-session warnings onto s's activity
+// flushEnvNotices drains buffered environment-note warnings onto s's activity
 // feed. The swap-to-nil under envMu means concurrent callers cannot duplicate
 // or lose a warning. It is safe to call with a nil session.
 func (e *Engine) flushEnvNotices(s *Conversation) {

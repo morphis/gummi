@@ -43,7 +43,7 @@ func newRepo(t *testing.T) (state.Workspace, *state.Store) {
 }
 
 func session(num int, title string, stage domain.Stage) domain.Session {
-	id, _ := domain.NewSessionID(num)
+	id, _ := domain.NewID(domain.KindFeature, num)
 	slug, _ := domain.Slugify(title)
 	now := time.Now()
 	return domain.Session{

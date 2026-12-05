@@ -322,19 +322,6 @@ func Items(events []state.SessionEvent, opt Options) []Item {
 	return out
 }
 
-// Since returns the items a client that has seen everything up to seq
-// after still needs: every item whose Seq is newer, including one it
-// already drew that has grown since (upsert it by Key).
-func Since(items []Item, after int64) []Item {
-	var out []Item
-	for _, it := range items {
-		if it.Seq > after {
-			out = append(out, it)
-		}
-	}
-	return out
-}
-
 // eventItem is the item for an event whose whole fact is one receipt or
 // note: gates, asks, parks, pauses, rebases, mode changes, goal log
 // entries, and whatever

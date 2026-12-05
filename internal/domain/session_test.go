@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestNewSessionID(t *testing.T) {
+func TestNewID(t *testing.T) {
 	cases := []struct {
 		n    int
 		want SessionID
@@ -20,13 +20,13 @@ func TestNewSessionID(t *testing.T) {
 		{-3, "", true},
 	}
 	for _, c := range cases {
-		got, err := NewSessionID(c.n)
+		got, err := NewID(KindFeature, c.n)
 		if (err != nil) != c.err {
-			t.Errorf("NewFeatureID(%d) error = %v, want err=%v", c.n, err, c.err)
+			t.Errorf("NewID(KindFeature, %d) error = %v, want err=%v", c.n, err, c.err)
 			continue
 		}
 		if got != c.want {
-			t.Errorf("NewFeatureID(%d) = %q, want %q", c.n, got, c.want)
+			t.Errorf("NewID(KindFeature, %d) = %q, want %q", c.n, got, c.want)
 		}
 	}
 }
@@ -298,40 +298,6 @@ func TestSplitFreeform(t *testing.T) {
 	// trailing blank lines after the first are not a body
 	if _, _, seed := SplitFreeform("Dark mode toggle\n\n  \n"); seed != "" {
 		t.Errorf("whitespace-only body seeded %q", seed)
-	}
-}
-
-// A session's branch names the work, not the sentence that asked for it:
-// filler goes, the words are capped, and nothing ends on half a word.
-func TestBranchSlug(t *testing.T) {
-	cases := []struct{ title, want string }{
-		{"Dark mode toggle", "dark-mode-toggle"},
-		{"Can we make the workspace load faster?", "make-workspace-load-faster"},
-		{"I want to add a CSV export to the stats tab", "add-csv-export-stats-tab"},
-		{
-			"Creating a new session takes the sentence opening it as the branch name",
-			"creating-new-session-takes-sentence",
-		},
-		{"Don't retry when the token is not valid", "dont-retry-token-not-valid"},
-		{"Fix: auth/session bug #42", "fix-auth-session-bug-42"},
-		{"Café résumé", "cafe-resume"},
-		// nothing but filler, or nothing Latin: Slugify's answer
-		{"What is this?", "what-is-this"},
-		{"日本語のみ", "session-81ae33d4"},
-	}
-	for _, c := range cases {
-		got, err := BranchSlug(c.title)
-		if err != nil || got != c.want {
-			t.Errorf("BranchSlug(%q) = %q, %v; want %q", c.title, got, err, c.want)
-		}
-		if err == nil {
-			if verr := ValidateSlug(got); verr != nil {
-				t.Errorf("BranchSlug(%q) = %q fails validation: %v", c.title, got, verr)
-			}
-		}
-	}
-	if _, err := BranchSlug("!!!"); err == nil {
-		t.Error(`BranchSlug("!!!") named a branch`)
 	}
 }
 

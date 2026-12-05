@@ -78,19 +78,6 @@ func TestActionListBandFollowsFocus(t *testing.T) {
 	}
 }
 
-// TestFocusedFormFieldWearsTheBand: the creation dialogs move between
-// stacked fields with the same arrow keys, and had the same problem.
-func TestFocusedFormFieldWearsTheBand(t *testing.T) {
-	s := theme.New(theme.GummiDark())
-	bg := bandBG(t, s, true)
-	if !strings.Contains(fieldRow(s, true, "full workflow"), bg) {
-		t.Error("the focused field row is not banded")
-	}
-	if strings.Contains(fieldRow(s, false, "full workflow"), bg) {
-		t.Error("an unfocused field row is banded")
-	}
-}
-
 // TestDangerButtonFocusIsAFill covers the dialog half of the same
 // complaint end to end: tabbing onto a red button has to change how it
 // looks.

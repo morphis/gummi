@@ -6,15 +6,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// The shell's side of the new-session door (cardform.go): building the
+// The shell's side of the new-session door (sessionform.go): building the
 // dialog from workspace state, and what happens once a session exists.
 
-// openCardForm builds the door. It does not push it.
+// openSessionForm builds the door. It does not push it.
 func (m *Shell) openSessionForm() *sessionForm {
 	return newSessionForm(m.envelopePrefill(), m.createSession)
 }
 
-// cardCreated is what the shell does once a session exists.
+// sessionCreated is what the shell does once a session exists.
 func (m *Shell) sessionCreated(msg sessionCreatedMsg) tea.Cmd {
 	m.notice = noticeMsg{text: fmt.Sprintf("%s created", msg.f.Name())}
 	if msg.open {

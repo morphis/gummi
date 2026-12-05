@@ -30,7 +30,7 @@ var sessionTabKeys = map[sessionTab]string{
 	sessionTabStats:  "alt+r",
 }
 
-// activeCardTab reports which of the two is on screen, read from the
+// activeSessionTab reports which of the two is on screen, read from the
 // surfaces themselves rather than from a stored mode.
 func (m *Shell) activeSessionTab() sessionTab {
 	if m.stats != nil {
@@ -132,7 +132,7 @@ func (m *Shell) sessionTabBindings() []binding {
 	return bs
 }
 
-// withCardTabs splices the tab rows into a session surface's key table just
+// withSessionTabs splices the tab rows into a session surface's key table just
 // above its last row.
 //
 // Last, by the convention every one of those tables already follows, is

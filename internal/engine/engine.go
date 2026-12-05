@@ -7,8 +7,8 @@
 // A session runs the moment it is asked to. Nothing caps how many run at
 // once, and nothing queues one behind another: parallelism is the
 // operator's decision. The per-session lock is what keeps two processes from
-// driving the same session. A workflow session left in an old database is read,
-// never run.
+// driving the same session. A workflow session left in an old database is
+// read, never run.
 package engine
 
 import (
@@ -30,67 +30,31 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// runFlavor selects what an autonomous session does: the stage's own
-// work, the plan-critique pass (RunCritique), or the rebase-resolve
-// pass (RunRebase). The latter two borrow a stage without advancing it —
-// the state machine never sees them.
-type runFlavor int
-
-const (
-	flavorStage runFlavor = iota
-	flavorCritique
-	flavorRebase
-)
-
-// flavor strings are the durable form of runFlavor, persisted on the
-// session row so Restore recovers a session's pass identity without
-// re-deriving it from role/stage.
-const (
-	flavorStageString    = "stage"
-	flavorCritiqueString = "critique"
-	flavorRebaseString   = "rebase"
-)
-
-// flavorString is the persist form of a session's pass flavor.
-func flavorString(f runFlavor) string {
-	switch f {
-	case flavorCritique:
-		return flavorCritiqueString
-	case flavorRebase:
-		return flavorRebaseString
-	}
-	return flavorStageString
-}
-
 // errSessionDied is the error a session's pump records when its backend's
 // event stream ends without the session having been stopped.
 var errConversationDied = errors.New("agent session died without finishing")
 
-// Config wires an engine to its backends. Model is the M1 stand-in for
-// profiles: the fallback model when no profile applies. The default
-// backend is the entry stored under the "" key in Agents (matched by
-// agentFor's fallback).
+// Config wires an engine to its backends. Backend and Model are the
+// workspace's default agent and model (config.yaml's agent: block), what a
+// session runs on when nobody picked one. The default backend is the entry
+// stored under the "" key in Agents (matched by agentFor's fallback).
 type Config struct {
-	// WatchPollEvery is how often a workflow watch reads its PR; zero is
-	// the default (30s, backing off to 5m while nothing changes).
-	WatchPollEvery time.Duration
-	// Agents maps a backend name (matching a profile role's `backend:`)
-	// to its adapter. The empty-string key "" designates the default
-	// backend used when no profile applies or a role omits `backend:`.
+	// Agents maps a backend name to its adapter. The empty-string key ""
+	// designates the default backend.
 	// buildAgents in cmd/gummi seeds both the default's Name() and ""
 	// with the same adapter, so lookups by either always resolve.
 	Agents map[string]agent.Agent
 	// StartAgent starts a backend by name for a session that asks for one
-	// this workspace did not start (DESIGN §19.8): the profiles decide which
-	// backends a workspace launches, and a person may pick any installed agent
-	// for a session. Nil means a session may only name a backend already
+	// this workspace did not start (DESIGN §19.8): the workspace launches
+	// its default backend, and a person may pick any installed agent for a
+	// session. Nil means a session may only name a backend already
 	// in Agents. Backends it starts are the engine's, closed by Close.
 	StartAgent func(name string) (agent.Agent, error)
 	Store      *state.Store
 	Workspace  state.Workspace
-	// CardLocks makes this engine take the workspace's per-session lock for
-	// every session it drives, so a headless run/resume/merge/clean for the
-	// same session is refused instead of racing it (and vice versa). The
+	// SessionLocks makes this engine take the workspace's per-session lock for
+	// every session it drives, so a headless run for the same session is
+	// refused instead of racing it (and vice versa). The
 	// workspace sets it — it is the long-lived process that drives many sessions
 	// at once. Nil (the headless driver, which already holds the session's
 	// lock around the whole command, and tests) disables session locking.
@@ -98,8 +62,8 @@ type Config struct {
 	Model        string
 	Permission   agent.Permission
 	// Sandbox is the workspace-wide confinement mode (enforce|warn|off),
-	// taken from .gummi/config.yaml. Empty means a profile that also omits
-	// a value falls back to the built-in default (warn).
+	// taken from .gummi/config.yaml. Empty means the built-in default
+	// (warn).
 	Sandbox string
 	// Persist writes session transcripts to Store so they survive a
 	// restart (Restore reloads them).
@@ -107,19 +71,16 @@ type Config struct {
 	// Backend is the backend a session starts on when nobody picked one
 	// (config.yaml's agent.backend); empty is the default agent.
 	Backend string
-	// StageBudget is a flat per-autonomous-stage credit budget (0 = no
-	// budget). The session cap is set ~10% below it (soft-stop
-	// headroom); the model is told its budget and nudged at thresholds.
-	// It is the fallback for features without a budget envelope; a
-	// feature with an envelope draws every stage from what's left of it
-	// (§5.1 layer 3, see sessionBudget).
+	// StageBudget is a flat per-session credit budget (0 = no budget), the
+	// fallback for a session without an envelope; a session with an
+	// envelope draws from what's left of it (see sessionBudget).
 	StageBudget float64
 	// TurnReserve is one agent turn's worth of credits, the floor for
 	// every envelope-derived budget (0 = domain.TurnReserveCredits).
 	// Enforcement runs between turns, so smaller caps cannot be held.
 	TurnReserve float64
 	// Instructions are absolute paths to extra instruction files appended
-	// to the workspace environment session, in user-then-workspace order.
+	// to the workspace environment note, in user-then-workspace order.
 	Instructions []string
 	// Curator is the skill curator's configuration (DESIGN §23.4); nil
 	// means no curator runs. The pack itself is delivered either way.
@@ -168,7 +129,7 @@ type Engine struct {
 	// idempotent per session for the engine's whole lifetime, so a session page
 	// reopened, or a diff surface sending its comments, reaches the one
 	// session that session has. Unlike consult these sessions WRITE: each
-	// holds its session's worktree, its per-session lock and its envelope (see
+	// holds its per-session lock and its envelope, in the workspace (see
 	// freeformsession.go).
 	freeform map[domain.SessionID]*FreeformSession
 	// freeformClosed keeps the conversation of each freeform session whose
@@ -221,8 +182,7 @@ type Engine struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	// briefs joins the detached one-shot turns (goBrief: an objective's
-	// audit, a workflow run's end), so Close waits for
-	// every one before the freeform teardown saves the conversation and
+	// audit), so Close waits for every one before the freeform teardown saves the conversation and
 	// drops the session lock.
 	briefs sync.WaitGroup
 
@@ -242,10 +202,8 @@ type Engine struct {
 	// resurrect a dropped row.
 	persistMu sync.Mutex
 
-	// pool resolves each session to its repository's manager (see mgr).
-
-	// envOnce reads and caches the workspace environment session once per
-	// Engine lifetime; envCard holds the (possibly truncated) session text.
+	// envOnce reads and caches the workspace environment note once per
+	// Engine lifetime; envNote holds the (possibly truncated) note text.
 	// Editing the file requires an Engine restart.
 	envOnce sync.Once
 	envNote string
@@ -257,7 +215,7 @@ type Engine struct {
 	envNotices []string
 	envWarn    func(string)
 
-	// repoCardMu guards repoInstructions.
+	// repoNoteMu guards repoInstructions.
 	repoNoteMu sync.Mutex
 
 	// pack is the workspace skill pack (skillpack.go); curator holds the
@@ -271,15 +229,14 @@ type Engine struct {
 	// whether its next turn has asked about each yet (skillstage.go).
 	skillAsks map[string]map[string]bool
 	curator   curatorState
-	// repoInstructions caches the workspace's own instruction session
-	// (AGENTS.md/CLAUDE.md, quoted) per root, under repoCardMu, for the
+	// repoInstructions caches the workspace's own instruction note
+	// (AGENTS.md/CLAUDE.md, quoted) per root, under repoNoteMu, for the
 	// Engine's lifetime.
 	repoInstructions map[string]string
 }
 
 // New builds an engine from the config. The caller owns every agent's
-// lifetime. A single-repository config (Worktrees) is wrapped into a
-// one-repo pool so every per-session path resolves uniformly.
+// lifetime.
 func New(cfg Config) *Engine {
 	if cfg.Permission == "" {
 		cfg.Permission = agent.PermissionAllowAll
@@ -349,8 +306,8 @@ func tailLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// stampSpawnInfo records on the session which backend and model its
-// profile/role resolve to — and the adapter's token→credit rate — so
+// stampSpawnInfo records on the session which backend and model it runs
+// on — and the adapter's token→credit rate — so
 // status displays (and interactive budget math) have them from the
 // moment the session exists, not after the first usage event.
 func (e *Engine) stampSpawnInfo(s *Conversation) {
@@ -370,7 +327,7 @@ func (e *Engine) stampSpawnInfo(s *Conversation) {
 	s.setByokRate(rate)
 }
 
-// UseCardLocks makes this engine take the workspace's per-session lock for
+// UseSessionLocks makes this engine take the workspace's per-session lock for
 // every session it drives, so a headless run/resume/merge/clean for the same
 // session is refused instead of racing it. Call it once, right after New and
 // before anything drives a session: the workspace does, since it is the process
@@ -378,9 +335,9 @@ func (e *Engine) stampSpawnInfo(s *Conversation) {
 // keep taking the session's lock around the whole command themselves.
 func (e *Engine) UseSessionLocks(l *state.SessionLocks) { e.cfg.SessionLocks = l }
 
-// lockCard takes this engine's hold on the workspace's per-session lock,
+// lockSession takes this engine's hold on the workspace's per-session lock,
 // returning the release to hand to the session that will own it. With no
-// CardLocks configured — the headless driver, which already holds the
+// SessionLocks configured — the headless driver, which already holds the
 // session's lock around the whole command, and tests — it is a no-op that
 // hands back a no-op release, so every call site stays branch-free.
 //
@@ -466,10 +423,10 @@ type imagesSupporter interface {
 // unlike checkImageCapable (SendTurn's own gate), which stays backend-
 // level only so a model-level refusal still surfaces as an error at the
 // adapter rather than needing a live check on every send. The line
-// reaches the session it would be routed to: a freeform session's own
-// session (never in e.live — OpenFreeform's doc comment on
-// FreeformSession.Conversation), a live stage session (the steer path), or —
-// any other session in the workflow — its consult session.
+// reaches the conversation it would be routed to: a freeform session's own
+// (never in e.live — OpenFreeform's doc comment on
+// FreeformSession.Conversation), or — any other session — its consult
+// session.
 //
 // The consult path answers even before a session exists: an idle session's
 // first prose line opens one (OpenConsult), and its attach control would
@@ -747,9 +704,9 @@ func (e *Engine) Close() error {
 	// A freeform session's teardown saves the conversation and drops the
 	// session lock with the backend — so another gummi process can drive the
 	// session once this workspace is gone, and so the person who comes back finds
-	// the conversation they left. It commits nothing: whatever the session's
-	// worktree holds stays there, for the agent or the person to commit on
-	// purpose.
+	// the conversation they left. It commits nothing: whatever the session
+	// left in the workspace stays there, for the agent or the person to
+	// commit on purpose.
 	for _, ff := range freeforms {
 		ff.stopWatches()
 		ff.settle()

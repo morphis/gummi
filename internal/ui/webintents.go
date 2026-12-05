@@ -17,7 +17,7 @@ import (
 // The web face's writes (DESIGN §20.1). Each one is a keypress the page
 // makes: it selects the session the way opening its page would, then calls
 // what the TUI's key, picker row or menu entry calls — answerDecisionAt,
-// routeThreadLine, runCardAction, the session form's own submit — and lets
+// routeThreadLine, runSessionAction, the session form's own submit — and lets
 // webintent.go follow the flow and answer the dialogs it opens.
 
 // Composer is POST /api/sessions/{id}/composer: what the composer would do

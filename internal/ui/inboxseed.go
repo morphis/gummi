@@ -20,7 +20,7 @@ type openDecisionsMsg struct {
 	// opposed to the startup read (refreshInboxFromDecisions).
 	refresh bool
 	// reseed marks one session's re-read after its item was cleared
-	// (reseedCardDecisions): it only ever seeds.
+	// (reseedSessionDecisions): it only ever seeds.
 	reseed bool
 }
 
@@ -41,7 +41,7 @@ func (m *Shell) refetchOpenDecisions() tea.Msg {
 	return openDecisionsMsg{decisions: open, err: err, refresh: true}
 }
 
-// reseedCardDecisions reads one session's open decisions back after its
+// reseedSessionDecisions reads one session's open decisions back after its
 // needs-you item was cleared on an answer (noticeMsg.reseedInbox). It
 // only seeds — add-if-absent, like the startup read — so a stop the session
 // still stands on comes back, and nothing a live event raised meanwhile

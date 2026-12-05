@@ -225,9 +225,6 @@ func TestTheModelWordDegradesToTheMenuOnASession(t *testing.T) {
 	if m.verbOnScreen(r, "model") {
 		t.Fatal("the model switch is in the answer set — it is a session setting, not an answer")
 	}
-	if !m.verbDegrades(r, "model") {
-		t.Fatal("/model does not degrade to the menu")
-	}
 	m.threadInput.SetValue("/model")
 	m.submitThreadInput(r)
 	cm, ok := m.Overlay.Top().(*commandMenu)

@@ -1,7 +1,7 @@
 GOBIN := $(shell go env GOPATH)/bin
 export PATH := $(PATH):$(GOBIN)
 
-.PHONY: build test lint golden-update vet ci clean demo e2e web-e2e record-demo triage-eval
+.PHONY: build test lint golden-update vet ci clean demo e2e web-e2e
 
 build:
 	go build -o bin/gummi ./cmd/gummi
@@ -26,14 +26,7 @@ golden-update:
 
 ci: build test lint
 
-# Score triage's prompt on a real model against the labelled requests in
-# internal/engine/testdata/triage-eval.yaml. Spends real money on the
-# signed-in claude CLI; GUMMI_TRIAGE_EVAL_MODEL (default haiku) and
-# GUMMI_TRIAGE_EVAL_MIN (default 0.8) tune it. Never part of ci.
-triage-eval:
-	go test -tags triageeval ./internal/engine/ -run '^TestTriageEval$$' -count=1 -v
-
-# Create a throwaway demo repo with gummi initialized.
+# Create a throwaway workspace to try gummi in.
 demo: build
 	./scripts/demo.sh
 
@@ -45,12 +38,6 @@ e2e: build
 # python3). ARGS passes through, e.g. make web-e2e ARGS=--project=harness
 web-e2e: build
 	GUMMI_E2E_BIN=$(CURDIR)/bin/gummi ./scripts/web-e2e.sh $(ARGS)
-
-# Record the narrated demo against a clone of canonical/lxd.
-# Needs tmux, vhs, ttyd and ffmpeg; writes docs/assets/lxd-demo.mp4
-# and refreshes docs/assets/demo.gif.
-record-demo: build
-	./scripts/record-lxd-demo.sh
 
 clean:
 	rm -rf bin

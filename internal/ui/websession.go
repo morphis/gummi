@@ -22,7 +22,7 @@ import (
 // decision the TUI's session page pins, with the answers its picker offers;
 // the session's menu; and what the composer would do with a line. Each is
 // read from the function the TUI draws the same thing with — openDecision,
-// stageActions and decisions.AskOptions, cardActionsFor,
+// stageActions and decisions.AskOptions, sessionActionsFor,
 // classifyThreadLine — so the browser and the terminal cannot offer a
 // session different answers.
 //
@@ -49,7 +49,7 @@ const (
 )
 
 // webOpenDecision is the decision the session page pins right now, or nil.
-// It must be called with the session entered (enterCard).
+// It must be called with the session entered (enterSession).
 func (m *Shell) webOpenDecision(r sessionRow) *webOpenDecision {
 	d := m.openDecision(r)
 	if d == nil {
@@ -188,14 +188,14 @@ func webHash(s string) string {
 	return hex.EncodeToString(sum[:])[:8]
 }
 
-// webCardState is WebCard plus what finishing it off the loop needs.
+// webSessionState is WebCard plus what finishing it off the loop needs.
 type webSessionState struct {
 	session webapi.Session
 	f       domain.Session
 	rev     string
 }
 
-// webCard projects one session's head, decision, menu and composer. The
+// webSession projects one session's head, decision, menu and composer. The
 // decision's revision and the count of decisions behind it are IO, so
 // they are left for Bridge.Session to fill off the loop.
 func (m *Shell) webSession(id domain.SessionID) (webSessionState, bool) {
@@ -292,7 +292,7 @@ var webActionHidden = map[string]bool{
 	"ask": true, "goalpage": true, expandID: true,
 }
 
-// webActions is the session's menu: cardActionsFor plus the repository
+// webActions is the session's menu: sessionActionsFor plus the repository
 // picker its o key opens, less what webActionHidden leaves out.
 func (m *Shell) webActions(r sessionRow) []webapi.Action {
 	in := m.nextInputFor(r)

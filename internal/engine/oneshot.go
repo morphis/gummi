@@ -8,22 +8,13 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// A one-shot session pass is a single scribe-role turn asked about one
-// session: open a read-only session in the session's worktree, send one
-// prompt, take the reply, close. It is the shape Estimate and
-// DiscoverChecks already had — this file is that shape named, shared,
-// and metered.
-//
-// METERING IS THE PART THAT WAS MISSING. Estimate and DiscoverChecks
-// each spend real credits and neither books them: their transient
-// sessions are not on the workspace and their usage events go nowhere, so
-// the session's masthead reports a number smaller than the session actually
-// cost. That was tolerable while the only one-shots were sized once at
-// approval; it is not tolerable for a pass that runs at every approve-
-// shaped stop. Every turn through here books its usage against the
-// session's CURRENT stage — stamped when the pass opens, the way
-// ConsultSession stamps its own — so the envelope the reader is looking
-// at is the money that was actually spent.
+// A one-shot pass is a single scribe-role turn asked about one session
+// outside its conversation — the objective auditor's read of a turn
+// (objective.go) — whose transient backend is not on the workspace and
+// whose usage events would otherwise go nowhere, so the session's
+// masthead would report a number smaller than the session actually cost.
+// Every turn through here books its usage against the session, so the
+// envelope the reader is looking at is the money that was actually spent.
 
 // recordOneShotUsage books one usage sample from a one-shot pass against
 // the session's overall spend and its (stage, role, model) breakdown, under
@@ -50,7 +41,7 @@ func (e *Engine) recordOneShotUsage(id domain.SessionID, stage domain.Stage, u a
 	// Estimated is booked on exactly the rule recordUsage uses, and the
 	// match matters more than the rule: the masthead prefixes "~" and
 	// labels a figure "est." from this field, so the same usage sample
-	// booked by a stage and by a one-shot has to be labelled the same
+	// booked by a conversation and by a one-shot has to be labelled the same
 	// way or one session reads as estimated purely because of which code
 	// path spent the credits. A positive credit figure the adapter did
 	// not flag as an estimate is real; a token-priced one is not.
@@ -63,8 +54,8 @@ func (e *Engine) recordOneShotUsage(id domain.SessionID, stage domain.Stage, u a
 	}
 	ctx := context.Background()
 	_ = e.cfg.Store.AddSpend(ctx, id, credits, estimated, u.InputTokens, u.OutputTokens)
-	// No session key: a one-shot is not a stage session, so its spend
-	// belongs to the stage as a whole rather than to any pass of it.
+	// No session key: a one-shot is not the session's conversation, so its
+	// spend belongs to the session as a whole rather than to any pass of it.
 	_ = e.cfg.Store.RecordStageSpend(ctx, id, state.SpendSample{
 		Stage: stage, Role: string(agent.RoleScribe), Model: u.Model,
 		Credits: credits, Estimated: estimated,

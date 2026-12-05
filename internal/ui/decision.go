@@ -161,7 +161,7 @@ func (m *Shell) openDecision(r sessionRow) *threadDecision {
 // The render is forced at cardThreadSize, not the raw m.width/m.height:
 // the frame threadView actually paints is narrower and shorter than the
 // bare shell dimensions by the main pane's own gutter and the session
-// page's crumb/blank chrome (cardPageView), and checking against the
+// page's crumb/blank chrome (sessionPageView), and checking against the
 // wrong box answers "would this draw" for a frame the reader never
 // sees (BG-058 review).
 func (m *Shell) visibleDecision(r sessionRow) *threadDecision {
@@ -185,7 +185,7 @@ func (m *Shell) visibleDecision(r sessionRow) *threadDecision {
 // cardThreadSize is the width and height threadView is actually given
 // when it paints the open session's page: the main pane less the -3
 // column gutter and any notice band Draw reserves before ever calling
-// mainView, then cardPageView's own crumb/blank rows on top. It exists
+// mainView, then sessionPageView's own crumb/blank rows on top. It exists
 // so visibleDecision's forced re-render measures the same box as the
 // one on screen, rather than the raw shell size (BG-058 review) —
 // threadSize (shell.go) answers a related but distinct question (the
@@ -686,7 +686,7 @@ func expandHighlighted(s *theme.Styles, windowed, lines []string, headRows int, 
 // the question keeps its row, the option rows window around the cursor so
 // the highlighted answer is always on screen, and whatever is hidden is
 // stated rather than silently dropped — the same contract the action
-// list's fold honours (cardactions.go), and the shape the design's 36×9
+// list's fold honours (sessionactions.go), and the shape the design's 36×9
 // frame shows. composeThread would otherwise trim from the bottom, which
 // can leave the cursor on an option that is no longer visible.
 func windowDecisionBlock(s *theme.Styles, lines []string, headRows, nOptions, cursor, maxRows int) []string {

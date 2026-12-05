@@ -1,9 +1,5 @@
 package ui
 
-import (
-	"github.com/morphis/gummi/internal/ui/theme"
-)
-
 // dialogDescSize sizes have their own clamps: a small terminal keeps
 // today's fixed 46×4 box (the floor), a large one stops well short of
 // spanning edge to edge (the ceiling).
@@ -62,19 +58,4 @@ func selectCycleDelta(key string) (delta int, ok bool) {
 		return 1, true
 	}
 	return 0, false
-}
-
-// fieldRow renders one stacked field line: a cursor marker and the label,
-// styled by focus — the shared look for every tab-stop field (repo,
-// profile, severity) across the creation dialogs.
-//
-// The focused field wears the same band a selected list row does, so
-// "where am I" answers the same way on every surface. It bands the label
-// only (w=0), not a full column: these rows sit inside a dialog frame
-// whose width they don't own.
-func fieldRow(s *theme.Styles, focused bool, label string) string {
-	if focused {
-		return s.Band(s.BandMarker(true)+s.Base.Render(label), 0, true)
-	}
-	return "  " + s.Faint.Render(label)
 }

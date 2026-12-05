@@ -261,7 +261,7 @@ func (e *Engine) sessionStartText(ctx context.Context, agentSession domain.Sessi
 }
 
 // ownedSession reads the session the session argument names, refusing one
-// agentCard did not start.
+// agentSession did not start.
 func (e *Engine) ownedSession(ctx context.Context, agentSession domain.Session, args json.RawMessage) (state.Dispatch, domain.Session, error) {
 	var a struct {
 		Session string `json:"session"`

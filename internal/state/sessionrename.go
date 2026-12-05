@@ -6,8 +6,8 @@ import (
 	"fmt"
 )
 
-// renameToSessions moves a database written before a session was called a
-// session onto today's names: the session table features becomes sessions,
+// renameToSessions moves a database written before a card was called a
+// session onto today's names: the card table features becomes sessions,
 // the live conversation tables sessions and session_messages become
 // conversations and conversation_messages, card_events and card_last_seen
 // become session_events and session_last_seen, and every live table's

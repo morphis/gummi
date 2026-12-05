@@ -1,7 +1,7 @@
 # Backends and configuration
 
 This page holds every backend's specifics, every key in the config
-file, and the full environment table. Design rationale lives in `DESIGN.md` §4.4 and §29.
+file, and the full environment table. Design rationale lives in `DESIGN.md` §4.4, §29, §30 and §31.
 
 ## Agent backends
 
@@ -45,7 +45,7 @@ the model picker switches one mid-conversation.
   fetches, everything outside the workspace). opencode's own `question`
   tool is always denied; agents ask through gummi's `ask_user`.
 - **headless**: a generic subprocess adapter for any agent binary speaking
-  a small stdio JSON protocol. It is what gummi's own demo and browser
+  a small stdio JSON protocol. It is what gummi's own TUI and browser
   tests drive, not a supported agent. `GUMMI_AGENT_CMD` is its command line. The
   child inherits gummi's environment and reads its own provider config from
   there. `GUMMI_HEADLESS_CREDITS_PER_1K` prices a local endpoint's token
@@ -92,14 +92,16 @@ Scaffolded on first run. Every key is optional.
 
 | key | meaning |
 |---|---|
+| `name` | what this gummi instance is called: shown in the TUI's status bar and the web page's header and tab title, so several workspaces running side by side can be told apart. One line, at most 40 characters; empty means unnamed. Workspace-only: a `name` in the user config is an error. The settings in the web page and the TUI write it |
 | `permissions` | `allow-all` (default; gummi assumes it runs in a sandbox) or `guarded` (agent tool calls need approval through the inbox) |
 | `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `headless`) and `model` (forwarded verbatim; empty is the backend's own default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
 | `sandbox` | workspace default for the tool-coverage refusal: `enforce`, `warn` (built-in default) or `off`. Only `enforce` refuses anything — `warn` and `off` both let a run start. It does not confine writes; the backend's own file-tool policy does that, and no backend confines the shell. See DESIGN §4.4 |
 | `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title). Runs on the session's own agent and model and is charged to it |
 | `coauthors` | a list of people, each written `Name <email>`, named in a `Co-authored-by:` trailer on every commit made in the workspace: a `commit-msg` hook adds them to every commit made under the workspace — a session's agent's, a person's in the web terminal. The hook lives under `.gummi/state/hooks` and is named to git through gummi's own environment (`core.hooksPath`), so nothing is written to the repository or its git configuration and no session is asked to go against the repository's own instructions; it runs the repository's own hooks first, names co-authors only in checkouts under the workspace root, and is skipped by `git commit --no-verify`. Unset means no trailer. A workspace list replaces a user-level one. The settings in the web page and the TUI write the workspace's. A configured co-author is the one `Co-authored-by:` line gummi's attribution checks let through |
-| `checks.default` | a fixed list of checks, each `{name, cmd}`, validated at load |
+| `checks` | ignored: nothing has read it since the workflow was retired. an existing config that has it still loads |
 | `env` | environment prerequisites, each `{probe, describe}`; `gummi doctor` runs each probe and reports it |
 | `instructions` | extra instruction files (absolute paths) appended to the workspace environment note, user then workspace |
+| `curator` | turns on the skill curator (DESIGN §23.4), the background job that distils what sessions recorded into the workspace's skill pack. Absent, nothing curates and nothing spends. Keys: `backend` (required; the agent it runs on), `model` (empty: the backend's own default), `budget` (required; positive credits per run), `monthly` (a cap across every run in a calendar month, at least one run's `budget`; 0 or unset is no monthly cap), `schedule` (when it runs, a cron expression or a shorthand such as `@daily`, the default) and `review_gap` (the least time between the last run's start and a run a staged change starts, a duration such as `6h`, the default, at least `30m`; `off` leaves staged changes to the schedule). Workspace-only: a `curator` in the user config is an error |
 
 ## Model ids
 
@@ -181,13 +183,13 @@ re-raised decision that deduped to a no-op raises nothing).
 
 | variable | effect |
 |---|---|
-| `GUMMI_AGENT` | default backend, over `agent.backend` in `config.yaml`: `copilot` (default), `claude`, `opencode` (or `headless`, for tests and demos) |
+| `GUMMI_AGENT` | default backend, over `agent.backend` in `config.yaml`: `copilot` (default), `claude`, `opencode` (or `headless`, for tests) |
 | `GUMMI_AGENT_CMD` | the headless adapter's command line |
 | `GUMMI_CLAUDE_BIN`, `GUMMI_OPENCODE_BIN` | a backend's binary, when it is not the default name on PATH |
 | `GUMMI_HEADLESS_CREDITS_PER_1K` | token→credit rate for a local endpoint; 0 uses the engine default |
 | `GUMMI_MODEL` | the default model, over `agent.model` in `config.yaml` (unset there too: the backend's own default) |
 | `GUMMI_ENVELOPE` | default budget for new sessions, in dollars (`20`, `$12.50`). Unset, the workspace prefills $20. The envelope is checked between turns, so a session stops a little over it — one turn's worth |
-| `GUMMI_STAGE_BUDGET` | flat credit cap for a session's conversation when the session has no envelope |
+| `GUMMI_SESSION_BUDGET` | flat credit cap for a session's conversation when the session has no envelope |
 | `GUMMI_TURN_RESERVE` | one turn's credits: the floor under envelope-derived session budgets, and what a curator run must have left to start |
 | `GUMMI_COPILOT_HINT` | `off` hides the status-bar Copilot quota pill (needs an authenticated `gh`) |
 | `GUMMI_THEME` | `dark` (default), `light`, `neon` |

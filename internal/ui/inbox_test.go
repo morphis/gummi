@@ -7,7 +7,7 @@ import (
 
 func TestInboxOps(t *testing.T) {
 	b := newInbox(time.Now)
-	if b.len() != 0 || b.next("") != "" {
+	if b.len() != 0 {
 		t.Fatal("empty inbox misbehaves")
 	}
 	b.add("FD-001", attnGate, "plan ready")
@@ -21,16 +21,6 @@ func TestInboxOps(t *testing.T) {
 	}
 	if b.items["FD-001"].Text != "plan ready v2" {
 		t.Error("upsert did not replace text")
-	}
-	// cycling wraps
-	if n := b.next("FD-001"); n != "FD-002" {
-		t.Errorf("next(FD-001) = %s, want FD-002", n)
-	}
-	if n := b.next("FD-002"); n != "FD-001" {
-		t.Errorf("next(FD-002) wrap = %s, want FD-001", n)
-	}
-	if n := b.next("FD-999"); n != "FD-001" {
-		t.Errorf("next(unknown) = %s, want first", n)
 	}
 	b.remove("FD-001")
 	if b.len() != 1 || b.list()[0].Session != "FD-002" {

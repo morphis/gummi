@@ -1,7 +1,7 @@
 package engine
 
 // A session's name: its title. A session is minted with the title its
-// first sentence gives (cardmint), and triage may give it a better one
+// first sentence gives (sessionmint), and triage may give it a better one
 // before its agent hears the first turn (triage.go).
 
 import (
@@ -24,7 +24,7 @@ func (e *Engine) RenameSession(ctx context.Context, id domain.SessionID, title s
 		return "", fmt.Errorf("%s is not a session, and only a session is renamed", f.Name())
 	}
 	title = domain.DeriveTitle(title)
-	slug, err := domain.BranchSlug(title)
+	slug, err := domain.Slugify(title)
 	if err != nil {
 		return "", err
 	}

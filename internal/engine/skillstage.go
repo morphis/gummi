@@ -34,7 +34,7 @@ const (
 	repoGrepMaxLines = 200
 )
 
-// cardSkillTools are a session's skill tools.
+// sessionSkillTools are a session's skill tools.
 func sessionSkillTools() []agent.ToolDef {
 	return []agent.ToolDef{
 		{
@@ -68,7 +68,7 @@ func sessionSkillTools() []agent.ToolDef {
 	}
 }
 
-// cardSkillToolsFor is cardSkillTools for a session on ag, or none where
+// sessionSkillToolsFor is sessionSkillTools for a session on ag, or none where
 // the pack does not reach ag or there is no workspace to stage in.
 func (e *Engine) sessionSkillToolsFor(ag agent.Agent) []agent.ToolDef {
 	if ag == nil || !ag.Capabilities().SkillDirs || e.cfg.Workspace.Root == "" {
@@ -200,9 +200,10 @@ func (e *Engine) sessionSkillCall(ctx context.Context, session, name string, raw
 	case skillManageTool:
 		switch a.Action {
 		case "write":
+			// No repositories for a scope to name: gummi keeps none (DESIGN §30).
 			l, err := pack.StageWrite(ctx, session, skillpack.Draft{
 				Name: a.Name, Description: a.Description, Scope: a.Scope, Body: a.Body, Files: a.Files,
-			}, e.PackRepos())
+			}, nil)
 			if err != nil {
 				return "", err
 			}
@@ -241,7 +242,7 @@ func bareSkillName(name string) string {
 	return name
 }
 
-// readCardSkill reads a skill as sessions see it: staged over
+// readSessionSkill reads a skill as sessions see it: staged over
 // published. It counts as a use of the skill.
 func (e *Engine) readSessionSkill(ctx context.Context, session, name, file string) (string, error) {
 	pack := e.SkillPack()
@@ -445,7 +446,7 @@ func (ct *curatorTurn) decideStaged(ctx context.Context, session, name, decision
 			if err != nil {
 				return "", err
 			}
-			l, err := pack.Write(ctx, d, e.PackRepos(), msg)
+			l, err := pack.Write(ctx, d, nil, msg) // no repositories (DESIGN §30)
 			if err != nil {
 				return "", err
 			}
@@ -488,7 +489,7 @@ func (ct *curatorTurn) decideStaged(ctx context.Context, session, name, decision
 	return "", fmt.Errorf("decision is one of \"accept\", \"merged\", \"reject\" — %q is none of them", decision)
 }
 
-// writeStagedCards is curator_inputs' list of staged changes.
+// writeStagedSessions is curator_inputs' list of staged changes.
 func (ct *curatorTurn) writeStagedSessions(ctx context.Context, b *strings.Builder) {
 	all := ct.e.SkillPack().AllStaged()
 	sessions := make([]string, 0, len(all))

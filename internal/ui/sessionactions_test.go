@@ -24,7 +24,7 @@ func idsOf(acts []sessionAction) string {
 }
 
 // cardRow builds a minimal featureRow for a given kind/stage — the bits
-// cardActionsFor actually reads.
+// sessionActionsFor actually reads.
 func mkSessionRow(kind domain.Kind, stage domain.Stage, _, _ bool) sessionRow {
 	return sessionRow{F: domain.Session{Kind: kind, Stage: stage}}
 }

@@ -158,20 +158,3 @@ func (b *inbox) list() []attnItem {
 	}
 	return out
 }
-
-// next returns the feature after `after` in the queue, wrapping. When
-// `after` is not in the queue (or empty), it returns the first. Returns
-// "" when the queue is empty.
-func (b *inbox) next(after domain.SessionID) domain.SessionID {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.order) == 0 {
-		return ""
-	}
-	for i, id := range b.order {
-		if id == after {
-			return b.order[(i+1)%len(b.order)]
-		}
-	}
-	return b.order[0]
-}

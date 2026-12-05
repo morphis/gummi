@@ -246,33 +246,6 @@ func TestItemsCreditsMatchTheFoldedReceipts(t *testing.T) {
 	}
 }
 
-// TestSincePagesAndRedeliversWhatGrew is the paging contract: a client
-// that has drawn everything up to a seq gets the newer items, plus any it
-// already drew that grew since — under the same Key.
-func TestSincePagesAndRedeliversWhatGrew(t *testing.T) {
-	impl := domain.StageImplement
-	log := newLog().
-		enter(impl, "implementer", "stage").
-		tool(impl, "Read  a.go", state.StatusOK, "")
-	first := Items(log.evs, Options{})
-	after := first[len(first)-1].Seq
-	toolsKey := first[len(first)-1].Key
-
-	log.tool(impl, "Edit  a.go", state.StatusOK, "").exit(impl, "", 2)
-	page := Since(Items(log.evs, Options{}), after)
-	var got []string
-	for _, it := range page {
-		got = append(got, string(it.T)+" "+it.Key)
-	}
-	want := []string{"stage stage:1", "tools " + toolsKey}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("page after %d = %v, want %v (the settled divider and the grown group)", after, got, want)
-	}
-	if n := len(page[1].Tools); n != 2 {
-		t.Errorf("the redelivered group holds %d calls, want 2", n)
-	}
-}
-
 // TestItemsReadTheStoresOwnLog drives the fold through a real store, so a
 // tool call and its separately-appended result arrive as one call with
 // its outcome and duration, the way a page reads them.
@@ -283,7 +256,7 @@ func TestItemsReadTheStoresOwnLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	id, _ := domain.NewSessionID(7)
+	id, _ := domain.NewID(domain.KindFeature, 7)
 	now := time.Now().UTC()
 	f := &domain.Session{ID: id, Num: 7, Title: "Thread fold", Slug: "thread-fold", Stage: domain.StageImplement, CreatedAt: now, UpdatedAt: now}
 	if err := store.CreateSession(ctx, f); err != nil {

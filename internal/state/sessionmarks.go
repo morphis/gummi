@@ -9,7 +9,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// CardMark is the newest event of one kind on a session.
+// SessionMark is the newest event of one kind on a session.
 type SessionMark struct {
 	Seq     int64
 	At      time.Time
@@ -17,7 +17,7 @@ type SessionMark struct {
 	Payload string
 }
 
-// CardMarks is the newest park, stage entry and gate crossing on a session —
+// SessionMarks is the newest park, stage entry and gate crossing on a session —
 // what a reader needs to tell a session that stopped and is waiting from one
 // that is merely between two steps. Last is the newest event of any kind:
 // a session that just finished a turn is between steps, however long ago it
@@ -36,7 +36,7 @@ func (m SessionMarks) ParkReason() (reason, detail string) {
 	return p.Reason, p.Detail
 }
 
-// LatestCardMarks reads a session's CardMarks.
+// LatestCardMarks reads a session's SessionMarks.
 func (s *Store) LatestSessionMarks(ctx context.Context, id domain.SessionID) (SessionMarks, error) {
 	var out SessionMarks
 	rows, err := s.db.QueryContext(ctx, `

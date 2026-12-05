@@ -21,10 +21,10 @@ import (
 // same idea; this is the terminal's.
 //
 // The draft holds no rules of its own. Its model is the new-session form
-// (cardform.go) run without its view, the way the web's POST /api/sessions
+// (sessionform.go) run without its view, the way the web's POST /api/sessions
 // runs it (webcreate.go): the budget and the agent are that form's rows,
 // its submit is the one
-// validation, and createCard/cardCreated are what follow. What the draft
+// validation, and createSession/sessionCreated are what follow. What the draft
 // adds is the way in: a setting is a chip in the strip, changed by
 // shift+tab and the arrows or by a slash command typed in the composer.
 //
@@ -101,7 +101,7 @@ func (m *Shell) newSessionDraft() *sessionDraft {
 }
 
 // draftFailedMsg is a draft's create that made no session: the draft and
-// the message createCard answered with (a notice saying why).
+// the message createSession answered with (a notice saying why).
 type draftFailedMsg struct {
 	draft *sessionDraft
 	msg   tea.Msg

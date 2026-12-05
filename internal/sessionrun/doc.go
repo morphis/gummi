@@ -1,4 +1,4 @@
-// Package cardrun answers one question about a session: how did it run.
+// Package sessionrun answers one question about a session: how did it run.
 //
 // gummi already answers the other two. The inbox says what needs a human;
 // the thread says what happened; the week view says what a run produced

@@ -30,8 +30,7 @@ __pycache__/
 # snapcraft results
 /results/
 
-# the recorded walkthrough: too big for history, and `make record-demo`
-# rebuilds it (and the README gif, which IS tracked) from scratch
+# recorded walkthroughs: too big for history
 /docs/assets/*.mp4
 /docs/assets/*.bak
 

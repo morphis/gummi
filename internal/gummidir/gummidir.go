@@ -1,7 +1,6 @@
 // Package gummidir answers where a workspace keeps its gummi directory:
 // <root>/.gummi by default, or the directory $GUMMI_DIR names. It is a leaf
-// so that the store, the worktree manager, the recipe loader and the
-// commands all ask the one place.
+// so that the store, the engine and the commands all ask the one place.
 package gummidir
 
 import (
@@ -11,7 +10,7 @@ import (
 )
 
 // Env is the environment variable that points gummi at a gummi directory of
-// its own: any path, inside the repository or not, whatever it is called.
+// its own: any path, inside the workspace or not, whatever it is called.
 const Env = "GUMMI_DIR"
 
 // Name is the directory's name when Env is unset.

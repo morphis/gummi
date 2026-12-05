@@ -16,28 +16,26 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// A freeform session is a coding agent that happens to be a session (DESIGN
-// §19): no stages, no gates, no critique, no verify — and a worktree, a
-// branch, an envelope, a thread and the diff surface, which is every
-// structural thing a session has.
+// A freeform session is a coding agent working in the workspace (DESIGN
+// §19, §29, §30): no stages, no gates — an envelope and a thread, which is
+// every structural thing a session has.
 //
-// This file is its session, and it is deliberately assembled out of the
-// two sessions that already exist rather than out of a stage run:
+// This file is its working life, assembled out of two shapes that already
+// exist:
 //
 //   - From ConsultSession: keyed per session, idempotent to open, and a
 //     backend that idles out after 20 minutes and respawns carrying its
 //     own transcript. A freeform conversation outlives any one backend.
 //   - From an engine.Conversation: folded so every surface renders it with
-//     the same Snapshot machinery, and outside every stage mechanism —
-//     no scheduling (a human-paced conversation is never rationed against
-//     autonomous STAGES), no gate, no verdict, no advance.
+//     the same Snapshot machinery — no scheduling, no gate, no verdict, no
+//     advance.
 //
 // What it has that neither of them does is the reason it needed its own
-// file: it WRITES. So it takes the session's worktree as its cwd, the session's
-// per-session lock for as long as it lives, the session's envelope as a real
-// cap. What it does NOT do is commit for the agent: every commit on a
-// freeform session's branch is one the agent made on purpose, so what a turn
-// leaves loose stays in the worktree until somebody means to keep it.
+// file: it WRITES. So it takes the workspace as its cwd, the session's
+// per-session lock for as long as a backend lives, the session's envelope
+// as a real cap. What it does NOT do is commit for the agent: gummi does no
+// git (DESIGN §30), so what a turn leaves loose stays in the workspace
+// until somebody means to keep it.
 //
 // What it deliberately does NOT have is a gate, a
 // verdict, a round cap or a kickoff. The corrective-round cap exists to
@@ -46,14 +44,14 @@ import (
 
 // freeformIdleTimeout bounds how long a freeform session's backend stays
 // spawned with no turns sent. It is consultIdleTimeout's twin and for the
-// same reasons (long enough to read a diff and write comments before the
-// next turn, short enough that an abandoned conversation's subprocess
+// same reasons (long enough to read what the agent did before the next
+// turn, short enough that an abandoned conversation's subprocess
 // does not outlive the session). Engine.freeformIdleTimeout is seeded
 // from it so a test can shrink it.
 const freeformIdleTimeout = 20 * time.Minute
 
 // FreeformSession is one freeform session's whole working life: the agent
-// conversation, the worktree it writes in, the lock that keeps a second
+// conversation, the workspace it writes in, the lock that keeps a second
 // gummi out of it, and the envelope it spends against.
 //
 // One exists per session for this engine's lifetime (OpenFreeform is
@@ -72,7 +70,8 @@ type FreeformSession struct {
 
 	mu   sync.Mutex
 	sess *Conversation
-	// workDir is the session's worktree, known once a backend has spawned;
+	// workDir is where the session works (the workspace root), known once a
+	// backend has spawned;
 	// Commands reads the project's command files from it.
 	workDir string
 	// compacts is the spawned backend's Capabilities.Compact: whether
@@ -127,18 +126,14 @@ type FreeformSession struct {
 
 	// lockMu guards release, this engine's hold on the session's per-session
 	// lock. The hold spans a BACKEND's life, not the conversation's: a
-	// backend is what drives the session, and while one exists the worktree
-	// may hold work that is not committed yet, which is what a `gummi
-	// merge` or a second workspace arriving must be excluded from.
+	// backend is what drives the session, and while one exists a second
+	// gummi arriving must be excluded from driving it too.
 	//
-	// It is deliberately not the conversation's life. A freeform session's
-	// session outlives its backend — across the idle timeout, and now
+	// It is deliberately not the conversation's life. A session's
+	// conversation outlives its backend — across the idle timeout, and
 	// across a restart (restoreFreeformLocked) — and a lock held for all of
-	// that would mean a workspace left open overnight blocks every CLI landing
-	// of every freeform session on it, including ones nobody has touched.
-	// Between turns there is no backend; what the worktree still holds
-	// uncommitted is guarded by Remove's refusal of a dirty tree, not by
-	// this lock.
+	// that would mean a workspace left open overnight blocks every other
+	// process from every session on it, including ones nobody has touched.
 	lockMu  sync.Mutex
 	release func()
 
@@ -151,14 +146,11 @@ type FreeformSession struct {
 }
 
 // OpenFreeform starts (or reuses) a session's conversation, taking the
-// session's per-session lock and ensuring its worktree on the way. Every later
-// call — another turn, the diff surface delivering comments, reopening
-// the session page — returns the identical *FreeformSession.
+// session's per-session lock on the way. Every later call — another turn,
+// reopening the session page — returns the identical *FreeformSession.
 //
-// It refuses a session that is not freeform: a session in the workflow is
-// driven by its stages, and handing one a session with no stage, no
-// verdict and no gate would be a second way to run it that skips all
-// three.
+// It refuses a session that is not freeform: a retired workflow row is
+// read-only and never run.
 func (e *Engine) OpenFreeform(ctx context.Context, f domain.Session) (*FreeformSession, error) {
 	if !f.IsFreeform() {
 		return nil, fmt.Errorf("%s is a %s session: it runs through its stages, not as a freeform session", f.ID, f.Kind)
@@ -170,7 +162,7 @@ func (e *Engine) OpenFreeform(ctx context.Context, f domain.Session) (*FreeformS
 	// backend is too slow to hold e.mu across, so a check-then-act around
 	// a released lock would let two callers for the same session both see
 	// "not open yet" and both spawn one — and here that would also mean
-	// two writers in one worktree.
+	// two writers on one session.
 	e.freeformMu.Lock()
 	defer e.freeformMu.Unlock()
 
@@ -261,8 +253,8 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		ff.dropLock()
 		return err
 	}
-	// The worktree, ensured here: this is what "gets its worktree/branch"
-	// means, and the whole of what gummi does with git for a session.
+	// Where the session works: the workspace root (Engine.locate,
+	// DESIGN §30).
 	workDir, err := e.locate(ctx, f)
 	if err != nil {
 		ff.dropLock()
@@ -336,7 +328,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		}
 		// Project memory (freeformmemory.go): the workspace's global
 		// memory — read-only to the session — and the session's own
-		// files under .gummi/memory, inlined at spawn by memoryCard
+		// files under .gummi/memory, inlined at spawn by memorySession
 		// and filled as the session works. Offered on every freeform
 		// backend with a tool route — independent of whether it has
 		// a Monitor of its own.
@@ -399,15 +391,12 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		// One conversation for the session's life: a reopen or a switch of
 		// backend carries it on, and keeps the revision it started with.
 		SkillDirs: e.skillDirsFor(ctx, ag, &f, string(ff.id), resumeID != "" || len(seed) > 0),
-		// No ArtifactPath: there is no document.
-		//
 		// ResumePath and ResumeID are how a freeform conversation survives
 		// a restart on a backend that keeps its own: the path is stable per
-		// session (one session, for the session's whole life, so there is no
-		// flavor to distinguish), and the id is whatever the last backend
+		// session (one conversation for the session's whole life), and the id is whatever the last backend
 		// reported, restored with the row. A backend that cannot resume
 		// ignores both and reads the replay hint instead.
-		ResumePath: resumeSessionPath(e.cfg.Workspace, ff.id, agent.RoleImplementer, flavorStage),
+		ResumePath: resumeSessionPath(e.cfg.Workspace, ff.id, agent.RoleImplementer),
 		ResumeID:   resumeID,
 	})
 	if err != nil {
@@ -484,8 +473,7 @@ func (e *Engine) freeformHints(_ context.Context, f domain.Session, workDir stri
 }
 
 // feature reads the session's authoritative row, so a respawn sees the
-// envelope a top-up raised and the branch state a landing changed rather
-// than the copy the session opened with. Without a store (tests, a
+// envelope a top-up raised rather than the copy the session opened with. Without a store (tests, a
 // transient engine) there is nothing to read and the caller's copy is all
 // there is, which is why this returns an error rather than silently
 // handing back a zero Feature.
@@ -757,8 +745,7 @@ func (ff *FreeformSession) enqueue(ctx context.Context, msg string, images []Att
 	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 }
 
-// Commands is the project's command files as the session's branch has them
-// now, read afresh each time so an edit to one is picked up by the next
+// Commands is the project's command files as the workspace has them now, read afresh each time so an edit to one is picked up by the next
 // turn, then the session's own commands (freeformbuiltins.go), offered on
 // every backend, a file of the same name winning over one. The files are
 // empty until the session's first backend has found its worktree. Last
@@ -817,7 +804,8 @@ func (ff *FreeformSession) backendCommands() (string, []string) {
 	return name, ff.agentCommands
 }
 
-// WorkDir is the session's worktree, "" until a backend has spawned.
+// WorkDir is where the session works (the workspace root), "" until a
+// backend has spawned.
 func (ff *FreeformSession) WorkDir() string {
 	ff.mu.Lock()
 	defer ff.mu.Unlock()
@@ -964,7 +952,7 @@ func (ff *FreeformSession) KickoffWith(ctx context.Context, opening string) erro
 // InterruptFreeform stops a freeform session's turn in flight. It is
 // Engine.Interrupt's counterpart for a session that is not in e.live, and
 // it keeps the backend: the conversation continues, this turn does not.
-// Whatever the turn wrote before it was stopped stays in the worktree,
+// Whatever the turn wrote before it was stopped stays in the workspace,
 // uncommitted, for the next turn to carry on from.
 func (e *Engine) InterruptFreeform(ctx context.Context, id domain.SessionID) error {
 	ff := e.Freeform(id)
@@ -1015,8 +1003,8 @@ func (ff *FreeformSession) Watching() bool {
 	return sess != nil && sess.openWatch(time.Now().Add(-freeformWatchMax))
 }
 
-// CardSpent is the session's running spend as the session has booked it
-// (Session.CardSpent), or 0 with no backend up.
+// SessionSpent is the session's running spend as the session has booked it
+// (Session.SessionSpent), or 0 with no backend up.
 func (ff *FreeformSession) SessionSpent() float64 {
 	ff.mu.Lock()
 	sess := ff.sess
@@ -1056,7 +1044,7 @@ func (ff *FreeformSession) Snapshot() Snapshot {
 // reference so a later OpenFreeform starts fresh.
 //
 // It saves the conversation first. It commits nothing: what the last turn
-// left in the worktree stays there, uncommitted, for somebody to commit on
+// left in the workspace stays there, uncommitted, for somebody to commit on
 // purpose.
 func (ff *FreeformSession) Close() error {
 	ff.settleObjective(domain.ObjectiveFailed, "the session was closed")
@@ -1071,7 +1059,7 @@ func (ff *FreeformSession) Close() error {
 		delete(ff.engine.freeform, ff.id)
 	}
 	// the conversation stays readable once the session has ended: it is the
-	// record of the work its branch holds (FreeformHistory)
+	// record of the work it did (FreeformHistory)
 	if sess != nil && len(sess.Snapshot().Transcript) > 0 {
 		ff.engine.freeformClosed[ff.id] = sess
 	}
@@ -1174,9 +1162,8 @@ const freeformWatchMax = 6 * time.Hour
 
 // onIdleTimeout closes only the current backend, marking it StateDone
 // first so Session.Live() reads false and the next Send respawns. The
-// transcript is untouched, and the session lock is kept: the worktree and
-// branch are still this session's, and nothing else may drive the session
-// just because its backend went to sleep.
+// transcript is untouched, and the session lock is kept: nothing else may
+// drive the session just because its backend went to sleep.
 //
 // A busy backend is not idle: the clock is armed when a turn is sent, and
 // a turn can run past it, so a turn still in flight re-arms the timer
@@ -1290,7 +1277,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		}
 	case agent.EventIdle:
 		// No commit here: a turn ending is not a reason to commit. The agent
-		// commits what it means to keep; the rest stays in the worktree.
+		// commits what it means to keep; the rest stays in the workspace.
 		sess.setBusy(false)
 		// convention-path ask (a backend without client tools): a
 		// gummi-ask block in the final message becomes a pending question
@@ -1459,8 +1446,7 @@ func (e *Engine) restoreFreeformLocked(f domain.Session, snap state.Conversation
 
 // restoreClosedFreeformLocked keeps a closed freeform session's conversation
 // readable after a restart: its row outlives the session, and a session that
-// ended (landed, handed off, continued as a spec) is still the record of
-// what was said and done on that branch. Nothing about it can run again.
+// ended is still the record of what was said and done in it. Nothing about it can run again.
 func (e *Engine) restoreClosedFreeformLocked(f domain.Session, snap state.ConversationSnapshot) {
 	sess := restoredFreeformSession(f, snap)
 	sess.cancel()
@@ -1513,7 +1499,7 @@ func restoredStart(stamp string) time.Time {
 // session can hold hundreds of turns, and a replay that grows without limit
 // turns every turn after a restart into the most expensive one of the
 // session. The newest turns are the ones kept — the work in front of the
-// person is what the next turn is about, and the branch's diff carries
+// person is what the next turn is about, and the workspace itself carries
 // everything older.
 const freeformReplayBudget = 8000
 
@@ -1564,8 +1550,8 @@ func freeformReplayHint(seed []Message, resuming bool) string {
 // would. Replayed indiscriminately they came out as "you ran: …", which is
 // not something the session did.
 //
-// Nothing is lost by dropping them. What a tool DID is in the worktree the
-// session is standing in and in the branch's diff; what it was for is in
+// Nothing is lost by dropping them. What a tool DID is in the workspace
+// the session is standing in; what it was for is in
 // the reply beside it, which is replayed. The conversation is the context;
 // the tree is the state.
 func replayLine(m Message) string {

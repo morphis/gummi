@@ -400,7 +400,7 @@ func FoldToolResults(evs []SessionEvent) []SessionEvent {
 	return out
 }
 
-// CardEvent is one row of a session's event log.
+// SessionEvent is one row of a session's event log.
 type SessionEvent struct {
 	Seq     int64
 	Session domain.SessionID

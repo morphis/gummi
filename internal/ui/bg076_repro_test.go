@@ -16,7 +16,7 @@ import (
 // The row is gone outright now rather than only on the session page. The
 // thread IS the transcript, so the row could never be anything but a
 // second name for it, and reading surfaces are the session page's tabs
-// rather than rows in the option list (cardtabs.go). The way in from the
+// rather than rows in the option list (sessiontabs.go). The way in from the
 // workspace is unaffected: t still opens the session's thread, which is a
 // navigation key on the workspace's own table, not a session action.
 func TestBG076NoTranscriptRowOnTheSessionPage(t *testing.T) {

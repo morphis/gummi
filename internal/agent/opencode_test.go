@@ -469,3 +469,13 @@ func TestOpencodeContextLimitFromCatalog(t *testing.T) {
 		t.Errorf("context = %+v, want the catalog's limit", c)
 	}
 }
+
+// mapEvent converts one JSON line of the event grammar into zero or more
+// gummi Events: the line-shaped entry the mapping's own tests drive.
+func (s *opencodeSession) mapEvent(line []byte, msg *strings.Builder) []Event {
+	var e ocEvent
+	if err := json.Unmarshal(line, &e); err != nil {
+		return nil // opencode also prints non-event lines; ignore quietly
+	}
+	return s.mapOcEvent(&e, msg)
+}

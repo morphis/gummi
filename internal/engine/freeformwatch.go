@@ -20,7 +20,7 @@ import (
 
 // A watch is gummi's own Monitor, for the backends that have none (every
 // one but Claude Code, agent.Capabilities.NativeWatch): the agent names a
-// command, gummi runs it in the session's worktree, and what it prints comes
+// command, gummi runs it in the workspace, and what it prints comes
 // back to the agent as a turn of its own. It lives in the freeform
 // session, not in the backend, so it outlasts the backend's idle close —
 // output that arrives after it is what respawns one.
@@ -128,8 +128,8 @@ func (ff *FreeformSession) Watches() []WatchInfo {
 	return out
 }
 
-// handleWatchTool answers watch and unwatch for a freeform session; a
-// stage session has neither.
+// handleWatchTool answers watch and unwatch for an open session; a closed
+// session or a retired workflow row has neither.
 func (e *Engine) handleWatchTool(s *Conversation, tc *agent.ToolCall) {
 	ff := e.Freeform(s.Session.ID)
 	if ff == nil || s.Session.Stage != domain.StageOpen {
@@ -164,7 +164,8 @@ func (e *Engine) handleWatchTool(s *Conversation, tc *agent.ToolCall) {
 	e.resolveNow(s, tc.ID, fmt.Sprintf("watching as %s — its output and exit will reach you as messages", id))
 }
 
-// startWatch runs command in the session's worktree until it exits, its
+// startWatch runs command in the session's working directory (the
+// workspace) until it exits, its
 // deadline passes, or the session stops it.
 func (ff *FreeformSession) startWatch(command string, minutes int) (string, error) {
 	dir := ff.WorkDir()

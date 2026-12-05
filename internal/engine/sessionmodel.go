@@ -163,8 +163,7 @@ func CheckSessionModel(backend, model string) error {
 // (freeformReplayHint) rather than resumed, since a conversation id belongs
 // to the backend and model that kept it.
 //
-// It refuses a session in the workflow (its stages take their agents from its
-// profile), a closed session, a pair CheckSessionModel refuses, and a session
+// It refuses a retired workflow row, a closed session, a pair CheckSessionModel refuses, and a session
 // that is mid-turn (ErrSessionBusy).
 func (e *Engine) SwitchSessionModel(ctx context.Context, id domain.SessionID, backend, model string) error {
 	model = strings.TrimSpace(model)
@@ -316,7 +315,7 @@ type modelCatalogEntry struct {
 // runs when it can enumerate (agent.ModelCataloger), or, for opencode,
 // from its CLI, which answers without an adapter to start. It never
 // starts a backend just to be asked, so a workspace that runs no copilot
-// reports no copilot catalog and the picker falls back to the profile
+// reports no copilot catalog and the picker falls back to the suggested
 // ids and typed entry. ok is false when this backend cannot say, or its
 // probe failed or timed out — or ctx ended before the answer came. Answers
 // are cached for modelCatalogTTL, negative ones included. Past that span
@@ -460,7 +459,7 @@ func (e *Engine) probeModelCatalog(ctx context.Context, backend string) ([]strin
 
 // SessionModelChoices is what a session's model picker offers for
 // backend: the ids the backend itself provides (SessionModelCatalog)
-// merged with the ids the workspace's profiles already run there
+// merged with the model the workspace's sessions start on there
 // (SessionSuggestions), deduplicated and sorted. It is the one merged
 // view both faces show, so the terminal and the page cannot disagree
 // about what a picker offers. It does IO (the catalog probe), so it runs

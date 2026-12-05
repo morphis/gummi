@@ -16,10 +16,12 @@ var rootCmd = &cobra.Command{
 	// --help for the first time, and the Long text pointed at a design-doc
 	// section number that a user of the binary has no copy of. Both now
 	// say what the program does instead.
-	Short: "Drives coding agents through plan, implement and verify",
-	Long: `gummi drives coding agents through a spec-driven workflow: each piece of
-work is a session, and every session is planned, implemented and verified on its
-own git branch before you decide whether to land it.
+	Short: "Runs a fleet of coding agents in one workspace",
+	Long: `gummi runs a fleet of coding agent sessions in one shared workspace: the
+directory you start it in. Each piece of work is a session, a coding agent you
+talk to, and any session can be an agent that starts and steers others for you.
+Every session spends from a dollar envelope you set, and gummi does no git of
+its own.
 
 Run 'gummi' with no arguments to launch the workspace in the terminal, or
 'gummi web' to serve it to a browser. 'gummi doctor' checks the setup.`,
@@ -45,7 +47,7 @@ func init() {
 	rootCmd.AddCommand(mcpCmd)
 }
 
-// runBoardCobra is the root command's RunE. --version/-v short-circuits to
+// runWorkspaceCobra is the root command's RunE. --version/-v short-circuits to
 // the version stamp; every other invocation (including no args) launches
 // the TUI workspace.
 func runWorkspaceCobra(cmd *cobra.Command, _ []string) error {

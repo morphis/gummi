@@ -476,3 +476,12 @@ func TestCloseBoundsARunningScript(t *testing.T) {
 		t.Errorf("Close took %v; the running script outlived the budget", elapsed)
 	}
 }
+
+// SetWarn redirects the summary Close prints (default os.Stderr). Call it
+// before any event is queued; tests use it to read the summary back.
+func (d *Dispatcher) SetWarn(w io.Writer) {
+	if d == nil {
+		return
+	}
+	d.warn = w
+}

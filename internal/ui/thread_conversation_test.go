@@ -132,7 +132,7 @@ func settleChat(t *testing.T, eng *engine.Engine) {
 	settleSession(t, eng, sessionID)
 }
 
-// settleCard is settleChat for any session.
+// settleSession is settleChat for any session.
 func settleSession(t *testing.T, eng *engine.Engine, id domain.SessionID) {
 	t.Helper()
 	deadline := time.After(testWaitTimeout)
@@ -153,7 +153,7 @@ func settleSession(t *testing.T, eng *engine.Engine, id domain.SessionID) {
 
 // toKeys hands the keyboard from the session page's composer back to its
 // single-letter accelerators, so a test can drive the page with bare keys
-// (p, q, J, g) the way boardVerb sees them.
+// (p, q, J, g) the way workspaceVerb sees them.
 //
 // It blurs directly rather than pressing esc. esc leaves the page now —
 // the accelerator layer has no surface of its own and is reached only by
@@ -459,33 +459,6 @@ func TestToolOutputLines(t *testing.T) {
 	// expanded failures show everything, not just the tail
 	if got := toolOutputLines(s, engine.ToolFail, fail, 80, true); len(got) != 21 {
 		t.Errorf("expanded failure shows %d lines, want all 21", len(got))
-	}
-}
-
-// TestTranscriptDedupesCapturedAnswer: an ask_user answer captured into
-// the spec as a resolved marker shows once — as the answer bubble tagged
-// "recorded in the spec" — not as the bubble plus a separate note line.
-func TestTranscriptDedupesCapturedAnswer(t *testing.T) {
-	s := theme.New(theme.GummiDark())
-	snap := engine.Snapshot{
-		Role: "architect",
-		Transcript: []engine.Message{
-			{Author: engine.AuthorUser, Content: "per-device"},
-			{Author: engine.AuthorTool, Content: engine.AnswerCapturedNote},
-		},
-	}
-	out := stripANSI(strings.Join(transcriptLines(s, snap, 80, false), "\n"))
-	// the answer appears once, and the standalone full "recorded your
-	// answer in the spec" note line is gone — folded into the bubble's
-	// label as a short "recorded in the spec" tag
-	if strings.Count(out, "per-device") != 1 {
-		t.Fatalf("answer should appear exactly once:\n%s", out)
-	}
-	if strings.Contains(out, engine.AnswerCapturedNote) {
-		t.Errorf("standalone capture note not deduped:\n%s", out)
-	}
-	if !strings.Contains(out, "recorded in the spec") {
-		t.Errorf("captured answer not tagged on its bubble:\n%s", out)
 	}
 }
 

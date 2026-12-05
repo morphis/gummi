@@ -106,7 +106,7 @@ func TestEnvironmentNoteOversizeSurfacesOnNextSession(t *testing.T) {
 	acts := s.Snapshot().Activity
 	found := false
 	for _, a := range acts {
-		if strings.Contains(a, "environment session") && strings.Contains(a, "exceeds") {
+		if strings.Contains(a, "environment note") && strings.Contains(a, "exceeds") {
 			found = true
 			break
 		}

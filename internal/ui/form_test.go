@@ -191,7 +191,7 @@ func TestCreateSessionEnvelope(t *testing.T) {
 	msg := m.createSession(formResult{Desc: "Default envelope"})()
 	created, ok := msg.(sessionCreatedMsg)
 	if !ok {
-		t.Fatalf("createCard returned %#v", msg)
+		t.Fatalf("createSession returned %#v", msg)
 	}
 	f, err = store.GetSession(ctx, created.f.ID)
 	if err != nil {

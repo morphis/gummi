@@ -15,10 +15,10 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// boardHost is a workspace built and ready to run: the store,
+// workspaceHost is a workspace built and ready to run: the store,
 // engine and the TUI's model wired together, and the workspace's instance
 // lock held. The TUI runs Shell under a terminal; `gummi web` runs the same
-// Shell with no renderer (DESIGN §20.2). Building both through openBoard is
+// Shell with no renderer (DESIGN §20.2). Building both through openWorkspace is
 // what keeps "exactly as the TUI builds it" true rather than aspirational.
 type workspaceHost struct {
 	ws     state.Workspace
@@ -29,7 +29,7 @@ type workspaceHost struct {
 	closers []func()
 }
 
-// Close releases everything openBoard took, newest first: the engine and
+// Close releases everything openWorkspace took, newest first: the engine and
 // its agents, the hooks dispatcher, the store, and last the instance lock.
 func (h *workspaceHost) Close() {
 	for i := len(h.closers) - 1; i >= 0; i-- {
@@ -40,7 +40,7 @@ func (h *workspaceHost) Close() {
 
 func (h *workspaceHost) onClose(fn func()) { h.closers = append(h.closers, fn) }
 
-// boardOpts is what differs between the workspace's two hosts.
+// workspaceOpts is what differs between the workspace's two hosts.
 type workspaceOpts struct {
 	// holder is recorded beside the instance lock (state.AcquireInstance):
 	// which host this is and, for the web, where it serves.
@@ -51,7 +51,7 @@ type workspaceOpts struct {
 	notifyOut     io.Writer
 }
 
-// openBoard builds the workspace in the current directory's workspace,
+// openWorkspace builds the workspace in the current directory,
 // creating the workspace lazily on first run. On error nothing is left
 // held; on success the caller owns the host and must Close it.
 func openWorkspace(o workspaceOpts) (_ *workspaceHost, err error) {
@@ -109,14 +109,14 @@ func openWorkspace(o workspaceOpts) (_ *workspaceHost, err error) {
 	// the start that seeded config.yaml offers the first-run setup
 	shell.SetFirstRun(fresh)
 	shell.SetFirstRunProbe(ui.FirstRunProbe{Prefer: defaultBackendName()})
-	// layer-3 budget: new features get this envelope (dollars, held in
-	// credits), drawn on by every stage until it runs dry and a human gate
-	// offers a top-up.
+	// layer-3 budget: new sessions get this envelope (dollars, held in
+	// credits), drawn on by every turn until it runs dry and the person is
+	// offered a top-up.
 	if v := os.Getenv("GUMMI_ENVELOPE"); v != "" {
 		if n, err := domain.ParseDollars(v); err == nil && n > 0 {
 			if float64(n) < domain.TurnReserveCredits {
 				fmt.Fprintf(os.Stderr, "gummi: GUMMI_ENVELOPE=%s is below one agent turn (~%s); "+
-					"stage budgets will be floored at a turn and overshoot the cap\n", v, domain.FormatDollars(domain.TurnReserveCredits))
+					"a session's budget is floored at one turn and will overshoot the cap\n", v, domain.FormatDollars(domain.TurnReserveCredits))
 			}
 			shell.SetEnvelope(n)
 		}

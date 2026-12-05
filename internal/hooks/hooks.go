@@ -149,7 +149,7 @@ type Payload struct {
 	// ID is the session ("FD-004"); empty on workspace-wide events. Also
 	// GUMMI_SESSION.
 	ID string `json:"id,omitempty"`
-	// CardKind is the session's kind: feature, bug, research or goal.
+	// SessionKind is the session's kind: feature, bug, research or goal.
 	SessionKind string `json:"session_kind,omitempty"`
 	// Title is the session's title, at enrichment time.
 	Title string `json:"title,omitempty"`
@@ -331,15 +331,6 @@ func (d *Dispatcher) Failed() int64 {
 		return 0
 	}
 	return d.failed.Load()
-}
-
-// SetWarn redirects the summary Close prints (default os.Stderr). Call it
-// before any event is queued; tests use it to read the summary back.
-func (d *Dispatcher) SetWarn(w io.Writer) {
-	if d == nil {
-		return
-	}
-	d.warn = w
 }
 
 // report prints the one line that makes an advisory surface accountable:

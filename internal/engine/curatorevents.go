@@ -19,16 +19,16 @@ import (
 // sessions keep no memory: their lessons are in the session-event log — a
 // critique or review that asked for changes, a verify that failed, a stage
 // sent back down the graph, a question a person answered. The passes and
-// the check tallies are read through cardrun, the one fold of a session's
+// the check tallies are read through sessionrun, the one fold of a session's
 // log, so the curator cannot disagree with the run tab about what
 // happened; the rest is read off the event payloads the store defines.
 
 const (
 	curatorEventsTool = "curator_events"
-	// curatorMaxEventCards bounds how many sessions curator_inputs lists for
+	// curatorMaxEventSessions bounds how many sessions curator_inputs lists for
 	// their events, newest activity first.
 	curatorMaxEventSessions = 30
-	// curatorMaxCardNotes bounds curator_events: the newest notes win.
+	// curatorMaxSessionNotes bounds curator_events: the newest notes win.
 	curatorMaxSessionNotes = 40
 	// curatorNoteLen bounds one quoted text (a pass's last word, a
 	// question, an answer).
@@ -54,7 +54,7 @@ type sessionNote struct {
 
 // curatorNotes folds one session's whole log into its notable events at or after
 // since, oldest first. Failed checks are tallied per check rather than per
-// run (cardrun's own tally); each lands at the last failure's time.
+// run (sessionrun's own tally); each lands at the last failure's time.
 func curatorNotes(evs []state.SessionEvent, since time.Time) []sessionNote {
 	folded := state.FoldToolResults(evs)
 	var notes []sessionNote
@@ -129,7 +129,7 @@ func curatorNotes(evs []state.SessionEvent, since time.Time) []sessionNote {
 			}
 		}
 	}
-	// The check tally is cardrun's: it alone decides what is a gummi
+	// The check tally is sessionrun's: it alone decides what is a gummi
 	// check and what is an agent's tool.
 	for _, c := range sessionrun.Report(sessionrun.Input{Events: recent}).Hands.Checks {
 		if c.Fails == 0 {
@@ -174,7 +174,7 @@ func walksBack(from, to domain.Stage) bool {
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// eventCards lists the sessions with notable events since the curator last read
+// eventSessions lists the sessions with notable events since the curator last read
 // them (or ever, for a session it never read), newest
 // activity first, each with its notes counted: what curator_inputs shows.
 func (ct *curatorTurn) eventSessions(ctx context.Context) ([]eventSession, error) {
@@ -261,7 +261,7 @@ func (c eventSession) summary() string {
 }
 
 // readEvents is curator_events: one session's notable events across its whole
-// history, the newest curatorMaxCardNotes of them.
+// history, the newest curatorMaxSessionNotes of them.
 func (ct *curatorTurn) readEvents(ctx context.Context, session string) (string, error) {
 	store := ct.e.cfg.Store
 	if store == nil {

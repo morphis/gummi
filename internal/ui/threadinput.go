@@ -20,7 +20,7 @@ import (
 // destroys, exactly like the chat pane's m.chat). There is only ever one
 // widget, but not one draft: threadDrafts (backlog.go) holds every session's
 // line except the one currently loaded into the widget, keyed by
-// feature, and openCard/stepCard/closeCard swap the buffer in and out of
+// feature, and openSession/stepSession/leaveSession swap the buffer in and out of
 // it on every session change — so the persistence is per session, not global.
 //
 // It is FOCUSED the moment a session page opens, the way a coding agent's
@@ -214,7 +214,7 @@ func (m *Shell) focusThreadInput() {
 // doc comment owns the full story).
 //
 // esc is no longer a caller — leaving the page keeps the composer focused
-// (closeCard). This now runs only for the no-selected-session guard below,
+// (leaveSession). This now runs only for the no-selected-session guard below,
 // which is not reachable in practice.
 func (m *Shell) blurThreadInput() {
 	m.threadInput.Blur()
@@ -298,7 +298,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		// nothing pending: esc leaves the page. The composer keeps both
 		// its focus and its draft — the session page hides, it is never
-		// discarded (backlog.go's closeCard), so coming back finds the
+		// discarded (backlog.go's leaveSession), so coming back finds the
 		// line exactly as it was.
 		m.leaveSession()
 		return nil
@@ -639,11 +639,11 @@ func (m *Shell) routeThreadLine(r sessionRow, text string, decide func() *thread
 //
 //   - verbNone -> sent as a message to the agent, exactly as the chat
 //     pane's own send path does.
-//   - verbMenu -> the same command menu overlay boardKey's
+//   - verbMenu -> the same command menu overlay workspaceKey's
 //     space key opens, pre-filtered by whatever followed the "/". On a
 //     session page that menu now also carries the selected session's own
 //     action inventory (globalCommands), so "/envelope", "/duplicate"
-//     and the rest of cardactions.go's list — none of them in the verb
+//     and the rest of sessionactions.go's list — none of them in the verb
 //     vocabulary — find something too, instead of needing a second,
 //     narrower inventory here.
 //   - verbCommand ("/verb") -> fires it when the option it names is on
@@ -674,7 +674,7 @@ func (m *Shell) submitThreadInput(r sessionRow) tea.Cmd {
 		// The degradation is existing machinery, not new work: parseInput
 		// already carries a filter for the menu, and the menu already
 		// carries the selected session's whole action inventory
-		// (globalCommands' cardCommands branch), so everything a verb can
+		// (globalCommands' sessionCommands branch), so everything a verb can
 		// name is in there to be filtered down to.
 		//
 		// One exception, and it is the difference between a word and an
@@ -709,29 +709,15 @@ func (m *Shell) openCommandMenu(filter string) tea.Cmd {
 }
 
 // verbActionIDs maps the composer's verb vocabulary (verbs.go) onto the
-// action ids the session's answer set and its tabs are built from, so
-// "is this verb on screen" is asked of the same table the screen is
-// rendered from rather than of a second list free to drift.
+// action ids the session's answer set is built from, so "is this verb on
+// screen" is asked of the same table the screen is rendered from rather
+// than of a second list free to drift.
+//
+// close and ask are deliberately absent, so neither ever degrades to the
+// menu: close fires straight away (verbKeys), and ask needs no live
+// session (verbOnScreen).
 var verbActionIDs = map[string]string{
-	// model is the freeform session's own switch (DESIGN §19.8): a setting
-	// the person changes, not a workflow answer, so it is never in the
-	// answer set — the word degrades to the menu, whose row opens the
-	// model picker on both faces.
-	"model": "model",
-	// land maps to merge, the action it performs (verbKeys sends it to
-	// "m").
-	"land": "merge",
-	// close is hand-off: close the session without landing it. It maps to the
-	// handoff id. The word is not "handoff": on a freeform session
-	// that is the session's own command (engine's freeformbuiltins.go),
-	// and a verb is parsed first, so it would shadow it.
-	"close":  "handoff",
-	"park":   "pause",
-	"rebase": "rebase",
-	"squash": "squash",
-	"clean":  "clean",
-	"spec":   "spec",
-	"diff":   "diff",
+	"park": "pause",
 }
 
 // verbDegrades reports whether a verb should open the "/" menu instead
@@ -740,22 +726,17 @@ var verbActionIDs = map[string]string{
 // Three cases, and the third is why this is not simply "is it on
 // screen":
 //
-//   - ON SCREEN — an answer in the session's set, or one of its tabs. It
-//     fires, with its remainder.
+//   - ON SCREEN — an answer in the session's set. It fires, with its
+//     remainder.
 //   - VALID BUT OFF SCREEN — legal on this session, just not one of the
-//     answers to "what now" (rebase, merge, the autopilot switch). It
-//     degrades to the menu, pre-filtered, one enter from firing.
-//   - NOT VALID AT ALL — "/diff" on a research session, which carries no
-//     branch and never gets a worktree. It must NOT degrade: the menu is
-//     built from this same validity table (globalCommands' cardCommands
-//     branch), so filtering it by a word nothing valid answers to opens
-//     an empty list, which is a worse dead end than the refusal it
-//     replaced. It routes instead, and boardVerb says why the session
-//     cannot do it.
-//
-// The third case is the one an "on screen = actionable" rule read
-// literally gets wrong, and it is not a rare corner — every
-// worktree-gated verb hits it on every research session.
+//     answers to "what now". It degrades to the menu, pre-filtered, one
+//     enter from firing.
+//   - NOT VALID AT ALL — "/park" on a session with nothing to stop. It
+//     must NOT degrade: the menu is built from this same validity table
+//     (globalCommands' sessionCommands branch), so filtering it by a word
+//     nothing valid answers to opens an empty list, which is a worse dead
+//     end than the refusal it replaced. It routes instead, and
+//     workspaceVerb says why the session cannot do it.
 func (m *Shell) verbDegrades(r sessionRow, verb string) bool {
 	// The rule is about what is on screen, so it needs a screen. With no
 	// session page open there is no answer set and no tab bar to be off, and
@@ -785,16 +766,10 @@ func (m *Shell) verbValid(r sessionRow, id string) bool {
 }
 
 // verbOnScreen reports whether the verb names something the reader can
-// currently see: an option in the session's answer set, or one of the
-// page's tabs.
-//
-// The tabs count as on screen because they are — permanently, by
-// construction. That is the whole reason reading surfaces became tabs:
-// "/spec" and "/diff" can never be a verb for something the fold is
-// hiding, because nothing hides them.
+// currently see: an option in the session's answer set.
 //
 // "ask" is deliberately absent from the table and answers true: asking
-// needs no live session, no lock and no stage (cardactions.go's own
+// needs no live session, no lock and no stage (sessionactions.go's own
 // note), so it is valid on every session in every state and has nothing to
 // degrade to.
 func (m *Shell) verbOnScreen(r sessionRow, verb string) bool {
@@ -836,37 +811,26 @@ func (m *Shell) routeVerb(f domain.Session, verb, remainder string) tea.Cmd {
 }
 
 // verbKeys maps a parsed verb to the workspace accelerator that performs the
-// same action (shell.go's boardVerb), for the verbs already wired to one.
-// Every entry here has to land on a boardVerb case that means what the
-// word means for every state that case can run in — not just the state
-// someone happened to test it in — because fireVerb hands the key
-// straight to boardVerb with no session-page context of its own.
+// same action (shell.go's workspaceVerb). Every entry here has to land on
+// a workspaceVerb case that means what the word means for every state that
+// case can run in, because fireVerb hands the key straight to workspaceVerb
+// with no session-page context of its own.
 //
-// squash maps to "z", not the "S" its own key would suggest: "S" is
-// already bound to the backlog's sort-order toggle (shell.go's boardVerb),
-// and "z" is the workspace's actual squash-in-place accelerator. Mapping to
-// "S" here would silently reorder the backlog instead of squashing.
-//
-// park is deliberately ABSENT, not mapped to "p": boardVerb's "p" case is
-// two workspace-only actions sharing one reused key — pause a live
-// autonomous session, or (with nothing to pause) open the dependency
-// picker. That fallback is fine for a physical key someone can see is
-// dual-purpose from the workspace itself, but a word typed on purpose never
-// means "open something unrelated" — a user who types "park" means pause,
-// full stop, the same thing cardevents.go's own comments call "a human
-// parked them with p" (ParkPayload, QuitStopped). fireVerb special-cases
-// "park" below to reach exactly that action and nothing else (parkVerb,
-// shell.go), rather than routing through the ambiguous key.
+// park is deliberately ABSENT, not mapped to "p": workspaceVerb's "p" case
+// is two workspace-only actions sharing one key — pause a live session, or
+// (with nothing to pause) open the dependency picker. A word typed on
+// purpose never means "open something unrelated", so fireVerb special-cases
+// "park" to reach exactly the pause and nothing else (parkVerb, shell.go).
 var verbKeys = map[string]string{
 	"close": "h",
 }
 
 // fireVerb performs a parsed verb's action: routes to the same key
-// boardVerb already answers when one is mapped (against whichever session is
-// currently selected — the same session the chip and the input belong to),
+// workspaceVerb already answers when one is mapped (against whichever
+// session is currently selected — the same session the input belongs to),
 // special-cases "park" (verbKeys' doc comment has the why), otherwise
-// (changes, bounce, autopilot) reports that it isn't wired to an action
-// yet rather than inventing new engine behaviour for it.
+// reports that it isn't wired to an action rather than inventing new
+// engine behaviour for it.
 func (m *Shell) fireVerb(verb, remainder string) tea.Cmd {
 	if verb == "park" {
 		return m.parkVerb()

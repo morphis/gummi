@@ -216,7 +216,7 @@ func TestThreadViewDegradesWithoutEvents(t *testing.T) {
 }
 
 // TestOpenCardLoadsEventsIntoTheThread is the end-to-end wiring check:
-// opening the session page fires loadCardEvents (shell.go), and once it
+// opening the session page fires loadSessionEvents (shell.go), and once it
 // lands the thread's folded receipts show a finished stage's history —
 // all through the real key-handling path (backlog.go's backlogKey). It
 // needs a feature actually persisted in the store (not just an
@@ -229,7 +229,7 @@ func TestOpenSessionLoadsEventsIntoTheThread(t *testing.T) {
 	m = model.(*Shell)
 
 	ctx := context.Background()
-	id, err := domain.NewSessionID(1)
+	id, err := domain.NewID(domain.KindFeature, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +547,7 @@ func TestFocusThreadInputGrantedForDrivenAbroad(t *testing.T) {
 
 // TestVerbMenuOpensCommandMenuPreFiltered: a bare "/" (already consumed
 // by focusThreadInput on the way in, so this covers what happens once the
-// user re-types it as content) opens the same command menu boardKey's
+// user re-types it as content) opens the same command menu workspaceKey's
 // space key does, and "/foo" pre-filters it.
 func TestVerbMenuOpensCommandMenuPreFiltered(t *testing.T) {
 	m := populatedShell(120, 34)
@@ -642,7 +642,7 @@ func TestSlashVerbFiresAndBareWordIsProse(t *testing.T) {
 // TestSlashMenuIncludesCardActionsOnCardPage covers the other half of the
 // fix: words outside the closed verb vocabulary — envelope, duplicate —
 // are only ever reachable through the session's own action inventory
-// (cardactions.go, opened by ↑), which the command menu never carried on
+// (sessionactions.go, opened by ↑), which the command menu never carried on
 // the session's thread page. "/envelope" now finds it there, merged in by
 // globalCommands, the same way "/park" now finds its answer in the verb
 // route above instead of in this menu.
@@ -669,7 +669,7 @@ func TestSlashMenuIncludesSessionActionsOnSessionPage(t *testing.T) {
 		}
 	}
 	if found == nil {
-		t.Fatal("command menu has no budget entry on a session page — cardactions.go's inventory did not merge in")
+		t.Fatal("command menu has no budget entry on a session page — sessionactions.go's inventory did not merge in")
 	}
 	if !found.available {
 		t.Fatalf("budget entry = %+v, want available", *found)
@@ -966,7 +966,7 @@ func TestSteppingSessionsResetsTheScroll(t *testing.T) {
 
 // --- FINDING 03: "park" must stop the turn in flight, never open
 // something unrelated, and every other verbKeys entry has to land on a
-// boardVerb case whose action matches the word. ---
+// workspaceVerb case whose action matches the word. ---
 
 // TestParkVerbStopsTheTurn: "park" on a session mid-turn stops the turn;
 // on a session with nothing running it says so.
@@ -1008,16 +1008,16 @@ func TestParkVerbStopsTheTurn(t *testing.T) {
 // case of its own, and printed the literal words "park" and
 // "decision_open" as lines in a session's conversation. Store.Events
 // returns every kind ever recorded (its own doc comment,
-// state/cardevents.go), so any session whose log held either row rendered
+// state/sessionevents.go), so any session whose log held either row rendered
 // its bare kind word to a person reading the thread.
 //
 // This guards the fix and the vocabulary both: every kind
 // stageEventLine can actually be asked to render — every constant
-// declared in state/cardevents.go except EventStageEnter/EventStageExit,
+// declared in state/sessionevents.go except EventStageEnter/EventStageExit,
 // which stageSegments consumes before stageEventLine ever sees them (see
 // TestStageSegmentsConsumesEnterExit) — is exercised here with a
 // representative payload, and none of them may render as its own bare
-// kind word. The next kind added to cardevents.go without a case here
+// kind word. The next kind added to sessionevents.go without a case here
 // fails this test the same way park and decision_open did, instead of
 // silently printing itself in production.
 func TestStageEventLineClosedVocabulary(t *testing.T) {
@@ -1032,7 +1032,7 @@ func TestStageEventLineClosedVocabulary(t *testing.T) {
 		{state.EventGate, `{"from":"spec","to":"plan","actor":"user"}`},
 		{state.EventAsk, `{"question":"Persist where?","answer":"per-device","actor":"user"}`},
 		// EventAutopilot with Event == "" is appendAutopilotEvent's shape
-		// (state/cardevents.go): every SetGateApproval mode change writes
+		// (state/sessionevents.go): every SetGateApproval mode change writes
 		// one of these, from both the TUI and the headless driver, so
 		// real session logs already carry rows exactly this shape — this is
 		// a third instance of the bug this test guards, not a
@@ -1137,7 +1137,7 @@ func TestParkEventLine(t *testing.T) {
 // SetGateApproval (internal/state/store.go) writes one of these, with
 // AutopilotPayload.Event left "", on every gate-approval mode change
 // from either the TUI or the headless driver (appendAutopilotEvent,
-// state/cardevents.go), so real session logs already carry this row —
+// state/sessionevents.go), so real session logs already carry this row —
 // before this fix, stageEventLine's default branch rendered it as the
 // bare word "autopilot", the same bug this whole task is about, just a
 // third instance of it. A row with Event set to a took-over/handed-back
@@ -1228,7 +1228,7 @@ func TestDecisionOpenEventLine(t *testing.T) {
 // render and hands down to stageEventLine's decision_open case: every
 // GatePayload.ID and AskPayload.ID appearing anywhere in a session's event
 // log, per the correlation EventDecisionOpen's own doc comment describes
-// (state/cardevents.go) — and nothing else, so a decision that opened
+// (state/sessionevents.go) — and nothing else, so a decision that opened
 // but whose id never shows up on a later gate/ask stays unanswered.
 func TestAnsweredDecisions(t *testing.T) {
 	events := []state.SessionEvent{

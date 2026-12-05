@@ -7,32 +7,29 @@ import (
 	"strings"
 )
 
-// The repository's own instructions, quoted into the session that runs
-// inside it.
+// The workspace's own instructions, quoted into every session's hints.
 //
-// Every stage session is told, in repoInstructionsPrecedenceHint, that the
-// repo carries its own instructions and that they govern craft. That was
-// an assertion about a file nobody put in front of the model. On a backend
-// whose CLI auto-loads only its own convention (Claude Code reads
+// Every session is told, in repoInstructionsPrecedenceHint, that the
+// workspace carries its own instructions and that they govern craft. That
+// was an assertion about a file nobody put in front of the model. On a
+// backend whose CLI auto-loads only its own convention (Claude Code reads
 // CLAUDE.md), a repository that states its rules in AGENTS.md states them
 // to no one: across two full drives of canonical/lxd — 23 sessions — not a
-// single tool call opened its AGENTS.md, and both branches broke the
-// commit-message convention that repo documents, because the convention
-// was never visible. Discovery separately spent minutes re-deriving a CGO
-// split that AGENTS.md states in one line.
+// single tool call opened its AGENTS.md, and both broke the commit-message
+// convention that repo documents, because the convention was never
+// visible.
 //
-// So the session quotes the entry-point files verbatim. It deliberately does
-// NOT try to gather every rule in the repository: a repo's entry-point
-// instructions are written to point onwards ("see COMMITS.md for the
-// commit prefix table"), and a session that can read the pointer is in the
-// worktree and can open what it names. Getting the entry point in front of
-// the model is the whole job.
+// So the note quotes the entry-point files verbatim. It deliberately does
+// NOT try to gather every rule: entry-point instructions are written to
+// point onwards ("see COMMITS.md for the commit prefix table"), and a
+// session that can read the pointer is in the workspace and can open what
+// it names. Getting the entry point in front of the model is the whole job.
 const (
-	// maxRepoInstructions caps the session. Instruction files are prose a
-	// human wrote for contributors, and the session rides every request of
-	// every session, so an unbounded file would be a per-turn tax on every
-	// stage of every session. Past the cap the session is cut at a line boundary
-	// and says so, naming the file to open for the rest.
+	// maxRepoInstructions caps the note. Instruction files are prose a
+	// human wrote for contributors, and the note rides every request of
+	// every session, so an unbounded file would be a per-turn tax. Past
+	// the cap the note is cut at a line boundary and says so, naming the
+	// file to open for the rest.
 	maxRepoInstructions = 12 << 10
 	// maxRepoInstructionFile caps any single file's contribution, so one
 	// very long CONTRIBUTING-style document cannot crowd out the file that
@@ -47,36 +44,36 @@ const (
 // second, since a repo that has both usually keeps the Claude-specific
 // notes there. Nothing else is read — in particular not CONTRIBUTING.md,
 // which is written for humans opening pull requests and is mostly process
-// a stage session cannot act on. The two entry points name whatever else
+// a session's agent cannot act on. The two entry points name whatever else
 // matters.
 var repoInstructionFiles = []string{"AGENTS.md", "CLAUDE.md"}
 
-// repoInstructionsCard returns the instruction session for the repository
+// repoInstructionsNote returns the instruction note for the directory
 // rooted at root, computed at most once per root per Engine lifetime.
-// A repository that carries none of the files yields "" and the session
-// opens exactly as it used to.
+// A root that carries none of the files yields "" and the session opens
+// with no note.
 func (e *Engine) repoInstructionsNote(root string) string {
 	if root == "" {
 		return ""
 	}
 	e.repoNoteMu.Lock()
 	defer e.repoNoteMu.Unlock()
-	if session, done := e.repoInstructions[root]; done {
-		return session
+	if note, done := e.repoInstructions[root]; done {
+		return note
 	}
-	session := buildRepoInstructionsNote(root)
+	note := buildRepoInstructionsNote(root)
 	if e.repoInstructions == nil {
 		e.repoInstructions = map[string]string{}
 	}
-	e.repoInstructions[root] = session
-	return session
+	e.repoInstructions[root] = note
+	return note
 }
 
-// buildRepoInstructionsCard reads the entry-point instruction files under
-// root and renders them as one session. Unreadable files are skipped: a
+// buildRepoInstructionsNote reads the entry-point instruction files under
+// root and renders them as one note. Unreadable files are skipped: a
 // session that cannot be told the rules is no worse off than one that was
-// never told them, and a hard error here would fail a stage over a
-// permissions problem in a file the repo did not have to have.
+// never told them, and a hard error here would fail a session over a
+// permissions problem in a file the workspace did not have to have.
 func buildRepoInstructionsNote(root string) string {
 	var quoted []string
 	var names []string

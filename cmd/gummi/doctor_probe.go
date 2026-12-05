@@ -13,7 +13,7 @@ import (
 // errors within it degrades to unknown rather than hanging the report.
 const probeTimeout = 30 * time.Second
 
-// probeResult is the outcome of one per-role reachability probe. ok and
+// probeResult is the outcome of one reachability probe. ok and
 // fail are definitive (the backend served / rejected the model); unknown
 // covers everything inconclusive — a missing binary, a session that cannot
 // start offline, a timeout, or an interactive-login backend that cannot
@@ -27,11 +27,11 @@ const (
 )
 
 // probeModel asks the backend whether it can actually serve model — the
-// live half of the per-role reachability probe. It constructs the adapter
+// live half of the reachability probe. It constructs the adapter
 // the way a run would (startAdapter owns the env wiring) and drives one
 // minimal turn, mapping the outcome:
 //
-//   - headless has no model to reach (the role routes through the env
+//   - headless has no model to reach (the session routes through the env
 //     command), so it is always ok.
 //   - opencode: EventIdle → ok, EventError → fail, a construction
 //     error (missing binary, closed adapter), a session that cannot start,

@@ -26,8 +26,8 @@ func TestMintAFreeformSession(t *testing.T) {
 	if !strings.HasPrefix(string(f.ID), "FF-") {
 		t.Errorf("id = %s, want an FF- id", f.ID)
 	}
-	if f.Slug != "drop-leaked-pty-fd" {
-		t.Errorf("slug = %q, want drop-leaked-pty-fd", f.Slug)
+	if f.Slug != "drop-the-leaked-pty-fd" {
+		t.Errorf("slug = %q, want drop-the-leaked-pty-fd", f.Slug)
 	}
 	if f.Budget.Envelope != 400 {
 		t.Errorf("envelope = %d, want the one floor a freeform session keeps", f.Budget.Envelope)

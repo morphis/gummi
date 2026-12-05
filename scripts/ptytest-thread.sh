@@ -124,36 +124,29 @@ alive() {
 # ------------------------------------------------------------- workspace
 # Every agent turn here is the scripted fake the web suite uses
 # (scripts/web-e2e-agent.py), never a real backend: the seed's `gummi run`
-# and the TUI below both see these two variables.
+# and the TUI below both see these variables.
 export GUMMI_AGENT=headless
 export GUMMI_AGENT_CMD="$ROOT/scripts/web-e2e-agent.py"
+export GUMMI_E2E_FAST=1
 
 rm -rf "$WS"; mkdir -p "$WS"
-git -C "$WS" init -q -b main
-git -C "$WS" config user.name t; git -C "$WS" config user.email t@e.invalid
 printf '# demo\n' > "$WS/README.md"; printf 'package demo\n' > "$WS/demo.go"
-git -C "$WS" add .; git -C "$WS" commit -q -m init
-( cd "$WS" && "$BIN" init >/dev/null 2>&1 )
-# workflows are off by default; section 12 drives [workflow] turns
-printf 'workflows: on\n' >> "$WS/.gummi/config.yaml"
-# a profiles.yaml already there keeps the first-run wizard off the workspace
+# a config.yaml already there, naming the default agent, keeps the
+# first-run setup off the workspace
 mkdir -p "$WS/.gummi"
-printf 'default: e2e\nprofiles:\n  e2e:\n    implementer: { model: demo-session }\n' > "$WS/.gummi/profiles.yaml"
+printf 'agent:\n  backend: headless\n' > "$WS/.gummi/config.yaml"
 
-# FF-001 gets a deep history — its opening turn and fourteen follow-ups,
-# each a real turn through the headless driver — so a body taller than any
-# window exists. FF-002 is one quiet turn.
+# FF-001 and FF-002 are seeded unattended, one quiet turn each; FF-001's
+# fourteen follow-ups are sent through its composer below, each a real
+# turn, so a body taller than any window exists.
 seed() { ( cd "$WS" && "$BIN" "$@" >/dev/null 2>&1 ) || { echo "seed failed: gummi $*"; exit 2; }; }
 seed run --envelope 5 "Seeded session 1 for the thread drive"
-for i in $(seq 1 14); do seed resume FF-001 "follow-up turn $i"; done
 seed run --envelope 5 "Seeded session 2 for the thread drive"
 
 tmux kill-session -t $S 2>/dev/null
 tmux new-session -d -s $S -x 120 -y 40 \
   "cd '$WS' && GUMMI_AGENT=headless GUMMI_AGENT_CMD='$GUMMI_AGENT_CMD' '$BIN'"
 sleep 1.8
-# first start opens the agent-tab CLI picker over the workspace; dismiss it.
-send Escape
 
 # FF-003 asks a question with options. It is created here, through the
 # form, rather than seeded: an ask's options live in the process that
@@ -196,6 +189,18 @@ reopen() {
   clear_composer
 }
 
+# FF-001's follow-ups, through its own composer: each waits for the one
+# before it to show on the page.
+goto 'Seeded session 1' || { echo "seed: could not reach Seeded session 1"; exit 2; }
+send Enter
+for i in $(seq 1 14); do
+  lit "follow-up turn $i"
+  send Enter
+  for _ in $(seq 1 40); do pane | grep -q "follow-up turn $i\$" && break; sleep 0.25; done
+  sleep 0.5
+done
+send Escape
+
 # ============================================================ 1. opening
 section "1. opening a session lands on the composer, at the newest event"
 reopen 'Seeded session 1'
@@ -203,7 +208,6 @@ expect "the session page opened"                 'esc workspace'
 expect "the crumb names the session's position"  '·  [0-9]+ of 3'
 expect "the crumb names the step key in force" 'alt\+j/k prev/next session'
 expect "the masthead names the session"          'FF-001 · Seeded session 1'
-expect "the masthead names the branch"        'ff/seeded-session-1-for-the-thread-drive'
 expect "the composer is present and focused"  '┃ '
 expect "it opens anchored at the newest event" 'follow-up turn 14'
 alive  "still alive after opening a session"
@@ -280,10 +284,10 @@ expect "/park on an idle session says so"      'nothing running to park'
 clear_composer
 lit '/close'
 send Enter
-expect "/close opens the hand-off confirm"     'hand off “Seeded session 2'
-expect "…which says nothing lands"             'nothing lands'
+expect "/close opens the close confirm"       'close “Seeded session 2'
+expect "…which says the workspace is kept"     'nothing in the workspace is removed'
 send Escape
-refute "esc cancels it"                        'hand off “Seeded session 2'
+refute "esc cancels it"                        'close “Seeded session 2'
 alive  "still alive after the verbs"
 
 section "8. a word no verb covers routes through the command menu"
@@ -339,124 +343,6 @@ size 20 5
 expect "at h=5 the layout survives"            'FF-001'
 size 120 40
 alive "still alive after the resize matrix"
-
-section "12. a workflow run in the thread"
-# expect_long <name> <regex> <seconds> — expect, for something that takes
-# a run's worth of turns.
-expect_long() {
-  local name="$1" re="$2" secs="$3" i
-  for i in $(seq 1 $((secs * 4))); do
-    pane | grep -qE -- "$re" && { PASS=$((PASS+1)); printf '  ok    %s\n' "$name"; return 0; }
-    sleep 0.25
-  done
-  FAIL=$((FAIL+1)); FAILED_NAMES+=("$name")
-  printf '  FAIL  %s   (no match for: %s)\n' "$name" "$re"; dump; return 1
-}
-for i in 1 2 3 4; do
-  pane | grep -qE 'WORKSPACE  [0-9]+ sessions' && break
-  send Escape
-done
-# the scripted session writes a spec and proposes the bundled deliver on
-# it; its implementer asks its person before it writes
-send n
-lit 'Workflow drive [workflow] [step-asks]'
-send Enter
-expect_long "the proposal is the pinned decision"  'workflow run 1 · allow run' 20
-expect "it draws the recipe's step tree"       'build ↺ ≤3'
-expect "…the checks it will run"               'test -f made\.txt'
-expect "…and what the pool has left"           'left in the session; the run spends from it'
-expect "Allow is the first answer"             '▸ 1\. Allow'
-expect "Always allow"                          '2\. Always allow'
-refute "…with no amount"                       'Always allow up to'
-expect "Deny"                                  '3\. Deny'
-expect "Feedback takes the person's words"     '4\. Feedback'
-send Enter
-expect_long "the run is one block in the thread" '┌ workflow deliver · run 1' 20
-expect_long "the implementer's question is drawn under its step" 'implement asks: Keep made\.txt plain' 30
-expect "the step's row asks"                   '\? ↺ 1 +implement +implementer'
-expect "the live strip says the step asks"     '\? deliver · run 1 +implement asks: Keep made\.txt plain.*alt\+w jump'
-refute "the run's notes stay out of the transcript" 'workflow: run 1'
-tmux send-keys -t $S M-w; sleep 0.6
-expect "alt+w puts the cursor on the asking step" '▸ \? ↺ 1 +implement'
-expect "the bar names the run's keys"          'p pause/resume'
-send Enter
-expect "enter opens the step, with its crumb"  'Session › deliver run 1 › build ↺ 1 › implement'
-expect "the step's head names its role and state" 'implementer +implement +build/1/implement'
-expect "its question is answerable there"      '▸ 1\. Keep it plain \(recommended\)'
-send Enter
-expect "the answer reaches the step"           'answered implement: Keep it plain'
-send d
-expect_long "the step's own diff"              '\+made by step build/1/implement' 15
-send b
-expect "its brief is the prompt as filled in"  'prompt'
-send Escape
-expect_long "the run ends done"               'deliver · run 1 .*done · \$' 60
-expect "an ended run folds to its results"     '│ ✓ DW-1 failed → passed'
-expect "…and the files it left"                '1 file left changed in the tree: made\.txt'
-refute "the head carries no validated mark"    'validated at tree|re-check'
-send v
-expect "v asks before it reverts"              'Revert run 1\?'
-expect "…listing every path it puts back"      '^.*│ +made\.txt'
-send n
-refute "n leaves the tree alone"               'Revert run 1\?'
-send Escape
-tmux send-keys -t $S M-s; sleep 1
-expect "the spec view lists the session's specs" '▸ S1 Make the workflow file +met'
-expect "…and the spec's runs, newest first"     '1 ✓ deliver · run 1 · done · met'
-send Escape
-# the person speaks after the run ended: it is no longer the latest news,
-# and folds to one line where it stood (alt+w brings it into view)
-lit 'Thanks, that is all for now'
-send Enter
-expect_long "the person's line is answered"     'Done: noted it in NOTES\.md' 30
-tmux send-keys -t $S M-w; sleep 0.6
-expect "the ended run folds to one line"        '▸ ✓ deliver · run 1 · spec 1 .* ▸'
-send Escape
-# the spec's row jumps to it, unfolded whole
-tmux send-keys -t $S M-s; sleep 1
-send 1
-expect "a run's row jumps to its block, whole"  '▸ workflow deliver · run 1'
-send Escape
-alive "still alive after the run"
-
-section "13. steps at work side by side"
-for i in 1 2 3 4; do
-  pane | grep -qE 'WORKSPACE  [0-9]+ sessions' && break
-  send Escape
-done
-# every step of this run works a few seconds before it answers, so the two
-# reviews of deliver's parallel are seen at work together
-send n
-lit 'Side by side [workflow] [step-slow]'
-send Enter
-expect_long "its proposal is the pinned decision"  'workflow run 1 · allow run' 20
-send Enter
-expect_long "a step at work is lit and spins"      '┃ [^ ] +design +contractor' 30
-# the live strip stands on the composer while the run is open
-expect "the live strip names the run and its step" '[^ ] deliver · run 1 +design ✓? ?›.*· design .*alt\+w jump'
-tmux send-keys -t $S M-w; sleep 0.6
-expect "alt+w jumps to the block, the cursor on the step at work" '▸ [^ ] +design +contractor'
-send Escape
-# both reviews at once: two lit rows, one each
-both=0
-for i in $(seq 1 200); do
-  p=$(pane)
-  if echo "$p" | grep -qE '┃ [^ ] ↺ 1 +review-a +reviewer' && echo "$p" | grep -qE '┃ [^ ] ↺ 1 +review-b +reviewer'; then both=1; break; fi
-  sleep 0.25
-done
-if [ "$both" = 1 ]; then PASS=$((PASS+1)); printf '  ok    %s\n' "both reviews read as at work, side by side"
-else FAIL=$((FAIL+1)); FAILED_NAMES+=("both reviews at work"); printf '  FAIL  %s\n' "both reviews read as at work, side by side"; dump; fi
-expect "…while the step before them reads done"  '│ ✓ ↺ 1 +implement +implementer'
-expect_long "the run reports to the session"     'has reported' 90
-refute "the live strip goes with the run"       'alt\+w jump$|alt\+w jump '
-# its report has pushed the block up the thread: alt+w brings it back
-tmux send-keys -t $S M-w; sleep 0.6
-expect "the ended run's block"                   'deliver · run 1 .*done · \$'
-send Enter
-expect "its steps unfolded"                      '│ ✓ +validate +reviewer'
-refute "and nothing reads as at work after it"   '┃ [^ ] .*(reviewer|contractor|implementer)'
-send Escape
-alive "still alive after the side-by-side run"
 
 # ----------------------------------------------------------------- report
 printf '\n============ %d passed, %d failed, %d known defects ============\n' "$PASS" "$FAIL" "$KNOWN"

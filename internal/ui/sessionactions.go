@@ -36,8 +36,8 @@ type sessionAction struct {
 }
 
 // expandID is the synthetic row that opens and closes the folded tail.
-// It is not a session verb, so runCardAction answers it directly rather
-// than routing it through boardVerb.
+// It is not a session verb, so runSessionAction answers it directly rather
+// than routing it through workspaceVerb.
 const expandID = "expand"
 
 // foldMin is the shortest tail worth folding. Below it the fold row
@@ -53,7 +53,7 @@ type sessionActionList struct {
 	expanded bool // the folded tail is showing
 }
 
-// newCardActionList wraps a pre-built action set for focus/cursor
+// newSessionActionList wraps a pre-built action set for focus/cursor
 // tracking.
 func newSessionActionList(actions []sessionAction) *sessionActionList {
 	return &sessionActionList{actions: actions}
@@ -148,7 +148,7 @@ type actionSpec struct {
 }
 
 // promotedActions are the ids that stay above the fold whatever the
-// stage. The action pop-over has no permanent promotions: cardActionsFor
+// stage. The action pop-over has no permanent promotions: sessionActionsFor
 // promotes the visible tier only from its rank map, so whatever
 // nextActions recommends for this exact state is what reads as "what to
 // do now" and the fold holds what is merely legal.
@@ -189,7 +189,7 @@ func allowSessionsDetail(on bool) string {
 // they are withheld while the drive lasts, not disabled forever.
 //
 // foreignBlockedKeys is the same rule stated as accelerators, for the
-// workspace's key handler (shell.go's boardVerb). The two must stay in
+// workspace's key handler (shell.go's workspaceVerb). The two must stay in
 // lockstep: an action absent from the list but answered by its key is
 // exactly the divergence this table exists to prevent. Workspace-level keys
 // (new session, ingest, inbox, navigation) are not session verbs and are not
@@ -210,7 +210,7 @@ var foreignBlockedKeys = map[string]bool{
 	"D": true, // delete
 }
 
-// cardActionsFor is the full set of actions valid for this session right
+// sessionActionsFor is the full set of actions valid for this session right
 // now — the focusable list's contents. Ordering: recommended first (the
 // same entries nextActions surfaces in the read-only block, in its
 // order, with its why text), then the remaining valid actions in workspace
@@ -219,7 +219,7 @@ var foreignBlockedKeys = map[string]bool{
 // Promoted actions come before folded ones, each half keeping that
 // normal-then-danger shape.
 //
-// Validity mirrors boardBindings() and the workspace's key handler exactly
+// Validity mirrors workspaceBindings() and the workspace's key handler exactly
 // (shell.go's handleKey): a research session carries no branch, so
 // diff/rebase/merge/clean — branch-gated — never appear for one, the
 // same way keymap.go filters them from the
@@ -429,7 +429,7 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 // closedRefusal is the answer a verb that steers work gets on a session whose
 // work is over — at done, or with its branch already on its base — or nil
 // on any other session. what says what that leaves for the verb to do. The
-// menu withholds the same verbs on the same test (cardActionsFor's
+// menu withholds the same verbs on the same test (sessionActionsFor's
 // closed), so a row that is not listed is a key that says why.
 func closedRefusal(r sessionRow, what string) *noticeMsg {
 	if r.F.Stage != domain.StageDone {

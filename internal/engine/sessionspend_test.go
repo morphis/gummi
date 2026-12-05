@@ -47,7 +47,7 @@ func TestSessionSpentTracksTheStoreRow(t *testing.T) {
 		t.Fatalf("store row = %v, want 300 carried + 6.5 spent", want)
 	}
 	if got := liveConversation(e, "FF-001").SessionSpent(); got != want {
-		t.Errorf("CardSpent() = %v, want %v (the store's running total)", got, want)
+		t.Errorf("SessionSpent() = %v, want %v (the store's running total)", got, want)
 	}
 }
 
@@ -71,6 +71,6 @@ func TestSessionSpentSeededForInteractiveChat(t *testing.T) {
 	}
 	s := attach(t, e, f)
 	if got := s.SessionSpent(); got != 120 {
-		t.Errorf("CardSpent() on attach = %v, want 120 (the session's spend so far)", got)
+		t.Errorf("SessionSpent() on attach = %v, want 120 (the session's spend so far)", got)
 	}
 }

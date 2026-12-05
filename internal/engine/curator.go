@@ -894,9 +894,10 @@ func (ct *curatorTurn) dispatch(ctx context.Context, name string, raw json.RawMe
 		if len(a.Replaces) > 0 {
 			msg += ", merging " + strings.Join(a.Replaces, ", ")
 		}
+		// No repositories for a scope to name: gummi keeps none (DESIGN §30).
 		l, err := e.SkillPack().Write(ctx, skillpack.Draft{
 			Name: a.Name, Description: a.Description, Scope: a.Scope, Body: a.Body, Files: a.Files, Replaces: a.Replaces,
-		}, e.PackRepos(), msg)
+		}, nil, msg)
 		if err != nil {
 			return "", err
 		}
@@ -930,7 +931,7 @@ func (ct *curatorTurn) dispatch(ctx context.Context, name string, raw json.RawMe
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-// memoryCard is a session whose session memory is new to the curator, and
+// memorySession is a session whose session memory is new to the curator, and
 // how much of it there is.
 type memorySession struct {
 	id   string
@@ -938,7 +939,7 @@ type memorySession struct {
 	size int64
 }
 
-// memoryCards lists the sessions whose session memory changed after the
+// memorySessions lists the sessions whose session memory changed after the
 // curator last read it, or that it never read, newest first.
 func (ct *curatorTurn) memorySessions() []memorySession {
 	root := ct.e.cfg.Workspace.MemoryDir()
@@ -1053,7 +1054,7 @@ func skillsNamedIn(text string, names []string) []string {
 	return out
 }
 
-// writeMemoryCards is curator_inputs' list of sessions whose session memory
+// writeMemorySessions is curator_inputs' list of sessions whose session memory
 // is new to the curator.
 func (ct *curatorTurn) writeMemorySessions(ctx context.Context, b *strings.Builder) {
 	e := ct.e
@@ -1108,7 +1109,7 @@ func (ct *curatorTurn) writePack(ctx context.Context, b *strings.Builder) {
 		"about the tools or the environment, default for one about what is in this workspace.\n")
 }
 
-// writeEventCards is curator_inputs' list of sessions whose events since the
+// writeEventSessions is curator_inputs' list of sessions whose events since the
 // last run hold something to learn from.
 func (ct *curatorTurn) writeEventSessions(ctx context.Context, b *strings.Builder) {
 	sessions, err := ct.eventSessions(ctx)

@@ -40,7 +40,7 @@ func TestLockFileUnderState(t *testing.T) {
 	}
 }
 
-// CardLockFile is keyed to a work item: two disjoint sessions resolve to
+// SessionLockFile is keyed to a work item: two disjoint sessions resolve to
 // disjoint lock paths, so they drive concurrently (each acquires its own
 // lock), while re-acquiring the same session's lock is refused.
 func TestSessionLockFileIndependentAndExclusive(t *testing.T) {

@@ -50,15 +50,6 @@ func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bo
 		// tool calls render as compact ticker lines, in order with the
 		// messages around them; consecutive ones group without blanks.
 		if msg.Author == engine.AuthorTool {
-			// The CLEAN answer note is folded into the answer bubble above
-			// it (see AuthorUser), so an answer isn't recorded twice — once
-			// as its own chat message and again as this note. The two
-			// unhappy notes are NOT folded: they are the only place the
-			// user learns their answer did not land where the question
-			// said it would, so they stay on screen and say why.
-			if msg.Content == engine.AnswerCapturedNote && i > 0 && snap.Transcript[i-1].Author == engine.AuthorUser {
-				continue
-			}
 			lines = append(lines, "  "+subagentIndent(s, msg.Parent)+toolMarker(s, msg.Tool, msg.ToolStatus)+
 				toolLineView(s, sanitize(msg.Content), max(w-6-subagentIndentW(msg.Parent), 8)))
 			lines = append(lines, toolOutputLines(s, msg.ToolStatus, msg.ToolOutput, w, showOutput)...)
@@ -90,18 +81,6 @@ func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bo
 			case "review":
 				// the person's diff comments, as gummi worded them for the agent
 				label = s.KeyHint.Render("you") + s.Faint.Render(" · diff comments")
-			}
-			// EVERY answer to an ask carries its outcome, not just the
-			// happy one. The suffix used to appear only for a clean
-			// capture, so a typed answer read "you · recorded in the spec"
-			// and a picked option — whose capture had quietly failed —
-			// read a bare "you". Two answers to the same question, one
-			// with a status and one with nothing, and the reader's fair
-			// conclusion was that the picked one was recorded nowhere.
-			if i+1 < len(snap.Transcript) && snap.Transcript[i+1].Author == engine.AuthorTool {
-				if suffix := answerOutcome(snap.Transcript[i+1].Content); suffix != "" {
-					label += " " + s.Faint.Render(suffix)
-				}
 			}
 		case engine.AuthorSystem:
 			// the label is what marks a turn as gummi's own; the body is
@@ -225,18 +204,15 @@ func isActivityMsg(msg engine.Message) bool {
 }
 
 // activityLine is a run of tool calls and thoughts as one summary row: the
-// call in flight, if any, is named on it. Empty when the run holds nothing
-// but a folded answer note.
+// call in flight, if any, is named on it. Empty for an empty run.
 func activityLine(s *theme.Styles, run []engine.Message, w int) string {
 	var calls, fails, thoughts int
 	var inFlight string
 	var watching bool
 	for _, msg := range run {
-		switch {
-		case msg.Author == engine.AuthorThinking:
+		if msg.Author == engine.AuthorThinking {
 			thoughts++
-		case msg.Content == engine.AnswerCapturedNote:
-		default:
+		} else {
 			calls++
 			switch msg.ToolStatus {
 			case engine.ToolFail:
@@ -335,27 +311,6 @@ func toolMarker(s *theme.Styles, tool string, st engine.ToolStatus) string {
 		}
 		return s.Faint.Render("· ")
 	}
-}
-
-// answerOutcome is the short status an answer's own bubble wears, taken
-// from the activity note captureAnswer left beside it. Empty for anything
-// that is not an answer note — an ask with no spec anchor has no outcome
-// to report, and an ordinary tool call following an answer is not about
-// the answer at all.
-//
-// The wording is deliberately shorter than the note it summarizes: the
-// unhappy notes stay on screen right below and carry the detail, so the
-// bubble only has to say which of the three happened.
-func answerOutcome(note string) string {
-	switch {
-	case note == engine.AnswerCapturedNote:
-		return "· recorded in the spec"
-	case strings.HasPrefix(note, engine.AnswerAppendedPrefix):
-		return "· saved at the end of the spec"
-	case strings.HasPrefix(note, engine.AnswerNotSavedPrefix):
-		return "· not saved to the spec"
-	}
-	return ""
 }
 
 // toolLineView styles one activity-ticker line, truncated ANSI-aware to

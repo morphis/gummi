@@ -1,25 +1,8 @@
 package domain
 
-import "strings"
-
-// Research sessions are the third kind of work item (KindResearch). They
-// run the one shared workflow — the design stage shapes the research
-// question and direction, the build stage surveys and writes the
-// findings up — and deliver an approved research document instead of a
-// branch. The types here are the structured input a creation source
-// produces, mirroring DraftSeed / BugReport for the ingest pipeline.
-
-// ResearchSeed is the content a creation form can seed into a research
-// document — the two sections that belong to the request itself: the
-// brief (the ask, verbatim) and the questions it raises. Everything else
-// (Findings, Constraints, Options, Direction, Slices, Out of scope, Open
-// risks, Review) is left open for the design and build stages to
-// converge on; the seed never pre-empts that work. Empty fields keep the
-// template's %% prompt.
-type ResearchSeed struct {
-	Brief     string   // → ## Brief, verbatim (marker-neutralized)
-	Questions []string // → one bullet + %% thread per item under ## Questions
-}
+// Research sessions were the third kind of work item (KindResearch), now
+// retired: one left in an old database is read and shown, never run. Its
+// mode is still read off the row.
 
 // ResearchMode selects which contract a research session runs under. It is a
 // mode rather than a fifth Kind because everything structural about the
@@ -59,73 +42,6 @@ func (m ResearchMode) String() string {
 		return "diagnosis"
 	}
 	return "research"
-}
-
-// CardType is what a creation surface offers: a kind, plus the research
-// mode when the kind is research. Kinds and modes are one choice to the
-// person at the dialog and two facts to the store, and this is the seam
-// between those views — every surface that asks "what are you making?"
-// asks it in these terms, and everything past the mint speaks Kind and
-// ResearchMode.
-type SessionType struct {
-	Kind Kind
-	Mode ResearchMode
-}
-
-// CardTypes are the choices a creation surface offers, in the order they
-// are shown. Diagnosis sits beside research because that is where a
-// person deciding between the two will look for it. Freeform sits last:
-// it is the one type that buys no workflow at all (§19), so it reads as
-// the exception it is rather than as one option among the kinds of work
-// gummi conducts.
-var SessionTypes = []SessionType{
-	{Kind: KindFeature},
-	{Kind: KindBug},
-	{Kind: KindResearch},
-	{Kind: KindResearch, Mode: ModeDiagnosis},
-	{Kind: KindGoal},
-	{Kind: KindFreeform},
-}
-
-// Name is the one word a surface shows for this type, and the one word
-// every input spelling resolves to.
-func (c SessionType) Name() string {
-	if c.Kind == KindResearch {
-		return c.Mode.String()
-	}
-	return string(c.Kind)
-}
-
-// Valid reports whether c names one of the offered types. It is
-// membership in CardTypes, not two independent field checks: a mode on a
-// kind that has none is invalid even though both halves are, and that is
-// exactly the combination a surface that presets a kind row and then
-// moves it can produce.
-func (c SessionType) Valid() bool {
-	for _, t := range SessionTypes {
-		if t == c {
-			return true
-		}
-	}
-	return false
-}
-
-// Prefix is the ID prefix sessions of this type are minted with. Diagnosis
-// shares research's RS: it is the same kind, and a second prefix would
-// have to be parsed, migrated and routed everywhere RS already is.
-func (c SessionType) Prefix() string { return c.Kind.prefix() }
-
-// ParseCardType resolves a session type as a caller spells it — a CLI flag,
-// an MCP tool argument, a goal's `gummi-sessions` row. "diagnosis" is the
-// one name that is not a Kind; everything else is the kind's own word.
-func ParseSessionType(s string) (SessionType, bool) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	for _, c := range SessionTypes {
-		if c.Name() == s {
-			return c, true
-		}
-	}
-	return SessionType{}, false
 }
 
 // IsDiagnosis reports whether f is a research session running the diagnosis

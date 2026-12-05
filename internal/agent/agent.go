@@ -119,15 +119,8 @@ type OSProcess interface {
 
 // SessionOpts configures one agent session.
 type SessionOpts struct {
-	// WorkDir is the feature's worktree; the agent's cwd.
+	// WorkDir is the agent's cwd: the workspace root.
 	WorkDir string
-	// ArtifactPath is the absolute path to the item's durable design
-	// artifact (a feature's spec, a bug's report) in the main checkout's
-	// workspace, which the stage agents read and write. It is absolute so
-	// adapters need not know the workspace root; it may be empty when the
-	// opts are constructed without going through the engine, and adapters
-	// that consume it must tolerate that.
-	ArtifactPath string
 	// Role labels the session for the orchestrator and logs.
 	Role Role
 	// Model is the concrete model id, e.g. "gpt-5", "claude-sonnet-4.5".
@@ -166,15 +159,15 @@ type SessionOpts struct {
 	// without a cage of any kind) ignore it.
 	ExtraReadAllows []string
 	// ScratchDir is the session's own directory for throwaway files, outside
-	// WorkDir on purpose (a stage's checkpoint commits whatever the
-	// worktree holds). The stage hints send the session there, so a cage
+	// WorkDir on purpose, so throwaway files never land in the workspace.
+	// The session's hints send it there, so a cage
 	// that denies it turns a followed instruction into a refused call.
 	// Adapters with a path cage let the session read and write it;
 	// adapters without one ignore it.
 	ScratchDir string
 	// WriteDirs are further directories outside WorkDir the session must
-	// be able to write: a workflow step's run directory, where the
-	// artifacts its brief names are kept. Adapters with a path cage open
+	// be able to write. The engine sets none since workflow runs were
+	// retired (a step's run directory was the one use). Adapters with a path cage open
 	// each to every file tool, as they do ScratchDir (claude --add-dir,
 	// opencode's edit and write rules); adapters confined to their working
 	// directory alone (WriteCageCwd) cage nothing, so they ignore it.
@@ -188,8 +181,8 @@ type SessionOpts struct {
 	// revision materialized for the session's life. Adapters without
 	// Capabilities().SkillDirs ignore it.
 	SkillDirs []string
-	// ReadOnly marks an autonomous research session that must never
-	// mutate the main checkout (it runs in the repo root, no worktree).
+	// ReadOnly marks a session that must never mutate the workspace: a
+	// consult, triage, the objective auditor, the curator.
 	// The adapter enforces it structurally — stripping every mutating
 	// tool — independent of sandbox resolution, so enforce/warn/off
 	// cannot re-arm write access. Backends without ReadOnlyEnforce in
@@ -270,7 +263,7 @@ type Capabilities struct {
 	ReadOnlyEnforce bool
 	// WriteCage reports how far the backend confines its own file writes
 	// to SessionOpts.WorkDir. It is what an operator needs before routing
-	// a role at a backend: a role's worktree discipline is the backend's
+	// a role at a backend: a role's write discipline is the backend's
 	// to keep, and the two tiers below are not the same guarantee.
 	WriteCage WriteCage
 	// SkillDirs reports that the adapter honors SessionOpts.SkillDirs: it

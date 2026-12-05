@@ -12,7 +12,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// handedOffCard is a retired session closed by a hand-off — the ending whose
+// handedOffSession is a retired session closed by a hand-off — the ending whose
 // closing block offers a follow-up beside "land it after all".
 func handedOffSession(t *testing.T) *Shell {
 	t.Helper()

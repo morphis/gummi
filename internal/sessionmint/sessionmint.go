@@ -1,11 +1,11 @@
-// Package cardmint owns the one recipe for minting a new session — a session
-// in the workspace — from a free-form description: split the description,
-// slugify the title, mint the next sequence number, build the
-// domain.Feature and persist it.
+// Package sessionmint owns the one recipe for minting a new session in the
+// workspace from a free-form description: split the description, slugify
+// the title, mint the next sequence number, build the domain.Session and
+// persist it.
 //
 // Every caller mints through it: the workspace's form and the web face's
 // POST /api/sessions, a follow-up filed from a finished session, a schedule's
-// fire, and a session starting one of its own. cardmint knows nothing
+// fire, and a session starting one of its own. sessionmint knows nothing
 // about any of them; it takes an Input describing exactly the decisions a
 // mint needs.
 //
@@ -27,7 +27,7 @@ import (
 // (timeouts, autonomy, verbosity) that have nothing to do with minting,
 // and a future MCP-only concern should land here, not leak the other way.
 //
-// Every field is a plain value or a single callback; cardmint holds no
+// Every field is a plain value or a single callback; sessionmint holds no
 // reference to an *engine.Engine or a *driver.Driver; wiring those in
 // would immediately create the import cycle this package exists to avoid.
 type Input struct {
@@ -60,7 +60,7 @@ type Input struct {
 }
 
 // Mint validates in, mints the next sequence number, builds the
-// domain.Feature and persists it. It does not start the session's conversation:
+// domain.Session and persists it. It does not start the session's conversation:
 // callers that want it running own that decision.
 func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input) (domain.Session, error) {
 	title, oneLiner, _ := domain.SplitFreeform(in.Description)
@@ -70,7 +70,7 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 		}
 		title = named
 	}
-	slug, err := domain.BranchSlug(title)
+	slug, err := domain.Slugify(title)
 	if err != nil {
 		return domain.Session{}, err
 	}

@@ -126,7 +126,7 @@ func TestAFreeformSessionIsOfferedMemoryTools(t *testing.T) {
 // TestMemoryToolsRoundTrip: a freeform session's memory is filled through
 // the tools and read back — memory replaced and appended, dead-ends
 // appended — and each write lands where the next backend's spawn hint
-// reads it from (memoryCard). Global is refused outright: not a
+// reads it from (memorySession). Global is refused outright: not a
 // session's to write — the person fills it by hand and a later
 // distillation pass owns what goes into it — and the refusal names the
 // session's own files under their current names.
@@ -230,7 +230,7 @@ func TestMemoryToolsRoundTrip(t *testing.T) {
 	session := e.memorySession(f.ID)
 	for _, want := range []string{"Global memory", "Session memory, this session's own (" + string(f.ID) + ")", "# Plan, second try", "attempt 2 failed"} {
 		if !strings.Contains(session, want) {
-			t.Errorf("memory session lacks %q:\n%s", want, session)
+			t.Errorf("memory note lacks %q:\n%s", want, session)
 		}
 	}
 }
@@ -246,7 +246,7 @@ func TestMemorySessionInlineIsCapped(t *testing.T) {
 	// nothing written yet: the session says so in a line, so the session
 	// does not spend a read finding out
 	if got := e.memorySession(f.ID); got != memorySessionEmpty {
-		t.Errorf("memory session with nothing written = %q, want the empty line", got)
+		t.Errorf("memory note with nothing written = %q, want the empty line", got)
 	}
 
 	// a memory far past its inline budget is cut, with the tail gone
@@ -272,7 +272,7 @@ func TestMemorySessionInlineIsCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	if session := e.memorySession(f.ID); !strings.Contains(session, small) {
-		t.Errorf("memory session lacks the dead-ends line:\n%s", session)
+		t.Errorf("memory note lacks the dead-ends line:\n%s", session)
 	}
 }
 

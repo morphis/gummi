@@ -6,10 +6,9 @@ import (
 	"time"
 )
 
-// TestCheckBaselineRoundTrip covers the baseline lifecycle: set, read
-// back, replace wholesale (stale rows gone), and the empty read for a
-// feature that never took one.
-func TestCheckBaselineRoundTrip(t *testing.T) {
+// TestCheckBaselineReadsOldRows: the baseline an old workflow session took
+// still reads back, ordered by name, and a session without one reads empty.
+func TestCheckBaselineReadsOldRows(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()
 	f := feat(1, "Dark mode")
@@ -18,12 +17,16 @@ func TestCheckBaselineRoundTrip(t *testing.T) {
 	}
 
 	ranAt := time.Date(2026, 7, 13, 12, 0, 0, 0, time.UTC)
-	first := []CheckResult{
-		{Name: "build", Cmd: "go build ./...", OK: true, RanAt: ranAt},
+	for _, r := range []CheckResult{
 		{Name: "lint", Cmd: "golangci-lint run", OK: false, ExitCode: 1, Output: "unused import", RanAt: ranAt},
-	}
-	if err := s.SetCheckBaseline(ctx, f.ID, first); err != nil {
-		t.Fatal(err)
+		{Name: "build", Cmd: "go build ./...", OK: true, RanAt: ranAt},
+	} {
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO check_baseline (session_id, name, cmd, ok, exit_code, output, ran_at, base_rev)
+			VALUES (?,?,?,?,?,?,?,?)`,
+			string(f.ID), r.Name, r.Cmd, r.OK, r.ExitCode, r.Output, r.RanAt.Format(timeFmt), r.BaseRev); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got, err := s.CheckBaseline(ctx, f.ID)
 	if err != nil {
@@ -40,16 +43,7 @@ func TestCheckBaselineRoundTrip(t *testing.T) {
 		t.Errorf("lint row = %+v", got[1])
 	}
 
-	// a re-baseline replaces the set — the removed lint row must not linger
-	second := []CheckResult{{Name: "test", Cmd: "go test ./...", OK: true, RanAt: ranAt.Add(time.Hour)}}
-	if err := s.SetCheckBaseline(ctx, f.ID, second); err != nil {
-		t.Fatal(err)
-	}
-	if got, err = s.CheckBaseline(ctx, f.ID); err != nil || len(got) != 1 || got[0].Name != "test" {
-		t.Fatalf("re-baseline = %+v (err %v), want the single test row", got, err)
-	}
-
-	// a feature without a baseline reads empty, not an error
+	// a session without a baseline reads empty, not an error
 	f2 := feat(2, "No baseline")
 	if err := s.CreateSession(ctx, f2); err != nil {
 		t.Fatal(err)

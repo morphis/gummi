@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# End-to-end integration check: drives the real TUI in a tmux PTY
-# against a scripted demo repo, and asserts a session's create, its
-# worktree and its delete on disk. The session's agent is the scripted
-# fake the web suite uses, never a real backend. Exits non-zero on any
-# failed assertion.
+# End-to-end integration check: drives the real TUI in a tmux PTY in a
+# throwaway workspace, and asserts a session's create (its record in the
+# state db) and its delete. The session's agent is the scripted fake the
+# web suite uses, never a real backend. Exits non-zero on any failed
+# assertion.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,9 +21,10 @@ fail() { echo "e2e FAIL: $*" >&2; exit 1; }
 
 [ -x "$bin" ] || fail "bin/gummi not built"
 "$root/scripts/demo.sh" "$dir" >/dev/null
-# a profiles.yaml already there keeps the first-run wizard off the workspace
+# a config.yaml already there, naming the default agent, keeps the
+# first-run setup off the workspace
 mkdir -p "$dir/.gummi"
-printf 'default: e2e\nprofiles:\n  e2e:\n    implementer: { model: demo-session }\n' > "$dir/.gummi/profiles.yaml"
+printf 'agent:\n  backend: headless\n' > "$dir/.gummi/config.yaml"
 
 k() { tmux -L "$sock" send-keys "$@"; sleep 0.3; }
 pane() { tmux -L "$sock" capture-pane -p; }
@@ -41,25 +42,21 @@ await() {
 
 tmux -L "$sock" new-session -d -x 120 -y 34 \
     "cd '$dir' && GUMMI_AGENT=headless GUMMI_AGENT_CMD='$root/scripts/web-e2e-agent.py' '$bin'"
-await "no sessions yet"
+await "WORKSPACE"
+await "nothing on the workspace yet"
 
 # create a session through the real form
 k n; k 'Demo session'; k Enter
 await "“Demo session” created"
 [ -f "$dir/.gummi/state/gummi.db" ] || fail "state db missing"
 
-# a session works in a worktree of its own from the moment it exists
-tree="$dir/.gummi/worktrees/FF-001"
-for _ in $(seq 1 50); do [ -d "$tree" ] && break; sleep 0.2; done
-[ -d "$tree" ] || fail "the session's worktree was not created"
-
 # delete from the workspace (creating opened the session's thread): confirm
-# dialog -> record and worktree gone
+# dialog -> record gone, the workspace itself left as it was
 k Escape
 k D; await "delete “Demo session”"
 k y
-await "no sessions yet"
-[ ! -d "$tree" ] || fail "worktree survived delete"
+await "nothing on the workspace yet"
+[ -f "$dir/README.md" ] || fail "delete touched the workspace's files"
 
 k q
 echo "e2e PASS"

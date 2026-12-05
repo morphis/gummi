@@ -10,10 +10,10 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// openCard opens the selected session's page. The action list is the only
+// openSession opens the selected session's page. The action list is the only
 // list on that page, so it takes the arrow keys on arrival — there is no
 // second region to hand them to. It also kicks off the selected session's
-// event-log load (shell.go's loadCardEvents): the session page is the one
+// event-log load (shell.go's loadSessionEvents): the session page is the one
 // place that reads it, so it is fetched on arrival rather than on every
 // workspace refresh.
 func (m *Shell) openSession() tea.Cmd {
@@ -80,10 +80,10 @@ func (m *Shell) loadThreadDraft(id domain.SessionID) {
 	m.threadInput.SetValue(m.threadDrafts[id])
 }
 
-// stepCard moves to the previous/next session without leaving the page —
+// stepSession moves to the previous/next session without leaving the page —
 // J/K, so j/k stay on the action list where the eye already is. It
 // re-fires the event-log load for the newly selected session, same as
-// openCard: the thread's folded receipts belong to whichever session is on
+// openSession: the thread's folded receipts belong to whichever session is on
 // screen now.
 func (m *Shell) stepSession(delta int) tea.Cmd {
 	if from, ok := m.selected(); ok {
@@ -93,7 +93,7 @@ func (m *Shell) stepSession(delta int) tea.Cmd {
 	return m.arriveOnSession()
 }
 
-// jumpToCard lands on id's page from wherever the reader is — the same
+// jumpToSession lands on id's page from wherever the reader is — the same
 // arrival J/K performs, aimed at a named session rather than at a
 // direction. It opens the page when there is not one open already, since
 // the act that asks for a jump can be raised from the workspace as well.
@@ -119,7 +119,7 @@ func (m *Shell) jumpToSession(id domain.SessionID) (tea.Cmd, bool) {
 	}
 	m.sel = at
 	if !m.sessionOpen {
-		// openCard clears the surface's notice on arrival, which is right
+		// openSession clears the surface's notice on arrival, which is right
 		// for a keystroke that opens a page and wrong for a jump: the
 		// message that CAUSED the jump ("BG-002 created") is the one the
 		// reader needs on the page they land on, and it was raised a tick
@@ -132,11 +132,11 @@ func (m *Shell) jumpToSession(id domain.SessionID) (tea.Cmd, bool) {
 	return m.arriveOnSession(), true
 }
 
-// arriveOnCard is the per-session half of opening a page, for a cursor that
+// arriveOnSession is the per-session half of opening a page, for a cursor that
 // has already moved: the action list resets, the thread opens at its own
 // end with its own draft in the box, a tail left running on the session
 // being left is stopped, and the newly selected session's event log is
-// fetched. stepCard and jumpToCard share it so a session reached by a jump
+// fetched. stepSession and jumpToSession share it so a session reached by a jump
 // cannot arrive in a different state from one reached with J/K.
 func (m *Shell) arriveOnSession() tea.Cmd {
 	m.actionCursor = 0
@@ -165,16 +165,9 @@ func (m *Shell) arriveOnSession() tea.Cmd {
 	return m.loadSessionEvents(r.F.ID)
 }
 
-// actionsOwnArrows reports whether the session's action list owns ↑↓ and
-// enter — true exactly when a session page is open, because the page has
-// one list and nothing else on it to hand the arrows to.
-func (m *Shell) actionsOwnArrows() bool {
-	return m.sessionOpen
-}
-
 // backlogKey answers the workspace tab's keys — movement, enter, and the way
 // in and out of a session page. It reports whether it handled the key;
-// everything it does not handle falls through to boardVerb, so the session
+// everything it does not handle falls through to workspaceVerb, so the session
 // verbs (d, m, h, …) keep working from the list exactly as they do on
 // the session page.
 func (m *Shell) backlogKey(key string) (tea.Cmd, bool) {
@@ -212,7 +205,7 @@ func (m *Shell) backlogKey(key string) (tea.Cmd, bool) {
 	case "enter":
 		if a, ok := m.sessionActions().Selected(); ok {
 			m.clearTransientNotice()
-			// straight to the verb, never back through boardKey: the run
+			// straight to the verb, never back through workspaceKey: the run
 			// action's own accelerator IS enter, so re-entering there would
 			// pick this same row and recurse until the stack blew.
 			return m.runSessionAction(a), true
@@ -420,12 +413,12 @@ func scrollNote(render func(...string) string, arrow string, n int) string {
 	return "  " + render(arrow+" "+strconv.Itoa(n)+" more")
 }
 
-// cardPageView renders one session on the full width: a breadcrumb naming
+// sessionPageView renders one session on the full width: a breadcrumb naming
 // the way back and the session's position in the backlog, then the session's
 // thread (thread.go) — with the whole terminal to spend on it.
 //
 // This delegates to threadView rather than the older dashboardView, which
-// stays in the package untouched (board_test.go still goldens it
+// stays in the package untouched (workspace_test.go still goldens it
 // directly).
 func (m *Shell) sessionPageView(w, h int) string {
 	s := m.styles

@@ -18,13 +18,6 @@ import (
 // ErrNotFound is returned when a feature ID has no row.
 var ErrNotFound = errors.New("feature not found")
 
-// ErrForkPointStamped is returned by SetForkPoint when the feature row
-// already records a fork-point SHA. It is the "stamped once" refusal that
-// keeps Create and the lazy backfill from racing a stored SHA into being
-// overwritten; callers distinguish it from a genuine store error with
-// errors.Is.
-var ErrForkPointStamped = errors.New("fork point already stamped")
-
 // Store persists features and their transition history in SQLite.
 type Store struct {
 	db *sql.DB
@@ -1176,7 +1169,7 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 		// the three false values are skip_triage/skip_diagnose/quick, and
 		// the empty gate_approval, are vestigial
 		string(kind), f.ExternalRef, false, false, false, "",
-		string(f.Severity), f.ForkPoint, f.LandedSHA, "", "", "", "", // repo is vestigial
+		string(f.Severity), "", f.LandedSHA, "", "", "", "", // fork_point, the commit draft and repo are vestigial
 		// the pr_* columns are vestigial: gummi no longer links pull requests
 		"", 0, "", "",
 		// the goal_* columns are vestigial: goals are gone
@@ -1210,30 +1203,14 @@ const sessionCols = `id, num, title, one_liner, slug, stage,
 	budget_envelope, spend_credits, spend_est, spend_in, spend_out,
 	spend_decompose_credits, spend_decompose_in, spend_decompose_out,
 	created_at, updated_at,
-	kind, external_ref, skip_triage, skip_diagnose, quick, verified_at, handed_off_at, gate_approval, severity, fork_point, landed_sha, commit_draft_fail, commit_draft, commit_draft_sha, repo,
+	kind, external_ref, skip_triage, skip_diagnose, quick, verified_at, handed_off_at, gate_approval, severity, landed_sha, commit_draft_fail, commit_draft, commit_draft_sha, repo,
 	pr_repo, pr_number, pr_url, pr_head_sha,
 	found_by,
 	research_mode,
 	base, branch_scheme, branch, stack_id, stack_pos,
-	session_backend, session_model, main_checkout, home, verified_rev, continued_as,
+	session_backend, session_model, main_checkout, home,
 	parent_id,
 	crew_of, crew_seq, crew_node`
-
-// writtenFeatureColumns returns the set of feature columns the store
-// reads back (the SELECT list of featureCols), keyed by name. It is the
-// anti-drift guard for the schema: a fresh database's CREATE TABLE must
-// cover every column here, or a column the code writes would be missing
-// from the base schema.
-func writtenSessionColumns() map[string]bool {
-	cols := map[string]bool{}
-	for _, c := range strings.Split(strings.ReplaceAll(sessionCols, "\n", " "), ",") {
-		name := strings.TrimSpace(c)
-		if name != "" {
-			cols[name] = true
-		}
-	}
-	return cols
-}
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -1241,7 +1218,7 @@ func scanSession(r rowScanner) (domain.Session, error) {
 	var f domain.Session
 	var id, stage, created, updated, kind, verified, handedOff, severity string
 	var foundBy, mode string
-	var continuedAs, parentID, crewOf string
+	var parentID, crewOf string
 	// The five skip_* columns are vestigial: SkipFlags went with the
 	// three-graph era (there is one graph and nothing left to skip), but
 	// the columns stay so an older gummi can still read the database and
@@ -1252,7 +1229,8 @@ func scanSession(r rowScanner) (domain.Session, error) {
 	var vestigialGate string
 	// profile, the commit draft, the linked pull request and the stack
 	// position are vestigial: profiles, landing, publishing and stacks are
-	// gone.
+	// gone. fork_point, verified_rev and continued_as are not selected at
+	// all: nothing reads them.
 	var vestigialProfile, draftFail, draft, draftSHA, prRepo, prURL, prHead, stackID string
 	var repo, base, branchScheme, branch string
 	var mainCheckout, home bool
@@ -1263,18 +1241,17 @@ func scanSession(r rowScanner) (domain.Session, error) {
 		&f.Spend.Credits, &f.Spend.EstimatedCredits, &f.Spend.InputTokens, &f.Spend.OutputTokens,
 		&f.Spend.DecomposeCredits, &f.Spend.DecomposeInputTokens, &f.Spend.DecomposeOutputTokens,
 		&created, &updated,
-		&kind, &f.ExternalRef, &vestigialSkips[2], &vestigialSkips[3], &vestigialSkips[4], &verified, &handedOff, &vestigialGate, &severity, &f.ForkPoint, &f.LandedSHA, &draftFail, &draft, &draftSHA, &repo,
+		&kind, &f.ExternalRef, &vestigialSkips[2], &vestigialSkips[3], &vestigialSkips[4], &verified, &handedOff, &vestigialGate, &severity, &f.LandedSHA, &draftFail, &draft, &draftSHA, &repo,
 		&prRepo, &prNumber, &prURL, &prHead,
 		&foundBy,
 		&mode,
 		&base, &branchScheme, &branch, &stackID, &stackPos,
-		&f.SessionBackend, &f.SessionModel, &mainCheckout, &home, &f.VerifiedRev, &continuedAs,
+		&f.SessionBackend, &f.SessionModel, &mainCheckout, &home,
 		&parentID,
 		&crewOf, &f.Child.Seq, &f.Child.Node)
 	if err != nil {
 		return f, err
 	}
-	f.ContinuedAs = domain.SessionID(continuedAs)
 	f.ParentID = domain.SessionID(parentID)
 	f.Child.Of = domain.SessionID(crewOf)
 	f.Mode = domain.ResearchMode(mode)
@@ -1304,7 +1281,7 @@ func scanSession(r rowScanner) (domain.Session, error) {
 		}
 	}
 	// A corrupt row (hand-edited DB, bad migration) must fail here, not
-	// flow onward: IDs and slugs feed branch names and worktree paths.
+	// flow onward: IDs and slugs feed file names and paths.
 	if err := f.Validate(); err != nil {
 		return f, fmt.Errorf("corrupt feature row: %w", err)
 	}
@@ -1327,52 +1304,6 @@ func (s *Store) AddSpend(ctx context.Context, id domain.SessionID, credits, esti
 		WHERE id = ?`, credits, estimated, in, out, string(id))
 	if err != nil {
 		return fmt.Errorf("metering %s: %w", id, err)
-	}
-	return nil
-}
-
-// SetHandedOffAt stamps when a session was ended by hand-off: closed with its
-// branch deliberately left unlanded. Like SetVerifiedAt it is a side-channel
-// write and does not move the stage — the caller crosses the verify→done
-// gate through Advance, which reads this stamp as its permission to cross
-// without a landing. Writing it is therefore the first of the two steps, not
-// a record of the second.
-func (s *Store) SetHandedOffAt(ctx context.Context, id domain.SessionID, t time.Time) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE sessions SET handed_off_at = ? WHERE id = ?`,
-		t.UTC().Format(timeFmt), string(id))
-	if err != nil {
-		return fmt.Errorf("marking %s handed off: %w", id, err)
-	}
-	return nil
-}
-
-// SetContinuedAs records that freeform session id's work went on as the
-// feature spec (domain.Feature.ContinuedAs). Nothing writes it any more —
-// "write a spec" is retired — but legacy rows carry it, and the tests of
-// the landing refusal it still earns seed it here. It refuses any session that is not a
-// freeform one, the same refusal Validate makes of a row that carries it.
-func (s *Store) SetContinuedAs(ctx context.Context, id, spec domain.SessionID) error {
-	res, err := s.db.ExecContext(ctx,
-		`UPDATE sessions SET continued_as = ? WHERE id = ? AND kind = ?`,
-		string(spec), string(id), string(domain.KindFreeform))
-	if err != nil {
-		return fmt.Errorf("recording %s continued as %s: %w", id, spec, err)
-	}
-	if n, err := res.RowsAffected(); err == nil && n == 0 {
-		return fmt.Errorf("recording %s continued as %s: no freeform session %s", id, spec, id)
-	}
-	return nil
-}
-
-// ClearHandedOffAt removes the hand-off stamp — the undo behind landing a
-// handed-off session after all. A session that was handed off and then squash-
-// merged is landed, not handed off, and its workspace row must say so.
-func (s *Store) ClearHandedOffAt(ctx context.Context, id domain.SessionID) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE sessions SET handed_off_at = '' WHERE id = ?`, string(id))
-	if err != nil {
-		return fmt.Errorf("clearing the hand-off stamp on %s: %w", id, err)
 	}
 	return nil
 }
@@ -1549,8 +1480,8 @@ func stageOrder(st domain.Stage) int {
 	return len(domain.Stages)
 }
 
-// CheckResult is one gummi-check outcome in a feature's baseline: how
-// the command fared on the fresh worktree before any feature changes.
+// CheckResult is one gummi-check outcome in an old workflow session's
+// baseline: how the command fared before the session changed anything.
 type CheckResult struct {
 	Name     string
 	Cmd      string
@@ -1587,36 +1518,8 @@ func ExcusedChecks(baseline []CheckResult) []string {
 	return out
 }
 
-// SetCheckBaseline replaces the feature's whole check baseline in one
-// transaction (delete + insert), so a re-baseline never leaves stale
-// rows behind renamed or removed checks.
-func (s *Store) SetCheckBaseline(ctx context.Context, id domain.SessionID, results []CheckResult) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("baselining checks for %s: %w", id, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM check_baseline WHERE session_id = ?`, string(id)); err != nil {
-		return fmt.Errorf("baselining checks for %s: %w", id, err)
-	}
-	for _, r := range results {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO check_baseline (session_id, name, cmd, ok, exit_code, output, ran_at, base_rev)
-			VALUES (?,?,?,?,?,?,?,?)`,
-			string(id), r.Name, r.Cmd, r.OK, r.ExitCode, r.Output,
-			r.RanAt.UTC().Format(timeFmt), r.BaseRev); err != nil {
-			return fmt.Errorf("baselining check %s for %s: %w", r.Name, id, err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("baselining checks for %s: %w", id, err)
-	}
-	return nil
-}
-
-// CheckBaseline returns the feature's check baseline, empty when none
-// was ever taken (older features, guarded mode) — callers degrade to
+// CheckBaseline returns the check baseline an old session's workflow took,
+// empty when none was ever taken (every session now) — callers degrade to
 // treating every failure as live.
 func (s *Store) CheckBaseline(ctx context.Context, id domain.SessionID) ([]CheckResult, error) {
 	rows, err := s.db.QueryContext(ctx, `
@@ -1641,7 +1544,7 @@ func (s *Store) CheckBaseline(ctx context.Context, id domain.SessionID) ([]Check
 	return out, rows.Err()
 }
 
-// GetFeature loads one feature by ID.
+// GetSession loads one session by ID.
 func (s *Store) GetSession(ctx context.Context, id domain.SessionID) (domain.Session, error) {
 	row := s.db.QueryRowContext(ctx,
 		`SELECT `+sessionCols+` FROM sessions WHERE id = ?`, string(id))
@@ -1721,9 +1624,9 @@ func (s *Store) ListSessions(ctx context.Context) ([]domain.Session, error) {
 	return out, rows.Err()
 }
 
-// UpdateFeature rewrites a feature's mutable fields (everything except
-// ID/Num/CreatedAt). A session's stage changes only through CloseCard, which
-// records history; UpdateFeature refuses stage changes.
+// UpdateSession rewrites a session's mutable fields (everything except
+// ID/Num/CreatedAt). A session's stage changes only through CloseSession,
+// which records history; UpdateSession refuses stage changes.
 func (s *Store) UpdateSession(ctx context.Context, f *domain.Session) error {
 	if err := f.Validate(); err != nil {
 		return err
@@ -1733,7 +1636,7 @@ func (s *Store) UpdateSession(ctx context.Context, f *domain.Session) error {
 		return err
 	}
 	if cur.Stage != f.Stage {
-		return fmt.Errorf("updating %s: stage changes must go through Transition (have %s, got %s)", f.ID, cur.Stage, f.Stage)
+		return fmt.Errorf("updating %s: stage changes must go through CloseSession (have %s, got %s)", f.ID, cur.Stage, f.Stage)
 	}
 	now := time.Now().UTC()
 	_, err = s.db.ExecContext(ctx, `
@@ -1749,7 +1652,7 @@ func (s *Store) UpdateSession(ctx context.Context, f *domain.Session) error {
 	return nil
 }
 
-// DeleteFeature removes a feature and (via cascade) its history. A legacy
+// DeleteSession removes a session and (via cascade) its history. A legacy
 // dependency edge onto it, which no cascade covers, goes first.
 func (s *Store) DeleteSession(ctx context.Context, id domain.SessionID) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM feature_deps WHERE depends_on_id=?`, string(id)); err != nil {
@@ -1769,7 +1672,7 @@ func (s *Store) DeleteSession(ctx context.Context, id domain.SessionID) error {
 	return nil
 }
 
-// CloseCard closes a session: it writes domain.StageDone and records the
+// CloseSession closes a session: it writes domain.StageDone and records the
 // crossing in the session's history, in the same transaction as the stage
 // write, so a session's ending is as auditable as any other change. It
 // closes a session (a freeform session) and a legacy workflow session alike —

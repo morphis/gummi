@@ -10,7 +10,7 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// Span re-uses cardrun's interval type: the timeline draws the same
+// Span re-uses sessionrun's interval type: the timeline draws the same
 // spans the per-session clock sums, and giving them a second shape would
 // be one more thing to translate without gaining a word.
 type Span = sessionrun.Span
@@ -31,7 +31,7 @@ func (w Window) Contains(t time.Time) bool {
 // reached the base branch, when the session settled, and the whole-life
 // run and log the timeline draws from. The fold does its own
 // windowing, so a caller passes whole records, never clipped ones —
-// the same rule cardrun.Input states for its own reads.
+// the same rule sessionrun.Input states for its own reads.
 type Session struct {
 	Session  domain.Session
 	Landed   bool
@@ -39,9 +39,9 @@ type Session struct {
 	Run      sessionrun.Run
 	Events   []state.SessionEvent
 	// Spend is the same session-grained rollup Run was built from. The
-	// fold reads it raw for one thing cardrun deliberately does not give
+	// fold reads it raw for one thing sessionrun deliberately does not give
 	// back: a freeform session logs no stage_enter/stage_exit (DESIGN
-	// §19.3a), so it never gets a cardrun.Session — the spend lands as
+	// §19.3a), so it never gets a sessionrun.Session — the spend lands as
 	// Money.Charges, which have a moment but no span. Its rows still
 	// each name a span, though: Session is the backend's own start (the
 	// same generation stamp a stage pass's key already is), so a block
@@ -163,11 +163,11 @@ type Lane struct {
 
 	// Credits is what this session spent in the window — the passes it
 	// started there, and the spend no pass holds whose moment
-	// (cardrun.Charge.At) fell there — Estimated the subset a provider
+	// (sessionrun.Charge.At) fell there — Estimated the subset a provider
 	// may still settle differently, and Redo the subset spent doing
 	// work the session had already done. All are window figures; over a
 	// window holding the session's whole life, Credits is the session's own
-	// total (cardrun.Money.Credits), the figure its workspace row prints.
+	// total (sessionrun.Money.Credits), the figure its workspace row prints.
 	Credits, Estimated, Redo float64
 
 	// Tokens is what those same passes spent in tokens. It is charged by
@@ -181,7 +181,7 @@ type Lane struct {
 
 	// working is the stretches of Blocks an agent was actually working —
 	// each block less the time it stood blocked on its own question
-	// (cardrun.WorkingSpans). Concurrency and the busiest stretch are
+	// (sessionrun.WorkingSpans). Concurrency and the busiest stretch are
 	// read off these, not off the blocks the lane draws.
 	working []Span
 
@@ -213,7 +213,7 @@ func (t Tokens) Total() int64 { return t.Input + t.Cached + t.Output }
 func (t Tokens) Zero() bool { return t.Total() == 0 }
 
 // CacheReadRatio is the share of the input side served from the prompt
-// cache. It is cardrun.Money.CacheReadRatio one scale up, deliberately
+// cache. It is sessionrun.Money.CacheReadRatio one scale up, deliberately
 // the same arithmetic: two surfaces that meant different things by
 // "cached" would be worse than one that said nothing. Zero when the
 // backend reports no cache reads, which is not the same as a cache that
@@ -505,7 +505,7 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 		l.Last = later(l.Last, b.To)
 	}
 	// ...and the spend no pass holds to the window its one moment fell in
-	// (cardrun.Charge), so the lane adds up to the session.
+	// (sessionrun.Charge), so the lane adds up to the session.
 	for _, ch := range c.Run.Money.Charges {
 		if !w.Contains(ch.At) {
 			continue
@@ -893,7 +893,7 @@ func busiestLen(w Window) time.Duration {
 	return time.Hour
 }
 
-// topCards is the window's costliest lanes, costliest first, the
+// topSessions is the window's costliest lanes, costliest first, the
 // diagnosis each one earned riding beside it. A lane that spent nothing
 // is not "cheap" — it did not run — and is left out, the way the week
 // view refuses to crown a session that never ran the week's bargain.

@@ -1,7 +1,7 @@
 // Package fleetrun answers one question about a workspace: how is it
 // running, and how did it get here.
 //
-// cardrun answers the same question at the scale of one session, from the
+// sessionrun answers the same question at the scale of one session, from the
 // session's own record. This package is that at the scale of the whole
 // workspace: every session's record folded into one report — where the credits
 // went over a window and over all time, where the hours went, how many
@@ -11,7 +11,7 @@
 // It renders nothing, reads nothing, and touches no clock: Fold is a
 // pure function of its arguments, so the stats tab and any future
 // reader of the same question cannot drift apart on what the workspace
-// spent. That is the same seam cardrun, verdict, rounds and gatepolicy
+// spent. That is the same seam sessionrun, verdict, rounds and gatepolicy
 // already are, one scale up.
 //
 // # What the window charges, and to what
@@ -26,7 +26,7 @@
 // a backend's helper call) is charged the same way, at the one moment
 // the record holds for it: its rollup row's last sample. Spend the
 // session's counter holds that no row records (a decomposition at ingest)
-// is charged at the session's creation. cardrun itemizes both as the run's
+// is charged at the session's creation. sessionrun itemizes both as the run's
 // Charges, and this package only windows them — so a lane is the session's
 // own spend, sliced by time, and a window that holds a session's whole life
 // holds exactly the total its workspace row and its run tab print. That is
@@ -38,7 +38,7 @@
 // The all-time column is the workspace's own counters, the same figure
 // every workspace row prints, with its stage and model buckets read off the
 // rollup rows plus what the counters hold that no row does
-// (cardrun.Unrecorded) — so the buckets sum to the total they sit under,
+// (sessionrun.Unrecorded) — so the buckets sum to the total they sit under,
 // and a window holding every session's whole life comes to that total too.
 //
 // Tokens follow the credits they were spent with, at both scales: the
@@ -59,16 +59,16 @@
 // window clock therefore counts an open session to the right edge, and
 // extends a session's life to now when anything on it is still live. The
 // waiting-on-you spans are the same derivation the session's own clock
-// sums (cardrun.DecisionSpans), clamped to the window instead of to the
+// sums (sessionrun.DecisionSpans), clamped to the window instead of to the
 // session's life — one correlation rule, two horizons. The same holds for
 // an agent's open question: a session blocked in ask_user is time on
 // you, not agent time, even though the session is still open and its
 // block still draws — the window clock subtracts the ask's span from the
-// agent (cardrun.AskSpans, cardrun.WorkingTime), so a lane that reads
+// agent (sessionrun.AskSpans, sessionrun.WorkingTime), so a lane that reads
 // "on you since 14:02" is never beside a headline that says nobody was
 // waiting. Lane blocks still draw the whole session — it was open — but
 // peak concurrency and the busiest stretch are about agents working, and
-// are read off the blocks less their asks (cardrun.WorkingSpans): a lane
+// are read off the blocks less their asks (sessionrun.WorkingSpans): a lane
 // parked on a question does not run at once with another, and an hour
 // in which one session waited on you is not the busiest hour.
 //

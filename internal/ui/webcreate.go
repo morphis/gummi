@@ -14,14 +14,11 @@ import (
 )
 
 // New sessions from the web face. Both halves are the TUI's own session form
-// (cardform.go): GET /api/form reads the choices off a form opened the
+// (sessionform.go): GET /api/form reads the choices off a form opened the
 // way `n` opens it, and POST /api/sessions fills one in and submits it — so
-// the form's validation, its result and the shell's follow-up (createCard,
-// cardCreated: the session starting at once) are the
+// the form's validation, its result and the shell's follow-up (createSession,
+// sessionCreated: the session starting at once) are the
 // ones the terminal runs, not a second copy.
-
-// webKindValue is a session type as the form's kind choice names it.
-func webKindValue(ct domain.SessionType) string { return string(ct.Kind) }
 
 // WebForm is GET /api/form: the new-session form's choices.
 func (m *Shell) WebForm() webapi.Form {
@@ -31,8 +28,8 @@ func (m *Shell) WebForm() webapi.Form {
 		Models:   m.webSessionModels(),
 	}
 	// The form makes a session, the one kind there is to make.
-	ct := domain.SessionType{Kind: domain.KindFreeform}
-	f.Kinds = append(f.Kinds, webapi.Choice{Value: webKindValue(ct), Label: ct.Name(), Detail: firstLineOf(sessionPlaceholder)})
+	kind := string(domain.KindFreeform)
+	f.Kinds = append(f.Kinds, webapi.Choice{Value: kind, Label: kind, Detail: firstLineOf(sessionPlaceholder)})
 	return f
 }
 

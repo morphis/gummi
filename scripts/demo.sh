@@ -1,6 +1,8 @@
 #!/usr/bin/env sh
-# Creates a throwaway demo repository (a git repo); gummi creates its
-# .gummi workspace lazily on first launch. Usage: scripts/demo.sh [dir]
+# Creates a throwaway workspace to try gummi in: a directory with a couple
+# of files (a git repository too when git is installed, for the sessions'
+# own agents to commit in). gummi creates its .gummi directory lazily on
+# first launch. Usage: scripts/demo.sh [dir]
 set -eu
 
 dir="${1:-$(mktemp -d "${TMPDIR:-/tmp}/gummi-demo.XXXXXX")}"
@@ -13,24 +15,21 @@ fi
 
 mkdir -p "$dir"
 cd "$dir"
-if [ ! -d .git ]; then
-    # refuse to git-init-and-commit a directory that already has
-    # content — this script only scaffolds sandboxes
-    if [ -n "$(ls -A .)" ]; then
-        echo "$dir is not empty and not a git repo; refusing to scaffold over it" >&2
-        exit 1
-    fi
-    git init -q -b main .
-    git config user.name >/dev/null 2>&1 || git config user.name "gummi demo"
-    git config user.email >/dev/null 2>&1 || git config user.email "demo@example.invalid"
+if [ -z "$(ls -A .)" ]; then
     printf '# demo\n\nA playground for gummi.\n' > README.md
     printf 'package demo\n' > demo.go
-    git add .
-    git commit -qm "initial"
+    if command -v git >/dev/null 2>&1; then
+        git init -q -b main .
+        git config user.name >/dev/null 2>&1 || git config user.name "gummi demo"
+        git config user.email >/dev/null 2>&1 || git config user.email "demo@example.invalid"
+        git add .
+        git commit -qm "initial"
+    fi
 fi
+# a directory that already holds files is left exactly as it is
 
 # .gummi is created lazily on first launch — no init step needed.
 echo
-echo "demo repo ready: $dir"
+echo "workspace ready: $dir"
 echo "open it with:"
 echo "  cd $dir && $bin"

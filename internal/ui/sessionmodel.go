@@ -13,20 +13,19 @@ import (
 // The session thread's half of the session model picker (DESIGN §19.8): the
 // web face's picker is the popover beside Send (session.js), and the TUI's
 // is this session page's "model" action — the same offer in both surfaces,
-// read from the same engine seam. A freeform session runs on the agent and
-// model its person picked, not on a profile role, so its menu switches
-// the model instead of the profile; a session in the workflow never reaches
-// any of it.
+// read from the same engine seam. A session runs on the agent and model
+// its person picked (the workspace's default until then); a retired
+// workflow row never reaches any of it.
 //
 // The offer is open on purpose: what a session's model picker lists is
 // the agent's own answer about the models it provides
 // (engine.SessionModelChoices — its catalog where it can say one, merged
-// with the ids the workspace's profiles run there), and any other id may
+// with the model the workspace's sessions start on there), and any other id may
 // still be typed. That answer is a subprocess or RPC read, so it is
 // fetched off the loop in the probe a command returns — the prLinkDialog
 // pattern — and the model tier opens on its message, never inline.
 
-// openCardModelPicker pushes the agent tier: one row per session backend,
+// openSessionModelPicker pushes the agent tier: one row per session backend,
 // dimmed when this host cannot start it, the one this session's conversation runs
 // on marked. Choosing one probes its models and opens the model tier on
 // the probe's message.

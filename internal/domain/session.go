@@ -54,11 +54,11 @@ func NormalizeGateApproval(s string) (string, bool) {
 	}
 }
 
-// Kind distinguishes the units of work gummi tracks. They share the
-// store, engine, worktree, and workspace; they differ in which workflow
-// governs them (see internal/workflow) and which artifact template seeds
-// them (see internal/spec). An empty Kind reads as a feature, so features
-// created or scanned before bugs existed need no backfill.
+// Kind distinguishes the units of work gummi has tracked. Every session
+// gummi makes now is KindFreeform; the other kinds are retired workflow
+// kinds, read from an old database and shown, never run. An empty Kind
+// reads as a feature, so rows written before bugs existed need no
+// backfill.
 type Kind string
 
 const (
@@ -71,19 +71,11 @@ const (
 	// stage surveys and writes the document up. It is a third kind with
 	// a dedicated artifact home and no quick one-pass route.
 	KindResearch Kind = "research"
-	// KindFreeform is the one kind that is not in the workflow at all: a
-	// coding-agent conversation that happens to be a session (DESIGN §19).
-	// It gets everything structural — an id, a branch, a worktree, an
-	// envelope, a thread, the diff surface — and none of the graph: no
-	// stages, no gates, no critique, no verify. It holds StageOpen from
-	// mint until it closes, and what it may do instead of advancing is
-	// land (see MayLand), hand off, or be discarded.
-	//
-	// The trade that makes it legitimate rather than a hole in the
-	// quality floor is stated once, in MayLand: a session in the workflow
-	// lands on a verified branch, a freeform session lands on a human's
-	// read of its diff, and gummi records which floor each commit
-	// crossed.
+	// KindFreeform is the session: a coding agent's conversation in the
+	// workspace (DESIGN §29, §30), the one kind gummi makes and runs. It
+	// gets an id, an envelope and a thread, and none of the retired
+	// graph: no stages, no gates. It holds StageOpen from mint until it
+	// closes at StageDone.
 	KindFreeform Kind = "freeform"
 	// KindGoal is outcome-driven work: a session whose work is other sessions.
 	// The design stage agrees the objective and what "done" means; the
@@ -228,9 +220,6 @@ func NewID(kind Kind, n int) (SessionID, error) {
 	return SessionID(fmt.Sprintf("%s-%03d", kind.prefix(), n)), nil
 }
 
-// NewFeatureID builds the canonical feature ID for sequence number n.
-func NewSessionID(n int) (SessionID, error) { return NewID(KindFeature, n) }
-
 // ParseFeatureID validates s as a canonical work-item ID (feature, bug,
 // research, or goal).
 func ParseSessionID(s string) (SessionID, error) {
@@ -240,16 +229,16 @@ func ParseSessionID(s string) (SessionID, error) {
 	return SessionID(s), nil
 }
 
-// Budget is a work item's spend envelope in Copilot credits
-// (1 credit = $0.01): one pool every stage draws from until it runs dry
-// and a human gate offers a top-up. See Remaining and RaisedEnvelope
-// (plan.go) for the budget math.
+// Budget is a session's spend envelope in credits (1 credit = $0.01):
+// one pool its conversation draws from until it runs dry and the person
+// is offered a top-up. See Remaining and RaisedEnvelope (plan.go) for the
+// budget math.
 type Budget struct {
-	Envelope int // credits allotted for the whole feature; 0 = no cap
+	Envelope int // credits allotted for the whole session; 0 = no cap
 }
 
-// Spend is a feature's metered cost, accumulated across every stage's
-// agent sessions. Credits meter Copilot-hosted usage; tokens meter BYOK
+// Spend is a session's metered cost, accumulated across its agent
+// conversations. Credits meter Copilot-hosted usage; tokens meter BYOK
 // (each convertible to display dollars in a later milestone).
 // EstimatedCredits is the portion of Credits that was derived from token
 // counts (a usage event that carried no provider-reported cost) rather
@@ -285,12 +274,12 @@ func (s Spend) Zero() bool {
 	return s.Credits == 0 && s.InputTokens == 0 && s.OutputTokens == 0
 }
 
-// Feature is one unit of work: the kanban session, its workflow position,
-// and everything needed to derive its branch, worktree, and spec paths.
+// Session is one unit of work in the workspace: a freeform session, or the
+// read-only row of a retired workflow kind.
 type Session struct {
 	ID   SessionID
 	Num  int  // numeric part of ID, unique
-	Kind Kind // feature (default), bug, research, or goal; selects the stage contracts + template
+	Kind Kind // freeform for every session gummi makes; feature (the empty default), bug, research or goal on an old row
 	// Mode refines KindResearch into the survey (empty) or the diagnosis
 	// contract — see ResearchMode. Always empty for every other kind:
 	// nothing else has a second contract to choose between, and a mode
@@ -298,39 +287,24 @@ type Session struct {
 	Mode     ResearchMode
 	Title    string // human title, free text
 	OneLiner string // short description from the creation form
-	Slug     string // allowlist-sanitized, used in branch and file names
+	Slug     string // allowlist-sanitized Slugify(Title); a retired kind's artifact path reads it
 	Stage    Stage
-	// SessionBackend and SessionModel are the agent and model a freeform
-	// session's conversation runs on, chosen by the person rather than read from
-	// a profile (DESIGN §19.8). Both empty means the profile's
-	// implementer, which is what every freeform session did before a session
-	// could pick its own. A session in the workflow never carries either:
-	// its stages take their agents from its profile, and Validate refuses
-	// a stage session that names one, so "stages come from the profile" is a
-	// fact of the data and not a convention of the readers.
+	// SessionBackend and SessionModel are the agent and model a session's
+	// conversation runs on, chosen by the person (DESIGN §19.8, §29.8).
+	// Both empty means the workspace's default agent and model. A retired
+	// workflow row never carries either, and Validate refuses one that
+	// does.
 	SessionBackend string
 	SessionModel   string
-	// ContinuedAs names the feature a freeform session's work went on as,
-	// once a spec was written from it (DESIGN §19.8). That feature's
-	// branch is cut from this session's, so it carries every commit here and
-	// lands them on a verified branch; this session landing them too would
-	// put the same work on main a second way, past the floor the person
-	// just sent it to. MayLandAfterAll refuses it. Freeform-only. Legacy:
-	// "write a spec" is retired, so only a session continued before then
-	// carries one.
-	ContinuedAs SessionID
-	// ParentID is the session (a freeform session) this session is a hidden
-	// child of (Child), empty for every other session. A child resolves to the
-	// manager rooted at the session's worktree (worktree.Pool.ManagerFor),
-	// so its work reaches main only through the person's read of the
-	// session's diff. A legacy session a session once created under its
-	// delegation carries one too.
+	// ParentID is the session (a freeform session) this one belongs to: an
+	// old hidden child's (Child), or a legacy row created under the retired
+	// delegation. Empty for every other session.
 	ParentID SessionID
 	// Child marks a session's hidden child: a workflow step's session, or an
 	// old crew's (ChildLink). Zero on every session a person works.
 	Child  ChildLink
 	Budget Budget
-	Spend  Spend // metered cost across all stages
+	Spend  Spend // metered cost across the session's conversations
 	// ExternalRef ties a bug back to its source (e.g. a GitHub issue URL),
 	// so re-ingesting the same source skips items already imported. Empty
 	// for manually created features and bugs.
@@ -348,14 +322,6 @@ type Session struct {
 	// StageDone, which a merge sets: a verified branch is ready to land, not
 	// yet landed.
 	VerifiedAt time.Time
-	// VerifiedRev is the branch tip the verify pass behind VerifiedAt ran
-	// on: what was verified, as opposed to when. A commit added after it —
-	// a hand edit, a later agent turn, a landing's own final checkpoint —
-	// is work no verify has seen, and MayLandAt refuses to land it until a
-	// verify runs on the new tip. Empty on an unstamped session, and on one
-	// stamped before the revision was recorded (see MayLandAt for what
-	// that reads as).
-	VerifiedRev string
 	// HandedOffAt is stamped when someone ends a session WITHOUT landing it:
 	// the session moves to done and its branch stays where it is, theirs to
 	// push, PR, cherry-pick or sit on. Zero on every other session.
@@ -368,12 +334,6 @@ type Session struct {
 	// question a done session could not answer at all while Done and "the
 	// squash merge happened" were the same event.
 	HandedOffAt time.Time
-	// ForkPoint is the commit SHA that was `git merge-base main <branch>`
-	// when the item's worktree was created — the anchor used to detect
-	// fork-point drift (main rewound past the recorded fork). Empty until
-	// the worktree is created (or, for pre-existing worktrees, until the
-	// first diff-based access lazily backfills it).
-	ForkPoint string
 	// LandedSHA is the squash commit SquashMerge created when this
 	// feature's branch actually landed on main, persisted at merge time.
 	// Empty until gummi performs that merge. It is the lineage record
@@ -511,12 +471,10 @@ func (f *Session) SpecPath() string {
 	return path.Join(".gummi", "specs", string(f.ID)+"-"+f.Slug+".md")
 }
 
-// ArtifactPath is the item's durable design artifact relative to the
-// repo root: a feature's spec (.gummi/specs/…), a bug's report
-// (.gummi/bugs/…), or a research item's artifact (.gummi/research/…).
-// All live in the main checkout's gummi workspace — never in the
-// worktree, never committed — and are what the stage agents read and
-// write.
+// ArtifactPath is a retired workflow row's durable design artifact,
+// relative to the workspace root: a feature's spec (.gummi/specs/…), a
+// bug's report (.gummi/bugs/…), or a research item's artifact
+// (.gummi/research/…). A session has none and reads "".
 func (f *Session) ArtifactPath() string {
 	switch f.kind() {
 	case KindBug:
@@ -592,9 +550,6 @@ func (f *Session) Validate() error {
 	}
 	if (f.SessionBackend != "" || f.SessionModel != "") && f.kind() != KindFreeform {
 		return fmt.Errorf("feature %s: a %s takes its agents from its profile, not a session model", f.ID, f.kind())
-	}
-	if f.ContinuedAs != "" && f.kind() != KindFreeform {
-		return fmt.Errorf("feature %s: only a freeform session is continued as a spec, not a %s", f.ID, f.kind())
 	}
 	if f.Budget.Envelope < 0 {
 		return fmt.Errorf("feature %s: negative budget", f.ID)
@@ -727,16 +682,14 @@ var (
 	nonSlugRune = regexp.MustCompile(`[^a-z0-9]+`)
 )
 
-// Slugify derives a branch- and filename-safe slug from a feature
-// title: lowercase, [a-z0-9-] only, single dashes, max 40 chars.
+// Slugify derives a filename-safe slug from a session's title: lowercase,
+// [a-z0-9-] only, single dashes, max 40 chars.
 //
 // Latin letters with marks fold to their plain letters ("Café résumé" is
 // cafe-resume, not caf-r-sum). A title written in a script with no such
-// folding (Cyrillic, CJK, …) still names a session: its slug is "session-"
-// and a short hash of the title, which the session's head shows as its
-// branch. Only a title with no letter or digit in any script is an error
-// — slugs flow into git branch names and paths, and there is nothing in
-// "!!!" to name one after.
+// folding (Cyrillic, CJK, …) still slugs: "session-" and a short hash of
+// the title. Only a title with no letter or digit in any script is an
+// error — there is nothing in "!!!" to name one after.
 func Slugify(title string) (string, error) {
 	s := strings.ToLower(strings.TrimSpace(title))
 	s = foldMarks(s)
@@ -753,7 +706,7 @@ func Slugify(title string) (string, error) {
 }
 
 // cutSlug cuts s to max bytes, at the last dash when the cut would land
-// inside a word and that dash keeps at least half of s, so a branch does
+// inside a word and that dash keeps at least half of s, so a slug does
 // not end on half a word ("…-the-sentenc").
 func cutSlug(s string, max int) string {
 	if len(s) <= max {
@@ -766,47 +719,6 @@ func cutSlug(s string, max int) string {
 		}
 	}
 	return strings.Trim(cut, "-")
-}
-
-// maxBranchWords bounds how many of a title's words a session's branch keeps.
-const maxBranchWords = 6
-
-// branchFiller are the words a sentence carries and a branch name does
-// without: articles, pronouns, auxiliaries, question words, politeness
-// and the small prepositions. A negation is never filler.
-var branchFiller = func() map[string]bool {
-	m := map[string]bool{}
-	for _, w := range strings.Fields(`a an the this that these those
-		i im ive id me my we our us you your they them their it its
-		is are was were be been being am do does did can could would should will shall may might must
-		please how what why when where which who whether there here so just also really some any
-		let lets want wanted wanna need needs like to of as and or but if then than into at by with on in for`) {
-		m[w] = true
-	}
-	return m
-}()
-
-// BranchSlug is the slug a session's branch is named by: its title's
-// words without branchFiller, at most maxBranchWords of them, cut on a
-// word boundary. "Can we make the workspace load faster?" is
-// make-workspace-load-faster. A title that is nothing but filler, or has no
-// Latin letters, slugs as Slugify has it.
-func BranchSlug(title string) (string, error) {
-	s := strings.ToLower(strings.TrimSpace(title))
-	s = foldMarks(strings.NewReplacer("'", "", "’", "").Replace(s))
-	var kept []string
-	for _, w := range nonSlugRune.Split(s, -1) {
-		if w == "" || branchFiller[w] {
-			continue
-		}
-		if kept = append(kept, w); len(kept) == maxBranchWords {
-			break
-		}
-	}
-	if len(kept) == 0 {
-		return Slugify(title)
-	}
-	return cutSlug(strings.Join(kept, "-"), maxSlugLen), nil
 }
 
 // markFolds are the Latin letters with marks (and the ligatures) a title
@@ -831,8 +743,7 @@ var markFolds = strings.NewReplacer(
 func foldMarks(s string) string { return markFolds.Replace(s) }
 
 // ValidateSlug enforces the slug allowlist ([a-z0-9] with single
-// dashes). Everything that reaches a branch name, worktree path, or
-// spec filename must pass this.
+// dashes). Everything that reaches a file name must pass this.
 func ValidateSlug(s string) error {
 	if s == "" {
 		return fmt.Errorf("slug is empty")

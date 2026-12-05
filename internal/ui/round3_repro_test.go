@@ -12,7 +12,7 @@ import (
 // A budget stop offers exactly two answers — "top up and go on" and "stop
 // here" — so the first one being a no-op leaves the session page with no way
 // forward at all. The row is keyless by construction (stageActions' attnBudget
-// arm), which is what made it fall past runCardAction's a.key shortcut and out
+// arm), which is what made it fall past runSessionAction's a.key shortcut and out
 // of a switch that had no case for its id: enter did nothing, twice, silently.
 func TestBudgetStopOffersAWorkingWayForward(t *testing.T) {
 	m := populatedShell(120, 40)
@@ -34,13 +34,13 @@ func TestBudgetStopOffersAWorkingWayForward(t *testing.T) {
 	}
 	// The engine is nil in this scaffold, so topUpBudget's own command is
 	// never built — but reaching it at all is the whole point: the bug was
-	// runCardAction falling through its switch to a bare `return nil`.
+	// runSessionAction falling through its switch to a bare `return nil`.
 	if !sessionActionHandled(t, m, top) {
 		t.Error("enter on \"top up and go on\" does nothing — the session page has no way forward")
 	}
 }
 
-// cardActionHandled reports whether runCardAction recognised an action,
+// cardActionHandled reports whether runSessionAction recognised an action,
 // rather than dropping it out of the bottom of its switch. Returning a
 // command, pushing an overlay, leaving a notice or consuming the attention
 // item all count as having been reached; a silent nil with nothing changed

@@ -101,8 +101,8 @@ func TestASupersededStopIsDeliveredAgain(t *testing.T) {
 	seen := l.evs[len(l.evs)-1].Seq
 	l.decision(domain.StagePlan, "gate:1", state.DecisionKindGate, "plan is ready")
 	var again *Item
-	for _, it := range Since(Items(l.evs, Options{}), seen) {
-		if it.Key == last.Key {
+	for _, it := range Items(l.evs, Options{}) {
+		if it.Seq > seen && it.Key == last.Key {
 			again = &it
 		}
 	}

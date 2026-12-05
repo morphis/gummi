@@ -19,7 +19,7 @@ import (
 // its parent neglects to wait(). That is the difference between "this
 // session is being driven" and "this session is unreachable forever": a driver
 // killed without reaping leaves a live file whose owner probes as alive,
-// and every reader downstream (ForeignDriver, CardIsLive, the lock
+// and every reader downstream (ForeignDriver, SessionIsLive, the lock
 // holder check) then treats a dead run as a running one.
 func ProcessAlive(pid int) bool {
 	if pid <= 0 {

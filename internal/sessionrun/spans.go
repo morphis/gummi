@@ -64,7 +64,7 @@ func DecisionSpans(evs []state.SessionEvent) []Span {
 // unanswered — the session was stopped mid-question, or the session was
 // moved on by hand — ends with that pass: at its stage_exit, or at the
 // next stage_enter where the log never wrote one (a session runs one stage
-// session at a time, the rule cardrun's pass list closes an unexited
+// session at a time, the rule sessionrun's pass list closes an unexited
 // pass by). Read the other way, a question nobody answered went on
 // subtracting from every later pass on the session, and a morning's
 // implementation read as time on you. A question the record shows

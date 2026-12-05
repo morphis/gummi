@@ -20,14 +20,14 @@ import (
 // tool set over MCP stdio to whichever backend spawned it. It is not in
 // the user-facing surface (Hidden), carries no tool logic of its own, and
 // only works as a child of a running engine: the session socket address
-// always arrives on GUMMI_MCP_SOCK. --feature <id> dials the per-feature
-// endpoint for that stage session, and is required — there is no other
+// always arrives on GUMMI_MCP_SOCK. --session <id> dials the endpoint for
+// that session, and is required — there is no other
 // scope to bind. Every MCP request is bridged to the engine's live socket
 // and answered by its existing tool-dispatch machinery (handleClientTool).
 var mcpCmd = &cobra.Command{
 	Use:    "__mcp",
 	Hidden: true,
-	Short:  "Serve a live feature's tools over MCP stdio (internal)",
+	Short:  "Serve a live session's tools over MCP stdio (internal)",
 	RunE:   runMCP,
 }
 
@@ -45,7 +45,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 		return &exitError{code: 2}
 	}
 	if sessionID == "" {
-		fmt.Fprintf(cmd.ErrOrStderr(), "gummi __mcp: --feature is required\n")
+		fmt.Fprintf(cmd.ErrOrStderr(), "gummi __mcp: --session is required\n")
 		return &exitError{code: 2}
 	}
 	conn, err := (&net.Dialer{}).DialContext(context.Background(), "unix", path)
@@ -55,7 +55,7 @@ func runMCP(cmd *cobra.Command, _ []string) error {
 	}
 	client := newSocketClient(conn)
 	if err := client.hello(sessionID); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "gummi __mcp: engine refused feature %s: %v\n", sessionID, err)
+		fmt.Fprintf(cmd.ErrOrStderr(), "gummi __mcp: engine refused session %s: %v\n", sessionID, err)
 		return &exitError{code: 2}
 	}
 
@@ -164,7 +164,7 @@ func (c *socketClient) request(ctx context.Context, method string, params any) (
 }
 
 // hello completes the handshake against the engine's endpoint, which
-// rejects a feature it is not serving.
+// rejects a session it is not serving.
 func (c *socketClient) hello(session string) error {
 	_, err := c.request(context.Background(), "hello", map[string]any{"session": session})
 	return err

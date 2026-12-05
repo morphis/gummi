@@ -145,7 +145,7 @@ func (m *Shell) inboxKey(key string) tea.Cmd {
 // now honours whatever it printed, by construction: the same suggestFor
 // the renderer reads decides what the key does, so the two cannot drift.
 //
-// The session is selected first because runCardAction (boardactions.go)
+// The session is selected first because runSessionAction (workspaceactions.go)
 // works against the workspace's selection, the way it does when the same row
 // is activated from the session page.
 func (m *Shell) inboxSuggestedKey(key string, items []attnItem) tea.Cmd {

@@ -13,32 +13,14 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// TestResumeSessionPathKeysOnFeatureRoleFlavor is the collision check the
-// design exists to avoid: a rebase or critique pass borrowing a stage's
-// role must not land on that stage's own transcript path.
-func TestResumeSessionPathKeysOnSessionRoleFlavor(t *testing.T) {
+// TestResumeSessionPathKeysOnSessionRole: one transcript per session and
+// role, under the state dir.
+func TestResumeSessionPathKeysOnSessionRole(t *testing.T) {
 	ws := state.Workspace{Root: t.TempDir()}
-	id := domain.SessionID("FD-104")
-
-	stage := resumeSessionPath(ws, id, agent.RoleImplementer, flavorStage)
-	rebase := resumeSessionPath(ws, id, agent.RoleImplementer, flavorRebase)
-	critique := resumeSessionPath(ws, id, agent.RoleReviewer, flavorCritique)
-
-	if stage == rebase || stage == critique || rebase == critique {
-		t.Fatalf("expected three distinct paths, got stage=%q rebase=%q critique=%q", stage, rebase, critique)
-	}
-
-	wantStage := filepath.Join(ws.StateDir(), "sessions", "FD-104-implementer.jsonl")
-	if stage != wantStage {
-		t.Errorf("stage path = %q, want %q", stage, wantStage)
-	}
-	wantRebase := filepath.Join(ws.StateDir(), "sessions", "FD-104-implementer-rebase.jsonl")
-	if rebase != wantRebase {
-		t.Errorf("rebase path = %q, want %q", rebase, wantRebase)
-	}
-	wantCritique := filepath.Join(ws.StateDir(), "sessions", "FD-104-reviewer-critique.jsonl")
-	if critique != wantCritique {
-		t.Errorf("critique path = %q, want %q", critique, wantCritique)
+	got := resumeSessionPath(ws, domain.SessionID("FF-104"), agent.RoleImplementer)
+	want := filepath.Join(ws.StateDir(), "sessions", "FF-104-implementer.jsonl")
+	if got != want {
+		t.Errorf("path = %q, want %q", got, want)
 	}
 }
 
@@ -55,7 +37,7 @@ func TestRestoreDoesNotClearTranscript(t *testing.T) {
 	attach(t, e, f)
 	waitIdle(t, e, "FF-001")
 
-	path := resumeSessionPath(ws, f.ID, agent.RoleImplementer, flavorStage)
+	path := resumeSessionPath(ws, f.ID, agent.RoleImplementer)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}

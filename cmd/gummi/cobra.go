@@ -32,7 +32,7 @@ envelope stops the run.
 
 The stream is NDJSON on stdout. The exit status is 0 when the session is done,
 1 on an error, 3 when the envelope is spent and 4 on --timeout. The session
-stays on the workspace, with its branch, for a person to read.`,
+stays on the workspace for a person to read.`,
 	Example: `  gummi run --envelope 5 "tidy the README"
   gummi run --envelope 2 --backend claude --model sonnet "fix the flaky test"`,
 	Args: cobra.ArbitraryArgs,
@@ -87,8 +87,8 @@ func init() {
 }
 
 func bindDoctorFlags(fs *pflag.FlagSet) {
-	jsonFlag(fs, "emit the readiness checklist as JSON (the skill's setup path)")
-	fs.Bool("deep", false, "probe per-role model reachability with a live backend turn (TTL-cached)")
+	jsonFlag(fs, "emit the readiness checklist as JSON, for a script or CI step to read")
+	fs.Bool("deep", false, "probe the default agent and model's reachability with a live backend turn (TTL-cached)")
 }
 
 // bindRunFlags declares `gummi run`'s flags.

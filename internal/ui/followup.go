@@ -25,7 +25,7 @@ import (
 // re-transcription, and the provenance is recorded rather than
 // remembered.
 
-// bugFromCardDesc builds the description the new session is minted from.
+// bugFromSessionDesc builds the description the new session is minted from.
 // Its FIRST LINE is the title (domain.SplitFreeform's rule, which every
 // mint obeys), so the typed line leads and the provenance follows it into
 // the draft's body — where a reader of the new session meets it as context
@@ -48,7 +48,7 @@ func bugFromSessionDesc(parent domain.Session, line string, landed bool) string 
 	return b.String()
 }
 
-// openBugFromCard raises the confirm for a follow-up bug minted from a
+// openBugFromSession raises the confirm for a follow-up bug minted from a
 // finished session.
 //
 // It reads the composer rather than opening the new-session form: the line
@@ -61,7 +61,7 @@ func (m *Shell) openBugFromSession(r sessionRow) tea.Cmd {
 	return m.bugFromLine(r, strings.TrimSpace(m.threadInput.Value()))
 }
 
-// bugFromLine is openBugFromCard with the line named rather than read off
+// bugFromLine is openBugFromSession with the line named rather than read off
 // the composer: a line routed to the follow-up, or the web menu's
 // follow-up carrying its words in the request.
 func (m *Shell) bugFromLine(r sessionRow, line string) tea.Cmd {
@@ -93,7 +93,7 @@ func (m *Shell) bugFromLine(r sessionRow, line string) tea.Cmd {
 	return nil
 }
 
-// mintBugFromCard mints the follow-up through cardmint.Mint — the same
+// mintBugFromSession mints the follow-up through sessionmint.Mint — the same
 // recipe every other session is minted by — and clears the composer only
 // once the mint has been asked for, so a line that fails to become a session
 // is still on screen to try again with.

@@ -102,8 +102,8 @@ func withHelpKey(bs []binding) []binding {
 	if len(bs) == 0 {
 		return []binding{help}
 	}
-	// SPLICED ABOVE THE LAST ROW, not appended after it — withCardTabs'
-	// convention, for withCardTabs' reason. Every table here ends with its
+	// SPLICED ABOVE THE LAST ROW, not appended after it — withSessionTabs'
+	// convention, for withSessionTabs' reason. Every table here ends with its
 	// way out, and the status bar sheds hints from the second-to-last
 	// backwards precisely so that row outlives the rest. Appending help
 	// made IT last and pushed esc into the first slot to be dropped: the
@@ -118,7 +118,7 @@ func withHelpKey(bs []binding) []binding {
 
 // helpOverlay builds the ? dialog for whichever surface is active.
 //
-// The workspace's own table (boardBindings, reached here through backlog.go's
+// The workspace's own table (workspaceBindings, reached here through backlog.go's
 // backlogBindings — the list level's own minor relabeling of it) used to
 // render through
 // helpRows as one flat, roughly-alphabetical list of ~30 keys, with
@@ -138,7 +138,7 @@ func (m *Shell) helpOverlay() *helpDialog {
 
 // boardHelpKeyGroup buckets a workspace-table key by what pressing it is
 // for — the grouping boardHelpRows renders as headed sections. Anything
-// not named here (there should be nothing: every boardBindings() key is
+// not named here (there should be nothing: every workspaceBindings() key is
 // covered) reads as the last group rather than silently vanishing.
 var workspaceHelpKeyGroup = map[string]int{
 	// works the selected session: open it, read it, stop it, fund it, end it
@@ -163,7 +163,7 @@ var workspaceHelpGroupTitles = [workspaceHelpGroupCount]string{
 	"around the workspace",
 }
 
-// boardHelpRows renders bs (boardBindings, or backlogBindings' minor
+// boardHelpRows renders bs (workspaceBindings, or backlogBindings' minor
 // relabeling of it) as headed sections instead of one flat list —
 // boardHelpKeyGroup decides which, each section keeping bs' own key
 // order — followed by the workspace's glyph legend (boardGlyphLegend,
@@ -217,7 +217,7 @@ func workspaceHelpRows(bs []binding) [][2]string {
 	return rows
 }
 
-// boardBindings is the workspace's key table. The bar subset adapts to the
+// workspaceBindings is the workspace's key table. The bar subset adapts to the
 // selected session: a session another process drives reads "watch" on enter.
 func (m *Shell) workspaceBindings() []binding {
 	enter := binding{key: "enter", label: "open", help: "open the session's page — its thread and decisions", bar: true}
@@ -248,7 +248,7 @@ func (m *Shell) workspaceBindings() []binding {
 	}
 	if r, ok := m.selected(); ok && r.watchOnly() {
 		// another gummi process is driving this session: every verb that would write to it is
-		// refused (shell.go's boardVerb), so the bar and the ? help
+		// refused (shell.go's workspaceVerb), so the bar and the ? help
 		// overlay must stop offering them — the same reasoning as the
 		// research-session filter below. enter still works, as the way to
 		// watch the run.

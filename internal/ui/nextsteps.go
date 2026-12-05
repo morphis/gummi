@@ -142,7 +142,7 @@ func (m *Shell) nextInputFor(r sessionRow) nextInput {
 		in.attn, in.attnText = it.Kind, it.Text
 	}
 	// a session's model switch needs an agent to start, and a workspace with
-	// no engine has none to start (cardactions.go's model row).
+	// no engine has none to start (sessionactions.go's model row).
 	in.agentWired = m.engine != nil
 	in.sessionOpen = m.sessionOpen
 	if r.F.IsFreeform() && m.engine != nil {
@@ -154,7 +154,7 @@ func (m *Shell) nextInputFor(r sessionRow) nextInput {
 }
 
 // nextActions is the ACTION INVENTORY's ranking feed: the answer set,
-// which cardActionsFor promotes above the fold. The decision picker
+// which sessionActionsFor promotes above the fold. The decision picker
 // renders stageActions itself (decision.go's openDecision).
 func nextActions(in nextInput) []nextAction {
 	return stageActions(in)

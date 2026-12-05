@@ -74,7 +74,7 @@ func TestSwitchingTabKeepsTheSessionPage(t *testing.T) {
 
 // TestThreadDraftScopedPerCard is F5: a line typed on one session must not
 // show up on another's, whichever way the two sessions were reached —
-// stepCard (alt+j/alt+k), closeCard+openCard (esc, then re-selecting a
+// stepSession (alt+j/alt+k), leaveSession+openSession (esc, then re-selecting a
 // different row), and the tab round-trip TestSwitchingTabKeepsTheCardPage
 // already covers for a single session. Each session keeps its own unsent line;
 // leaving hides it (like the page itself), never discards it.
@@ -103,16 +103,16 @@ func TestThreadDraftScopedPerSession(t *testing.T) {
 		t.Fatalf("A's draft was not restored by stepping back: %q", got)
 	}
 
-	// leave the page entirely (closeCard) and come back through the
-	// backlog list rather than stepCard, landing on B this time
+	// leave the page entirely (leaveSession) and come back through the
+	// backlog list rather than stepSession, landing on B this time
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.sessionOpen {
 		t.Fatal("esc should have closed the session page")
 	}
 	selectRow(t, m, b)
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // openCard on B
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter}) // openSession on B
 	if got := m.threadInput.Value(); got != "a different note for B" {
-		t.Fatalf("openCard on B did not restore B's draft: %q", got)
+		t.Fatalf("openSession on B did not restore B's draft: %q", got)
 	}
 
 	// and A's own draft is still there, untouched, when reopened the
@@ -170,8 +170,8 @@ func TestSessionPageArrowsDriveTheActionList(t *testing.T) {
 	m.sel = len(m.rows) - 1
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = toKeys(t, m)
-	if !m.actionsOwnArrows() {
-		t.Fatal("the session page's action list should own the arrow keys on arrival")
+	if !m.sessionOpen {
+		t.Fatal("enter did not open the session page")
 	}
 	if m.actionCursor != 0 {
 		t.Fatalf("action cursor should start at the recommendation, got %d", m.actionCursor)

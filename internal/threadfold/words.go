@@ -147,7 +147,7 @@ func movesBack(from, to domain.Stage) bool {
 // was shown when the session stopped.
 //
 // Detail is kept verbatim (ParkPayload's own doc comment,
-// state/cardevents.go) precisely so history explains itself without the
+// state/sessionevents.go) precisely so history explains itself without the
 // reader reconstructing it from the reason code, so it wins whenever a
 // row has one. Only an old row, written before ParkPayload carried
 // Detail at all, falls back to a sentence derived from Reason — the same

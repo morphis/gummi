@@ -471,7 +471,7 @@ func TestDispatchClientToolContextCancel(t *testing.T) {
 	}
 }
 
-// seedCard stores f, once, for a test whose engine has not seen it yet.
+// seedSession stores f, once, for a test whose engine has not seen it yet.
 func seedSession(t *testing.T, e *Engine, f domain.Session) {
 	t.Helper()
 	if _, err := e.cfg.Store.GetSession(context.Background(), f.ID); err != nil {

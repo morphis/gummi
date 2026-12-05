@@ -18,13 +18,13 @@ var base = time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC)
 var wsWindow = Window{From: base, To: base.Add(24 * time.Hour)}
 
 func wsSession(num int, title string) Session {
-	id, _ := domain.NewSessionID(num)
+	id, _ := domain.NewID(domain.KindFeature, num)
 	return Session{Session: domain.Session{ID: id, Num: num, Title: title, Slug: "x", Stage: domain.StageImplement, Kind: domain.KindFeature}}
 }
 
 // exitPayloadFor is a stage_exit's payload with a cost. Reading a pass's
 // cost from the payload is the reconstructed path — the tests here have
-// no rollup to attach unless they say so — and cardrun marks such a
+// no rollup to attach unless they say so — and sessionrun marks such a
 // pass Reconstructed, which the fold never looks at; a cost is a cost.
 func exitPayloadFor(credits float64) string {
 	b, _ := json.Marshal(struct {
@@ -178,7 +178,7 @@ func TestConcurrencyCountsHalfOpenIntervals(t *testing.T) {
 }
 
 // TestAFreeformCardDrawsItsOwnBlocks: a freeform session logs no
-// stage_enter/stage_exit, so cardrun.Report never gives it a Session to
+// stage_enter/stage_exit, so sessionrun.Report never gives it a Session to
 // draw a bar from (TestALaneAddsUpToItsCard's "which logs no passes"
 // case). Its timeline bar instead comes straight off its spend rows —
 // one block per backend spawn, clipped to the window, with the last one

@@ -69,7 +69,7 @@ func hasAttn(m *Shell, kind attnKind) bool {
 	return false
 }
 
-// openCardPage opens the selected session's page from the backlog with the
+// openSessionPage opens the selected session's page from the backlog with the
 // key that does it, so the composer is focused.
 func openSessionPage(t *testing.T, m *Shell) *Shell {
 	t.Helper()

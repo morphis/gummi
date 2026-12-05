@@ -26,11 +26,11 @@ import (
 )
 
 // runDoctor implements `gummi doctor [--json] [--deep]` (DESIGN §5, G1): a
-// read-only readiness checklist — repo, workspace, backend, profile, auth,
-// envelope, lock, plus per-role model reachability under --deep — that the
-// skill's first-run setup flow consumes via --json. It constructs no
-// engine/agent and holds no lock beyond a momentary probe, so it is safe to
-// run while a feature is live. It reports; it never repairs auth or writes
+// read-only readiness checklist — workspace, config, default agent and
+// model, auth, sandbox, skills, envelope, lock, plus the default model's
+// reachability under --deep — printed as text, or as JSON for a script or
+// CI step to read. It constructs no engine/agent and holds no lock beyond a
+// momentary probe, so it is safe to run while a session is live. It reports; it never repairs auth or writes
 // secrets (G2/G4).
 func runDoctor(fl cliFlags) error {
 	cwd, err := os.Getwd()
@@ -79,7 +79,7 @@ const (
 	statusUnknown = "unknown"
 )
 
-// doctorReport is the readiness payload — the JSON schema the skill parses,
+// doctorReport is the readiness payload — the JSON schema --json prints,
 // and the source of the text checklist. Ready is false iff any check failed.
 type doctorReport struct {
 	Ready  bool          `json:"ready"`
@@ -96,21 +96,21 @@ type doctorCheck struct {
 }
 
 // doctorOpts configures buildDoctorReport's reachability probe. Deep turns
-// on the live per-role probe; Probe is the injectable seam that runs it
+// on the live probe of the default agent and model; Probe is the injectable seam that runs it
 // (tests substitute a stub), defaulting to the real probeModel.
 type doctorOpts struct {
 	Deep  bool
 	Probe ProbeFn
 }
 
-// ProbeFn runs one per-role reachability probe against a backend and model,
+// ProbeFn runs one reachability probe against a backend and model,
 // bounded by timeout, returning a probeResult.
 type ProbeFn func(bi backendInfo, model string, timeout time.Duration) probeResult
 
 // buildDoctorReport assembles the checklist from the environment, the
 // workspace, and the filesystem — no engine, no network (auth is probed
 // offline; interactive-login backends degrade to "unknown"). It is the
-// testable core: tests call it with a temp repo root and env.
+// testable core: tests call it with a temp workspace root and env.
 func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	var checks []doctorCheck
 	add := func(name, status, detail, remediation string) {
@@ -200,8 +200,8 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	// 9. decoy database — an empty .gummi/gummi.db beside the real one.
 	// Advisory (warn): it breaks nothing, it just lies to whoever opens it.
 	// Unconditional: this only stats paths, and ws is a usable path-only
-	// value even when the workspace has not been initialized — a stray file
-	// in a .gummi that predates `gummi init` is worth naming too.
+	// value even when no workspace exists yet — a stray file in a .gummi
+	// that holds no state store is worth naming too.
 	dc := decoyDBCheck(ws)
 	add(dc.Name, dc.Status, dc.Detail, dc.Remediation)
 
@@ -297,8 +297,8 @@ func reachCheck(ws state.Workspace, bi backendInfo, model string, opts doctorOpt
 // modelIDRefused reports a model id the backend is known to refuse by its
 // spelling, and the spelling it takes (agent.ClaudeModelIDHint). Only the
 // claude backend has such a rule: the same models are spelled with a dot
-// by other CLIs, so a profile moved between backends carries ids its new
-// one rejects.
+// by other CLIs, so a model id carried over from another backend may be
+// one it rejects.
 func modelIDRefused(bi backendInfo, model string) (string, bool) {
 	if bi.name != "claude" {
 		return "", false
@@ -470,7 +470,7 @@ func envelopeCheck() doctorCheck {
 		return doctorCheck{
 			Name: "budget", Status: statusWarn,
 			Detail:      fmt.Sprintf("GUMMI_ENVELOPE=%s is below one agent turn (~%s)", domain.FormatDollars(float64(n)), domain.FormatDollars(domain.TurnReserveCredits)),
-			Remediation: "raise it so stage budgets aren't floored at a single turn and overshoot the cap",
+			Remediation: "raise it above one turn, or a session's budget is floored at a single turn and overshoots the cap",
 		}
 	}
 	return doctorCheck{Name: "budget", Status: statusOK, Detail: fmt.Sprintf("spend budget: %s per run", domain.FormatDollars(float64(n)))}
@@ -644,13 +644,12 @@ func sandboxChecks(cfg config.Config, def string) []doctorCheck {
 //
 // It exists because "sandbox: enforce" reads like a promise it does not
 // make. That mode refuses backends without tool coverage; it confines
-// nothing. What actually keeps a role's writes in its worktree is the
+// nothing. What actually keeps a session's writes in the workspace is the
 // backend's own file-tool policy,
 // and that varies: claude and opencode pin their file tools to the
 // session's working directory, while copilot and headless are
-// merely started there. A weaker model routed at the second tier is held
-// by the prompt alone — which is how a reviewer once wrote a feature's
-// files into the operator's main checkout.
+// merely started there. A session on the second tier is held to the
+// workspace by the prompt alone.
 //
 // Warn, never fail: the cwd tier is a legitimate configuration, and this
 // check's job is to make the choice visible, not to make it for the
@@ -862,8 +861,6 @@ func hookScriptPath(run, wsRoot string) (string, bool) {
 	return first, true
 }
 
-// forkDriftStatus reports whether any feature's recorded fork point is no
-// longer an ancestor of its own repository's main HEAD. It is read-only and
 // decoyDBCheck reports an empty .gummi/gummi.db sitting beside the real
 // store at .gummi/state/gummi.db. gummi never creates that path — sqlite3
 // does, silently, for anyone who types the shorter one:
@@ -872,7 +869,7 @@ func hookScriptPath(run, wsRoot string) (string, bool) {
 //
 // The query then succeeds with no rows, and the file stays behind to make
 // the same promise to the next reader. It has already cost one session a
-// wrong conclusion (per-stage spend read as absent when it was merely in
+// wrong conclusion (a session's spend read as absent when it was merely in
 // the other file), which is exactly the failure a decoy produces: not an
 // error, an answer that is quietly empty. Advisory, and never removed
 // automatically — deleting a file that might be someone's own is not

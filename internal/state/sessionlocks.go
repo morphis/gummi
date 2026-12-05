@@ -7,10 +7,10 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 )
 
-// CardLocks holds a workspace's per-session locks on behalf of one long-lived
+// SessionLocks holds a workspace's per-session locks on behalf of one long-lived
 // process — the TUI workspace.
 //
-// Headless run/resume/verify/merge/clean each take CardLockFile for the
+// Headless run/resume/verify/merge/clean each take SessionLockFile for the
 // span of one command and let it go (cmd/gummi), which is all a
 // one-shot process needs. The workspace is different: it drives many sessions at
 // once, over its whole lifetime, from several places at once (a session,
@@ -22,7 +22,7 @@ import (
 // one flock, while any other gummi is excluded for as long as any of them
 // is live.
 //
-// A nil *CardLocks is a working no-op that hands back a no-op release, so
+// A nil *SessionLocks is a working no-op that hands back a no-op release, so
 // callers that do their own locking (the headless driver, which already
 // holds the session's lock around the whole command) and tests need no
 // branch at each call site.
@@ -33,7 +33,7 @@ type SessionLocks struct {
 	held map[domain.SessionID]*heldSession
 }
 
-// heldCard is one flock plus the number of live holders inside this
+// heldSession is one flock plus the number of live holders inside this
 // process.
 type heldSession struct {
 	release func()

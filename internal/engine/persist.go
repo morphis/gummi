@@ -69,10 +69,12 @@ func (e *Engine) persist(s *Conversation) {
 func (e *Engine) saveLocked(s *Conversation) {
 	snap := s.Snapshot()
 	rec := state.ConversationSnapshot{
-		Session:      snap.Session.ID,
-		Stage:        snap.Session.Stage,
-		Role:         string(snap.Role),
-		Flavor:       flavorString(s.flavor()),
+		Session: snap.Session.ID,
+		Stage:   snap.Session.Stage,
+		Role:    string(snap.Role),
+		// Every conversation is a plain one; the column keeps the value
+		// an old reader of the row expects.
+		Flavor:       "stage",
 		State:        string(snap.State),
 		AgentSession: snap.AgentSessionID,
 		SpendCredits: snap.Spend.Credits,

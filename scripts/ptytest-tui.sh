@@ -9,7 +9,7 @@
 #   scripts/ptytest-tui.sh
 set -uo pipefail
 
-# Requires tmux and git. Builds its own binary and workspace in a temp dir.
+# Requires tmux. Builds its own binary and workspace in a temp dir.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SC="$(mktemp -d)"
 trap 'tmux kill-session -t ptytest 2>/dev/null; rm -rf "$SC"' EXIT
@@ -66,13 +66,11 @@ section() { printf '\n== %s ==\n' "$1"; }
 
 # ---------------------------------------------------------------- setup
 rm -rf "$WS"; mkdir -p "$WS"
-git -C "$WS" init -q -b main
-git -C "$WS" config user.name t; git -C "$WS" config user.email t@e.invalid
-echo x > "$WS/README.md"; git -C "$WS" add README.md; git -C "$WS" commit -q -m init
-( cd "$WS" && "$BIN" init >/dev/null 2>&1 )
-# a profiles.yaml already there keeps the first-run wizard off the workspace
+echo x > "$WS/README.md"
+# a config.yaml already there, naming the default agent, keeps the
+# first-run setup off the workspace
 mkdir -p "$WS/.gummi"
-printf 'default: e2e\nprofiles:\n  e2e:\n    implementer: { model: demo-session }\n' > "$WS/.gummi/profiles.yaml"
+printf 'agent:\n  backend: headless\n' > "$WS/.gummi/config.yaml"
 
 pane() { tmux capture-pane -t $S -p 2>/dev/null; }
 lit()  { tmux send-keys -t $S -l "$1"; sleep 0.35; }
@@ -92,10 +90,7 @@ tab_to_buttons() {
 tmux kill-session -t $S 2>/dev/null
 tmux new-session -d -s $S -x 120 -y 40 \
   "cd '$WS' && GUMMI_AGENT=headless GUMMI_AGENT_CMD='$ROOT/scripts/web-e2e-agent.py' '$BIN'"
-sleep 1.8
-# first start opens the agent-tab CLI picker over the workspace; dismiss it.
-send Escape
-sleep 0.5
+sleep 2.3
 
 section "1. empty workspace / splash"
 expect "splash advertises the command menu"          'space commands'

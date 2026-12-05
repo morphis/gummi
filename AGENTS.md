@@ -17,7 +17,7 @@ reaches gummi's tools only through that session's own MCP endpoint
 (§16).
 
 - **Language:** Go 1.26, single module `github.com/morphis/gummi`.
-- **Binary:** `cmd/gummi` → `bin/gummi`. Run with no args inside a git repo.
+- **Binary:** `cmd/gummi` → `bin/gummi`. Run with no args in any directory: that directory is the workspace.
 - **TUI stack:** Bubbletea v2 / Lipgloss v2 / Bubbles v2 (Charm).
 - **Storage:** SQLite (`modernc.org/sqlite`, pure-Go, no cgo).
 - **Runtime workspace:** a `.gummi/` dir created lazily in the target
@@ -69,7 +69,8 @@ domain → state → engine → ui, with agent as a leaf service.
 | `domain` | Core types: sessions (plus the read-only rows of the retired workflow kinds), stages, schedules, objectives. No I/O. |
 | `state` | SQLite store: sessions, their conversations, session events and the search over them (`pastsearch.go`), decisions, sequences, schedules, the sessions an agent started (`dispatch.go`, the parent link) and whether an agent may start them (`allowance.go`), the workspace's layout (`workspace.go`). |
 | `engine` | The orchestrator. Runs sessions on agent backends, routes turns, streams activity. Start here to trace behavior. `freeformsession.go` is a session's whole working life — its per-session lock and its envelope; read it with `consultsession.go`. `orchestrate.go` is an agent's tools (`session_start`, `session_list`, `session_status`, `session_send`, `session_stop`, `session_close`, `session_answer`, `session_escalate`, `schedule_propose`), the allowance, the envelope carving and the wakes. `sessionmodel.go` is the agent and model a session picks, starting a backend the workspace did not launch and switching mid-conversation; `triage.go` names a session from its first request, `objective.go` audits a session's objective, `pastsearch.go` is `past_search`. |
-| `agent` | Adapter layer over concrete agents. Interfaces hide the backend: `copilot` (default), `claude`, `opencode` — the three supported agents — plus `headless` (the line protocol the demo and web e2e drive) and `fake.go` for tests. |
+| `agentcli` | Detects which coding-agent CLIs are installed on this machine; shared by the first-run setup and `cmd/gummi`'s default-backend fallback. |
+| `agent` | Adapter layer over concrete agents. Interfaces hide the backend: `copilot` (default), `claude`, `opencode` — the three supported agents — plus `headless` (the line protocol the TUI and web e2e scripts drive) and `fake.go` for tests. |
 | `sessionmint` | The one recipe for minting a session. Refuses the retired kinds. |
 | `coauthor` | The workspace's co-authors: the `Co-authored-by` trailers and the `commit-msg` hook gummi names to git in its own environment (`coauthorhook.go`). |
 | `schedule` | Pure policy for **schedules and heartbeats** — sessions that come back on a clock. Cron parse, compile, `Due`, `Next` and `Advance` (missed fires coalesce). No clock, no IO, no store. |
@@ -81,6 +82,10 @@ domain → state → engine → ui, with agent as a leaf service.
 | `notify` | Terminal bell / desktop notification on needs-attention. |
 | `hooks` | Runs `hooks:` scripts when the workspace changes. |
 | `atomicfile` | Crash-safe file writes. |
+| `attachment` | The content-addressed store for images a person attaches through the web page, under `.gummi/attachments`, keyed by the sha256 of their bytes. |
+| `envprobe` | Runs the person-configured environment prerequisite probes (`config.yaml`'s `env:` map), in every sandbox mode. |
+| `gitenv` | Carries git configuration in this process's environment (`GIT_CONFIG_COUNT/KEY/VALUE`), inherited by every process gummi starts; nothing is written to a repository. Each user owns a named set of entries. |
+| `gummidir` | Where a workspace keeps its gummi directory: `<root>/.gummi`, or the directory `$GUMMI_DIR` names. A leaf every other package asks. |
 | `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache in a session's scratch directory) without following links. Use it for any per-session directory an agent may have built in. |
 | `childproc` | How gummi starts a process it supervises: `Group` (own process group, killed whole on cancel) and `Start` (on Linux, dies with gummi even when gummi is killed outright). Use both for any agent backend, probe or watch you spawn. |
 | `term` | A person's own shell on a pty in the workspace, for the web face's Terminal tab (`gummi web --terminal`). Not an agent surface and not sandboxed; `web/routes_term.go` decides who may open one (DESIGN §20.5). |
@@ -93,7 +98,7 @@ domain → state → engine → ui, with agent as a leaf service.
 | `threadfold` | Pure fold of a session's event log into what a thread draws — its conversations, answered decisions, and the structured `Items` the web page renders — in the words the TUI thread uses. Both faces read it. |
 | `decisions` | Pure rules for a session's open decisions: which one a session shows (`Rank`), its attention lane, how an `ask_user` question is offered as options, and what an answer says. Both faces read it. |
 | `driver` | The unattended session loop behind `gummi run`: mints a session from a prompt and drives it to its end with no person present — a question is answered with its recommended option, each answer put on the NDJSON stream. Money is never decided: a spent envelope stops it as `exhausted`. Exit statuses are `driver.Status.ExitCode`. |
-| `mcp` | Backs the hidden `gummi __mcp` shim: bridges an agent backend's MCP stdio calls to a live session's tools (`--feature <id>`). |
+| `mcp` | Backs the hidden `gummi __mcp` shim: bridges an agent backend's MCP stdio calls to a live session's tools (`--session <id>`). |
 
 `cmd/gummi` holds `main.go` and the few commands there are: the TUI (no
 arguments), `web` (with `pair`, `devices` and `unpair`), `run` (one session,
@@ -121,20 +126,19 @@ make test           # go test ./...
 make lint           # go vet + golangci-lint (v2 config in .golangci.yml)
 make ci             # build + test + lint — run this before considering work done
 make golden-update  # regenerate UI snapshot goldens (see below)
-make triage-eval    # score triage's prompt on real claude (spends money; never in ci)
 ```
 
 Scoped iteration while developing:
 
 ```sh
 go test ./internal/engine/...          # one package
-go test ./internal/ui/ -run TestBoard  # one test
+go test ./internal/ui/ -run TestWorkspaceView80  # one test
 go test -tags pin ./...                # match the build tag when compiling everything
 ```
 
 ## Testing conventions
 
-- **86+ tests, no network, no real agents.** Tests use the in-process
+- **No network, no real agents.** Tests use the in-process
   `internal/agent/fake.go` — never spawn `copilot`
   or hit an API in a test. Follow that pattern for new engine/UI tests.
 - **UI golden files.** Several `internal/ui/...` packages snapshot
@@ -149,12 +153,12 @@ go test -tags pin ./...                # match the build tag when compiling ever
 ## Running / trying it live
 
 ```sh
-make demo   # throwaway repo with gummi initialized — safe sandbox to poke the TUI
+make demo   # throwaway directory to start gummi in — safe sandbox to poke the TUI
 make e2e    # scripted TUI drive asserting the full lifecycle (needs tmux)
 ```
 
-Running the real TUI (`bin/gummi`) needs a git repo and, for the default
-backend, an authenticated GitHub Copilot CLI. To drive agents without
+Running the real TUI (`bin/gummi`) works in any directory; the default
+backend needs an authenticated GitHub Copilot CLI. To drive agents without
 Copilot auth, set `GUMMI_AGENT=headless` with `GUMMI_AGENT_CMD` pointed at
 a BYOK/local endpoint's adapter (`GUMMI_HEADLESS_CREDITS_PER_1K` prices its
 spend into credits). To try `gummi run` without spending money, point it

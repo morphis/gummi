@@ -186,7 +186,7 @@ func openStore(t *testing.T) *Store {
 }
 
 func feat(num int, title string) *domain.Session {
-	id, _ := domain.NewSessionID(num)
+	id, _ := domain.NewID(domain.KindFeature, num)
 	slug, _ := domain.Slugify(title)
 	now := time.Now().UTC()
 	return &domain.Session{
@@ -231,7 +231,7 @@ func TestStoreCRUD(t *testing.T) {
 		t.Fatalf("update lost: %+v err=%v", got2, err)
 	}
 
-	// stage changes must be rejected outside Transition
+	// stage changes must be rejected outside CloseSession
 	got2.Stage = domain.StageImplement
 	if err := s.UpdateSession(ctx, &got2); err == nil {
 		t.Fatal("UpdateFeature accepted a stage change")
@@ -820,4 +820,20 @@ func TestSessionMessageLegacyRowHasNoImages(t *testing.T) {
 	if len(msgs[0].Images) != 0 {
 		t.Errorf("legacy row Images = %+v, want none", msgs[0].Images)
 	}
+}
+
+// writtenSessionColumns returns the set of session columns the store
+// reads back (the SELECT list of sessionCols), keyed by name. It is the
+// anti-drift guard for the schema: a fresh database's CREATE TABLE must
+// cover every column here, or a column the code writes would be missing
+// from the base schema.
+func writtenSessionColumns() map[string]bool {
+	cols := map[string]bool{}
+	for _, c := range strings.Split(strings.ReplaceAll(sessionCols, "\n", " "), ",") {
+		name := strings.TrimSpace(c)
+		if name != "" {
+			cols[name] = true
+		}
+	}
+	return cols
 }

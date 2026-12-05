@@ -75,8 +75,8 @@ func spendSummary(snap engine.Snapshot) string {
 	return ""
 }
 
-// liveCardSpent returns the session's total spend as the session driving it
-// has it — engine.Conversation.CardSpent, which moves with every usage event
+// liveSessionSpent returns the session's total spend as the session driving it
+// has it — engine.Conversation.SessionSpent, which moves with every usage event
 // the engine books against the store row — when that is ahead of the
 // workspace row's own copy. 0 when nothing is live on the session (or a restored
 // session has not been dispatched again), or when the row already says
@@ -108,7 +108,7 @@ func (m *Shell) liveSessionSpent(id domain.SessionID) float64 {
 // session, its hidden children's — every step session of its workflow runs,
 // and an old database's crew sessions — which are never on the workspace and so
 // would otherwise be counted nowhere a person looks. live is
-// liveCardSpent's figure, with the children's added when there is one.
+// liveSessionSpent's figure, with the children's added when there is one.
 // A child live mid-step counts the fresher of its row and its session.
 func (m *Shell) envelopeSpend(f domain.Session) (sp domain.Spend, live float64) {
 	sp = f.Spend
@@ -140,9 +140,9 @@ func addSpend(sp *domain.Spend, c domain.Spend) {
 	sp.EstimatedCredits += c.EstimatedCredits
 }
 
-// liveCardContext returns the context-window occupancy of the session
+// liveSessionContext returns the context-window occupancy of the session
 // live on id, or the zero value when none is live or the
-// backend never reported one. Unlike liveCardSpent there is no stored
+// backend never reported one. Unlike liveSessionSpent there is no stored
 // fallback: context occupancy is never persisted to a workspace row, only
 // ever a fact of the session currently holding it.
 func (m *Shell) liveSessionContext(id domain.SessionID) agent.Context {

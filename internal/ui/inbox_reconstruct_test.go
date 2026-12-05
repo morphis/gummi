@@ -34,7 +34,7 @@ func uiRepo(t *testing.T) (state.Workspace, *state.Store) {
 
 func mkSession(t *testing.T, store *state.Store, num int, title string, stage domain.Stage) domain.Session {
 	t.Helper()
-	id, _ := domain.NewSessionID(num)
+	id, _ := domain.NewID(domain.KindFeature, num)
 	slug, _ := domain.Slugify(title)
 	now := time.Now()
 	f := domain.Session{ID: id, Num: num, Title: title, Slug: slug, Stage: stage, CreatedAt: now, UpdatedAt: now}
@@ -69,7 +69,7 @@ func TestCreateSessionDerivesTitle(t *testing.T) {
 	if f.OneLiner != strings.Join(strings.Fields(long), " ") {
 		t.Errorf("one-liner lost the full description: %q", f.OneLiner)
 	}
-	if f.Slug != "add-healthz-endpoint" {
+	if f.Slug != "add-a-healthz-endpoint" {
 		t.Errorf("slug = %q, want it derived from the concise title", f.Slug)
 	}
 }

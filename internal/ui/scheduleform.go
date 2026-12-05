@@ -83,9 +83,9 @@ func scheduleZoneStored(v string) string {
 }
 
 // scheduleBackendRow is one agent the backend row offers, in cycle order:
-// the profile default first (no name — the profile's implementer runs),
-// then every backend a session could be pointed at, with whether this
-// host can start it and the ids the workspace's profiles run there.
+// the workspace default first (no name — the default agent runs), then
+// every backend a session could be pointed at, with whether this host can
+// start it and the ids suggested there.
 type scheduleBackendRow struct {
 	name      string
 	installed bool
@@ -149,9 +149,9 @@ func newScheduleForm(m *Shell, edit *domain.Schedule) *scheduleForm {
 	d.prompt.Focus()
 	d.when.SetValue("1h")
 	d.env.SetValue(domain.DollarsInput(100))
-	// the backend cycle: the profile default first, then every backend a
+	// the backend cycle: the workspace default first, then every backend a
 	// session could be pointed at, with the static frame of the session
-	// picker's catalog — the install flags and the profile ids
+	// picker's catalog — the install flags and the suggested ids
 	var cat webapi.SessionModels
 	if m.engine != nil {
 		cat = m.webSessionModels()
@@ -210,7 +210,7 @@ func (d *scheduleForm) kindIsHeartbeat() bool {
 	return scheduleKinds[d.kind] == domain.ScheduleHeartbeat
 }
 
-// backendName is the picked backend, empty for the profile default.
+// backendName is the picked backend, empty for the workspace default.
 func (d *scheduleForm) backendName() string {
 	return d.backends[d.backend].name
 }

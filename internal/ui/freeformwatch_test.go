@@ -11,7 +11,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// watchingCard opens a freeform session whose agent starts a Monitor watch and
+// watchingSession opens a freeform session whose agent starts a Monitor watch and
 // ends its turn, then waits until the turn is over with the watch still open.
 func watchingSession(t *testing.T) (*Shell, sessionRow) {
 	t.Helper()

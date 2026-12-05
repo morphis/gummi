@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/morphis/gummi/internal/agent"
@@ -45,4 +46,17 @@ func TestResolve(t *testing.T) {
 	if got.Mode != ModeEnforce || len(got.Gaps) != 2 || got.Gaps[0].Backend != "headless" || got.Gaps[1].Backend != "zeta" {
 		t.Errorf("enforce = %+v", got)
 	}
+}
+
+// Normalize validates a raw sandbox value. An empty string yields the
+// built-in default (warn); any other value must be one of the three modes.
+func Normalize(s string) (Mode, error) {
+	if s == "" {
+		return ModeWarn, nil
+	}
+	switch Mode(s) {
+	case ModeEnforce, ModeWarn, ModeOff:
+		return Mode(s), nil
+	}
+	return "", fmt.Errorf("sandbox must be \"enforce\", \"warn\", or \"off\", got %q", s)
 }
