@@ -11,7 +11,7 @@
 // polite live region, so a screen reader hears new items and not every
 // streamed token.
 
-import { $, h, clear, clock, dur, cr, plural, ref, sessionName } from './dom.js?v=__ASSET_V__'
+import { $, h, clear, clock, dur, cr, plural, ref, sessionName, icon, modelName } from './dom.js?v=__ASSET_V__'
 import { markdown } from './markdown.js?v=__ASSET_V__'
 import { on, state, row } from './store.js?v=__ASSET_V__'
 import { draftHero, newSession } from './session.js?v=__ASSET_V__'
@@ -160,6 +160,7 @@ function render () {
 }
 
 function talking (l) {
+  if (state.session?.status === 'running') return true
   if (!l) return false
   if (l.busy) return true
   return ['consult', 'freeform'].some(k => l[k] && (l[k].turns?.length || l[k].streaming || l[k].busy || l[k].sending))
@@ -215,38 +216,35 @@ function message (it) {
   if (it.author === 'gummi') {
     const body = h('details', { class: 'body prompt' }, h('summary', null, firstLine(it.text)), md(it.text))
     applyFold(body, it.key, false)
-    return h('div', { class: 'msg gummi' },
-      h('div', { class: 'av you', 'aria-hidden': 'true' }, 'g'),
-      h('div', null,
-        h('div', { class: 'who' }, h('b', null, 'gummi'), h('span', { class: 'mono' }, clock(it.time))),
-        body))
+    return h('div', { class: 'msg gummi' }, h('div', { class: 'who' }, h('b', null, 'gummi'), h('span', null, clock(it.time))), body)
   }
   if (it.author === 'you') return you(it)
-  const who = it.author || 'agent'
-  // a consult answer sits where it was asked, and says it steered nothing;
-  // it claims no read-only here, since the log does not record whether
-  // the backend that answered could confine it
+  // a consult answer sits where it was asked, and says it steered nothing
   const consult = it.via === 'consult'
   return h('div', { class: 'msg reply', testid: consult ? 'thread-consult' : 'reply' },
-    h('div', { class: 'who' }, h('b', null, who),
-      consult ? h('span', { class: 'via' }, 'consult') : null),
+    consult ? h('div', { class: 'who' }, h('b', null, it.author || 'agent'), h('span', { class: 'via' }, 'consult')) : null,
     h('div', { class: 'body' }, md(it.text)),
     replyFoot(it))
 }
 
-// replyFoot is the line under an agent's reply: what it ran on, when it
-// was written and how long the turn took, and a copy of its words.
+// agentHead names an agent's turn: the marker, who, the model and when.
+function agentHead (model, time) {
+  return h('div', { class: 'agent-head', testid: 'agent-head' },
+    h('span', { class: 'ag', 'aria-hidden': 'true' }, icon('agent')),
+    h('b', null, 'Agent'),
+    h('span', null, [modelName(model), time ? clock(time) : 'now'].filter(Boolean).join(' · ')))
+}
+
+// replyFoot is the line under an agent's reply.
 function replyFoot (it) {
   return h('div', { class: 'foot', testid: 'reply-foot' },
-    it.model ? h('span', { class: 'mono', testid: 'reply-model' }, it.model) : null,
-    it.ms ? h('span', { class: 'mono', testid: 'reply-took', title: 'how long the turn took' }, dur(it.ms)) : null,
-    it.time ? h('span', { class: 'mono' }, clock(it.time)) : null,
-    copyButton(it.text, 'Copy reply', 'reply-copy'))
+    copyButton(it.text, 'Copy reply', 'reply-copy', 'Copy'),
+    it.rewind ? h('button', { type: 'button', class: 'rewind', testid: 'reply-rewind', hidden: true, title: 'Take the conversation back to here and edit the next message. What it changed in the workspace stays.', onclick: it.rewind }, 'Rewind to here') : null)
 }
 
 // copyButton puts text on the clipboard and says so in place.
-function copyButton (text, title, testid) {
-  const b = h('button', { type: 'button', class: 'copy', title, 'aria-label': title, testid }, 'copy')
+function copyButton (text, title, testid, word = 'copy') {
+  const b = h('button', { type: 'button', class: 'copy', title, 'aria-label': title, testid }, word)
   b.addEventListener('click', async (e) => {
     e.stopPropagation()
     e.preventDefault()
@@ -254,7 +252,7 @@ function copyButton (text, title, testid) {
       await navigator.clipboard.writeText(String(text || ''))
       b.textContent = 'copied'
     } catch { b.textContent = 'copy failed' }
-    setTimeout(() => { b.textContent = 'copy' }, 1500)
+    setTimeout(() => { b.textContent = word }, 1500)
   })
   return b
 }
@@ -348,7 +346,7 @@ function toolRow (t, fold) {
   const head = [
     t.parent ? h('span', { class: 'sub', title: 'by a subagent' }, '↳') : null,
     h('span', { class: 'mark', 'aria-hidden': 'true' }, k.mark),
-    h('b', null, k.kind === 'other' ? t.tool : k.verb),
+    h('b', null, k.kind === 'other' ? t.tool : t.status === 'running' ? ({ Ran: 'Running', Read: 'Reading', Edited: 'Editing', Searched: 'Searching', Fetched: 'Fetching' }[k.verb] || k.verb) : k.verb),
     h('span', { class: 'target', title: target }, target),
     t.status === 'running' ? h('span', { class: 'spinner sm' }) : null,
     t.ms ? h('span', { class: 'ms' }, dur(t.ms)) : null
@@ -379,8 +377,9 @@ const ACTIVITY_SHOWN = 6
 // one line, and the reply under it is what a person came to read. The
 // folded line ends on the last step, so it says where the work got to.
 // fold is the row's identity, what the person's fold is remembered by.
-export function activity (items, fold, live = false) {
-  const calls = items.flatMap(i => i.tools || [])
+export function activity (items, fold, live = false, ms = 0) {
+  // a question put to the person is the card under the run, not a step of it
+  const calls = items.flatMap(i => i.tools || []).filter(t => !/ask_user$|^ask$/i.test(t.tool))
   const thoughts = items.filter(i => i.t === 'message').length
   const fails = calls.filter(t => t.status === 'fail').length
   const inFlight = calls.find(t => t.status === 'running')
@@ -389,14 +388,13 @@ export function activity (items, fold, live = false) {
   // doesn't spin: there, but not "busy", so a reply stays obviously safe
   // to send.
   const watching = calls.some(t => t.status === 'watching')
-  const parts = [h('b', null, 'Activity')]
+  const took = ms || calls.reduce((n, t) => n + (t.ms || 0), 0)
+  const parts = [h('b', null, live ? 'Working' : took >= 1000 ? `Worked for ${dur(took)}` : 'Worked')]
   if (calls.length) parts.push(plural(calls.length, 'tool call'))
   if (fails) parts.push(h('span', { class: 'fails' }, `${fails} failed`))
-  if (thoughts) parts.push(plural(thoughts, 'thought'))
-  // a call in flight is said once, by the run's working line under the
-  // thread (and its own row, spinning): the summary does not repeat it
+  if (thoughts && !calls.length) parts.push(plural(thoughts, 'thought'))
   if (watching) parts.push(h('span', { class: 'watching' }, 'watching'))
-  else if (!inFlight && calls.length) parts.push(h('span', { class: 'last', testid: 'activity-last' }, lastStep(calls[calls.length - 1])))
+  else if (!inFlight && calls.length) parts.push(h('span', { class: 'last', testid: 'activity-last' }, didLast(calls)))
   // each step's fold is keyed by its place in the run, which only grows
   let n = 0
   const steps = items.flatMap(it => {
@@ -420,11 +418,34 @@ export function activity (items, fold, live = false) {
     }, `+${hidden.length} more…`))
     list.prepend(more)
   }
-  const el = h('details', { class: 'tools activity', testid: 'activity' },
-    h('summary', null, parts.flatMap((p, i) => i ? [' · ', p] : [p])),
+  const el = h('details', { class: ['tools activity', live && 'livelist'], testid: 'activity' },
+    h('summary', null, icon('right'), h('span', { class: 'x' }, parts.flatMap((p, i) => i ? [' · ', p] : [p]))),
     h('div', { class: 'body' }, list))
   applyFold(el, fold, live || watching || !!inFlight)
   return el
+}
+
+// runSpan is how long a run of turns took, off their own stamps.
+function runSpan (run) {
+  const at = run.filter(t => t.time).map(t => [new Date(t.time).getTime(), t.tool?.ms || 0])
+  if (!at.length) return 0
+  return Math.max(...at.map(([t, ms]) => t + ms)) - at[0][0]
+}
+
+// didLast is where a run got to, said as done: "ran go test", "read
+// README.md, doc.go".
+function didLast (calls) {
+  const t = calls[calls.length - 1]
+  const kind = toolKind(t.tool).kind
+  const word = { shell: 'ran', read: 'read', edit: 'edited', search: 'searched' }[kind]
+  const what = (c) => String(c.detail || String(c.label || '').replace(c.tool, '')).replace(/\s+/g, ' ').trim()
+  if (!word) return lastStep(t)
+  if (kind === 'read') {
+    const same = []
+    for (let i = calls.length - 1; i >= 0 && toolKind(calls[i].tool).kind === 'read' && same.length < 3; i--) same.unshift(what(calls[i]))
+    return `${word} ${same.join(', ')}`
+  }
+  return `${word} ${what(t)}`
 }
 
 // lastStep is a call in the words its row uses: the verb and what it
@@ -468,11 +489,8 @@ function renderLive () {
         if (!c || !(c.turns?.length || c.streaming || c.busy || c.sending || c.err)) continue
         // a consult says what it may do: read-only, or the engine's notice
         // when the backend it runs on cannot confine it
-        const label = k === 'freeform' ? 'session' : c.notice ? 'consult · not confined' : 'consult · read-only'
-        // headed as the settled turns are: the conversation, then its agent
-        const role = c.role || 'implementer'
-        parts.push(cached(`${k}:head`, `${label}|${role}`, () => h('div', { class: 'ev-head', testid: `live-${k}-head` }, h('b', null, label),
-          k === 'freeform' ? h('span', { class: 'sum' }, role) : null)))
+        const label = c.notice ? 'consult · not confined' : 'consult · read-only'
+        if (k === 'consult') parts.push(cached(`${k}:head`, label, () => h('div', { class: 'ev-head', testid: `live-${k}-head` }, h('b', null, label))))
         if (c.notice) parts.push(cached(`${k}:notice`, c.notice, () => h('div', { class: 'live warnc', testid: `live-${k}-notice` }, c.notice)))
         parts.push(...talk(k, c, {
           role: c.role || (k === 'freeform' ? 'implementer' : 'consult'),
@@ -508,7 +526,8 @@ function talk (key, c, { role, busy, own = false }) {
   if (own && c.watches?.length) parts.push(cached(`${key}:watches`, JSON.stringify(c.watches), () => watches(c.watches)))
   if (own && c.objective) parts.push(cached(`${key}:objective`, JSON.stringify(c.objective), () => objectiveStrip(state.sel, c.objective)))
   if (own && c.queued?.length) parts.push(cached(`${key}:queued`, JSON.stringify(c.queued), () => queued(state.sel, c.queued)))
-  if (c.busy) {
+  const stepping = c.busy && !c.streaming && c.tool && c.turns?.some(t => t.tool?.status === 'running')
+  if (c.busy && !stepping) {
     const words = [c.verb || 'thinking', c.tool ? String(c.tool.label || c.tool.tool).replace(/\s+/g, ' ') : null].filter(Boolean).join(' · ')
     const ctx = c.context?.limit ? `${Math.round(100 * c.context.tokens / c.context.limit)}% context` : null
     parts.push(busyLine(busy, `${key}:busy`, words, [c.spent ? cr(c.spent) : null, ctx].filter(Boolean).join(' · ') || null))
@@ -682,13 +701,22 @@ function conversation (kind, c, role) {
   }
   let run = []
   let start = 0
+  // an agent's turn is headed once: who, on what, when
+  let headed = false
+  const head1 = (i, time) => {
+    if (headed) return
+    headed = true
+    out.push(cached(`${kind}:agent:${first + i}`, `${time || ''}|${c.model || ''}`, () => agentHead(c.model, time)))
+  }
   // live is the run a busy session is still adding to: the last one, with
   // nothing said after it yet
   const flush = (live = false) => {
     if (!run.length) return
     const sig = `${live}:` + run.map(t => t.tool ? `${t.tool.status}|${t.tool.label}|${t.tool.ms || 0}|${(t.tool.output || '').length}` : `k|${(t.text || '').length}`).join(';')
     const key = `${kind}:act:${first + start}`
-    out.push(cached(key, sig, () => activity(activityItems(run), key, live)))
+    const span = runSpan(run)
+    head1(start, run[0].time)
+    out.push(cached(key, sig, () => activity(activityItems(run), key, live, span)))
     run = []
   }
   turns.forEach((t, i) => {
@@ -698,38 +726,37 @@ function conversation (kind, c, role) {
       return
     }
     flush()
+    const mine = t.author === 'you'
     // a freeform session's own messages can be rewound to, between turns:
-    // back counts them from the newest, which is how the server names one
-    const back = kind === 'freeform' && t.author === 'you' && !c.busy
-      ? turns.slice(i).filter(x => x.author === 'you').length
-      : 0
-    // a reply's turn took from the person's line before it to the reply
-    let ms = 0
-    if (t.author !== 'you' && t.time) {
-      const asked = turns.slice(0, i).reverse().find(x => x.author === 'you')
-      if (asked?.time) ms = Math.max(0, new Date(t.time) - new Date(asked.time))
-    }
+    // back counts them from the newest, which is how the server names one.
+    // A reply's "rewind to here" takes back what was said after it
+    const idle = kind === 'freeform' && !c.busy
+    const back = idle && mine ? turns.slice(i).filter(x => x.author === 'you').length : 0
+    const after = idle && !mine && turns[i + 1]?.author === 'you' ? turns.slice(i + 1).filter(x => x.author === 'you').length : 0
     // back moves with every line sent after this one and with the busy
-    // flag: it is set on the bubble's button rather than drawing it again
+    // flag: it is set on the button rather than drawing the line again
     const sig = `${t.author}|${(t.text || '').length}|${(t.attachments || []).length}|${state.session?.files?.url || ''}|${c.model || ''}`
     const mkey = `${kind}:${first + i}`
-    const el = cached(mkey, sig, () => t.author === 'you'
+    if (mine) headed = false
+    else if (t.author !== 'gummi') head1(i, t.time)
+    const el = cached(mkey, sig, () => mine
       ? you({ text: t.text, by: t.by, time: t.time, attachments: t.attachments, key: mkey, rewind: kind === 'freeform' ? (e) => rewind(state.sel, Number(e.currentTarget.dataset.back)) : null })
-      : message({ author: t.author, text: t.text, key: mkey, time: t.time, ms, model: t.author === 'gummi' ? null : c.model }))
-    const rw = t.author === 'you' ? el.querySelector('.rewind') : null
-    if (rw) { rw.hidden = !back; rw.dataset.back = String(back) }
+      : message({ author: t.author, text: t.text, key: mkey, time: t.time, rewind: kind === 'freeform' ? (e) => rewind(state.sel, Number(e.currentTarget.dataset.back)) : null }))
+    const rw = el.querySelector('.rewind')
+    const n = mine ? back : after
+    if (rw) { rw.hidden = !n; rw.dataset.back = String(n) }
     out.push(el)
   })
-  flush(!!c.busy && !c.streaming)
+  if (c.busy && !c.streaming && !headed && !run.length) head1(turns.length, null)
+  if (run.length) flush(!!c.busy && !c.streaming)
   if (c.streaming) {
     // while it is still being written, the text ends in a caret: "Done:"
     // halfway through is the start of a sentence, not a verdict
+    head1(turns.length, null)
     out.push(h('div', { class: ['msg reply live-msg', c.busy && 'writing'], testid: 'live-streaming' },
       // a message left half-written when its session stopped (paused,
       // parked, failed) says it was cut off, not that it is still coming
-      h('div', { class: 'who' }, h('b', null, role), c.busy
-        ? h('span', { class: 'mono' }, 'writing')
-        : h('span', { class: 'mono badc', testid: 'live-interrupted' }, 'interrupted')), h('div', { class: 'body' }, md(c.streaming))))
+      c.busy ? null : h('div', { class: 'who' }, h('span', { class: 'mono badc', testid: 'live-interrupted' }, 'interrupted')), h('div', { class: 'body' }, md(c.streaming))))
   }
   return out
 }

@@ -14,7 +14,7 @@
 // that exists, a pick is the session's "model" action. A retired workflow
 // session shows no picker.
 
-import { $, h, clear, isMobile, cr, dollarsInput, parseDollars, sessionName } from './dom.js?v=__ASSET_V__'
+import { $, h, clear, icon, isMobile, cr, money, modelName, dollarsInput, parseDollars, sessionName } from './dom.js?v=__ASSET_V__'
 import { get, post, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
@@ -30,7 +30,7 @@ export function initSession (c) {
   ctx = c
   // opening a session leaves the draft; what was typed stays in the composer
   // only while the draft is what it was typed into
-  on(['sel'], () => { if (state.sel && state.sessionDraft) set({ sessionDraft: null }) })
+  on(['sel'], () => { if (state.sel && state.sessionDraft) set({ sessionDraft: null }); if (state.sel && state.page) set({ page: null }) })
   on(['sessionDraft', 'session', 'sel', 'conn'], render)
   on(['draft'], retitleDraft)
   render()
@@ -74,6 +74,7 @@ function budgetWord (env) {
 let cameFrom = null
 export async function newSession (seed = '') {
   closePop()
+  set({ page: null })
   if (state.sel) cameFrom = state.sel
   // the draft opens at once, on what the page already knows; the form's
   // defaults fill it when they arrive, without touching what was typed
@@ -164,14 +165,13 @@ function retitleDraft () {
 export function draftHead () {
   const d = state.sessionDraft
   return [
-    h('div', { class: 'head-row' },
-      h('span', { class: 'kind', testid: 'session-kind' }, 'session'),
+    h('div', { class: 'who' },
       h('h1', { testid: 'session-title', class: ['draft-title', !draftTitle() && 'empty'] }, draftTitle() || DRAFT_TITLE_EMPTY),
-      h('div', { class: 'head-actions' },
-        h('button', { class: 'btn', type: 'button', testid: 'draft-cancel', onclick: cancelDraft }, 'Cancel'))),
-    h('div', { class: 'subline' },
-      h('span', null, `in ${state.workspace?.repo || 'the workspace'}`),
-      h('span', null, `budget ${budgetWord(d.envelope)}`))
+      h('div', { class: 'meta' },
+        h('span', null, `in ${state.workspace?.repo || 'the workspace'}`),
+        h('span', null, `budget ${budgetWord(d.envelope)}`))),
+    h('div', { class: 'head-actions' },
+      h('button', { class: 'btn', type: 'button', testid: 'draft-cancel', onclick: cancelDraft }, 'Cancel'))
   ]
 }
 
@@ -180,11 +180,15 @@ export function draftHero () {
   const where = state.workspace?.repo || 'this workspace'
   const starters = ['Fix a failing test', 'Explain how this part of the code works', 'Look after the open pull requests']
   return h('div', { class: 'draft-hero', testid: 'draft-hero' },
-    h('b', null, `What are we working on in ${where}?`),
+    h('span', { class: 'grab', 'aria-hidden': 'true' }),
+    h('b', null, 'What should we work on?'),
+    h('p', null, 'An agent starts in ', h('em', null, where), ' as soon as you send.'),
     h('div', { class: 'starters' }, starters.map(s => h('button', {
       class: 'btn', type: 'button', testid: 'draft-starter', onclick: () => { ctx.restoreComposer?.(s + ' '); $('#composer-input')?.focus() }
     }, s))))
 }
+
+export { cancelDraft }
 
 function cancelDraft () {
   closePop()
@@ -225,6 +229,7 @@ function render () {
   if (!slot || !row) return
   clear(slot)
   clear(row)
+  row.hidden = true
   const p = sessionPair()
   if (p) {
     const btn = h('button', {
@@ -232,17 +237,16 @@ function render () {
       title: 'The agent and model this session runs on',
       'aria-haspopup': 'dialog', 'aria-expanded': 'false',
       onclick: () => (popKind() === 'model' ? closePop() : openPicker(btn))
-    }, h('span', { class: 'mono m' }, p.model || p.backend || 'agent'), h('span', { class: 'mono a' }, p.model ? p.backend : ''), h('span', { class: 'caret', 'aria-hidden': 'true' }, '▴'))
+    }, h('i', { class: 'lg', 'aria-hidden': 'true' }), h('span', { class: 'm' }, (isMobile() && !state.sessionDraft ? modelName(p.model).split(' ')[0] : modelName(p.model)) || p.backend || 'agent'), h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')), icon('chev'))
     slot.append(btn)
   }
   const d = state.sessionDraft
-  row.hidden = !d
   if (!d) return
   const bud = h('button', {
     class: 'dsel dbtn', type: 'button', testid: 'draft-budget', 'aria-haspopup': 'dialog',
     onclick: () => (popKind() === 'budget' ? closePop() : openBudget(bud))
-  }, 'budget ', h('b', null, budgetWord(d.envelope)))
-  row.append(bud)
+  }, h('span', null, 'Budget '), h('b', null, d.envelope ? money(d.envelope) : budgetWord(d.envelope)))
+  slot.append(bud)
 }
 
 // ---- popovers ----

@@ -19,7 +19,7 @@ let ctxFactory = () => ({})
 let current = null // { scrim, close }
 
 export const VIEW_LABELS = {
-  fleet: 'Fleet stats',
+  memory: 'Global memory',
   schedules: 'Schedules',
   skills: 'Skills',
   doctor: 'Doctor',

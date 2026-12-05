@@ -5,56 +5,58 @@
 
 :root{
   color-scheme:light;
-  --bg:#F6F5FA; --panel:#FFFFFF; --rail:#EFEDF6; --sunk:#F1EFF8; --line:#E2DFEC; --line2:#D3CFE0;
-  --fg:#1D1B26; --fg2:#4A4759; --fg3:#625E70; --fg4:#A29EB2;
-  --accent:#5B44D9; --accent-fg:#FFFFFF; --accent-soft:rgba(107,80,255,.10); --band:#E6E0FF;
-  --s-plan:#D2317A; --s-impl:#A87F00; --s-verify:#23924A; --s-done:#62756B; --s-open:#1C7FC4; --s-home:#0B8A84;
-  --ok:#1A6B36; --warn:#805500; --err:#B02C3F; --on-err:#FFFFFF;
+  --bg:#F7F7F9; --panel:#FFFFFF; --rail:#F7F7F9; --sunk:#F0F0F4; --hover:#EDEDF2; --line:#E6E6EC; --line2:#D6D6DF;
+  --fg:#17161C; --fg2:#45434F; --fg3:#6E6B7A; --fg4:#A3A1AE;
+  --accent:#5B44D9; --accent-fg:#FFFFFF; --accent-soft:#EEEBFC; --accent-line:#CFC6F7; --band:#EEEBFC;
+  --needs:#B86A00; --needs-soft:#FFF4E0; --needs-line:#F3D49E; --run:#1C7FC4; --run-soft:#E5F2FB;
+  --s-plan:#D2317A; --s-impl:#A87F00; --s-verify:#1E7A3F; --s-done:#6E6B7A; --s-open:#1C7FC4; --s-home:#0B8A84;
+  --ok:#1E7A3F; --ok-soft:#E4F4E9; --warn:#805500; --err:#B02C3F; --on-err:#FFFFFF;
   --r0:#2D63C7; --r1:#B25A00; --r2:#8A3FCB; --r3:#3C7A1F; --r4:#B0306A; --r5:#8A7000;
-  /* text in an accent hue is darkened in the light theme, where the fills
-     are too pale to read as small type (WCAG AA); the dark theme reads as is */
   --t-keep:70%;
   --add-fg:#1E7A3F; --del-fg:#B42D40;
-  --shadow:0 12px 32px rgba(29,27,38,.14);
-  --scrim:rgba(18,16,28,.35);
+  --shadow-s:0 1px 2px rgba(20,18,30,.06),0 1px 1px rgba(20,18,30,.04);
+  --shadow:0 8px 24px rgba(20,18,30,.08),0 2px 6px rgba(20,18,30,.05);
+  --scrim:rgba(18,16,28,.38);
   --ui:"Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --brand:"Fredoka","Geist",ui-rounded,system-ui,sans-serif;
-  --rail-w:288px;
-  /* what a session is waiting on, as its row's dot: needs you, failed, running */
-  --q-needs:#C77700; --q-fail:#C4334A; --q-run:#1C7FC4;
+  --rail-w:292px;
+  --q-needs:#B86A00; --q-fail:#C4334A; --q-run:#1C7FC4;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    color-scheme:dark;
-    --bg:#16151C; --panel:#1B1A22; --rail:#121118; --sunk:#211F29; --line:#2A2834; --line2:#393645;
-    --fg:#ECEAF4; --fg2:#B9B5C9; --fg3:#9896A4; --fg4:#5E5B6B;
-    --accent:#9886FF; --accent-fg:#14121C; --accent-soft:rgba(140,120,255,.14); --band:#29234A;
-    --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8C9D94; --s-open:#4FB4FF; --s-home:#4FD8CF;
-    --ok:#79E06A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
+  color-scheme:dark;
+  --bg:#111015; --panel:#18171E; --rail:#111015; --sunk:#1F1E26; --hover:#23222B; --line:#26252E; --line2:#34323F;
+  --fg:#EDECF3; --fg2:#BDBAC9; --fg3:#8E8B9C; --fg4:#5D5A69;
+  --accent:#9886FF; --accent-fg:#14121C; --accent-soft:#231F3D; --accent-line:#3E3670; --band:#231F3D;
+  --needs:#F2B03B; --needs-soft:#2C2214; --needs-line:#5A4318; --run:#4FB4FF; --run-soft:#13263A;
+  --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8E8B9C; --s-open:#4FB4FF; --s-home:#4FD8CF;
+  --ok:#79E06A; --ok-soft:#16281A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
   --r0:#7FB2FF; --r1:#FFB15C; --r2:#C7A0FF; --r3:#9CE07A; --r4:#FF8AC0; --r5:#E8D36A;
-    --t-keep:100%;
-    --add-fg:#8BE67E; --del-fg:#FF8A99;
-    --shadow:0 16px 40px rgba(0,0,0,.5);
-    --scrim:rgba(0,0,0,.5);
-    --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-run:#4FB4FF;
+  --t-keep:100%;
+  --add-fg:#8BE67E; --del-fg:#FF8A99;
+  --shadow-s:0 1px 2px rgba(0,0,0,.4);
+  --shadow:0 12px 32px rgba(0,0,0,.45);
+  --scrim:rgba(0,0,0,.55);
+  --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-run:#4FB4FF;
   }
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#16151C; --panel:#1B1A22; --rail:#121118; --sunk:#211F29; --line:#2A2834; --line2:#393645;
-  --fg:#ECEAF4; --fg2:#B9B5C9; --fg3:#9896A4; --fg4:#5E5B6B;
-  --accent:#9886FF; --accent-fg:#14121C; --accent-soft:rgba(140,120,255,.14); --band:#29234A;
-  --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8C9D94; --s-open:#4FB4FF; --s-home:#4FD8CF;
-  --ok:#79E06A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
+  --bg:#111015; --panel:#18171E; --rail:#111015; --sunk:#1F1E26; --hover:#23222B; --line:#26252E; --line2:#34323F;
+  --fg:#EDECF3; --fg2:#BDBAC9; --fg3:#8E8B9C; --fg4:#5D5A69;
+  --accent:#9886FF; --accent-fg:#14121C; --accent-soft:#231F3D; --accent-line:#3E3670; --band:#231F3D;
+  --needs:#F2B03B; --needs-soft:#2C2214; --needs-line:#5A4318; --run:#4FB4FF; --run-soft:#13263A;
+  --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8E8B9C; --s-open:#4FB4FF; --s-home:#4FD8CF;
+  --ok:#79E06A; --ok-soft:#16281A; --warn:#F2C14B; --err:#FF6B7F; --on-err:#14121C;
   --r0:#7FB2FF; --r1:#FFB15C; --r2:#C7A0FF; --r3:#9CE07A; --r4:#FF8AC0; --r5:#E8D36A;
   --t-keep:100%;
   --add-fg:#8BE67E; --del-fg:#FF8A99;
-  --shadow:0 16px 40px rgba(0,0,0,.5);
-  --scrim:rgba(0,0,0,.5);
+  --shadow-s:0 1px 2px rgba(0,0,0,.4);
+  --shadow:0 12px 32px rgba(0,0,0,.45);
+  --scrim:rgba(0,0,0,.55);
   --q-needs:#F2B03B; --q-fail:#FF6B7F; --q-run:#4FB4FF;
 }
-
 
 *{box-sizing:border-box}
 [hidden]{display:none !important}

@@ -1,46 +1,16 @@
-// memory.js — the Memory tab: a freeform session's project memory — the
-// workspace's global memory and the session's own memory and dead-ends — the
-// documents its session reads at spawn, the session's own two filled as it
-// works. Each document folds to
-// a header row — title, path, a one-line hint — so a phone sees where one
-// document ends and the next begins instead of one long scroll. The
-// session's own memory is open by default; the other two follow the
-// viewport, and every open/closed choice persists in this browser.
-// Plain files under .gummi/memory/, never committed; editable by hand
-// on the host.
+// memory.js — project memory as the page draws it: a document per fold,
+// plain files under .gummi/memory/, never committed.
 
-import { h, isMobile, storage } from './dom.js?v=__ASSET_V__'
-import { get, sessionPath } from './api.js?v=__ASSET_V__'
+import { h, storage } from './dom.js?v=__ASSET_V__'
 import { markdown } from './markdown.js?v=__ASSET_V__'
 
-export const memoryTab = {
-  name: 'memory',
-  label: 'Memory',
-  key: 'g m',
-  fetch: (id) => get(sessionPath(id, 'memory')),
-  empty: (m) => !m || m.none || !(m.global?.text || m.memory?.text || m.deadEnds?.text),
-  // memory belongs to a session; a retired row has none to show
-  hidden: (c) => c?.kind !== 'freeform' || !!c?.home,
-  render
-}
-
-function render (pane, entry, ctx) {
-  const m = entry.data
-  if (!m || m.none) {
-    pane.append(h('div', { class: 'empty', testid: 'memory-none' }, h('b', null, 'No memory'),
-      m?.why || 'Memory belongs to a freeform session.'))
-    return
-  }
-  // one column: the documents stack, with none of the spec's outline
-  pane.append(h('div', { class: 'memory', testid: 'memory' },
+// globalMemory draws the workspace's global memory.
+export function globalMemory (m) {
+  return h('div', { class: 'memory', testid: 'memory' },
     h('div', { class: 'src', testid: 'memory-src' },
       m.dir ? `${m.dir} — plain files, never committed; editable by hand` : ''),
-    doc('global', 'Global memory', m.global, !isMobile(),
-      'Nothing written yet: every freeform session here reads this file at spawn; it is filled by hand.'),
-    doc('memory', 'Memory', m.memory, true,
-      'Nothing written yet: the session keeps its working notes here, current as it goes.'),
-    doc('dead-ends', 'Dead ends', m.deadEnds, !isMobile(),
-      'Nothing written yet: what it tried that failed is recorded here, so no later turn pays for it twice.')))
+    doc('global', 'Global memory', m.global, true,
+      'Nothing written yet: every session here reads this file when it starts; it is filled by hand.'))
 }
 
 // hint is a document's own first line — what the header row shows of a

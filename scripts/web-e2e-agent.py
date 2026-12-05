@@ -195,6 +195,7 @@ class Turn:
     def __init__(self, ctx):
         self.ctx = ctx
         self.slow = "[slow]" in ctx["keywords"]
+        self.quiet = False  # a played turn that named its own spend
 
     def beat(self, seconds=0.2):
         if self.slow:
@@ -273,7 +274,40 @@ LONG_QUESTION = (
 CALL_RE = re.compile(r"^\[call (\w+) (\{.*\})\]$", re.M)
 
 
+def played(turn, text):
+    """Plays the turn GUMMI_E2E_SCRIPT writes for this text, if any."""
+    path = os.environ.get("GUMMI_E2E_SCRIPT")
+    if not path:
+        return False
+    with open(path) as f:
+        script = json.load(f)
+    for key, steps in script.items():
+        if key not in text:
+            continue
+        for i, step in enumerate(steps):
+            if "tool" in step:
+                call = "p%d-%d" % (len(text), i)
+                turn.tool(step["tool"], step.get("detail", ""), call)
+                if step.get("hang"):
+                    while True:
+                        if next_frame().get("type") in ("interrupt", None):
+                            raise Interrupted()
+                time.sleep(step.get("seconds", 0))
+                turn.tool_result(call, step["tool"])
+            elif "say" in step:
+                turn.say(step["say"])
+            elif "ask" in step:
+                call_tool("ask_user", step["ask"])
+            elif "usage" in step:
+                turn.usage(step["usage"])
+                turn.quiet = True
+        return True
+    return False
+
+
 def freeform_turn(turn, text):
+    if played(turn, text):
+        return
     calls = CALL_RE.findall(text)
     if calls:
         # [call <tool> <json args>] lines: each calls one of the session's
@@ -390,7 +424,8 @@ def handle_send(ctx, text):
         freeform_turn(turn, text)
     else:
         chat_reply(turn, text)
-    turn.usage()
+    if not turn.quiet:
+        turn.usage()
 
 
 def main():

@@ -14,13 +14,14 @@
 // With a session draft open (session.js) there is no session yet: the line is
 // the session's first message, and sending it creates the session.
 
-import { h, $, clear, sessionName } from './dom.js?v=__ASSET_V__'
+import { h, $, clear, sessionName, icon, isMobile } from './dom.js?v=__ASSET_V__'
 import { post, sessionPath, uploadAttachment } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { answer, openDecision, wordsOption, highlight, enterSays, sentence, togglePick, NONE } from './decision.js?v=__ASSET_V__'
 import { openActions } from './head.js?v=__ASSET_V__'
 import { newSession, startSession, draftTakesImages } from './session.js?v=__ASSET_V__'
+import { runAction } from './actions.js?v=__ASSET_V__'
 import { sendOut, sendTaken, sendFailed } from './selection.js?v=__ASSET_V__'
 
 let classify = true // POST …/composer is answered by this server
@@ -85,7 +86,9 @@ export function initComposer (ctx) {
       }
     }
   })
-  $('#send').addEventListener('click', submit)
+  $('#send').addEventListener('click', () => { if (stoppable()) stopTurn(); else submit() })
+  $('#composer-attach').append(icon('clip'))
+  on(['live', 'session'], renderSend)
   $('#composer-attach').addEventListener('click', () => $('#composer-file').click())
   $('#composer-file').addEventListener('change', (e) => {
     const files = [...e.target.files]
@@ -290,7 +293,32 @@ function renderCompletions (c) {
   })
 }
 
+// While a turn runs and nothing is typed, send is stop.
+function stopAction () { return state.session?.actions?.find(a => a.id === 'pause') }
+function stoppable () {
+  return !!state.sel && !state.draft.trim() && !openDecision() && state.session?.status === 'running' && !!stopAction()
+}
+function stopTurn () { runAction(state.session, stopAction()) }
+
+function renderSend () {
+  const btn = $('#send')
+  const stop = stoppable()
+  const label = stop ? 'Stop this turn' : 'Send'
+  if (btn.dataset.stop !== String(stop)) {
+    btn.dataset.stop = String(stop)
+    clear(btn).append(icon(stop ? 'stop' : 'up'), h('span', { class: 'sr-only' }, stop ? 'Stop' : 'Send'))
+  }
+  btn.title = label
+  btn.setAttribute('aria-label', label)
+  if (stop) btn.disabled = state.conn !== 'live'
+  const d = openDecision()
+  const n = d ? Math.min(d.options.filter(o => !o.chat).length, 9) : 0
+  const k = (t) => h('kbd', null, t)
+  clear($('#hints')).append(...(n > 1 ? [k('1'), '–', k(String(n)), ' pick · '] : []), k('↵'), ' send · ', k('/'), ' commands · ', k('@'), ' files')
+}
+
 function renderSays () {
+  queueMicrotask(renderSend)
   const says = $('#enter-says')
   const btn = $('#send')
   const box = $('#composer')
@@ -307,7 +335,6 @@ function renderSays () {
     return
   }
   if (state.sessionDraft) {
-    btn.textContent = 'Send'
     says.textContent = state.draft.trim() ? 'starts the session with this message' : 'type what the session should do'
     return
   }
@@ -320,10 +347,8 @@ function renderSays () {
     // which names the answer enter gives
     const label = enterSays(d)
     says.textContent = label === NONE ? label : `answers “${label}”`
-    btn.textContent = 'Send'
     return
   }
-  btn.textContent = 'Send'
   let line = c?.says || ''
   if (!line) line = state.draft.trim() ? 'sends your message' : 'type a message or a command'
   says.textContent = line
@@ -333,9 +358,10 @@ function renderSays () {
 // session is one agent and the person picked it.
 function placeholder () {
   if (state.sessionDraft) return 'What should it do? The first message starts the session'
+  if (openDecision()) return isMobile() ? 'Your own answer…' : 'Answer, or tell the agent something else…'
+  if (state.session?.status === 'running') return 'Steer the agent…'
   const s = state.session?.model
-  if (s && state.session.status !== 'done') return `Message ${s.backend || 'the agent'} — / for commands, @ for files`
-  return 'Message the agent — / for commands, @ for files'
+  return 'Message the agent…'
 }
 
 async function submitDraft (text, atts = []) {

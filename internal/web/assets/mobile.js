@@ -1,21 +1,28 @@
-// mobile.js — the phone layout (≤ 760px): the sessions are the root screen,
-// and opening one moves to that session's own screen. The session screen keeps
-// its identity on top — a back to the sessions (which counts what needs you),
-// the session's head, and one row of tabs: its Thread beside its documents
-// (Memory or Spec, Changes, Run, and Terminal where served; panel.js draws
-// the row). The pinned decision
-// follows into the documents as a docked bar (decision.js draws it).
+// mobile.js — the phone layout (≤ 760px): the sessions are the root screen
+// over a bar of tabs (Sessions, Schedules, Spend, Skills, More); opening a
+// session moves to its own screen, and starting one raises a sheet over the
+// list.
 
-import { $, h, clear, icon, isMobile } from './dom.js?v=__ASSET_V__'
+import { $, h, icon, isMobile } from './dom.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { pushLayer } from './back.js?v=__ASSET_V__'
 import { write as writeHash } from './router.js?v=__ASSET_V__'
+import { openView, closeOverlay } from './views.js?v=__ASSET_V__'
+import { openSpend } from './spend.js?v=__ASSET_V__'
+import { cancelDraft } from './session.js?v=__ASSET_V__'
 
-export function initMobile () {
-  const bar = $('#msession')
-  bar.append(h('button', { class: 'mback', type: 'button', testid: 'session-back', title: 'Back to the sessions', 'aria-label': 'Back to the sessions', onclick: () => set({ view: 'sessions' }) },
-    icon('back'), h('span', { class: 'dotn', id: 'm-needs', testid: 'session-back-needs', 'aria-hidden': 'true' })))
-  on(['view'], apply)
+export function initMobile ({ more }) {
+  const bar = $('#tabbar')
+  const tab = (name, label, ic, run) => h('button', { type: 'button', data: { tab: name }, testid: `tabbar-${name}`, onclick: (e) => run(e.currentTarget) },
+    icon(ic), h('span', null, label), name === 'sessions' ? h('b', { class: 'bd', testid: 'tabbar-needs', hidden: true }) : null)
+  bar.append(
+    tab('sessions', 'Sessions', 'list', () => { closeOverlay(); set({ page: null, view: 'sessions' }) }),
+    tab('schedules', 'Schedules', 'clock', () => openView('schedules')),
+    tab('spend', 'Spend', 'bars', openSpend),
+    tab('skills', 'Skills', 'star', () => openView('skills')),
+    tab('more', 'More', 'more', (b) => more(b, true)))
+  $('.center').addEventListener('click', (e) => { if (isMobile() && state.sessionDraft && e.target === e.currentTarget) cancelDraft() })
+  on(['view', 'page', 'sessionDraft', 'sel'], apply)
   on(['view'], layer)
   on(['view'], address)
   on(['workspace'], count)
@@ -25,26 +32,23 @@ export function initMobile () {
   layer()
 }
 
-// place moves the session's head and the panel's tabs into the session screen's
-// bar on a phone, so both views of a session show whose they are, and puts
-// them back where the desktop draws them when the window widens.
+// place moves the session's head into the session screen's bar on a phone,
+// and puts it back where the desktop draws it when the window widens.
 let home = null
 function place () {
   const head = $('#head')
-  const tabs = $('#tabs')
-  home ||= { head: [head.parentNode, head.nextSibling], tabs: [tabs.parentNode, tabs.nextSibling] }
+  home ||= [head.parentNode, head.nextSibling]
   const bar = $('#msession')
   if (isMobile()) {
-    if (head.parentNode !== bar) bar.append(head, tabs)
+    if (head.parentNode !== bar) bar.append(head)
   } else if (head.parentNode === bar) {
-    home.head[0].insertBefore(head, home.head[1])
-    home.tabs[0].insertBefore(tabs, home.tabs[1])
+    home[0].insertBefore(head, home[1])
   }
 }
 
 // On a phone the sessions are the root, and a session's screen sits on them as
 // one layer (back.js): back from it returns to the sessions, and back from
-// the sessions leaves the page. Moving between a session's tabs is not a step back.
+// the sessions leaves the page.
 let viewDone = null
 function layer () {
   const up = isMobile() && state.view !== 'sessions'
@@ -58,8 +62,7 @@ function layer () {
 }
 
 // address keeps the hash on what a session's screen shows: its thread is the
-// session alone (#FD-001), a document names its tab (#FD-001/diff) — so a
-// reload on the thread opens the thread, not the document seen before it.
+// session alone (#FF-001), the terminal names itself.
 function address () {
   if (!isMobile() || !state.sel) return
   if (state.view === 'thread') writeHash(state.sel, null)
@@ -67,7 +70,14 @@ function address () {
 }
 
 function apply () {
-  $('#app').dataset.view = state.view
+  const app = $('#app')
+  app.dataset.view = state.view
+  app.classList.toggle('drafting', !!state.sessionDraft && !state.sel)
+  const cur = state.page === 'spend' ? 'spend' : 'sessions'
+  for (const b of $('#tabbar').children) {
+    b.classList.toggle('on', b.dataset.tab === cur)
+    if (b.dataset.tab === cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current')
+  }
   if (isMobile() && state.view === 'thread') {
     const sc = $('#thread')
     requestAnimationFrame(() => { sc.scrollTop = sc.scrollHeight })
@@ -75,10 +85,9 @@ function apply () {
 }
 
 function count () {
-  const el = $('#m-needs')
+  const el = $('#tabbar .bd')
   if (!el) return
   const n = state.workspace?.counts?.needs || 0
-  clear(el).append(String(n))
+  el.textContent = String(n)
   el.hidden = !n
-  $('#msession .mback').setAttribute('aria-label', n ? `Back to the sessions, ${n} need you` : 'Back to the sessions')
 }

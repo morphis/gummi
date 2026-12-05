@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>gummi</title>
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#EFEDF6" id="theme-color">
+<meta name="theme-color" content="#FFFFFF" id="theme-color">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="gummi">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="/assets/icon.svg?v=__ASSET_V__">
 <link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/app.css?v=__ASSET_V__">
+<link rel="stylesheet" href="/assets/refresh.css?v=__ASSET_V__">
 <script src="/assets/theme-boot.js?v=__ASSET_V__"></script>
 </head>
 <body>
@@ -33,20 +34,17 @@
   <a class="skip" href="#composer-input">Skip to the composer</a>
   <header class="top" data-testid="topbar">
     <button class="iconbtn hide-s" id="rail-toggle" data-testid="rail-toggle" title="Collapse or expand the session rail ([)" aria-label="Toggle session rail" aria-pressed="true"></button>
-    <div class="brand"><i aria-hidden="true"></i>gummi<span class="inst" id="ws-name" data-testid="ws-name" hidden></span></div>
-    <div class="ws" data-testid="workspace">
-      <span class="sep">/</span><span id="ws-repo" data-testid="ws-repo"></span>
+    <div class="brand"><img src="/assets/icon.svg?v=__ASSET_V__" alt="" width="24" height="24">gummi</div>
+    <button class="wsw" id="ws-menu" data-testid="rail-more" type="button" title="More: schedules, skills, memory, settings" aria-haspopup="menu" aria-expanded="false">
+      <span class="ws" data-testid="workspace"><span class="inst" id="ws-name" data-testid="ws-name" hidden></span><span id="ws-repo" data-testid="ws-repo"></span></span></button>
+    <button class="cmd hide-s" id="btn-palette" data-testid="btn-palette" type="button" title="Jump to a session, or open a view (⌘K)"></button>
+    <div class="pills">
+      <button class="pill needs" id="p-next" data-testid="pill-needs" title="Jump to the next session that needs you (n)" hidden><span class="dot"></span><b id="p-needs">0</b> needs you</button>
+      <button class="pill run" id="p-running" data-testid="pill-running" title="Jump to the next running session" hidden><span class="dot"></span><b id="p-run">0</b> running</button>
+      <span class="pill" id="p-conn" data-testid="conn" data-state="connecting" role="status"><span class="spinner"></span><span id="p-conn-text">connecting</span></span>
     </div>
-    <div class="pills" role="group" aria-label="Workspace status">
-      <button class="pill" id="p-next" data-testid="pill-needs" title="Jump to the next session that needs you (n)"><span class="dot"></span><b id="p-needs">0</b> need you</button>
-      <button class="pill" id="p-running" data-testid="pill-running" title="Jump to the next running session"><span class="spinner"></span><b id="p-run">0</b> running</button>
-      <span class="pill hide-m" data-testid="pill-today">today <b class="mono" id="p-today">$0.00</b></span>
-      <span class="pill hide-m" id="p-conn" data-testid="conn" data-state="connecting" role="status"><span class="spinner"></span><span id="p-conn-text">connecting</span></span>
-    </div>
-    <div class="presence hide-s" id="presence" data-testid="presence" aria-label="Viewing now"></div>
-    <button class="iconbtn" id="btn-palette" data-testid="btn-palette" title="Jump to a session, or open a view (⌘K)" aria-label="Jump to a session, or open a view"></button>
-    <button class="iconbtn hide-s" id="btn-keys" data-testid="btn-keys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><kbd>?</kbd></button>
-    <button class="iconbtn theme-btn" id="btn-theme" data-testid="btn-theme" title="Toggle theme" aria-label="Toggle theme"></button>
+    <button class="iconbtn theme-btn hide-s" id="btn-theme" data-testid="btn-theme" title="Toggle theme" aria-label="Toggle theme"></button>
+    <div class="presence" id="presence" data-testid="presence" aria-label="Viewing now"></div>
   </header>
 
   <!-- a phone's session screen: the way back to the sessions, and the session's head
@@ -55,16 +53,18 @@
 
 
   <div class="main">
+    <nav class="mrail" id="mrail" aria-label="Sessions (collapsed)" data-testid="rail-strip"></nav>
     <nav class="rail" aria-label="Sessions" data-testid="rail">
+      <div class="phone-search hide-l"><button class="psearch" id="m-search" type="button" data-testid="mobile-search"></button></div>
       <div class="rail-head">
-        <div class="search">
-          <label><span id="filter-icon"></span><input id="filter" data-testid="rail-filter" placeholder="Filter sessions" aria-label="Filter sessions by title, id or status" autocomplete="off"></label>
-          <button class="fbtn" id="filter-menu" data-testid="rail-filters" type="button" title="Group, filter and choose what a row shows" aria-label="Group, filter and row display" aria-haspopup="menu" aria-expanded="false"></button>
-        </div>
-        <div class="tokens" id="filter-tokens" data-testid="rail-tokens" role="group" aria-label="Filters applied" hidden></div>
+        <button class="newbtn" id="rail-new" data-testid="rail-new-session" type="button" title="New session (N)"></button>
+        <button class="fbtn" id="filter-menu" data-testid="rail-filters" type="button" title="Filter sessions (/)" aria-label="Filter sessions" aria-haspopup="menu" aria-expanded="false"></button>
       </div>
+      <div class="rail-find" id="rail-find" hidden><label><span id="filter-icon"></span><input id="filter" data-testid="rail-filter" placeholder="Filter sessions" aria-label="Filter sessions by title, id or status" autocomplete="off"></label></div>
+      <div class="tokens" id="filter-tokens" data-testid="rail-tokens" role="group" aria-label="Filters applied" hidden></div>
       <div class="sessions" id="sessions" data-testid="rail-sessions"></div>
       <div class="rail-foot" id="rail-foot" data-testid="rail-foot"></div>
+      <button class="fab hide-l" id="fab" data-testid="mobile-new" type="button"></button>
     </nav>
 
     <main class="center" aria-label="Conversation" data-testid="conversation">
@@ -73,11 +73,11 @@
         <div class="thread-inner">
           <div class="thread-items" id="thread-items" data-testid="thread-items" role="log" aria-live="polite" aria-relevant="additions" aria-label="Session thread"></div>
           <div id="thread-live" data-testid="thread-live"></div>
+          <div id="decision" data-testid="decision-slot"></div>
         </div>
       </div>
       <div class="dock" data-testid="dock"><div class="dock-inner">
         <button class="to-bottom" id="to-bottom" data-testid="to-bottom" type="button" title="Scroll to the newest" aria-label="Scroll to the newest" hidden>↓</button>
-        <div id="decision" data-testid="decision-slot"></div>
         <div id="nextup" data-testid="nextup-slot"></div>
         <div class="composer" id="composer" data-testid="composer">
           <div class="draftrow" id="composer-draft" data-testid="composer-draft" hidden></div>
@@ -87,31 +87,31 @@
           <textarea id="composer-input" data-testid="composer-input" rows="1" placeholder="Message the agent, or type a command"></textarea>
           <input type="file" id="composer-file" data-testid="composer-file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" multiple hidden>
           <div class="bar">
-            <button class="attach" id="composer-attach" data-testid="composer-attach" type="button" title="Attach an image" hidden>📎</button>
-            <span class="enter"><kbd>enter</kbd><b id="enter-says" data-testid="composer-says" aria-live="polite">sends your message</b></span>
+            <button class="attach" id="composer-attach" data-testid="composer-attach" type="button" title="Attach an image" aria-label="Attach an image" hidden></button>
             <span class="mslot" id="composer-model" data-testid="composer-model"></span>
-            <button class="send" id="send" data-testid="composer-send">Send</button>
+            <span class="enter" id="hints" data-testid="composer-hints"></span>
+            <b class="sr-only" id="enter-says" data-testid="composer-says" aria-live="polite">sends your message</b>
+            <button class="send" id="send" data-testid="composer-send" type="button" title="Send" aria-label="Send"></button>
           </div>
           <div class="cnote" id="composer-note" data-testid="composer-note" role="status" hidden></div>
         </div>
       </div></div>
     </main>
 
-    <aside class="right" aria-label="Session documents" data-testid="panel">
-      <!-- the resizer is the panel's left edge, inside its landmark: a
-           control between the landmarks is one a screen reader's landmark
-           list never reaches -->
-      <div class="resizer" id="resizer" data-testid="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the surface beside the thread" tabindex="0"></div>
-      <!-- one surface at a time, opened from the icons beside it -->
+    <aside class="right" aria-label="Terminal" data-testid="panel">
+      <div class="resizer" id="resizer" data-testid="resizer" role="separator" aria-orientation="vertical" aria-label="Resize the terminal" tabindex="0"></div>
       <div class="surface" id="surface" data-testid="surface">
         <div class="sh" id="surface-head" data-testid="surface-head" hidden></div>
         <div class="pane" id="pane" role="tabpanel" data-testid="panel-pane" tabindex="-1"></div>
       </div>
-      <div class="tabs" id="tabs" data-testid="panel-tabs"></div>
+      <div class="tabs" id="tabs" data-testid="panel-tabs" hidden></div>
     </aside>
+
+    <main class="spendv" id="spend" aria-label="Spend" data-testid="spend" hidden></main>
   </div>
 
   <div class="mdec" id="mdec" data-testid="mobile-decision" hidden></div>
+  <nav class="tabbar hide-l" id="tabbar" aria-label="Main" data-testid="tabbar"></nav>
 </div>
 
 

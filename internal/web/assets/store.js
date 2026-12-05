@@ -10,7 +10,7 @@ export const state = {
   identity: null, // webapi.Identity
   workspace: null, // webapi.Workspace
   sel: null, // selected session id
-  tab: 'stats', // the tab that shows, or waits, beside the thread
+  tab: 'terminal', // the tab that shows, or waits, beside the thread
   session: null, // webapi.Session of sel
   sessionErr: null,
   thread: null, // { items: Item[], lastSeq, unavailable?, err? }
@@ -23,6 +23,7 @@ export const state = {
   decConfirm: null, // { question, yes, go }: a confirmation an answer's flow asked for
   showNext: null, // id of the next session needing you, after an answer
   railManual: storage.get('railManual', null), // null: follow the width
+  page: null, // 'spend' while the Spend page stands in the conversation's place
   rightHidden: storage.get('rightHidden', true), // the surface beside the thread starts closed
   view: 'sessions', // phone view: sessions | thread | panel — the sessions are the root screen
   mdecOpen: false,

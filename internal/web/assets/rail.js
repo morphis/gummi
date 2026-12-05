@@ -3,58 +3,63 @@
 // (kind, status, what a row shows), a compact form below 1280px or on `[`, and the foot that opens
 // the workspace's other surfaces (new session, fleet stats, More).
 
-import { $, h, icon, clear, kindTag, typeName, needsWord, cr, isMobile, storage, ref } from './dom.js?v=__ASSET_V__'
+import { $, h, icon, clear, kindTag, typeName, needsWord, cr, isMobile, storage, ref, ago, until } from './dom.js?v=__ASSET_V__'
+import { get, post, sessionPath } from './api.js?v=__ASSET_V__'
+import { toast } from './toast.js?v=__ASSET_V__'
+import { isRecommended, plainLabel, splitQuestion, answerBody } from './question.js?v=__ASSET_V__'
 import { on, set, state, rows } from './store.js?v=__ASSET_V__'
 import { openView, openMenu, retickMenu } from './views.js?v=__ASSET_V__'
 import { openPush } from './push.js?v=__ASSET_V__'
 
+// GROUPS are the rail's, each with the statuses it holds: everything at
+// rest that is not closed is Open.
 const GROUPS = [
-  ['needs', 'Needs you'],
-  ['running', 'Running'],
-  ['watching', 'Watching'],
-  ['paused', 'Paused'],
-  ['idle', 'Open'],
-  ['done', 'Done'],
+  ['needs', 'Needs you', ['needs']],
+  ['running', 'Running', ['running']],
+  ['idle', 'Open', ['idle', 'watching', 'paused']],
+  ['done', 'Done', ['done']],
   // a row of a retired kind (feature, bug, research, goal) left in an old
   // database: shown, read-only, never run
-  ['retired', 'Retired']
+  ['retired', 'Retired', ['retired']]
 ]
 // FOLDS are the groups that keep only their first DONE_SHOWN rows until
 // asked for all of them
 const FOLDS = ['done', 'retired']
-const DONE_SHOWN = 3
+const DONE_SHOWN = 2
 const KINDS = { FD: 'Feature', BG: 'Bug', RS: 'Research', GL: 'Goal', FF: 'Session' }
-// SHOWS is what a row's second line may add to its status word
-const SHOWS = [['spend', 'Spend']]
-// NEAR is how much of its budget a session has spent before the row says so
-const NEAR = 0.8
+const groupOf = (status) => GROUPS.find(g => g[2].includes(status))
 
 let selectSession = () => {}
+let openNew = () => {}
+let more = () => {}
 
-export function initRail ({ select, unpair, newSession }) {
+export function initRail ({ select, unpair, newSession, palette }) {
   selectSession = select
+  openNew = newSession
   $('#filter-icon').replaceWith(icon('search'))
-  $('#filter-menu').append(icon('filter'))
+  $('#filter-menu').append(icon('funnel'))
   $('#filter-menu').addEventListener('click', openFilters)
+  $('#rail-new').append(icon('plus'), h('span', null, 'New session'), h('kbd', null, 'N'))
+  $('#rail-new').addEventListener('click', () => openNew())
+  $('#fab').append(icon('plus'), h('span', null, 'New session'))
+  $('#fab').addEventListener('click', () => openNew())
+  $('#m-search').append(icon('search'), h('span', null, 'Search sessions and threads'))
+  $('#m-search').addEventListener('click', palette)
   $('#filter').addEventListener('input', (e) => set({ filter: e.target.value.toLowerCase().trim() }))
   $('#filter').addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.target.value = ''; set({ filter: '' }); e.target.blur() }
+    if (e.key === 'Escape') { e.target.value = ''; set({ filter: '' }); e.target.blur(); $('#rail-find').hidden = true }
     if (e.key === 'Enter') { const first = visibleIds()[0]; if (first) selectSession(first) }
   })
   const sessions = $('#sessions')
   sessions.addEventListener('click', (e) => {
     if (e.target.closest('.more-done')) { set({ doneAll: !state.doneAll }); return }
     if (e.target.closest('.clear-filters')) { clearFilters(); return }
-    const r = e.target.closest('.row')
-    if (r) { hideHover(); selectSession(r.dataset.id) }
+    const r = e.target.closest('[data-id]')
+    if (r) selectSession(r.dataset.id)
   })
-  // a row's facts wait behind a pause of the pointer on it; a touch
-  // screen has no hover, and its session screen shows them instead
-  sessions.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') armHover(e.target.closest('.row')) })
-  sessions.addEventListener('pointerleave', hideHover)
-  sessions.addEventListener('scroll', hideHover, { passive: true })
-  // nor does it stand over what a key just opened (the palette, a dialog)
-  document.addEventListener('keydown', hideHover)
+  sessions.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('ncard')) { e.preventDefault(); selectSession(e.target.dataset.id) }
+  })
   $('#filter-tokens').addEventListener('click', (e) => {
     const b = e.target.closest('button')
     if (!b) return
@@ -62,13 +67,41 @@ export function initRail ({ select, unpair, newSession }) {
     else untoken(b.dataset.t, b.dataset.v)
     $('#filter').focus()
   })
-  renderFoot(unpair, newSession)
-  on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'railShow'], renderRail)
+  renderFoot()
+  $('#ws-menu').addEventListener('click', () => openMore($('#ws-menu'), unpair))
+  more = (anchor, up) => openMore(anchor, unpair, up)
+  on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'page'], renderRail)
+  on(['workspace', 'sel'], renderStrip)
+  on(['workspace'], renderSpend)
   on(['workspace'], retickMenu)
   on(['railManual'], applyRail)
-  window.addEventListener('resize', applyRail)
+  window.addEventListener('resize', () => { applyRail(); renderRail() })
   applyRail()
 }
+
+export function openFilter () {
+  $('#rail-find').hidden = false
+  const box = $('#filter')
+  box.focus()
+  box.select()
+}
+
+export function openMore (anchor, unpair, up = false) {
+  const item = (name, label, ic) => ({ label, icon: ic, testid: `menu-${name}`, onClick: () => openView(name) })
+  const items = [
+    item('schedules', 'Schedules', 'clock'),
+    item('skills', 'Skills', 'skill'),
+    item('memory', 'Global memory', 'memory'),
+    { label: 'Spend', icon: 'bars', testid: 'menu-spend', onClick: () => set({ page: 'spend' }) },
+    'sep',
+    item('doctor', 'Doctor', 'doctor'),
+    item('settings', 'Settings', 'settings'),
+    { label: 'Notifications on this device', icon: 'bell', testid: 'menu-push', onClick: openPush }
+  ]
+  if (unpair && !state.identity?.openAccess) items.push('sep', { label: 'Unpair this browser', icon: 'unpair', danger: true, testid: 'menu-unpair', onClick: unpair })
+  openMenu(anchor, items, { up, testid: 'rail-more-menu' })
+}
+export const openMoreFrom = (anchor, up) => more(anchor, up)
 
 export function toggleRail () {
   if (isMobile()) return
@@ -78,13 +111,13 @@ export function toggleRail () {
 }
 
 function applyRail () {
-  const compact = isMobile() ? false : (state.railManual ?? window.innerWidth < 1280)
+  const compact = isMobile() ? false : (state.railManual ?? window.innerWidth < 1100)
   const app = document.getElementById('app')
-  hideHover()
   app.classList.toggle('rail-compact', compact)
   const t = $('#rail-toggle')
   t.classList.toggle('on', !compact)
   t.setAttribute('aria-pressed', String(!compact))
+  renderStrip()
 }
 
 // quality is the one thing a row's dot says: what the session is waiting on.
@@ -94,7 +127,7 @@ function quality (r) {
   return r.status
 }
 
-// word is the row's status in words, the second line's lead.
+// word is the row's status in words.
 function word (r) {
   if (r.status === 'needs') return needsWord(r.needs)
   if (r.status === 'running') return r.running?.verb || 'working'
@@ -105,17 +138,26 @@ function word (r) {
   return ''
 }
 
-// isAgent is a session that orchestrates sessions of its own: one that has
-// started any. Every session may (the allowance is on by default), so the
-// allowance alone does not make one. It heads its own group on the rail.
-const isAgent = (r) => !r.dispatchedBy && (r.orchestrates || r.dispatched > 0)
+// liveLine is the line under a row's title.
+export function liveLine (r) {
+  if (r.status === 'done' || r.status === 'retired') return ''
+  if (r.status === 'needs') {
+    const q = String(r.needs?.question || '').replace(/^asks:\s*/i, '')
+    if (r.needs?.kind !== 'question') return q || needsWord(r.needs)
+    return `Asks: ${/^[A-Z][a-z]/.test(q) ? q[0].toLowerCase() + q.slice(1) : q}`
+  }
+  if (r.status !== 'running' && r.schedule) {
+    return `⟳ ${r.schedule.cadence} · ${r.schedule.next ? 'next ' + until(r.schedule.next) : 'off'}`
+  }
+  return r.line || (r.status === 'running' ? 'Working…' : word(r))
+}
 
 function matches (r) {
   if (state.kinds.length && !state.kinds.includes(kindTag(r))) return false
   if (state.statuses.length && !state.statuses.includes(r.status)) return false
   if (!state.filter) return true
-  const group = GROUPS.find(g => g[0] === r.status)?.[1] || ''
-  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${word(r)} ${group} ${KINDS[kindTag(r)] || ''}`.toLowerCase().includes(state.filter)
+  const group = groupOf(r.status)?.[1] || ''
+  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${word(r)} ${liveLine(r)} ${group} ${KINDS[kindTag(r)] || ''}`.toLowerCase().includes(state.filter)
 }
 
 // visibleIds is the rail's rows in on-screen order: what j and k walk.
@@ -125,6 +167,7 @@ export function visibleIds () {
 
 function clearFilters () {
   $('#filter').value = ''
+  $('#rail-find').hidden = true
   set({ filter: '', kinds: [], statuses: [] })
 }
 
@@ -135,33 +178,27 @@ function untoken (t, v) {
 
 const flip = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v]
 
-// openFilters drops the one menu that holds what the chips used to: how
-// which kinds and statuses show (each
-// with how many sessions it has), and what a row's second line adds.
+// openFilters drops the funnel's menu: find by words, and which kinds and
+// statuses show, each with how many sessions it has.
 function openFilters () {
   const all = rows()
-  // read when drawn and again while the menu stays open (retickMenu)
   const n = (fn) => () => rows().filter(fn).length
   const items = [
+    { label: 'Find by title', testid: 'rail-find', hint: '/', onClick: () => setTimeout(openFilter, 0) },
     ...(all.length ? [{ head: 'Kind' }] : []),
     ...[...new Set(all.map(kindTag))].map(k => ({
       label: KINDS[k] || k, count: n(r => kindTag(r) === k), testid: `rail-kind-${k}`, checked: () => state.kinds.includes(k), onClick: () => set({ kinds: flip(state.kinds, k) })
     })),
     ...(all.length ? [{ head: 'Status' }] : []),
-    ...GROUPS.filter(([k]) => all.some(r => r.status === k)).map(([k, label]) => ({
-      label, count: n(r => r.status === k), testid: `rail-status-${k}`, checked: () => state.statuses.includes(k), onClick: () => set({ statuses: flip(state.statuses, k) })
-    }))
+    ...[...new Set(all.map(r => r.status))].map(k => ({
+      label: k === 'needs' ? 'Needs you' : k[0].toUpperCase() + k.slice(1), count: n(r => r.status === k), testid: `rail-status-${k}`, checked: () => state.statuses.includes(k), onClick: () => set({ statuses: flip(state.statuses, k) })
+    })),
+    'sep', { label: 'Clear filters', testid: 'rail-clear', onClick: clearFilters }
   ]
-  items.push({ head: 'A row shows' }, ...SHOWS.map(([k, label]) => ({
-    label, testid: `rail-show-${k}`, checked: () => state.railShow.includes(k), onClick: () => { const next = flip(state.railShow, k); set({ railShow: next }); storage.set('railShow', next) }
-  })))
-  items.push('sep', { label: 'Clear filters', testid: 'rail-clear', onClick: clearFilters })
   openMenu($('#filter-menu'), items, { testid: 'rail-filter-menu' })
 }
 
-const filtersOn = () => state.kinds.length + state.statuses.length
-
-// renderTokens names every filter that applies under the box, each with
+// renderTokens names every filter that applies under the head, each with
 // its own way off — a filter is never on without saying so.
 function renderTokens () {
   const box = $('#filter-tokens')
@@ -170,17 +207,13 @@ function renderTokens () {
     h('button', { type: 'button', data: { t, v }, 'aria-label': `Remove the filter ${label}`, title: 'Remove this filter' }, '×'))
   const toks = [
     ...state.kinds.map(k => tok('kind', k, (KINDS[k] || k).toLowerCase())),
-    ...state.statuses.map(k => tok('status', k, (GROUPS.find(g => g[0] === k)?.[1] || k).toLowerCase())),
-  ].filter(Boolean)
+    ...state.statuses.map(k => tok('status', k, k))
+  ]
   if (toks.length > 1) toks.push(h('button', { class: 'tok clear', type: 'button', data: { clear: '1' }, testid: 'rail-tokens-clear' }, 'clear'))
   box.append(...toks)
   box.hidden = !toks.length
-  const n = filtersOn()
-  const btn = $('#filter-menu')
-  btn.classList.toggle('on', n > 0)
-  btn.querySelector('.n')?.remove()
-  if (n) btn.append(h('span', { class: 'n', 'aria-hidden': 'true' }, String(n)))
-  btn.setAttribute('aria-label', n ? `Group, filter and row display — ${n} filter${n === 1 ? '' : 's'} on` : 'Group, filter and row display')
+  if (state.filter) $('#rail-find').hidden = false
+  $('#filter-menu').classList.toggle('on', toks.length > 0 || !!state.filter)
 }
 
 function renderRail () {
@@ -190,180 +223,143 @@ function renderRail () {
   const box = $('#sessions')
   const top = box.scrollTop
   // the rows are drawn anew on every change, the one a keyboard just
-  // activated included: focus goes back to that row (or the fold button),
-  // not to <body> and the top of the page
+  // activated included: focus goes back to that row (or the fold button)
   const a = document.activeElement
   const had = box.contains(a) ? (a.classList.contains('more-done') ? { more: true } : { id: a.dataset?.id }) : null
-  const hovered = hoverFor?.dataset.id
   clear(box)
   if (!state.workspace) {
     box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     return
   }
-  // the compact rail has no room for the filter box and its menu: a filter
-  // still applying says so at its top, and opens the full rail to change it
-  const filtered = [state.filter && `“${state.filter}”`, ...state.kinds, ...state.statuses].filter(Boolean)
-  if (filtered.length) {
-    box.append(h('button', {
-      class: 'rail-filtered', type: 'button', testid: 'rail-filtered',
-      title: `Filtered: ${filtered.join(' · ')} — show the filters`,
-      'aria-label': `Sessions filtered by ${filtered.join(', ')}. Show the filters`,
-      onclick: () => { set({ railManual: false }); storage.set('railManual', false) }
-    }, icon('search'), h('span', null, state.kinds[0] || '…')))
-  }
-  // agents first, in a group of their own whatever their status: the
-  // status groups reorder with every turn, and an agent is there for months.
-  // A closed one goes to Done with every other closed session.
-  const agents = vis.filter(r => isAgent(r) && r.status !== 'done' && r.status !== 'retired')
-  // an open session an agent dispatched stands directly under that agent
-  // when the agent is in this group; otherwise it keeps its own place
-  // and its "from <agent>" badge
-  const nestedUnder = new Map()
-  for (const r of vis) {
-    if (r.dispatchedBy && r.status !== 'done' && agents.some(a => a.id === r.dispatchedBy && a.status !== 'done')) nestedUnder.set(r.id, r.dispatchedBy)
-  }
-  const notNested = (r) => !nestedUnder.has(r.id)
-  if (agents.length) {
-    box.append(h('section', { class: 'group agents', testid: 'rail-group-agents', 'aria-label': 'Agents' },
-      h('h3', null, 'Agents', h('span', null, String(agents.length))),
-      agents.flatMap(r => [rowEl(r), ...vis.filter(c => nestedUnder.get(c.id) === r.id).map(c => rowEl(c, true))])))
-  }
-  for (const [k, label] of GROUPS) {
-    let list = vis.filter(r => r.status === k && !(isAgent(r) && !FOLDS.includes(k)) && notNested(r))
+  for (const [k, label, statuses] of GROUPS) {
+    let list = vis.filter(r => statuses.includes(r.status))
     if (!list.length) continue
+    // closed sessions read newest first: only a couple show
+    if (k === 'done') list.sort((a, b) => String(b.activeAt || '').localeCompare(String(a.activeAt || '')))
     const total = list.length
     const folds = FOLDS.includes(k) && total > DONE_SHOWN && !state.filter
-    const fold = folds && !state.doneAll
-    if (fold) {
-      // a folded session that is open (from the palette, a link) still shows,
-      // highlighted, under the ones the fold keeps: j and k walk on from it
+    if (folds && !state.doneAll) {
+      // a folded session that is open (from the palette, a link) still shows
       const open = list.slice(DONE_SHOWN).find(r => r.id === state.sel)
       list = list.slice(0, DONE_SHOWN)
       if (open) list.push(open)
     }
-    const more = state.doneAll ? 'Show fewer' : `Show all ${total}`
+    const label2 = state.doneAll ? 'Show fewer' : `Show ${total - DONE_SHOWN} more`
     box.append(h('section', { class: ['group', k], testid: `rail-group-${k}`, 'aria-label': label },
       h('h3', null, label, h('span', null, String(total))),
-      list.map(r => rowEl(r)),
-      folds
-        ? h('button', { class: 'more-done', testid: `rail-more-${k}`, type: 'button', 'aria-label': more, title: more },
-          h('span', { class: 'lbl' }, more), h('span', { class: 'cmp', 'aria-hidden': 'true' }, state.doneAll ? '−' : `+${total - DONE_SHOWN}`))
-        : null))
+      h('div', { class: 'rows' }, list.map(r => k === 'needs' && isMobile() ? needsCard(r) : rowEl(r))),
+      folds ? h('button', { class: 'more-done', testid: `rail-more-${k}`, type: 'button' }, label2) : null))
   }
-  if (!box.querySelector('.row')) {
+  if (!box.querySelector('[data-id]')) {
     box.append(h('div', { class: 'empty', testid: 'rail-empty' }, all.length
       ? h('span', null, 'No sessions match.', h('br'), h('button', { class: 'link clear-filters', type: 'button', testid: 'rail-empty-clear' }, 'Clear filters'))
       : h('span', null, h('b', null, 'No sessions yet'), h('br'), 'Start a session: say what you want done, and an agent works on it in this workspace.')))
   }
-  // a workspace that changed under a resting pointer keeps that row's session up
-  const still = hovered && box.querySelector(`.row[data-id="${CSS.escape(hovered)}"]`)
-  if (still) hoverFor = still
-  else hideHover()
   box.scrollTop = top
   box.querySelector('.row.sel')?.scrollIntoView?.({ block: 'nearest' })
   if (had) {
-    const back = had.more ? box.querySelector('.more-done') : had.id && box.querySelector(`.row[data-id="${CSS.escape(had.id)}"]`)
+    const back = had.more ? box.querySelector('.more-done') : had.id && box.querySelector(`[data-id="${CSS.escape(had.id)}"]`)
     back?.focus({ preventScroll: true })
   }
 }
 
-// near says a session has spent most of its budget: the one time a row
-// names the budget at all.
-const near = (r) => !!r.envelope && r.spend / r.envelope >= NEAR
-
-function rowEl (r, nested = false) {
-  const sel = r.id === state.sel
+function rowEl (r) {
+  const sel = r.id === state.sel && !state.page
   const q = quality(r)
-  const w = word(r)
-  const show = state.railShow
-  const sep = () => h('i', { 'aria-hidden': 'true' }, '·')
-  const bits = [
-    typeName(r) ? h('span', { class: 'type', testid: `rail-row-type-${r.id}` }, typeName(r)) : null,
-    w ? h('span', { class: ['word', `q-${q}`, r.status === 'running' && 'shimmer'], testid: `rail-row-word-${r.id}` }, w) : null,
-    r.objective ? h('span', { class: ['badge obj', `obj-${r.objective}`], title: `objective ${r.objective}`, testid: `rail-row-objective-${r.id}` }, `◆ ${r.objective}`) : null,
-    r.dispatchedBy && !nested ? h('span', { class: 'dispatched', title: `Dispatched by ${r.dispatchedByTitle || r.dispatchedBy}`, testid: `rail-row-dispatched-by-${r.id}` }, `from ${r.dispatchedByTitle || r.dispatchedBy}`) : null,
-    r.dispatched ? h('span', { class: 'dispatched', title: 'Sessions this agent dispatched that are still open', testid: `rail-row-dispatched-${r.id}` }, `${r.dispatched} dispatched`) : null
-  ].filter(Boolean)
-  // the same figure as the session's head. The budget joins it only once
-  // the session is near it; a session that spent nothing says nothing
-  const money = near(r)
-    ? h('span', { class: 'spend near', testid: `rail-row-spend-${r.id}` }, `${cr(r.spend)} of ${cr(r.envelope)}`)
-    : show.includes('spend') && r.spend ? h('span', { class: 'spend', testid: `rail-row-spend-${r.id}` }, cr(r.spend)) : null
+  const line = liveLine(r)
   return h('button', {
-    class: ['row', sel && 'sel', r.status === 'needs' && 'needs', r.status === 'retired' && 'retired', nested && 'nested'],
+    class: ['row', sel && 'sel', r.status, r.status === 'retired' && 'retired'],
     data: { id: r.id, status: r.status, q },
     testid: `rail-row-${r.id}`,
-    // a collapsed rail draws the dot alone: the row still names itself
-    title: [r.title, w].filter(Boolean).join(' — '),
+    title: [r.title, word(r)].filter(Boolean).join(' — '),
     'aria-current': sel ? 'true' : null,
     type: 'button'
   },
-  h('span', { class: ['dot', `q-${q}`, isAgent(r) && 'home'], 'aria-hidden': 'true' }, q === 'done' ? '✔' : ''),
+  h('span', { class: ['dot', `q-${q}`], 'aria-hidden': 'true' }, r.status === 'done' ? '✓' : ''),
   h('span', { class: 't' }, r.title),
-  h('span', { class: 'meta' }, h('span', { class: 'l' }, bits.flatMap((b, i) => i ? [sep(), b] : [b])), money))
+  h('span', { class: 'when' }, ago(r.activeAt)),
+  line ? h('span', { class: 's', testid: `rail-row-word-${r.id}` }, line) : null)
 }
 
-// ---- the hover preview: what the row no longer spells out ----
-let hoverT = 0
-let hoverFor = null
+// ---- a phone's needs-you card: the question, answered from the list ----
+const decisions = new Map() // id -> { key, d }
 
-function armHover (el) {
-  if (el === hoverFor) return
-  hideHover()
-  if (!el) return
-  hoverFor = el
-  // by id: the workspace may redraw the row before the pause is over
-  hoverT = setTimeout(() => showHover(el.dataset.id), 500)
+function needsCard (r) {
+  const key = `${r.needs?.question}|${r.activeAt}`
+  let have = decisions.get(r.id)
+  if (!have || have.key !== key) {
+    have = { key, d: null }
+    decisions.set(r.id, have)
+    const mine = have
+    get(sessionPath(r.id)).then(c => { mine.d = c.decision || false; renderRail() }).catch(() => decisions.delete(r.id))
+  }
+  const d = have.d
+  const quick = d && !d.multi ? d.options.filter(o => !o.words && !o.chat && !o.danger).slice(0, 2) : []
+  return h('div', { class: ['ncard', 'row', r.status], data: { id: r.id, status: r.status }, testid: `rail-row-${r.id}`, role: 'button', tabindex: '0' },
+    h('div', { class: 'h' }, h('span', { class: 'dot q-needs', 'aria-hidden': 'true' }), h('span', { class: 't' }, r.title), h('span', { class: 'when' }, ago(r.activeAt))),
+    h('div', { class: 'q' }, d?.question ? splitQuestion(d.question)[0] : liveLine(r)),
+    h('div', { class: 'qa' },
+      quick.map((o, i) => h('button', {
+        class: ['qb', isRecommended(o) && 'rec'], type: 'button', testid: `quick-${r.id}-${i + 1}`, title: plainLabel(o),
+        onclick: (e) => { e.stopPropagation(); quickAnswer(r.id, d, o) }
+      }, `${i + 1} · ${short(plainLabel(o))}`)),
+      h('button', { class: 'qb', type: 'button', testid: `quick-${r.id}-more` }, 'More…')))
 }
 
-function hideHover () {
-  clearTimeout(hoverT)
-  hoverFor = null
-  document.getElementById('rowhover')?.remove()
+const short = (s) => s.length > 12 ? s.slice(0, 11).trimEnd() + '…' : s
+
+async function quickAnswer (id, d, o) {
+  try {
+    await post(sessionPath(id, 'answer'), answerBody(d, o))
+    decisions.delete(id)
+    toast(`Answered: ${plainLabel(o)}`)
+  } catch (err) {
+    toast(err.data?.text || err.message, { err: true })
+    decisions.delete(id)
+    selectSession(id)
+  }
 }
 
-function showHover (id) {
-  const r = rows().find(x => x.id === id)
-  const el = hoverFor
-  if (!r || !el || el.dataset.id !== id || !document.contains(el)) return
-  const pct = r.envelope ? Math.min(100, (r.spend / r.envelope) * 100) : 0
-  const fact = (k, v) => v ? [h('dt', null, k), h('dd', null, v)] : []
-  // told to the eye only: a screen reader has the row and, opened, the session's head
-  const hover = h('div', { class: 'rowhover', id: 'rowhover', testid: 'rail-row-hover', 'aria-hidden': 'true' },
-    h('b', null, r.title),
-    h('dl', null,
-      fact('Session', `${typeName(r) || KINDS[kindTag(r)] || r.kind || ''} ${ref(r.id)}`),
-      fact('Status', r.status === 'retired' ? 'retired — read-only' : word(r) || 'open'),
-      fact('Asks', r.needs?.question),
-      fact('Budget', `${cr(r.spend)} of ${r.envelope ? cr(r.envelope) : 'no cap'}`)),
-    r.envelope ? h('span', { class: ['bar', near(r) && 'near'] }, h('i', { style: { '--pct': pct + '%' } })) : null)
-  document.body.append(hover)
-  const b = el.getBoundingClientRect()
-  hover.style.setProperty('left', (b.right + 8) + 'px')
-  hover.style.setProperty('top', Math.max(8, Math.min(b.top, window.innerHeight - hover.offsetHeight - 8)) + 'px')
+// ---- the collapsed rail: a strip of initials ----
+const initialsOf = (title) => {
+  const w = String(title).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  return ((w[0]?.[0] || '') + (w[w.length > 2 ? w.length - 1 : 1]?.[0] || '')).toUpperCase()
 }
 
-function renderFoot (unpair, newSession) {
-  const foot = $('#rail-foot')
-  const item = (name, label, ic) => ({ label, icon: ic, testid: `menu-${name}`, onClick: () => openView(name) })
-  const more = h('button', { class: 'iconbtn', testid: 'rail-more', title: 'More', 'aria-label': 'More', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('more'))
-  more.addEventListener('click', () => {
-    const items = [
-      item('schedules', 'Schedules', 'clock'),
-      item('skills', 'Skills', 'skill'),
-      'sep',
-      item('doctor', 'Doctor', 'doctor'),
-      item('settings', 'Settings', 'settings')
-    ]
-    items.push({ label: 'Notifications on this device', icon: 'bell', testid: 'menu-push', onClick: openPush })
-    if (!state.identity?.openAccess) items.push('sep', { label: 'Unpair this browser', icon: 'unpair', danger: true, testid: 'menu-unpair', onClick: unpair })
-    openMenu(more, items, { up: true, testid: 'rail-more-menu' })
-  })
-  foot.append(
-    h('div', { class: 'split' },
-      // not a "new session" button: a box that reads like the composer it
-      // opens, since typing there is all starting one takes
-      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'Say what you want done; the first message starts it', 'aria-label': 'What should we work on?', type: 'button', onclick: () => newSession?.() }, icon('plus'), h('span', { class: 'lbl' }, 'What should we work on?'))),
-    h('button', { class: 'iconbtn', testid: 'rail-fleet', title: 'Fleet stats (last 7 days)', 'aria-label': 'Fleet stats', type: 'button', onclick: () => openView('fleet') }, icon('fleet')),
-    more)
+function renderStrip () {
+  const box = $('#mrail')
+  if (!box) return
+  clear(box)
+  box.append(h('button', { class: 'mnew', type: 'button', testid: 'strip-new', title: 'New session (N)', 'aria-label': 'New session', onclick: () => openNew() }, icon('plus')))
+  let n = 0
+  for (const [k, , statuses] of GROUPS.slice(0, 3)) {
+    const list = rows().filter(r => statuses.includes(r.status))
+    if (!list.length) continue
+    if (n++) box.append(h('span', { class: 'msep' }))
+    for (const r of list) {
+      box.append(h('button', {
+        class: ['mt', k, r.id === state.sel && !state.page && 'on'], type: 'button', testid: `strip-row-${r.id}`, 'aria-label': r.title,
+        onclick: () => selectSession(r.id)
+      }, initialsOf(r.title), h('i'), h('span', { class: 'tip', role: 'tooltip' }, r.title, h('small', null, `${liveLine(r)} · ${ago(r.activeAt)}`))))
+    }
+  }
+  // a tooltip stands beside its tile: the strip scrolls, so it is placed
+  // against the window
+  for (const t of box.querySelectorAll('.mt')) {
+    t.addEventListener('pointerenter', () => { const b = t.getBoundingClientRect(); t.lastChild.style.setProperty('top', `${b.top + b.height / 2}px`) })
+  }
+  box.append(h('div', { class: 'mfoot' },
+    h('button', { class: 'sb2', type: 'button', title: 'Search (⌘K)', 'aria-label': 'Search', onclick: () => $('#btn-palette').click() }, icon('search')),
+    h('button', { class: 'sb2', type: 'button', testid: 'strip-expand', title: 'Expand the rail ([)', 'aria-label': 'Expand the rail', onclick: toggleRail }, icon('expand'))))
+}
+
+// ---- the foot: the week's spend, and the way to the Spend page ----
+function renderFoot () {
+  $('#rail-foot').append(h('button', { class: 'spendlink', type: 'button', testid: 'rail-fleet', onclick: () => set({ page: 'spend' }) },
+    icon('bars'), h('span', null, 'Spend this week'), h('b', { testid: 'rail-week' }), icon('right')))
+}
+
+function renderSpend () {
+  const b = $('#rail-foot b')
+  if (b) b.textContent = cr(state.workspace?.week?.spent)
 }

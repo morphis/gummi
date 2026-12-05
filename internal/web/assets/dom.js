@@ -61,6 +61,18 @@ export function $$ (sel, root = document) { return [...root.querySelectorAll(sel
 
 // ---- icons: fixed markup, never built from data ----
 const ICONS = {
+  chev: '<path d="m7 10 5 5 5-5"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  bars: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+  list: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  funnel: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  clip: '<path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/>',
+  up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>',
+  agent: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/>',
+  ask: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6M12 17h.01"/>',
+  star: '<path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2 8 12.7 4 8.8 9.5 8z"/>',
+  expand: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M13 10l2 2-2 2"/>',
   rail: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>',
@@ -264,4 +276,52 @@ export function isMobile () { return matchMedia('(max-width:760px)').matches }
 export const storage = {
   get (k, d = null) { try { const v = localStorage.getItem('gummi-web:' + k); return v == null ? d : JSON.parse(v) } catch { return d } },
   set (k, v) { try { localStorage.setItem('gummi-web:' + k, JSON.stringify(v)) } catch { /* forget */ } }
+}
+
+// modelName says a model id as a person reads it: claude-sonnet-5-5 is
+// "Sonnet 5.5" (long: "Claude Sonnet 5.5"). Any other id is said as it is.
+export function modelName (id, long = false) {
+  const m = /(?:^|\/)claude-([a-z]+)-(\d+)(?:[-.](\d{1,2}))?(?:-\d{8})?$/.exec(String(id || ''))
+  if (!m) return String(id || '')
+  const name = `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? '.' + m[3] : ''}`
+  return long ? `Claude ${name}` : name
+}
+
+// ago is a time as a row says it: now, 4m, 3h, Yesterday, Mon, Nov 3.
+export function ago (t) {
+  const d = new Date(t)
+  if (!t || Number.isNaN(d.getTime())) return ''
+  const now = new Date()
+  const s = (now - d) / 1000
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate())
+  const days = Math.round((day(now) - day(d)) / 864e5)
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (days === 0 || s < 43200) return `${Math.floor(s / 3600)}h`
+  if (days === 1) return 'Yesterday'
+  if (days < 7) return d.toLocaleDateString('en-US', { weekday: 'short' })
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+// until is how far off a time ahead is: "in 14h".
+export function until (t) {
+  const s = (new Date(t) - Date.now()) / 1000
+  if (!t || !(s > 0)) return 'due'
+  if (s < 3600) return `in ${Math.max(1, Math.round(s / 60))}m`
+  if (s < 172800) return `in ${Math.round(s / 3600)}h`
+  return `in ${Math.round(s / 86400)}d`
+}
+
+// NEAR is how much of its budget a session has spent before the page turns
+// the figure amber.
+export const NEAR = 0.9
+export const nearBudget = (spend, envelope) => !!envelope && spend / envelope >= NEAR
+
+// money is a budget said short: "$20", "$1.42".
+export const money = (credits) => cr(credits).replace(/\.00$/, '')
+
+// ring is the budget as a small dial.
+export function ring (spend, envelope) {
+  const pct = envelope ? Math.min(100, (spend / envelope) * 100) : 0
+  return h('span', { class: ['ring', nearBudget(spend, envelope) && 'near'], 'aria-hidden': 'true', style: { '--p': String(Math.round(pct)) } })
 }

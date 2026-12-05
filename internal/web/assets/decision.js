@@ -22,10 +22,11 @@
 // Also here: the "also needs you" chip shown after an answer, and the
 // phone's docked decision bar.
 
-import { $, h, clear, decisionWord, decisionColor, needsColor, isMobile, plural, sessionName } from './dom.js?v=__ASSET_V__'
+import { $, h, clear, icon, ago, decisionWord, decisionColor, needsColor, isMobile, plural, sessionName } from './dom.js?v=__ASSET_V__'
 import { post, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state, rows, row } from './store.js?v=__ASSET_V__'
 import { toast, hush } from './toast.js?v=__ASSET_V__'
+import { isRecommended, plainLabel, splitQuestion } from './question.js?v=__ASSET_V__'
 import { newSession } from './session.js?v=__ASSET_V__'
 
 let ctx = {}
@@ -54,6 +55,7 @@ let explained = null
 const EXPLAINED_MS = 10000
 
 export function initDecision (c) {
+  window.addEventListener('resize', placeCard)
   ctx = c
   on(['session', 'hi', 'conn', 'sel', 'picked', 'decNote', 'decConfirm', 'decAll'], renderDecision)
   on(['showNext', 'workspace', 'sel'], renderNext)
@@ -146,7 +148,8 @@ function lead (d) {
 // lead as one button, the other answers folded behind it. The highlight
 // off the lead (a key, or a decision that moved) shows the list.
 function brief (d) {
-  return isMobile() && !state.decAll && d.options.length > 1 && !!lead(d) && state.hi === 0
+  // the docked sheet shows every answer
+  return false && d
 }
 
 // pickable: a multi-pick question's own options (never its chat row).
@@ -156,18 +159,18 @@ function optionButtons (d, compact) {
   const offline = state.conn !== 'live'
   const picked = state.picked || []
   return h('div', { class: 'opts', role: 'group', 'aria-label': d.multi ? 'Answers — pick any' : 'Answers' }, d.options.map((o, i) => h('button', {
-    class: ['opt', i === state.hi && 'hi', o.chat && 'chat', o.danger && 'danger', pickable(d, o) && 'pick', picked.includes(o.id) && 'picked'],
+    class: ['opt', i === state.hi && 'hi', isRecommended(o) && 'rec', o.chat && 'chat', o.danger && 'danger', pickable(d, o) && 'pick', picked.includes(o.id) && 'picked'],
     type: 'button',
     data: { i: String(i) },
     testid: `${compact ? 'mdec' : 'decision'}-option-${o.id}`,
     disabled: offline || answering,
     'aria-pressed': String(pickable(d, o) ? picked.includes(o.id) : i === state.hi),
-    title: o.detail || o.label,
+    title: o.detail || plainLabel(o),
     onclick: () => onOption(i, compact)
   },
-  h('span', { class: 'k', 'aria-hidden': 'true' }, pickable(d, o) ? (picked.includes(o.id) ? '✓' : String(i + 1)) : String(i + 1)),
-  h('span', { class: 'l' }, o.label),
-  h('span', { class: 'd' }, o.detail || (o.words ? 'type below' : '')))))
+  h('span', { class: 'k', 'aria-hidden': 'true' }, pickable(d, o) && picked.includes(o.id) ? '✓' : String(i + 1)),
+  h('span', { class: 'l' }, h('b', null, plainLabel(o)), h('span', { class: 'd' }, o.detail || (o.words ? 'type below' : ''))),
+  isRecommended(o) ? h('span', { class: 'tag' }, 'Recommended') : null)))
 }
 
 function onOption (i, compact) {
@@ -262,7 +265,26 @@ function clipHint (q) {
 const qResize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(es => { for (const e of es) clipHint(e.target) })
 
 let shownHi = -1
+// a question that appears under a reader at the end of the thread is
+// brought into view
+let followed = ''
+function followEnd () {
+  const key = `${state.sel} ${openDecision()?.ref}`
+  if (key === followed) return
+  followed = key
+  const sc = $('#thread')
+  requestAnimationFrame(() => { sc.scrollTop = sc.scrollHeight })
+}
+
+// on a phone the question is a sheet docked above the composer
+function placeCard () {
+  const box = $('#decision')
+  const dock = document.querySelector('.dock-inner')
+  if (isMobile()) { if (box.parentNode !== dock) dock.insertBefore(box, $('#nextup')) } else if (box.parentNode === dock) $('.thread-inner').append(box)
+}
+
 function renderDecision () {
+  placeCard()
   const box = $('#decision')
   keepFocus(box, () => drawDecision(box))
 }
@@ -292,22 +314,23 @@ function drawDecision (box) {
     testid: 'decision',
     data: { kind: d.kind, ref: d.ref }
   },
-  h('header', null, decisionWord(d),
+  h('header', null, icon('ask'),
+    h('b', null, d.kind === 'ask' ? 'The agent is waiting on you' : decisionWord(d)),
     h('span', { class: 'more' },
       state.session.decisionsMore ? h('span', { testid: 'decision-more' }, `${state.session.decisionsMore} more after this`) : null,
-      // what the answer is given against, as one token: the sentence
-      // around it is its tooltip and what a screen reader hears
-      h('span', { class: ['against', offline && 'off'], testid: 'decision-against' }, offline
-        ? 'Reconnecting. Answers wait until the workspace is back.'
-        : [h('span', { class: 'sr-only' }, 'You are answering against '),
-            h('span', { class: 'mono', title: 'What you are answering against: the session as you read it. An answer to a session that has moved since is refused.' }, d.against?.label || d.against?.token || 'the session as shown'),
-            d.multi ? h('span', null, isMobile() ? ' · pick any, then Answer' : ' · pick any, then enter') : '']))),
-  h('div', { class: 'q', testid: 'decision-question' }, d.question),
+      offline
+        ? h('span', { class: 'against off', testid: 'decision-against' }, 'Reconnecting. Answers wait until the workspace is back.')
+        : h('span', { class: 'against', testid: 'decision-against', title: `You are answering against ${d.against?.label || d.against?.token || 'the session as shown'}. An answer to a session that has moved since is refused.` },
+            d.multi ? 'pick any, then send' : d.at ? `asked ${ago(d.at) === 'now' ? 'just now' : ago(d.at) + ' ago'}` : ''))),
+  h('div', { class: 'q', testid: 'decision-question' }, splitQuestion(d.question)[0]),
+  splitQuestion(d.question)[1] ? h('div', { class: 'ctx', testid: 'decision-context' }, splitQuestion(d.question)[1]) : null,
   optionButtons(d, false),
+  h('div', { class: 'own' }, 'Or type your own answer below — it goes straight to the agent.'),
   brief(d)
     ? h('button', { class: 'allopts', type: 'button', testid: 'decision-all', 'aria-expanded': 'false', onclick: () => set({ decAll: true }) }, `More answers (${d.options.length - 1})`)
     : null),
   confirmEl(false) || '')
+  followEnd()
   const opts = box.querySelector('.decision > .opts')
   if (opts) opts.scrollTop = was
   const q = box.querySelector('.decision > .q')

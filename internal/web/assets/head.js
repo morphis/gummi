@@ -1,80 +1,137 @@
-// head.js — the open session's head, in two lines: kind, id, title and its
-// buttons and menu; then whether it is closed or retired, and the spend
-// bar against its envelope.
+// head.js — the open session's head: its title; then its status, number,
+// model and start; and on the right its budget (a dial that opens what was
+// spent), the terminal where the server allows one, and the session's menu.
+// A phone's head has the way back to the sessions and the same in two lines.
 
-import { $, h, icon, clear, append, kindTag, typeName, cr, ctxMeter, isMobile, ref } from './dom.js?v=__ASSET_V__'
-import { on, state, row } from './store.js?v=__ASSET_V__'
+import { $, h, icon, clear, append, cr, money, ring, nearBudget, modelName, clock, ago, isMobile, ref } from './dom.js?v=__ASSET_V__'
+import { on, set, state, row } from './store.js?v=__ASSET_V__'
 import { openMenu } from './views.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
 import { draftHead } from './session.js?v=__ASSET_V__'
+import { get, sessionPath } from './api.js?v=__ASSET_V__'
 
 let ctx = {}
+let popOpen = false
+let tokens = { id: null, data: null }
 
 export function initHead (c) {
   ctx = c
-  on(['session', 'sel', 'workspace', 'sessionErr', 'view', 'sessionDraft'], render)
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fit).observe($('#head'))
+  on(['sel'], () => { popOpen = false })
+  on(['session', 'sel', 'workspace', 'sessionErr', 'view', 'sessionDraft', 'live'], render)
+  window.addEventListener('resize', render)
+  document.addEventListener('pointerdown', (e) => { if (popOpen && !e.target.closest('.budget')) { popOpen = false; render() } })
+  document.addEventListener('keydown', (e) => { if (popOpen && e.key === 'Escape') { popOpen = false; render() } })
 }
 
-// TITLE_KEEPS is how much of a title (px) the head keeps on screen before its
-// buttons give way: below it, they fold one by one into the session's menu
-// ("⋯", which offers every one of them too), the least needed first.
-const TITLE_KEEPS = 240
-
-// fit folds the head's buttons until the title has its room — or no
-// button is left to fold. Each button names its rank (data-fold, lowest
-// folds first); a button folded is still the session's menu entry.
-function fit () {
-  const el = $('#head')
-  const t = el?.querySelector('.head-row h1')
-  if (!t) return
-  const btns = [...el.querySelectorAll('.head-actions [data-fold]')].sort((a, b) => a.dataset.fold - b.dataset.fold)
-  for (const b of btns) b.classList.remove('folded')
-  // a phone's head already keeps only what a thumb needs (the others are
-  // hide-s): what is left there stays
-  if (isMobile()) return
-  for (const b of btns) {
-    if (t.clientWidth >= Math.min(t.scrollWidth, TITLE_KEEPS)) break
-    b.classList.add('folded')
-  }
-}
+let drawn = ''
 
 function render () {
   const el = $('#head')
+  const draft = !state.sel && state.sessionDraft
+  const c = state.session || row(state.sel)
+  const sig = JSON.stringify([draft && state.sessionDraft, state.sel, c && [c.title, c.status, c.spend, c.envelope, c.model, c.started, c.terminal, c.running?.verb],
+    state.session?.actions, state.sessionErr?.message, popOpen, popOpen && tokens, state.live?.freeform?.lastTurn, isMobile(), state.workspace?.repo])
+  if (sig === drawn && el.firstChild) return
+  drawn = sig
+  const focused = el.contains(document.activeElement) ? document.activeElement.dataset.testid : null
   clear(el)
-  if (!state.sel && state.sessionDraft) {
+  if (draft) {
     append(el, draftHead())
     return
   }
-  const c = state.session || row(state.sel)
+  const back = isMobile()
+    ? h('button', { class: 'iconbtn mback', type: 'button', testid: 'session-back', title: 'Back to the sessions', 'aria-label': 'Back to the sessions', onclick: () => set({ view: 'sessions' }) }, icon('back'))
+    : null
   if (!c) {
-    el.append(h('div', { class: 'head-row' }, h('h1', { testid: 'session-title' }, !state.sel ? 'No session open' : state.gone === state.sel ? `${ref(state.sel)} · deleted` : ref(state.sel))))
+    append(el, [back, h('div', { class: 'who' }, h('h1', { testid: 'session-title' }, !state.sel ? 'No session open' : state.gone === state.sel ? `${ref(state.sel)} · deleted` : ref(state.sel)))])
     return
   }
   const actions = state.session?.actions || []
-  // pause earns the head only while there is a run to pause: on a settled
-  // session the same entry is "park", which changes nothing on screen
-  // and stays in the menu
-  const prominent = actions.find(a => a.id === 'resume' || (a.id === 'pause' && (c.status === 'running' || !!c.running)))
+  const resume = actions.find(a => a.id === 'resume')
   const menuBtn = actions.length
-    ? h('button', { class: 'iconbtn', id: 'session-actions', testid: 'session-actions', title: 'Session actions', 'aria-label': 'Session actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('more'))
+    ? h('button', { class: 'btn icon', id: 'session-actions', testid: 'session-actions', title: 'Session actions', 'aria-label': 'Session actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('more'))
     : null
   menuBtn?.addEventListener('click', () => openActions())
+  const model = state.session?.model?.model || ''
+  const meta = [
+    status(c),
+    h('span', { class: 'cid mono', testid: 'session-id', title: c.id, data: { id: c.id } }, ref(c.id)),
+    model ? h('span', { class: 'model', testid: 'session-model-name', title: model }, h('i', { 'aria-hidden': 'true' }), modelName(model, !isMobile())) : null,
+    c.started && !isMobile() ? h('span', { testid: 'session-started', title: new Date(c.started).toLocaleString() }, `started ${startedAt(c.started)}`) : null
+  ].filter(Boolean)
+  const dotted = meta.flatMap((m, i) => i > 1 && !isMobile() ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '·'), m] : [m])
   append(el, [
-    h('div', { class: 'head-row' },
-      h('span', { class: 'kind', testid: 'session-kind', data: { kind: kindTag(c) } }, typeName(c) || kindTag(c)),
-      h('span', { class: 'cid', testid: 'session-id', title: c.id, data: { id: c.id } }, ref(c.id)),
+    back,
+    h('div', { class: 'who' },
       h('h1', { testid: 'session-title', title: c.title }, c.title),
-      h('div', { class: 'head-actions' },
-        prominent ? h('button', { class: 'btn', testid: `action-btn-${prominent.id}`, type: 'button', title: prominent.detail || prominent.label, data: { fold: '2' }, onclick: () => runAction(state.session, prominent) }, prominent.label) : null,
-        menuBtn)),
-    h('div', { class: 'subline' },
-      ended(c),
-      h('span', { class: 'sp' }),
-      spend(c),
-      ctxMeter(c.context, 'session-context')),
-    state.sessionErr && !state.session ? h('div', { class: 'subline badc', testid: 'session-error' }, state.sessionErr.message) : null])
-  fit()
+      h('div', { class: 'meta' }, dotted)),
+    h('div', { class: 'head-actions' },
+      resume ? h('button', { class: 'btn', testid: `action-btn-${resume.id}`, type: 'button', title: resume.detail || resume.label, onclick: () => runAction(state.session, resume) }, resume.label) : null,
+      budget(c),
+      state.session?.terminal ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-terminal', title: 'Open a terminal in the workspace (g t)', 'aria-label': 'Terminal', onclick: () => ctx.setTab('terminal') }, icon('terminal'), h('span', null, 'Terminal')) : null,
+      menuBtn),
+    state.sessionErr && !state.session ? h('div', { class: 'headerr', testid: 'session-error' }, state.sessionErr.message) : null])
+  if (focused) el.querySelector(`[data-testid="${focused}"]`)?.focus({ preventScroll: true })
+}
+
+function startedAt (t) {
+  const d = new Date(t)
+  return d.toDateString() === new Date().toDateString() ? clock(t) : ago(t)
+}
+
+// status is the session's one status chip.
+function status (c) {
+  const [cls, word, tid] = {
+    needs: ['needs', 'Needs you'],
+    running: ['run', 'Running'],
+    watching: ['', 'Watching'],
+    paused: ['', 'Paused'],
+    done: ['', 'Done', 'session-closed'],
+    retired: ['', 'Retired', 'session-retired']
+  }[c.status] || ['', 'Open']
+  return h('span', { class: ['status', cls], testid: tid || 'session-status' }, h('i', { 'aria-hidden': 'true' }), word)
+}
+
+// budget is the dial and the figure, and the popover under them.
+function budget (c) {
+  const env = c.envelope || 0
+  const raise = state.session?.actions?.find(a => a.id === 'envelope')
+  const btn = h('button', {
+    class: ['bbtn', nearBudget(c.spend, env) && 'near', popOpen && 'open'],
+    type: 'button',
+    testid: 'session-spend',
+    title: 'Spend and budget for this session',
+    'aria-haspopup': 'dialog',
+    'aria-expanded': String(popOpen),
+    onclick: () => { popOpen = !popOpen; if (popOpen) loadTokens(c.id); render() }
+  }, ring(c.spend, env), h('span', null, `${cr(c.spend)} / ${env ? money(env) : '∞'}`))
+  return h('div', { class: 'budget' }, btn, popOpen ? popover(c, env, raise) : null)
+}
+
+async function loadTokens (id) {
+  try {
+    const s = await get(sessionPath(id, 'stats'))
+    tokens = { id, data: s.money?.tokens || {} }
+  } catch { tokens = { id, data: null } }
+  render()
+}
+
+const kilo = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n || 0)
+
+function popover (c, env, raise) {
+  const t = tokens.id === c.id ? tokens.data : null
+  const last = state.live?.freeform?.lastTurn
+  const kv = (k, v, tid) => h('div', { class: 'kv' }, h('span', null, k), h('b', { testid: tid }, v))
+  return h('div', { class: 'bpop', role: 'dialog', 'aria-label': 'Spend and budget', testid: 'budget-pop' },
+    h('div', { class: 'l' }, 'This session'),
+    h('div', { class: 'v' }, cr(c.spend), h('small', null, env ? ` of ${cr(env)}` : ' · no cap')),
+    h('div', { class: ['meter', nearBudget(c.spend, env) && 'near'] }, h('i', { style: { '--pct': (env ? Math.min(100, c.spend / env * 100) : 0) + '%' } })),
+    kv('Left', env ? cr(Math.max(0, env - c.spend)) : 'no cap', 'budget-left'),
+    kv('Last turn', last ? cr(last) : '—', 'budget-last'),
+    kv('Tokens', t ? `${kilo((t.input || 0) + (t.cached || 0))} in · ${kilo(t.output)} out` : '—', 'budget-tokens'),
+    h('div', { class: 'ra' },
+      raise ? h('button', { class: 'p', type: 'button', testid: 'budget-raise', onclick: () => { popOpen = false; render(); runAction(state.session, raise) } }, 'Raise budget') : null,
+      h('button', { class: 's', type: 'button', testid: 'budget-all', onclick: () => { popOpen = false; set({ page: 'spend' }) } }, 'All spend')))
 }
 
 // openActions drops the session's menu from the head's "⋯". With a line (a
@@ -96,32 +153,4 @@ export function openActions (line = '') {
   }))
   openMenu(btn, items, { testid: 'session-actions-menu' })
   return true
-}
-
-// ended says a session that no longer runs is so: a row of a retired kind
-// (feature, bug, research, goal) left in an old database is read-only and
-// says retired; a closed session says closed. An open one says nothing:
-// its type is on the line above.
-function ended (c) {
-  if (c.status === 'retired') {
-    return h('span', { class: 'tag ended', testid: 'session-retired', title: 'A session of a retired kind: shown, never run' }, 'retired')
-  }
-  if (c.status === 'done') return h('span', { class: 'tag ended', testid: 'session-closed' }, 'closed')
-  return null
-}
-
-function spend (c) {
-  const env = c.envelope || 0
-  const pct = env ? Math.min(100, (c.spend / env) * 100) : 0
-  // on a session the budget is one click away, since running out of it is
-  // how a session stops: the session's own envelope action raises it
-  const raise = c.model && state.session?.actions?.find(a => a.id === 'envelope')
-  if (raise) {
-    return h('button', { class: ['spend', 'link-spend', env && c.spend > env && 'over'], type: 'button', testid: 'session-spend', title: `${cr(c.spend)} of ${env ? 'a ' + cr(env) : 'an uncapped'} budget — change it`, onclick: () => runAction(state.session, raise) },
-      h('span', { class: 'bar' }, h('i', { style: { '--pct': pct + '%' } })),
-      h('span', { class: 'mono' }, `${cr(c.spend)} / ${env ? cr(env) : '∞'}`))
-  }
-  return h('span', { class: ['spend', env && c.spend > env && 'over'], testid: 'session-spend', title: env ? `${cr(c.spend)} of a ${cr(env)} budget` : 'No budget' },
-    h('span', { class: 'bar' }, h('i', { style: { '--pct': pct + '%' } })),
-    h('span', { class: 'mono' }, `${cr(c.spend)} / ${env ? cr(env) : '∞'}`))
 }

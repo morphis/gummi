@@ -509,3 +509,21 @@ func groupActivity(items []webapi.Item) []webapi.Item {
 func isActivity(it webapi.Item) bool {
 	return it.T == webapi.ItemTools || it.T == webapi.ItemMessage && it.Author == string(engine.AuthorThinking)
 }
+
+// GlobalMemory is GET /api/memory: the global memory every session here
+// reads, with no session's own beside it.
+func (b *Bridge) GlobalMemory(ctx context.Context) (webapi.Memory, error) {
+	return webLoad(ctx, b, func(m *Shell) (func(context.Context) (webapi.Memory, error), error) {
+		if !m.attached() {
+			return nil, ErrDetached
+		}
+		d := &WebDocs{ws: m.ws}
+		return func(context.Context) (webapi.Memory, error) {
+			global, err := d.memoryDoc(d.ws.GlobalMemoryFile())
+			if err != nil {
+				return webapi.Memory{}, err
+			}
+			return webapi.Memory{Dir: d.rel(d.ws.MemoryDir()), Global: global}, nil
+		}, nil
+	})
+}

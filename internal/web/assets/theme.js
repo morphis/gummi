@@ -20,7 +20,7 @@ function paint () {
     btn.dataset.theme = dark ? 'dark' : 'light'
   }
   const meta = document.getElementById('theme-color')
-  if (meta) meta.setAttribute('content', dark ? '#121118' : '#EFEDF6')
+  if (meta) meta.setAttribute('content', dark ? '#18171E' : '#FFFFFF')
 }
 
 export function toggle () {

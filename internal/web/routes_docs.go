@@ -24,6 +24,7 @@ func (s *Server) docsRoutes() {
 	s.api("GET /api/sessions/{id}/live", s.handleLive)
 	s.api("GET /api/sessions/{id}/live/earlier", s.handleLiveEarlier)
 	s.api("GET /api/sessions/{id}/memory", s.handleMemory)
+	s.api("GET /api/memory", s.handleGlobalMemory)
 	s.api("GET /api/sessions/{id}/stats", s.handleStats)
 	s.api("GET /api/fleet", s.handleFleet)
 }
@@ -155,6 +156,17 @@ func (s *Server) handleMemory(w http.ResponseWriter, r *http.Request) {
 	mem, err := d.Memory()
 	if err != nil {
 		writeDocsError(w, err, r.PathValue("id"))
+		return
+	}
+	writeJSON(w, http.StatusOK, mem)
+}
+
+// handleGlobalMemory is GET /api/memory: the workspace's global memory
+// alone, for the page's workspace view of it.
+func (s *Server) handleGlobalMemory(w http.ResponseWriter, r *http.Request) {
+	mem, err := s.opt.Workspace.GlobalMemory(r.Context())
+	if err != nil {
+		writeDocsError(w, err, "")
 		return
 	}
 	writeJSON(w, http.StatusOK, mem)

@@ -16,13 +16,14 @@ import { setViewContext, openModal, closeOverlay, openView } from './views.js?v=
 import { onEvent } from './events.js?v=__ASSET_V__'
 import * as api from './api.js?v=__ASSET_V__'
 import { initTop } from './top.js?v=__ASSET_V__'
-import { initRail, toggleRail, visibleIds } from './rail.js?v=__ASSET_V__'
+import { initRail, toggleRail, visibleIds, openFilter, openMoreFrom } from './rail.js?v=__ASSET_V__'
 import { initHead } from './head.js?v=__ASSET_V__'
 import { initThread } from './thread.js?v=__ASSET_V__'
 import { initDecision } from './decision.js?v=__ASSET_V__'
 import { initComposer } from './composer.js?v=__ASSET_V__'
 import { initSession, newSession } from './session.js?v=__ASSET_V__'
 import { initPanel, setTab, togglePanel } from './panel.js?v=__ASSET_V__'
+import { initSpend, openSpend } from './spend.js?v=__ASSET_V__'
 import { initMobile } from './mobile.js?v=__ASSET_V__'
 import { initKeys } from './keys.js?v=__ASSET_V__'
 import { palette, keysHelp } from './palette.js?v=__ASSET_V__'
@@ -79,9 +80,7 @@ function focusComposer () {
 function focusFilter () {
   if (isMobile()) set({ view: 'sessions' })
   else if ($('#app').classList.contains('rail-compact')) set({ railManual: false })
-  const box = $('#filter')
-  box.focus()
-  box.select()
+  openFilter()
 }
 
 async function unpair () {
@@ -113,7 +112,7 @@ async function startWorkspace () {
   started = true
   openCache(`${state.identity?.host || ''}/${state.identity?.repo || ''}`)
   const ctx = {
-    select: (id, o) => select(id, o),
+    select: (id, o) => { set({ page: null }); return select(id, o) },
     setTab,
     togglePanel,
     refresh,
@@ -133,17 +132,20 @@ async function startWorkspace () {
   // the palette opens what the rail's foot does, besides the sessions and views
   const openPalette = () => palette(ctx.select, [
     { id: 'draft', label: 'Start a session', run: newSession },
+    { id: 'spend', label: 'Spend', run: openSpend },
+    { id: 'keys', label: 'Keyboard shortcuts', run: keysHelp },
     { id: 'push', label: 'Notifications on this device', run: openPush }
   ])
-  initTop({ nextNeeding: () => nextNeeding(toast), nextRunning: () => nextRunning(toast), palette: openPalette, keysHelp, toggleRail })
-  initRail({ select: ctx.select, unpair, newSession })
+  initTop({ nextNeeding: () => nextNeeding(toast), nextRunning: () => nextRunning(toast), palette: openPalette, toggleRail })
+  initRail({ select: ctx.select, unpair, newSession, palette: openPalette })
   initHead(ctx)
   initThread()
   initDecision(ctx)
   initComposer(ctx)
   initSession(ctx)
   initPanel(ctx)
-  initMobile()
+  initSpend(ctx)
+  initMobile({ more: openMoreFrom })
   initSelection()
   initApprovals()
   registerWorker()
@@ -156,7 +158,9 @@ async function startWorkspace () {
     toggleRail,
     togglePanel,
     focusComposer,
-    focusFilter
+    focusFilter,
+    openSpend,
+    newSession: () => newSession()
   })
   setUnauthorizedHandler(() => { forgetAll(); closeEvents(); closeOverlay(); location.reload() })
   // a read that failed is asked again, everything the page shows, until
@@ -182,6 +186,7 @@ async function startWorkspace () {
   onRoute(async ({ id, tab }) => {
     routed = true
     if (!state.workspace) early = true
+    if (location.hash === '#spend') { openSpend(); return }
     if (!id) return
     // a hash naming a session the workspace does not hold (once asked again: a
     // session made a moment ago may not have reached this page yet) says so,
@@ -203,6 +208,7 @@ async function startWorkspace () {
   }, () => ({ id: state.sel, tab: shownTab() }))
   await loadWorkspace()
   if (routed && state.sel) { startFocus(); offerFirstRun(); return connectEvents(early) }
+  if (location.hash === '#spend') setTimeout(openSpend, 0)
   const route = parse()
   if (route.tab) set({ tab: route.tab })
   const first = (route.id && rows().some(r => r.id === route.id) && route.id) ||

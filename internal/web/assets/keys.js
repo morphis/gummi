@@ -25,8 +25,8 @@ export function initKeys (a) {
     if (t.getAttribute?.('role') === 'button' && (e.key === 'Enter' || e.key === ' ')) return
     if (gAt && Date.now() - gAt < 1200) {
       gAt = 0
-      const tab = { m: 'memory', r: 'stats', t: 'terminal' }[e.key]
-      if (tab) { e.preventDefault(); a.setTab(tab) }
+      if (e.key === 't') { e.preventDefault(); a.setTab('terminal') }
+      if (e.key === 's') { e.preventDefault(); a.openSpend() }
       return
     }
     const d = openDecision()
@@ -35,6 +35,7 @@ export function initKeys (a) {
       case 'j': e.preventDefault(); a.step(1); break
       case 'k': e.preventDefault(); a.step(-1); break
       case 'n': e.preventDefault(); a.nextNeeding(); break
+      case 'N': e.preventDefault(); a.newSession(); break
       case '[': e.preventDefault(); a.toggleRail(); break
       case ']': e.preventDefault(); a.togglePanel(); break
       case '/': e.preventDefault(); a.focusFilter(); break

@@ -1,30 +1,19 @@
-// panel.js — the right side: a rail of icons that opens one surface at a
-// time beside the conversation (never over it) — Memory, Cost and
-// Terminal. It starts closed; an icon opens its surface, the open one's
-// icon or `]` closes it, and every surface shares one width, which the
-// resizer changes. On a phone the same row leads the session's screen as
-// tabs, with its Thread first. It fetches the open tab for the open session,
-// refetches it when the session changes, and hands each tab module an entry
-// { data, fresh, err } to draw. A route the server does not answer yet shows a quiet "not
-// available yet" instead of an error.
+// panel.js — the terminal beside the thread (on a phone, over it): opened
+// from the session's head or `]`, closed by its own button, resized by its
+// left edge.
 
 import { $, h, clear, icon, isMobile, storage } from './dom.js?v=__ASSET_V__'
 import { on, set, state, shownTab } from './store.js?v=__ASSET_V__'
 import { write as writeHash } from './router.js?v=__ASSET_V__'
 import { rememberTab, same } from './selection.js?v=__ASSET_V__'
-import { memoryTab } from './memory.js?v=__ASSET_V__'
-import { statsTab } from './stats.js?v=__ASSET_V__'
 import { terminalTab } from './terminal.js?v=__ASSET_V__'
 
-const TABS = [memoryTab, statsTab, terminalTab]
+const TABS = [terminalTab]
 const byName = Object.fromEntries(TABS.map(t => [t.name, t]))
 
-// SURFACES is what the icons open. One with several tabs shows a switch
-// between them in its header; `as` is what a tab is called there.
+// SURFACES is what stands beside the thread: the terminal, opened from the
+// session's head.
 const SURFACES = [
-  { name: 'memory', label: 'Memory', icon: 'memory', tabs: [memoryTab] },
-  // what the session cost and how it ran
-  { name: 'run', label: 'Cost', icon: 'fleet', tabs: [statsTab] },
   { name: 'terminal', label: 'Terminal', icon: 'terminal', tabs: [terminalTab] }
 ]
 const surfaceOf = (tab) => SURFACES.find(s => s.tabs.some(t => t.name === tab))
@@ -77,7 +66,7 @@ export function initPanel (c) {
     // (without opening the panel the way a person's choice of a tab does).
     // No session yet is the next session's head still in flight, which says
     // nothing: a tab only a session has must survive the switch to one.
-    if (state.session && byName[state.tab]?.hidden?.(state.session)) { set({ tab: 'stats' }); writeHash(state.sel, shownTab()) }
+    if (state.session && byName[state.tab]?.hidden?.(state.session)) { set({ rightHidden: true, view: state.view === 'panel' ? 'thread' : state.view }); applyHidden(); writeHash(state.sel, shownTab()) }
     renderTabs()
     // the tab may have been drawn before the head arrived (its read can
     // answer first), or the head has moved what a tab draws from it (a
@@ -129,7 +118,7 @@ export function togglePanel () {
 function applyHidden () {
   // no session (a new session's draft, an empty workspace) has no documents and
   // no icons to close one with: nothing stands open beside it
-  $('#app').classList.toggle('no-right', !!state.rightHidden || !state.sel)
+  $('#app').classList.toggle('no-right', !!state.rightHidden || !state.sel || !!byName[state.tab]?.hidden?.(state.session))
   renderTabs()
   applyWidth()
 }
@@ -321,7 +310,7 @@ function renderSurfaceHead (s, phone) {
     })
     box.append(sw)
   }
-  if (!phone) {
+  {
     box.append(h('button', {
       class: 'iconbtn close', type: 'button', testid: 'panel-close', title: 'Close (])', 'aria-label': `Close ${s.label}`,
       // the button goes with its surface: focus moves to the icon that opens it again
