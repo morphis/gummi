@@ -1,9 +1,13 @@
 package webapi
 
+import "time"
+
 // Session is GET /api/sessions/{id}: the session page's head, its pinned decision
 // and what else can be done to it.
 type Session struct {
 	Row
+	// Started is when the session was made.
+	Started time.Time `json:"started,omitzero"`
 	// Decision is the one open decision the page pins, ranked the way the
 	// TUI ranks it; nil when nothing is waiting on a person.
 	Decision *Decision `json:"decision,omitempty"`
@@ -79,6 +83,8 @@ type Decision struct {
 	// stage's own hue (a clean gate).
 	Tone   string `json:"tone,omitempty"`
 	Anchor Anchor `json:"anchor"`
+	// At is when it was raised; absent when no record says.
+	At time.Time `json:"at,omitzero"`
 	// Against is the revision the decision was raised on (§20.1). An
 	// answer sends Against.Token back and is refused with 409 if the session
 	// has moved since.

@@ -279,6 +279,7 @@ func WebSessionStats(r sessionrun.Run) webapi.SessionStats {
 		Money: webapi.StatMoney{
 			Credits: r.Money.Credits, Estimated: r.Money.Estimated,
 			Elsewhere: r.Money.Elsewhere, ByModel: webBuckets(r.Money.ByModel),
+			Tokens: webapi.Tokens{Input: r.Money.InputTokens, Cached: r.Money.CachedTokens, Output: r.Money.OutputTokens},
 		},
 		Clock: webapi.StatClock{
 			AgentMs: r.Clock.Agent.Milliseconds(), OnYouMs: r.Clock.OnYou.Milliseconds(),
@@ -429,6 +430,7 @@ func WebFleetReport(r fleetrun.Report) webapi.Fleet {
 		Running:   r.Running, PeakLanes: r.PeakLanes,
 		Tokens:         webTokens(r.Tokens),
 		Lanes:          make([]webapi.Lane, 0, len(r.Lanes)),
+		ByDay:          make([]webapi.DaySpend, 0, len(r.ByDay)),
 		AllTimeCredits: r.AllTime.Credits, AllTimeSessions: r.AllTime.Sessions,
 	}
 	// An all-history window starts at the zero time in the fold; on the
@@ -444,9 +446,12 @@ func WebFleetReport(r fleetrun.Report) webapi.Fleet {
 	if r.BusiestAgent > 0 {
 		out.Busiest = &webapi.Busiest{From: r.Busiest, LenMs: r.BusiestLen.Milliseconds(), AgentMs: r.BusiestAgent.Milliseconds()}
 	}
+	for _, d := range r.ByDay {
+		out.ByDay = append(out.ByDay, webapi.DaySpend{Date: d.Date.Format(time.DateOnly), Credits: d.Credits, Top: d.Top})
+	}
 	for _, l := range r.Lanes {
 		wl := webapi.Lane{
-			ID: string(l.ID), Title: l.Title, Kind: string(l.Kind), Ending: string(l.Ending),
+			ID: string(l.ID), Title: l.Title, Kind: string(l.Kind), Ending: string(l.Ending), Model: l.Model,
 			Credits: l.Credits, Tokens: webTokens(l.Tokens),
 			Running: l.Running, OpenWaitFrom: l.OpenWaitFrom,
 			Blocks: make([]webapi.Span, 0, len(l.Blocks)), ClosedAt: l.ClosedAt,

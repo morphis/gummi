@@ -147,7 +147,9 @@ type Turn struct {
 // (questions asked beside the stage, read-only where the backend can
 // enforce it) or a freeform session's working session.
 type Conversation struct {
-	Busy bool `json:"busy"`
+	// LastTurn is what the last finished turn cost in credits.
+	LastTurn float64 `json:"lastTurn,omitempty"`
+	Busy     bool    `json:"busy"`
 	// Notice is a consult's warning that the backend it runs on cannot
 	// confine it, in the engine's words; empty when it runs read-only.
 	Notice string `json:"notice,omitempty"`

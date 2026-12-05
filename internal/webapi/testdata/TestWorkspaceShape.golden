@@ -4,6 +4,9 @@
   "today": {
     "spent": 41.5
   },
+  "week": {
+    "spent": 0
+  },
   "counts": {
     "needs": 1,
     "running": 1

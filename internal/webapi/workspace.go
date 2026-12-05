@@ -1,5 +1,7 @@
 package webapi
 
+import "time"
+
 // Workspace is GET /api/workspace: the rail of sessions and the header above it.
 type Workspace struct {
 	// Repo names the workspace: its directory's base name.
@@ -9,6 +11,8 @@ type Workspace struct {
 	Name string `json:"name,omitempty"`
 	// Today is what the workspace spent since local midnight.
 	Today Today `json:"today"`
+	// Week is what it spent in the last seven days, today included.
+	Week Today `json:"week"`
 	// Counts are the header's two numbers.
 	Counts Counts `json:"counts"`
 	// Viewers is who else has the workspace open.
@@ -69,6 +73,15 @@ type Row struct {
 	Needs *RowNeeds `json:"needs,omitempty"`
 	// Running is set while an agent is working on the session.
 	Running *RowRunning `json:"running,omitempty"`
+	// Line is the row's one live line: what a running session is doing now,
+	// or the first line of the agent's last reply on one at rest. A
+	// needs-you row says its question (Needs) instead.
+	Line string `json:"line,omitempty"`
+	// ActiveAt is the row's last activity: when its question was asked, its
+	// last turn written, or it was closed.
+	ActiveAt time.Time `json:"activeAt,omitzero"`
+	// Schedule is set on a session a schedule runs into: its cadence.
+	Schedule *RowSchedule `json:"schedule,omitempty"`
 	// Spend is the session's credits so far, its workflow runs' steps
 	// included (live while a session runs); Envelope its budget, 0 when
 	// uncapped.
@@ -96,6 +109,13 @@ type Row struct {
 	// own, open or closed: what makes it an agent on the page. The
 	// allowance is on by default, so it alone says nothing.
 	Orchestrates bool `json:"orchestrates,omitempty"`
+}
+
+// RowSchedule is a scheduled session's cadence, in words.
+type RowSchedule struct {
+	Cadence string `json:"cadence"`
+	// Next is when it fires next; absent while the schedule is off.
+	Next time.Time `json:"next,omitzero"`
 }
 
 // NeedsKind is why a session is waiting on a person.

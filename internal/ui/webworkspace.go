@@ -11,6 +11,8 @@ import (
 	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/schedule"
+	"github.com/morphis/gummi/internal/threadfold"
 	"github.com/morphis/gummi/internal/webapi"
 )
 
@@ -31,6 +33,7 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 	}
 	if m.today.measured && m.today.day == m.now().Format(time.DateOnly) {
 		b.Today.Spent = m.today.credits
+		b.Week.Spent = m.today.week
 	}
 	for _, r := range m.rows {
 		row := m.webRow(r)
@@ -94,7 +97,51 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 	default:
 		row.Status = webapi.StatusIdle
 	}
+	m.webRowLine(r, &row)
 	return row
+}
+
+// webRowLine fills the row's live line, last activity and cadence.
+func (m *Shell) webRowLine(r sessionRow, row *webapi.Row) {
+	row.ActiveAt = r.LastAt
+	if row.ActiveAt.IsZero() {
+		row.ActiveAt = r.F.CreatedAt
+	}
+	if !r.ClosedAt.IsZero() {
+		row.ActiveAt = r.ClosedAt
+	}
+	if sc := r.Schedule; sc != nil && row.Status != webapi.StatusDone {
+		row.Schedule = &webapi.RowSchedule{Cadence: schedule.Words(sc.Cron)}
+		if sc.Enabled {
+			row.Schedule.Next = sc.NextRun
+		}
+	}
+	switch row.Status {
+	case webapi.StatusNeeds:
+		if it, ok := m.inbox.get(r.F.ID); ok && !it.At.IsZero() {
+			row.ActiveAt = it.At
+		}
+	case webapi.StatusRunning:
+		row.Line = "Thinking…"
+		if m.engine == nil {
+			return
+		}
+		if ff := m.engine.Freeform(r.F.ID); ff != nil {
+			snap := ff.Snapshot()
+			_, streaming, tool, _ := settledTranscript(snap)
+			switch {
+			case tool != nil:
+				row.Line = threadfold.Doing(tool.Tool, tool.Detail)
+			case streaming != "":
+				row.Line = "Writing a reply"
+			}
+			if n := len(snap.Transcript); n > 0 && !snap.Transcript[n-1].At.IsZero() {
+				row.ActiveAt = snap.Transcript[n-1].At
+			}
+		}
+	case webapi.StatusIdle, webapi.StatusPaused, webapi.StatusWatching:
+		row.Line = r.LastReply
+	}
 }
 
 // webKind is the session's kind with the empty default spelled out.
@@ -123,7 +170,9 @@ func webNeeds(it attnItem) *webapi.RowNeeds {
 // todaySpend is the workspace's spend since local midnight, with when it was
 // measured and whether a measurement is out.
 type todaySpend struct {
-	credits  float64
+	credits float64
+	// week is the last seven days' spend, today included.
+	week     float64
 	at       time.Time
 	day      string
 	measured bool
@@ -142,6 +191,7 @@ type todayDueMsg struct{}
 // todaySpentMsg lands a measurement of today's spend.
 type todaySpentMsg struct {
 	credits float64
+	week    float64
 	at      time.Time
 	day     string
 	total   float64
@@ -186,7 +236,11 @@ func (m *Shell) measureToday() tea.Cmd {
 		if err != nil {
 			return todaySpentMsg{err: err, at: now}
 		}
-		return todaySpentMsg{credits: rep.Credits, at: now, day: now.Format(time.DateOnly), total: total}
+		week, err := buildWsReport(context.Background(), store, rows, children, midnight.AddDate(0, 0, -6), now)
+		if err != nil {
+			return todaySpentMsg{err: err, at: now}
+		}
+		return todaySpentMsg{credits: rep.Credits, week: week.Credits, at: now, day: now.Format(time.DateOnly), total: total}
 	}
 }
 
@@ -195,7 +249,7 @@ func (m *Shell) todaySpent(msg todaySpentMsg) {
 	if msg.err != nil {
 		return
 	}
-	m.today = todaySpend{credits: msg.credits, at: msg.at, day: msg.day, measured: true, total: msg.total, due: m.today.due}
+	m.today = todaySpend{credits: msg.credits, week: msg.week, at: msg.at, day: msg.day, measured: true, total: msg.total, due: m.today.due}
 }
 
 // WebSettings is GET /api/settings: what the settings dialog holds.

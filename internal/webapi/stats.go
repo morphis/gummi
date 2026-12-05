@@ -51,6 +51,8 @@ type StatMoney struct {
 	// Credits, the figure the workspace prints.
 	Elsewhere float64  `json:"elsewhere"`
 	ByModel   []Bucket `json:"byModel"`
+	// Tokens is every token the session spent.
+	Tokens Tokens `json:"tokens,omitzero"`
 }
 
 // Bucket is one named share of a total.
@@ -157,6 +159,9 @@ type Fleet struct {
 	// absent when nothing ran.
 	Busiest *Busiest `json:"busiest,omitempty"`
 	Lanes   []Lane   `json:"lanes"`
+	// ByDay is the window's spend by local day, oldest first, days with
+	// nothing included; an all-history window starts at its first spend.
+	ByDay []DaySpend `json:"byDay"`
 	// AllTimeCredits and AllTimeSessions are the ledger beyond the window.
 	AllTimeCredits  float64 `json:"allTimeCredits"`
 	AllTimeSessions int     `json:"allTimeSessions"`
@@ -165,6 +170,15 @@ type Fleet struct {
 	// session's, so it is in neither Credits nor AllTimeCredits. Absent
 	// where the curator never ran.
 	Curator *FleetCurator `json:"curator,omitempty"`
+}
+
+// DaySpend is one local day's spend.
+type DaySpend struct {
+	// Date is the day as YYYY-MM-DD in the workspace's zone.
+	Date    string  `json:"date"`
+	Credits float64 `json:"credits"`
+	// Top is the title of the session that spent the most that day.
+	Top string `json:"top,omitempty"`
 }
 
 // FleetCurator is the curator's lane: its runs in the window (a run is
@@ -196,9 +210,11 @@ type Busiest struct {
 
 // Lane is one session's row on the fleet timeline.
 type Lane struct {
-	ID      string  `json:"id"`
-	Title   string  `json:"title"`
-	Kind    string  `json:"kind"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+	// Model is the model the lane's window spend mostly went to.
+	Model   string  `json:"model,omitempty"`
 	Ending  string  `json:"ending,omitempty"`
 	Credits float64 `json:"credits"`
 	// Tokens is what the lane's window passes spent, charged on the same

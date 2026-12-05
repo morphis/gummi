@@ -194,9 +194,12 @@ func (m *Shell) webSession(id domain.SessionID) (webSessionState, bool) {
 	defer leave()
 	// a page has this session open: watch its branch and artifact for the
 	// writes the store never hears of (freshness.go)
-	st := webSessionState{f: r.F, session: webapi.Session{Row: m.webRow(r)}}
+	st := webSessionState{f: r.F, session: webapi.Session{Row: m.webRow(r), Started: r.F.CreatedAt}}
 	if od := m.webOpenDecision(r); od != nil {
 		dec := od.api
+		if it, ok := m.inbox.get(id); ok {
+			dec.At = it.At
+		}
 		st.session.Decision = &dec
 	}
 	st.session.Actions = m.webActions(r)

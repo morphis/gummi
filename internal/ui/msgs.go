@@ -12,6 +12,7 @@ import (
 	"github.com/morphis/gummi/internal/rmtree"
 	"github.com/morphis/gummi/internal/sessionmint"
 	"github.com/morphis/gummi/internal/state"
+	"github.com/morphis/gummi/internal/threadfold"
 )
 
 // featureRow is one workspace entry: the stored feature plus the bits of
@@ -29,7 +30,13 @@ type sessionRow struct {
 	Orchestrates     bool
 	// ClosedAt is when a closed session was closed (Store.ClosedAt); zero
 	// on an open one, or one the record cannot date.
-	ClosedAt   time.Time
+	ClosedAt time.Time
+	// LastReply is the first line of the agent's last reply and LastAt when
+	// the conversation was last written, off the stored conversation.
+	LastReply string
+	LastAt    time.Time
+	// Schedule is the schedule that runs into this session, nil when none.
+	Schedule   *domain.Schedule
 	StageSpend []state.StageSpend // per-stage/model spend rollup (forward-only)
 	// Events is the session's event log (state.SessionEvent, card_events table),
 	// populated for the SELECTED session only, lazily, once the session page
@@ -135,6 +142,20 @@ func (m *Shell) loadRows() tea.Msg {
 		starters = nil // the menu's label is all it feeds; a failed read says off
 	}
 	rows := make([]sessionRow, 0, len(feats))
+	last, err := m.store.LastTurns(ctx)
+	if err != nil {
+		last = nil // the rail's second line is all it feeds
+	}
+	scheduled := map[domain.SessionID]*domain.Schedule{}
+	if all, err := m.store.ListSchedules(ctx); err == nil {
+		for i := range all {
+			for _, id := range []domain.SessionID{all[i].LastSession, all[i].Target} {
+				if id != "" {
+					scheduled[id] = &all[i]
+				}
+			}
+		}
+	}
 	children := map[domain.SessionID]domain.Session{}
 	for _, f := range feats {
 		// an old database's workflow step and crew sessions are never on the
@@ -148,6 +169,8 @@ func (m *Shell) loadRows() tea.Msg {
 			continue
 		}
 		row := sessionRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID], Orchestrates: orchestrators[f.ID]}
+		row.LastAt, row.Schedule = last[f.ID].At, scheduled[f.ID]
+		row.LastReply = threadfold.FirstLine(last[f.ID].Reply)
 		if d, ok := dispatches[f.ID]; ok {
 			row.DispatchedBy = d.Agent
 		}

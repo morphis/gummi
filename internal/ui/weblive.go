@@ -135,7 +135,7 @@ func webConversation(snap engine.Snapshot, sending, verb string) *webapi.Convers
 	// way it spins on a turn — the audit runs on a session of its own, so
 	// Busy alone would miss it
 	busy := snap.Busy || snap.Auditing
-	c := &webapi.Conversation{Busy: busy, Role: string(snap.Role), Spent: snap.SpentCredits, Model: runModel(snap)}
+	c := &webapi.Conversation{Busy: busy, Role: string(snap.Role), Spent: snap.SpentCredits, LastTurn: snap.LastTurn, Model: runModel(snap)}
 	c.Turns, c.Omitted, c.Streaming, c.Tool = webTranscript(snap)
 	if ctx := snap.Context; ctx.Tokens > 0 {
 		c.Context = &webapi.AgentContext{Tokens: ctx.Tokens, Limit: ctx.Limit}

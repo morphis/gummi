@@ -223,6 +223,7 @@ type Snapshot struct {
 	Activity       []string // recent tool-call lines
 	Spend          agent.Usage
 	SpentCredits   float64       // Spend as a credit-equivalent at the provider's rate
+	LastTurn       float64       // what the last finished turn cost, 0 when none has
 	Context        agent.Context // latest context-window occupancy
 	Queued         []string      // a freeform session's lines waiting for the turn in flight
 	Watches        []string      // a freeform session's running gummi watches, "w1 · command"
@@ -304,11 +305,14 @@ type Conversation struct {
 	// reported, kept because the live figure is gone the moment the
 	// session ends and how close a stage came to its window is often the
 	// whole explanation for how that stage went.
-	ctxPeak    agent.Context
-	busy       bool
-	pendingAsk *Ask
-	err        error
-	finalized  bool // stopped; must not be persisted (may be dropped)
+	ctxPeak agent.Context
+	busy    bool
+	// turnBase is the spend when the turn in flight began, lastTurn what
+	// the last finished turn cost.
+	turnBase, lastTurn float64
+	pendingAsk         *Ask
+	err                error
+	finalized          bool // stopped; must not be persisted (may be dropped)
 
 	budget     float64 // stage credit budget (0 = none)
 	creditRate float64 // adapter's token→credit rate (0 = engine default)
@@ -386,6 +390,7 @@ func (s *Conversation) snapshotLocked() Snapshot {
 		Activity:       append([]string(nil), s.activity...),
 		Spend:          s.spend,
 		SpentCredits:   s.spentForBudgetLocked(),
+		LastTurn:       s.lastTurn,
 		Context:        s.context,
 		Busy:           s.busy,
 		PendingAsk:     s.pendingAsk,
@@ -1079,6 +1084,11 @@ func (s *Conversation) dropUnsentUser(text string) {
 func (s *Conversation) setBusy(b bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if b && !s.busy {
+		s.turnBase = s.spentForBudgetLocked()
+	} else if !b && s.busy {
+		s.lastTurn = s.spentForBudgetLocked() - s.turnBase
+	}
 	s.busy = b
 }
 

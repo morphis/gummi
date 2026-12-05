@@ -146,6 +146,14 @@ type Lane struct {
 	Ending  domain.Ending
 	Settled bool
 
+	// Model is the model most of the lane's window spend went to.
+	Model string
+
+	// days and models are the lane's window spend by local day (midnight)
+	// and by model.
+	days   map[time.Time]float64
+	models map[string]float64
+
 	// Blocks are the runs, oldest first; Waits the waiting-on-you spans,
 	// unioned; ClosedAt the moment the session was closed. Zero when the
 	// mark fell outside the window.
@@ -247,6 +255,9 @@ type AllTime struct {
 // the timeline, and the all-time ledger beside them.
 type Report struct {
 	Window Window
+	// ByDay is the window's spend by local day (Now's zone), oldest first
+	// and without gaps.
+	ByDay []Day
 	// RateSpan is the horizon the burn rate is read over: the window
 	// itself, or — on an all-history window — first activity to now, so
 	// a rate is never divided by a span nothing ran in.
@@ -327,6 +338,7 @@ func Fold(in Input) Report {
 		rep.Idle += cl.Idle
 	}
 	sort.SliceStable(rep.Lanes, func(i, j int) bool { return rep.Lanes[i].Last.After(rep.Lanes[j].Last) })
+	rep.ByDay = byDay(rep.Lanes, in.Window, in.Now)
 	for _, l := range rep.Lanes {
 		rep.Credits += l.Credits
 		rep.Estimated += l.Estimated
@@ -463,6 +475,7 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 		if w.Contains(s.Started) {
 			l.Credits += s.Credits
 			l.Estimated += s.Estimated
+			l.charge(s.Started.In(now.Location()), s.Model, s.Credits)
 			l.Tokens.add(Tokens{Input: s.InputTokens, Cached: s.CachedTokens, Output: s.OutputTokens})
 		}
 	}
@@ -482,6 +495,7 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 		}
 		l.Credits += ch.Credits
 		l.Estimated += ch.Estimated
+		l.charge(ch.At.In(now.Location()), ch.Model, ch.Credits)
 		l.Tokens.add(Tokens{Input: ch.InputTokens, Cached: ch.CachedTokens, Output: ch.OutputTokens})
 		l.Last = later(l.Last, ch.At)
 	}
@@ -522,6 +536,13 @@ func buildLane(c Session, w Window, now time.Time, busy map[domain.SessionID]boo
 		l.Running = busy[c.Session.ID]
 	} else {
 		l.Running = open && !waiting
+	}
+
+	best := 0.0
+	for m, v := range l.models {
+		if v > best || v == best && m < l.Model {
+			l.Model, best = m, v
+		}
 	}
 
 	if len(l.Blocks) == 0 && len(l.Waits) == 0 && l.ClosedAt.IsZero() &&
