@@ -4,7 +4,7 @@ import { expect, showTab, test, type BoundApi } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 
 // `gummi web --terminal` gives a card a Terminal tab: a shell in its
-// worktree, drawn by a vendored xterm.js. The page's CSP allows no inline
+// workspace, drawn by a vendored xterm.js. The page's CSP allows no inline
 // style, which is how xterm.js sizes its rows and colours its cells, so
 // the vendored copy is patched (scripts/vendor-xterm.sh); these tests are
 // what says the patched copy still draws, and breaks no rule doing it.
@@ -24,7 +24,7 @@ const rows = (page: Page) => page.locator('.xterm-rows');
 test.describe('a board served with --terminal', () => {
   test.use({ serverArgs: ['--terminal'], workspaceEnv: { SHELL: '/bin/sh' } });
 
-  test('the Terminal tab is a shell in the card’s worktree', async ({ pairedPage: page, server, api }) => {
+  test('the Terminal tab is a shell in the workspace', async ({ pairedPage: page, server, api }) => {
     desktopOnly();
     test.setTimeout(90_000);
     const refused: string[] = [];
@@ -41,7 +41,7 @@ test.describe('a board served with --terminal', () => {
     // the key bar is a touch screen's
     await expect(page.getByTestId('terminal-keys')).toHaveCount(0);
 
-    // it opens with the keyboard, and what is typed runs in the worktree
+    // it opens with the keyboard, and what is typed runs in the workspace
     await page.keyboard.type('ls marker-*; echo sum-$((6*7))\n');
     await expect(rows(page)).toContainText('marker-quokka.txt');
     await expect(rows(page)).toContainText('sum-42');

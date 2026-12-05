@@ -104,7 +104,7 @@ test('strikethrough, long words and a refused link read right', async ({ pairedP
   expect(got.wide).toBe(true);
 });
 
-test('a worktree image draws inline and nothing else is fetched as one', async ({ pairedPage: page }) => {
+test('a workspace image draws inline and nothing else is fetched as one', async ({ pairedPage: page }) => {
   const got = await page.evaluate(async () => {
     const { markdown } = await import('/assets/markdown.js');
     const files = { dir: '/w/FF-1', url: '/files/FF-1/sig/' };
@@ -124,7 +124,7 @@ test('a worktree image draws inline and nothing else is fetched as one', async (
   expect(got.noFiles).toBe(0);
 });
 
-test('a worktree image shows a failure box and opens in a lightbox', async ({ pairedPage: page }) => {
+test('a workspace image shows a failure box and opens in a lightbox', async ({ pairedPage: page }) => {
   const got = await page.evaluate(async () => {
     const { markdown } = await import('/assets/markdown.js');
     const files = { dir: '/w/FF-1', url: '/files/FF-1/sig/' };

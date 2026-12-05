@@ -19,8 +19,8 @@ import { agentScript, gummiBin } from './paths';
  *
  * Seeding helpers drive a board of their own through the web API, as the
  * page does (POST /api/cards, an answer, the close action), so a seeded
- * card is in exactly the state the product puts it in; a commit on a
- * card's branch is made in its worktree, as its agent would make it. That board is
+ * card is in exactly the state the product puts it in; a commit is made
+ * in the workspace, as a card's agent would make it. That board is
  * started on the first seed and stopped by closeSeeder(), which the
  * fixtures call before the test's own server starts: the board's instance
  * lock admits one, so a helper is never called while that server runs.
@@ -167,9 +167,9 @@ export class Workspace {
     return (await this.call('GET', `/api/cards/${id}`)) as SeedCard;
   }
 
-  /** The card's worktree under .gummi/worktrees. */
-  worktree(id: string): string {
-    return path.join(this.repo, '.gummi', 'worktrees', id);
+  /** The directory card id works in: the one workspace every card shares. */
+  cardDir(_id: string): string {
+    return this.repo;
   }
 
   /** The agent protocol log: one line per frame, `IN|OUT <pid> <json>`. */
@@ -192,12 +192,12 @@ export class Workspace {
   }
 
   /**
-   * A session whose work is committed on its branch: the commit is made in
-   * its worktree, the way its agent would make it.
+   * A session whose work is committed: the commit is made in the
+   * workspace, the way its agent would make it.
    */
   async seedReady(title: string, opts: RunOpts = {}): Promise<string> {
     const id = await this.seedSession(title, opts);
-    const wt = this.worktree(id);
+    const wt = this.cardDir(id);
     await this.exec('git', ['-C', wt, 'add', '-A']);
     const r = await this.exec('git', ['-C', wt, 'commit', '-q', '--allow-empty', '-m', commitSubject(title)]);
     if (r.code !== 0) throw new Error(`committing on ${id}: ${r.stderr}`);
@@ -370,7 +370,6 @@ export interface SeedCard {
   title: string;
   stage: string;
   status: string;
-  branch?: string;
   decision?: { ref: string; kind: string; question: string; options: Array<{ id: string; label: string }>; against: { token: string } };
   [k: string]: unknown;
 }

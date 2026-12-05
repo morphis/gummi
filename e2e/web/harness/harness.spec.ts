@@ -12,13 +12,13 @@ test("a session's turn edits its tree", async ({ workspace: ws }) => {
   const c = await ws.card(id);
   expect(c.kind).toBe('freeform');
   expect(c.status).not.toBe('running');
-  expect(await ws.git('-C', ws.worktree(id), 'status', '--porcelain')).toContain('NOTES.md');
+  expect(await ws.git('-C', ws.cardDir(id), 'status', '--porcelain')).toContain('NOTES.md');
 });
 
-test('a ready session has its work committed on its branch', async ({ workspace: ws }) => {
+test('a ready session has its work committed', async ({ workspace: ws }) => {
   const id = await ws.seedReady('Add a bow helper');
-  expect(await ws.git('-C', ws.worktree(id), 'status', '--porcelain')).toBe('');
-  expect(await ws.git('-C', ws.worktree(id), 'log', '-1', '--format=%s')).toContain('feat: add a bow helper');
+  expect(await ws.git('-C', ws.cardDir(id), 'status', '--porcelain')).toBe('');
+  expect(await ws.git('-C', ws.cardDir(id), 'log', '-1', '--format=%s')).toContain('feat: add a bow helper');
 });
 
 test('[ask] stops on an open question, and the answer reaches the session', async ({ workspace: ws }) => {

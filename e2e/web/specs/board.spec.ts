@@ -232,9 +232,7 @@ test('the rail filters from one menu, names what applies, and matches a status i
   if (info.project.name === 'laptop') await page.getByTestId('rail-toggle').click();
   const row = (id: string) => page.getByTestId(`rail-row-${id}`);
   await expect(row(ids.gate)).toBeVisible();
-  // a single-repository board has nothing to group or filter by repository
   await page.getByTestId('rail-filters').click();
-  await expect(page.getByTestId('rail-group-by-repo')).toHaveCount(0);
   // a kind says how many cards it has, and ticking it leaves the menu open
   await expect(page.getByTestId('rail-kind-FF')).toContainText('4');
   await page.getByTestId('rail-kind-FF').click();

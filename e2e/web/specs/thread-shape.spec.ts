@@ -53,7 +53,7 @@ test('a session thread has bubbles, reply footers, step rows and changed files',
     await expect(edit.getByTestId('tool-copy')).toBeVisible();
   }
 
-  // "@" offers the worktree's files, and picking one replaces only the word
+  // "@" offers the workspace's files, and picking one replaces only the word
   await input.click();
   await input.fill('look at @NOT');
   const offered = page.getByTestId('composer-complete');

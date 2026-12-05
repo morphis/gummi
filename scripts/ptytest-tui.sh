@@ -65,20 +65,14 @@ alive() {
 section() { printf '\n== %s ==\n' "$1"; }
 
 # ---------------------------------------------------------------- setup
-rm -rf "$WS"; mkdir -p "$WS/repo-b" "$WS/repo-c"
+rm -rf "$WS"; mkdir -p "$WS"
 git -C "$WS" init -q -b main
 git -C "$WS" config user.name t; git -C "$WS" config user.email t@e.invalid
 echo x > "$WS/README.md"; git -C "$WS" add README.md; git -C "$WS" commit -q -m init
-for r in repo-b repo-c; do
-  git -C "$WS/$r" init -q -b main
-  git -C "$WS/$r" config user.name t; git -C "$WS/$r" config user.email t@e.invalid
-  echo y > "$WS/$r/README.md"; git -C "$WS/$r" add README.md; git -C "$WS/$r" commit -q -m init
-done
 ( cd "$WS" && "$BIN" init >/dev/null 2>&1 )
 # a profiles.yaml already there keeps the first-run wizard off the board
 mkdir -p "$WS/.gummi"
 printf 'default: e2e\nprofiles:\n  e2e:\n    implementer: { model: demo-session }\n' > "$WS/.gummi/profiles.yaml"
-printf '\nrepos:\n  b: repo-b\n  c: repo-c\n' >> "$WS/.gummi/config.yaml"
 
 pane() { tmux capture-pane -t $S -p 2>/dev/null; }
 lit()  { tmux send-keys -t $S -l "$1"; sleep 0.35; }
@@ -117,9 +111,6 @@ expect "typing filters the menu"        'New session'
 refute "filter excludes non-matches"    'Quit gummi'
 send Enter
 expect "menu ran New session"           'new card'
-expect "repo field renders first"       'repo +choose one'
-send '1'
-expect "1 chose the first repo"         'repo +1 ▸ b'
 lit 'pty smoke card'
 tab_to_buttons || true
 expect "tab reaches the button row"     '\[ Cancel \]'
@@ -131,7 +122,6 @@ alive  "still alive after create"
 
 section "3. the card page a new session opens on"
 expect "the breadcrumb leads back to the board" '‹ esc board'
-expect "the masthead names the branch"  'ff/pty-smoke-card'
 expect "the composer is present"        '┃ '
 alive  "still alive on the card page"
 

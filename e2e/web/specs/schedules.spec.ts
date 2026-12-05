@@ -5,9 +5,9 @@ import { shot } from '../fixtures/shots';
 // The schedules view against a real `gummi web`: define a heartbeat
 // against a session, see it listed off, enable it through the confirm,
 // fire it now, and delete it — with a mint schedule seeded beforehand
-// so both kinds are on screen. A definition that cannot fire (a mint
-// naming a repository the board does not configure) is refused with the
-// sentence the board gave.
+// so both kinds are on screen. A definition that cannot fire (a heartbeat
+// on a session that is not on the board) is refused with the sentence the
+// board gave.
 
 test.use({
   seed: {
@@ -86,20 +86,13 @@ test('a schedule is defined, enabled through its confirm, fired and deleted', as
   await expect(page.getByTestId('schedule-keep-tidy')).toHaveCount(0);
   await expect(seeded).toBeVisible();
 
-  // a mint naming a repository the board does not configure is refused
   await page.getByTestId('schedules-new').click();
-  await page.getByTestId('schedule-form-name').fill('bad repo');
-  await page.getByTestId('schedule-form-repo').fill('nope');
-  await page.getByTestId('schedule-form-prompt').fill('triage new issues');
-  await page.getByTestId('schedule-form-submit').click();
-  await expect(page.getByTestId('schedule-form-error')).toContainText(/not configured/i);
-  await expect(page.getByTestId('schedule-bad-repo')).toHaveCount(0);
-
   // a heartbeat on a session that is not on the board is refused at the
   // form, not turned off by its first fire
   await page.getByTestId('schedule-form-name').fill('ghost');
   await page.getByTestId('schedule-form-kind-heartbeat').click();
   await page.getByTestId('schedule-form-target').fill('FF-999');
+  await page.getByTestId('schedule-form-prompt').fill('keep tidy');
   await page.getByTestId('schedule-form-when').fill('15m');
   await page.getByTestId('schedule-form-submit').click();
   await expect(page.getByTestId('schedule-form-error')).toContainText('FF-999 is not a card on this board');

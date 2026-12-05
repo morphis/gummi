@@ -61,7 +61,7 @@ test.describe('a session', () => {
     await menu(page, 'delete');
     // the question is the server's own, whole: sent bare, asked back
     await expect(page.getByTestId('action-question')).toContainText(/Delete “.+”\?/);
-    await expect(page.getByTestId('action-question')).toContainText('removes worktree, branch, and record');
+    await expect(page.getByTestId('action-question')).toContainText('removes its record and thread');
     expect(sent).toHaveLength(1);
     expect(sent[0].confirm).toBeUndefined();
     await shot(page, info, 'action-delete');

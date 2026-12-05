@@ -60,17 +60,14 @@ test('a session opens at once', async ({ pairedPage: page }, info) => {
   await shot(page, info, 'newcard-freeform');
 });
 
-// A title in any script names a card: Latin letters with marks fold into
-// the branch name, and a script that does not fold still gets one.
-test('a title in any script makes a card', async ({ pairedPage: page, api }, info) => {
-  for (const [title, branch] of [['Привет мир', /\/card-[0-9a-f]{8}$/], ['Café résumé', /\/cafe-resume$/]] as const) {
+// A title in any script names a card.
+test('a title in any script makes a card', async ({ pairedPage: page }, info) => {
+  for (const title of ['Привет мир', 'Café résumé']) {
     await openForm(page);
     await page.getByTestId('newcard-title').fill(title);
     await page.getByTestId('newcard-desc').fill('Say hello in the reader’s own words.');
     await page.getByTestId('newcard-create').click();
     await expect(page.getByTestId('card-title')).toHaveText(title);
-    const id = (await page.getByTestId('card-id').getAttribute('data-id'))!.trim();
-    expect((await api('GET', `/api/cards/${id}`)).json.branch).toMatch(branch);
     // the created card opened; back to the cards for the next one
     if (phone(info)) await page.getByTestId('card-back').click();
   }

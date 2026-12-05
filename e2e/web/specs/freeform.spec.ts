@@ -160,7 +160,7 @@ test('a freeform conversation can be rewound to before a message', async ({ pair
 
   await page.getByTestId('turn-rewind').last().click();
   await expect(input).toHaveValue('round the totals instead');
-  await expect(page.getByTestId('thread')).toContainText('The branch was not rewound');
+  await expect(page.getByTestId('thread')).toContainText('The workspace was not rewound');
   const live = (await api('GET', `/api/cards/${id}/live`)).json;
   const yours = (live.freeform?.turns ?? []).filter((t: { author: string }) => t.author === 'you').map((t: { text: string }) => t.text);
   expect(yours).not.toContain('round the totals instead');
@@ -175,7 +175,7 @@ test('a project command is offered while its name is typed', async ({ pairedPage
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
   if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
-  const dir = path.join(workspace.repo, '.gummi', 'worktrees', id, '.claude', 'commands');
+  const dir = path.join(workspace.repo, '.claude', 'commands');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'review.md'), '---\ndescription: review the diff\n---\nReview $ARGUMENTS.\n');
   fs.writeFileSync(path.join(dir, 'release.md'), 'Cut a release.\n');
@@ -192,7 +192,6 @@ test('a project command is offered while its name is typed', async ({ pairedPage
     /\/retry\s*take back your last message/,
     /\/release\s*Cut a release\./,
     /\/review\s*review the diff/,
-    /\/rebase\s*rebase branch onto main \(conflicts go to an agent\)/,
   ]);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');

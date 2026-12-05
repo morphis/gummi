@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { expect, test } from '../fixtures/test';
 
 // An agent names a file it wrote by its absolute path, as in "open
-// <worktree>/mockup.html directly in a browser". In a card's thread that
+// <workspace>/mockup.html directly in a browser". In a card's thread that
 // path links to the server's copy of the file, which opens in a tab of its
 // own: sandboxed, so the agent's page runs its script and loads its
 // stylesheet beside it, but is a page of no origin that cannot act on the
@@ -13,7 +13,7 @@ test.beforeEach(({}, info) => {
   test.skip(info.project.name !== 'desktop', 'the renderer and the route are the same on every viewport');
 });
 
-test('a worktree path in a message opens the file, sandboxed', async ({ pairedPage: page, server, api }) => {
+test('a workspace path in a message opens the file, sandboxed', async ({ pairedPage: page, server, api }) => {
   test.setTimeout(90_000);
   const id = String((await api('POST', '/api/cards', { kind: 'freeform', title: 'Mock up the cards' })).json?.id);
   await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.files?.url, { timeout: 30_000 }).toBeTruthy();
@@ -53,7 +53,7 @@ test('a worktree path in a message opens the file, sandboxed', async ({ pairedPa
   // plain text, a code span and a link each link; the line number and the
   // sentence's full stop are not part of the path; a path outside is text.
   // Plain text ends a path at a space, so only the other two may hold one.
-  // A code span names a file relative to the worktree, as most agents do;
+  // A code span names a file relative to the workspace, as most agents do;
   // one with a space, one that climbs out, a word and a version do not.
   expect(hrefs).toEqual([
     `${files.url}notes.md`,

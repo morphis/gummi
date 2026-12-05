@@ -10,7 +10,7 @@ import type { Workspace } from './workspace';
  * live board).
  */
 export interface Board {
-  // a session whose work is committed on its branch
+  // a session whose work is committed
   ready: string;
   // another
   commented: string;

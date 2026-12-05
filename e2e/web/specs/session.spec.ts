@@ -3,8 +3,7 @@ import { sessionStats } from '../fixtures/contract';
 import { shot } from '../fixtures/shots';
 
 // A session (DESIGN §19.8) is started from a draft, not a form: New session
-// empties the conversation column, the repository, base and budget sit in
-// the composer, the model is picked beside Send, and the first message sent
+// empties the conversation column, the budget sits in the composer, the model is picked beside Send, and the first message sent
 // is what creates the session and its first turn.
 test('a session starts from its first message, on the model picked beside Send', async ({ pairedPage: page, api }, info) => {
   test.setTimeout(90_000);
