@@ -79,20 +79,7 @@ function when (iso) {
 function kindWords (sc) {
   if (sc.kind === 'heartbeat') return `heartbeat → ${sc.target}`
   if (sc.kind === 'run') return `run · ${cardName(sc.target)}${sc.spec ? ` · S${sc.spec}` : ''}`
-  return sc.repo ? `mint · ${sc.repo}` : 'mint'
-}
-
-// recipeBlock is what a run schedule's frozen recipe does: the steps, each
-// command verbatim and each repository it dispatches into, so the person
-// who enables it has read what they allow
-function recipeBlock (sc) {
-  const r = sc.recipe
-  if (!r) return null
-  if (r.error) return h('p', { class: 'sch-detail warn', testid: `schedule-${sc.id}-recipe` }, `its recipe does not parse: ${r.error}`)
-  return h('div', { class: 'sch-recipe', testid: `schedule-${sc.id}-recipe` },
-    h('div', { class: 'sch-meta' }, `steps: ${(r.steps || []).join(' → ')}`),
-    ...(r.commands || []).map(c => h('div', { class: 'sch-meta' }, ['runs ', h('code', {}, c)])),
-    ...(r.repos || []).map(d => h('div', { class: 'sch-meta' }, `dispatches into ${d}`)))
+  return 'mint'
 }
 
 function statusClass (status) {
@@ -253,7 +240,6 @@ function scheduleRow (ctx, sc, v, openForm, reload, draw, act) {
       sc.lastCard ? h('span', { class: 'sch-meta' }, `last card ${sc.lastCard}`) : null,
       sc.orphanCard ? h('span', { class: 'sch-meta warn', testid: `schedule-${sc.id}-orphan` }, `retrying ${cardName(sc.orphanCard)}`) : null),
     sc.lastDetail ? h('p', { class: 'sch-detail' }, sc.lastDetail) : null,
-    recipeBlock(sc),
     h('div', { class: 'sch-actions' },
       h('button', {
         class: 'btn', type: 'button', testid: `schedule-${sc.id}-toggle`, disabled: v.busy,
@@ -302,9 +288,7 @@ function scheduleRow (ctx, sc, v, openForm, reload, draw, act) {
           ? `Fire ${sc.name || sc.id} now, once?`
           : `Delete ${sc.name || sc.id}?`,
       detail: what === 'enable'
-        ? (sc.kind === 'run'
-            ? 'It starts a run on its agent on its cadence from now. Enabling allows every run it starts, with the commands and repositories listed above, spending the agent\'s envelope.'
-            : 'It fires on its cadence from now, spending its card\'s envelope.')
+        ? 'It fires on its cadence from now, spending its card\'s envelope.'
         : what === 'run'
           ? 'It fires once right now, even though the schedule is off. A mint starts a card with its envelope; a heartbeat sends the turn into the session.'
           : 'The row goes; the cards it minted stay on the board.',
@@ -356,7 +340,6 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
   const prompt = h('textarea', { rows: 2, testid: 'schedule-form-prompt', placeholder: 'what the session is asked to do' })
   if (row?.prompt) prompt.value = row.prompt
   const target = h('input', { type: 'text', testid: 'schedule-form-target', placeholder: 'FF-001', class: 'mono', value: row?.target || seed?.target || '' })
-  const repo = h('input', { type: 'text', testid: 'schedule-form-repo', placeholder: 'workspace default', value: row?.repo || '' })
   // the composer's own picker, with the workspace default as its first row
   const pair = pairField({
     catalog,
@@ -370,7 +353,6 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
   const tzList = h('datalist', { id: 'schedule-tz-list' }, timezones.map(z => h('option', { value: z })))
 
   const targetField = field('Session to wake', target)
-  const repoField = field('Repository', repo)
   const pairFieldEl = field('Agent and model', pair.el, { testid: 'schedule-form-pair-field', hint: 'optional — the workspace default agent if empty' })
   const envelopeField = field('Budget per session (dollars)', envelope, { hint: 'the brake — what each session it starts may spend' })
 
@@ -413,11 +395,11 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
   }
 
   // drawKind shows the fields each kind means: a heartbeat targets one
-  // card and has no repository, agent, model or envelope of its own.
+  // card and has no agent, model or envelope of its own.
   function drawKind () {
     const hb = kind.value === 'heartbeat'
     targetField.style.display = hb ? '' : 'none'
-    for (const f of [repoField, pairFieldEl, envelopeField]) {
+    for (const f of [pairFieldEl, envelopeField]) {
       f.style.display = hb ? 'none' : ''
     }
     askPreview()
@@ -439,7 +421,6 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
         body.target = target.value.trim().toUpperCase()
       } else {
         body.kind = 'mint'
-        body.repo = repo.value.trim() || undefined
         body.backend = pair.value().backend || undefined
         body.model = pair.value().model || undefined
         const b = envelope.value.trim() === '' ? { credits: 0 } : parseDollars(envelope.value)
@@ -473,7 +454,7 @@ function scheduleForm (ctx, { row, catalog, done, seed }) {
           { value: 'mint', label: 'Start a session' },
           { value: 'heartbeat', label: 'Wake a session' }
         ], kind.value, (picked) => { kind.value = picked; drawKind() }, { testid: 'schedule-form-kind' }))),
-  targetField, repoField,
+  targetField,
   h('div', { class: 'sch-form-row' },
     field('When', when, { hint: '5m, 1h, @daily, @weekly, or minute hour day month weekday' }),
     field('Timezone', tz, { hint: 'type any IANA zone' }), tzList),

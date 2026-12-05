@@ -1,9 +1,9 @@
 // session.js — a session from the page's side (DESIGN §19.8). A session is
-// a freeform card: one agent in its own worktree, on the model its person
+// a freeform card: one agent in the workspace, on the model its person
 // picked, with no stages. Two things live here.
 //
 // The draft: "New session" opens no dialog. The conversation column becomes
-// an empty session whose repository, base and budget sit in the composer,
+// an empty session whose budget and model sit in the composer,
 // and the first message sent is what creates it (POST /api/cards) and its
 // first turn.
 //
@@ -35,10 +35,10 @@ export function initSession (c) {
   render()
 }
 
-async function loadForm (repo = '') {
+async function loadForm () {
   const mine = (formLoad = (async () => {
     try {
-      form = await get('/api/form' + (repo ? `?repo=${encodeURIComponent(repo)}` : ''))
+      form = await get('/api/form')
     } catch (err) {
       toast(`The model list did not load: ${err.message}`, { err: true })
     }
@@ -67,9 +67,7 @@ function budgetWord (env) {
 // newSession opens an empty draft in the conversation column. cameFrom
 // is the card open before it, which Cancel goes back to.
 let cameFrom = null
-// opts.home opens the draft as an agent's: a home of its own, no repository.
-export async function newSession (opts) {
-  const home = opts?.home === true
+export async function newSession () {
   closePop()
   if (state.sel) cameFrom = state.sel
   // the draft opens at once, on what the page already knows; the form's
@@ -79,7 +77,7 @@ export async function newSession (opts) {
   // would start the session uncapped
   const draftOf = (f) => {
     const d = f?.sessions?.default || {}
-    return { repo: f?.repos?.[0] || '', base: '', envelope: f ? (f.envelope || 0) : null, backend: d.backend || '', model: d.model || '', mainCheckout: false, home }
+    return { envelope: f ? (f.envelope || 0) : null, backend: d.backend || '', model: d.model || '' }
   }
   set({
     sel: null,
@@ -100,10 +98,8 @@ export async function newSession (opts) {
 // pickedOnly is what a person changed in a draft before its defaults came.
 function pickedOnly (d) {
   const out = {}
-  for (const k of ['repo', 'base', 'backend', 'model', 'name']) if (d[k]) out[k] = d[k]
+  for (const k of ['backend', 'model', 'name']) if (d[k]) out[k] = d[k]
   if (d.envelope != null) out.envelope = d.envelope
-  if (d.mainCheckout) out.mainCheckout = true
-  if (d.home) out.home = true
   return out
 }
 
@@ -118,20 +114,13 @@ export async function startSession (text, atts = []) {
   if (d.envelope == null) {
     // sent before the form came: its default budget is what the session
     // starts on, so wait for it — and refuse rather than start uncapped
-    await (formLoad || loadForm(d.repo || ''))
+    await (formLoad || loadForm())
     d = state.sessionDraft || d
     if (d.envelope == null && form) d = { ...d, envelope: form.envelope || 0 }
     if (d.envelope == null) throw new Error('The board’s default budget did not load. Set a budget beside the composer, then send again.')
   }
   const req = { kind: 'freeform', description: text, backend: d.backend, model: d.model, envelope: d.envelope }
   if (d.name?.trim()) req.name = d.name.trim()
-  // an agent is in no repository: its draft sends neither a repo nor a base
-  if (d.home) req.home = true
-  else {
-    if (d.repo) req.repo = d.repo
-    if (d.mainCheckout) req.mainCheckout = true
-    else if (d.base) req.base = d.base
-  }
   if (atts.length) req.attachments = atts
   const c = await post('/api/cards', req)
   set({ sessionDraft: null })
@@ -151,15 +140,13 @@ export function draftHead () {
   const d = state.sessionDraft
   return [
     h('div', { class: 'head-row' },
-      h('span', { class: ['kind', d.home && 'ag'], testid: 'card-kind' }, d.home ? 'agent' : 'session'),
-      h('h1', { testid: 'card-title' }, d.home ? 'New agent' : 'New session'),
+      h('span', { class: 'kind', testid: 'card-kind' }, 'session'),
+      h('h1', { testid: 'card-title' }, 'New session'),
       h('div', { class: 'head-actions' },
         h('button', { class: 'btn', type: 'button', testid: 'draft-cancel', onclick: cancelDraft }, 'Cancel'))),
     h('div', { class: 'subline' },
       draftName(d),
-      d.home
-        ? null
-        : h('span', null, d.repo || state.board?.repo || 'this repository', d.mainCheckout ? ' · the main checkout' : (d.base ? [' · from ', h('span', { class: 'mono' }, d.base)] : ' · a new worktree')),
+      h('span', null, `in ${state.board?.repo || 'the workspace'}`),
       h('span', null, `budget ${budgetWord(d.envelope)}`))
   ]
 }
@@ -169,7 +156,7 @@ export function draftHead () {
 // first line is the title. What is typed goes onto the draft in place,
 // without a redraw that would take the field's focus from under it.
 function draftName (d) {
-  const what = d.home ? 'agent' : 'session'
+  const what = 'session'
   return h('input', {
     class: 'inp draft-name', type: 'text', maxlength: '200', value: d.name || '', testid: 'draft-name',
     placeholder: `Name the ${what} (optional)`, 'aria-label': `Name of the new ${what}`,
@@ -181,13 +168,8 @@ function draftName (d) {
 
 // draftHero is the empty conversation a draft shows.
 export function draftHero () {
-  const d = state.sessionDraft
-  const where = d.repo || state.board?.repo || 'this repository'
-  const starters = ['Fix a failing test', 'Explain how this part of the code works', 'Review this branch before I merge it']
-  if (d.home) {
-    return h('div', { class: 'draft-hero', testid: 'draft-hero' },
-      h('b', null, 'What is this agent for?'))
-  }
+  const where = state.board?.repo || 'this workspace'
+  const starters = ['Fix a failing test', 'Explain how this part of the code works', 'Look after the open pull requests']
   return h('div', { class: 'draft-hero', testid: 'draft-hero' },
     h('b', null, `What are we working on in ${where}?`),
     h('div', { class: 'starters' }, starters.map(s => h('button', {
@@ -247,35 +229,6 @@ function render () {
   const d = state.sessionDraft
   row.hidden = !d
   if (!d) return
-  const repos = form?.repos || []
-  if (repos.length > 1 && !d.home) {
-    row.append(h('label', { class: 'dsel' }, h('span', { class: 'sr-only' }, 'Repository'),
-      h('select', {
-        testid: 'draft-repo',
-        onchange: async (e) => {
-          await loadForm(e.target.value)
-          set({ sessionDraft: { ...state.sessionDraft, repo: e.target.value, base: '' } })
-        }
-      }, repos.map(r => h('option', { value: r, selected: r === d.repo }, r)))))
-  }
-  const branches = form?.branches || []
-  // an agent was chosen when the draft opened: it has no worktree to pick
-  if (!d.home) {
-    row.append(h('button', {
-      class: 'dsel dbtn', type: 'button', testid: 'draft-main',
-      title: d.mainCheckout ? 'The session works in the main checkout: no branch, no worktree, its changes left uncommitted' : 'The session works in its own branch worktree',
-      // the base stays picked across it: the main checkout only sets it
-      // aside (startSession sends no base with it)
-      onclick: () => set({ sessionDraft: { ...state.sessionDraft, mainCheckout: !d.mainCheckout } })
-    }, d.mainCheckout ? h('b', null, 'the main checkout') : 'own worktree'))
-  }
-  if (!d.mainCheckout && !d.home) {
-    row.append(h('label', { class: 'dsel' }, h('span', { class: 'lbl' }, 'from'),
-      h('select', {
-        testid: 'draft-base', 'aria-label': 'Branch the session forks from',
-        onchange: (e) => set({ sessionDraft: { ...state.sessionDraft, base: e.target.value } })
-      }, h('option', { value: '', selected: !d.base }, 'the default branch'), branches.map(b => h('option', { value: b, selected: b === d.base }, b)))))
-  }
   const bud = h('button', {
     class: 'dsel dbtn', type: 'button', testid: 'draft-budget', 'aria-haspopup': 'dialog',
     onclick: () => (popKind() === 'budget' ? closePop() : openBudget(bud))
@@ -317,13 +270,13 @@ export function openModelPicker () {
 }
 
 async function openPicker (anchor) {
-  if (!form) await loadForm(state.sessionDraft?.repo || '')
+  if (!form) await loadForm()
   openPairPicker(anchor, {
     catalog: form?.sessions,
     current: sessionPair() || {},
     onPick: choose,
     note: state.sessionDraft
-      ? 'Any model an installed agent runs — the ones it names itself, plus the ids this workspace has used. Profiles do not apply to sessions.'
+      ? 'Any model an installed agent runs — the ones it names itself, plus the ids this workspace has used.'
       : 'Switching keeps the conversation: the next turn runs on the new model with what was said so far.'
   })
 }

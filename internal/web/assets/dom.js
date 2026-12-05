@@ -108,13 +108,11 @@ export const STAGES = ['todo', 'plan', 'implement', 'verify', 'done']
 export const GLYPH = { todo: '○', plan: '●', implement: '●', verify: '◐', done: '✔', open: '◆' }
 export const ROLE = { plan: 'architect', implement: 'implementer', verify: 'verify', open: 'session' }
 
-// kindTag is a card's kind as a short key (FD, BG, RS, FF, GL, AG): what the
+// kindTag is a card's kind as a short key (FD, BG, RS, FF, GL): what the
 // rail's kind filter and its test ids are keyed on. It is read from the
 // card's kind, never from its id. A person reads typeName instead.
 const KIND_TAGS = { feature: 'FD', bug: 'BG', research: 'RS', goal: 'GL', freeform: 'FF' }
 export function kindTag (row) {
-  // an agent is a session by kind and an agent by what it is
-  if (row.home) return 'AG'
   return KIND_TAGS[row.kind] || (row.kind || '').slice(0, 2).toUpperCase()
 }
 
@@ -145,18 +143,6 @@ export function cardName (id) {
   const cs = [...t]
   if (cs.length > NAME_WIDTH) t = cs.slice(0, NAME_WIDTH - 1).join('').trimEnd() + '…'
   return `“${t}”`
-}
-
-// REPO_SLOTS is the repo palette's size: theme.RepoSlots on the server.
-export const REPO_SLOTS = 6
-
-// repoSlot maps a repository name to its palette slot (--r0 … --r5). It is
-// theme.RepoSlot's FNV-1a hash, so the web rail and the TUI agree on a
-// repo's color.
-export function repoSlot (name) {
-  let x = 0x811c9dc5
-  for (const b of new TextEncoder().encode(name)) x = Math.imul(x ^ b, 0x01000193)
-  return (x >>> 0) % REPO_SLOTS
 }
 
 // needsColor maps a needs-you entry to the colour token it is tinted with.

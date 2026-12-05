@@ -1,7 +1,6 @@
 // views/newcard.js — the new-card form: a session (the board's one
-// kind; an agent is a session's "where"), with the choices GET /api/form
-// offers — the agents a session can run on, the default budget, and the
-// repositories and their branches.
+// kind), with the choices GET /api/form offers — the agents a session can
+// run on and the default budget.
 // Submitting is POST /api/cards, which fills in and submits the
 // TUI's own card form: its validation is the one that runs, and its
 // refusal comes back as a sentence, shown beside the field it is about.
@@ -13,16 +12,14 @@ import { hush } from '../toast.js?v=__ASSET_V__'
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '')
 
 // What a session is, under the form's head.
-const ABOUT = 'No stages and no gates: an agent works on a branch while you talk to it. It opens at once.'
+const ABOUT = 'No stages and no gates: an agent works in this workspace while you talk to it. It opens at once.'
 
 // Which field a refusal is about, read from the sentence the form wrote.
 const FIELD_OF = [
   [/title|first line/i, 'title'],
   [/description/i, 'desc'],
   [/budget|envelope|credits/i, 'envelope'],
-  [/agent|model/i, 'agent'],
-  [/repositor/i, 'repo'],
-  [/branch/i, 'base']
+  [/agent|model/i, 'agent']
 ]
 
 function fieldFor (msg) {
@@ -39,7 +36,6 @@ registerView('newcard', {
     const st = {
       kind: 'freeform',
       form: null,
-      repo: '',
       busy: false,
       // attachments are stored by reference, so the description always
       // offers the control — every stage gets at least the file's path.
@@ -50,9 +46,9 @@ registerView('newcard', {
     const el = {}
     const errs = {}
 
-    const load = async (repo = '') => {
+    const load = async () => {
       try {
-        st.form = await ctx.api.get('/api/form' + (repo ? `?repo=${encodeURIComponent(repo)}` : ''))
+        st.form = await ctx.api.get('/api/form')
       } catch (err) {
         clear(body).append(h('div', { class: 'empty err', testid: 'newcard-error' }, h('b', null, 'The form did not load'), err.message))
         return false
@@ -120,16 +116,6 @@ registerView('newcard', {
       side.push(field('model', 'Model', el.model, 'Empty runs the agent on its own default.'))
       el.envelope = h('input', { testid: 'newcard-envelope', type: 'text', inputmode: 'decimal', value: st.envelope ?? (f.envelope ? dollarsInput(f.envelope) : '') })
       side.push(field('envelope', 'Budget', el.envelope, 'Dollars this card may spend. 0 is uncapped.'))
-      if (f.repos?.length) {
-        el.repo = h('select', { testid: 'newcard-repo', onchange: async () => { keep(); st.repo = el.repo.value; if (await load(st.repo)) draw() } },
-          f.repos.map(r => h('option', { value: r, selected: r === st.repo }, r)))
-        side.push(field('repo', 'Repository', el.repo))
-      }
-      const branches = f.branches || []
-      el.base = h('select', { testid: 'newcard-base' }, h('option', { value: '' }, 'the default branch'), branches.map(b => h('option', { value: b, selected: b === st.base }, b)))
-      const baseHint = h('span', { class: 'fh', testid: 'newcard-base-hint' })
-      side.push(h('label', { class: 'field', data: { f: 'base' } }, h('span', { class: 'fl' }, 'Base branch'), el.base, baseHint, errEl('base')))
-      baseHint.textContent = 'What the branch forks from.'
 
       const err = h('p', { class: 'aerr', testid: 'newcard-error', role: 'alert', hidden: true })
       errs._ = err
@@ -154,8 +140,7 @@ registerView('newcard', {
       el.title.focus()
     }
 
-    // keep holds what was typed across a redraw (a repository change
-    // redraws the form).
+    // keep holds what was typed across a redraw.
     const keep = () => {
       if (!el.title) return
       st.title = el.title.value
@@ -163,7 +148,6 @@ registerView('newcard', {
       st.agent = el.agent?.value
       st.model = el.model?.value
       st.envelope = el.envelope?.value
-      st.base = el.base?.value
     }
 
     const showErr = (msg) => {
@@ -174,18 +158,17 @@ registerView('newcard', {
       // said here, beside its field: the server's broadcast of the same
       // refusal would stand over the form as a toast as well
       hush(msg)
-      clear(target).append(sentence(msg, st.form?.branches || []))
+      clear(target).append(sentence(msg))
       target.hidden = false
       target.closest('.field')?.classList.add('bad')
       target.closest('.field')?.querySelector('input,textarea,select')?.focus()
     }
 
-    // sentence capitalises a refusal's first word — unless that word is a
-    // name (a branch: "main is the branch…", "free-1 has no commits…"),
-    // which is shown as it is spelled
-    const sentence = (msg, names) => {
+    // sentence capitalises a refusal's first word, unless it is not a
+    // plain word (a name, a path), which is shown as it is spelled
+    const sentence = (msg) => {
       const first = msg.split(/\s/)[0]
-      if (!/^[a-z]+$/.test(first) || names.includes(first)) return msg
+      if (!/^[a-z]+$/.test(first)) return msg
       return msg[0].toUpperCase() + msg.slice(1)
     }
 
@@ -204,8 +187,6 @@ registerView('newcard', {
         backend: el.agent.value || undefined,
         model: el.model.value.trim() || undefined,
         envelope: env ? env.credits : undefined,
-        repo: st.repo || undefined,
-        base: el.base.value || undefined,
         attachments: st.attachments.length ? st.attachments.map((a) => a.id) : undefined
       }
       showErr('')

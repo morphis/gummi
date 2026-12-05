@@ -1,7 +1,7 @@
 // head.js — the open card's head, in two lines: kind, id, title and its
 // buttons and menu; then the stage strip (a past stage jumps to that stage
 // in the thread), what it waits on or belongs to, and the spend bar
-// against its envelope, and the branch it works on.
+// against its envelope.
 
 import { $, h, icon, clear, append, kindTag, typeName, STAGES, cr, ctxMeter, isMobile, ref, cardName } from './dom.js?v=__ASSET_V__'
 import { on, state, row } from './store.js?v=__ASSET_V__'
@@ -63,7 +63,7 @@ function render () {
   menuBtn?.addEventListener('click', () => openActions())
   append(el, [
     h('div', { class: 'head-row' },
-      h('span', { class: ['kind', c.home && 'ag'], testid: 'card-kind', data: { kind: kindTag(c) } }, typeName(c) || kindTag(c)),
+      h('span', { class: 'kind', testid: 'card-kind', data: { kind: kindTag(c) } }, typeName(c) || kindTag(c)),
       h('span', { class: 'cid', testid: 'card-id', title: c.id, data: { id: c.id } }, ref(c.id)),
       h('h1', { testid: 'card-title', title: c.title }, c.title),
       h('div', { class: 'head-actions' },
@@ -71,9 +71,6 @@ function render () {
         menuBtn)),
     h('div', { class: 'subline' },
       stages(c),
-      c.home ? h('span', { class: 'home', testid: 'card-home' }, h('i', { 'aria-hidden': 'true' }, '⌂'), h('span', { class: 'mono' }, c.home)) : null,
-      c.home ? h('span', null, 'no repository') : null,
-      c.branch ? h('span', { class: 'mono', testid: 'card-branch', title: c.base ? `${c.branch} from ${c.base}` : c.branch }, c.branch) : null,
       h('span', { class: 'sp' }),
       c.elsewhere ? h('span', null, 'driven by another gummi') : null,
       c.waits?.length ? h('span', null, 'waits on ', c.waits.map((w, i) => [i ? ', ' : '', h('button', { class: 'link', type: 'button', onclick: () => ctx.select(w) }, cardName(w))])) : null,

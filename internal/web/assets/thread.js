@@ -128,7 +128,7 @@ function render () {
   if (!state.sel) {
     placeholder(box, h('div', { class: 'empty start', testid: 'thread-none' },
       h('b', null, 'Nothing open'),
-      'A session is an agent working on a branch of its own while you talk to it. Start one, or pick a card from the list.',
+      'A session is an agent working in this workspace while you talk to it. Start one, or pick a card from the list.',
       h('button', { class: 'btn pri', type: 'button', testid: 'thread-new-session', onclick: () => newSession() }, 'New session')))
     return
   }
@@ -308,7 +308,7 @@ function firstLine (text) {
 }
 
 // md renders a message, linking the paths it names under the card's
-// worktree to the server's copy (webapi.Files).
+// directory to the server's copy (webapi.Files).
 function md (text) { return markdown(text, { files: state.card?.files }) }
 
 function avatarFor (role) { return (role || 'ag').slice(0, 2).toUpperCase() }
@@ -397,7 +397,7 @@ function you (it) {
       h('b', { title: run ? `sent by the session’s ${it.by}` : 'who sent it' }, who),
       it.time ? h('span', { class: 'mono' }, clock(it.time)) : null,
       copyButton(text, 'Copy message', 'bubble-copy'),
-      it.rewind ? h('button', { type: 'button', class: 'rewind', testid: 'turn-rewind', title: 'Take the conversation back to before this message and edit it. The branch keeps its commits.', onclick: it.rewind }, 'rewind') : null))
+      it.rewind ? h('button', { type: 'button', class: 'rewind', testid: 'turn-rewind', title: 'Take the conversation back to before this message and edit it. What it changed in the workspace stays.', onclick: it.rewind }, 'rewind') : null))
 }
 
 // reviewSent is the person's diff comments as their session got them
@@ -720,13 +720,13 @@ function idleMark () {
 }
 
 // rewind takes a freeform conversation back to before one of the person's
-// messages and puts it in the composer. Only the conversation: the branch
-// keeps what was committed since, and the session says so.
+// messages and puts it in the composer. Only the conversation: the workspace
+// keeps what changed since, and the session says so.
 async function rewind (id, back) {
   try {
     const r = await post(cardPath(id, 'rewind'), { back })
     restoreComposer(r.text)
-    toast('Rewound — edit and send. The branch keeps its commits.')
+    toast('Rewound — edit and send. What it changed in the workspace stays.')
   } catch (e) { toast(e.message) }
 }
 

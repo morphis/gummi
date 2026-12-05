@@ -358,7 +358,7 @@ let drawnClosed = null
 // as the reader has it.
 function paneKey (c) {
   if (!c) return ''
-  return JSON.stringify([c.id, c.stage, c.title, c.kind, !!c.home, c.terminal ?? null, c.actions || []])
+  return JSON.stringify([c.id, c.stage, c.title, c.kind, c.terminal ?? null, c.actions || []])
 }
 let drawnKey = ''
 

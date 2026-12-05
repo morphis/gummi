@@ -29,9 +29,6 @@ function renderCounts () {
   const name = b?.name || ''
   $('#ws-name').textContent = name
   $('#ws-name').hidden = !name
-  $('#ws-head').textContent = b?.head || ''
-  $('#ws-head').hidden = !b?.head
-  $('.ws .sep.branch').hidden = !b?.head
   $('#p-needs').textContent = b?.counts?.needs ?? 0
   $('#p-run').textContent = b?.counts?.running ?? 0
   $('#p-running').classList.toggle('quiet', !b?.counts?.running)

@@ -36,7 +36,6 @@
     <div class="brand"><i aria-hidden="true"></i>gummi<span class="inst" id="ws-name" data-testid="ws-name" hidden></span></div>
     <div class="ws" data-testid="workspace">
       <span class="sep">/</span><span id="ws-repo" data-testid="ws-repo"></span>
-      <span class="sep branch">·</span><span class="mono branch" id="ws-head" data-testid="ws-head"></span>
     </div>
     <div class="pills" role="group" aria-label="Board status">
       <button class="pill" id="p-next" data-testid="pill-needs" title="Jump to the next card that needs you (n)"><span class="dot"></span><b id="p-needs">0</b> need you</button>
@@ -59,7 +58,7 @@
     <nav class="rail" aria-label="Cards" data-testid="rail">
       <div class="rail-head">
         <div class="search">
-          <label><span id="filter-icon"></span><input id="filter" data-testid="rail-filter" placeholder="Filter cards" aria-label="Filter cards by title, id, status, branch or repository" autocomplete="off"></label>
+          <label><span id="filter-icon"></span><input id="filter" data-testid="rail-filter" placeholder="Filter cards" aria-label="Filter cards by title, id or status" autocomplete="off"></label>
           <button class="fbtn" id="filter-menu" data-testid="rail-filters" type="button" title="Group, filter and choose what a row shows" aria-label="Group, filter and row display" aria-haspopup="menu" aria-expanded="false"></button>
         </div>
         <div class="tokens" id="filter-tokens" data-testid="rail-tokens" role="group" aria-label="Filters applied" hidden></div>

@@ -92,31 +92,6 @@ registerView('settings', {
             h('button', { type: 'submit', class: 'btn primary', testid: 'settings-agent-save', disabled: v.saving }, 'Save'))))
     }
 
-    async function saveIdentity (name, email) {
-      v.saving = true
-      v.err = null
-      draw()
-      try {
-        v.cur = await ctx.api.put('/api/settings/identity', { name, email })
-        ctx.toast?.(v.cur.identity.name ? `Commits are written as ${v.cur.identity.name}` : 'Git identity cleared')
-      } catch (err) { v.err = err }
-      v.saving = false
-      if (v.alive) draw()
-    }
-
-    function drawIdentity () {
-      const id = v.cur.identity || {}
-      const name = h('input', { type: 'text', testid: 'settings-git-name', value: id.name || '', placeholder: 'Your Name', autocomplete: 'off' })
-      const email = h('input', { type: 'email', testid: 'settings-git-email', value: id.email || '', placeholder: 'you@example.com', autocomplete: 'off' })
-      return h('section', { class: 'vcreds' },
-        h('div', { class: 'vhead' }, h('b', null, 'Git identity'),
-          tip('Who commits in this workspace are written as: the ones a card’s agent makes and the ones made in a card’s terminal. Saved to the repository’s own git configuration, not the machine’s. Clear both to use the machine’s.', 'settings-git-tip')),
-        h('form', { class: 'vform', onsubmit: (e) => { e.preventDefault(); saveIdentity(name.value, email.value) } },
-          h('div', { class: 'vrow' }, field('Name', name), field('Email', email)),
-          h('div', { class: 'vrow' },
-            h('button', { type: 'submit', class: 'btn primary', testid: 'settings-git-save', disabled: v.saving }, 'Save'))))
-    }
-
     async function saveCoAuthors (coAuthors) {
       v.saving = true
       v.err = null
@@ -165,7 +140,7 @@ registerView('settings', {
         tipField('Instance name', 'Shown in this header, the browser tab and the terminal’s status bar. Leave empty for none.', input, 'settings-name-tip'),
         h('div', { class: 'vrow' },
           h('button', { type: 'submit', class: 'btn primary', testid: 'settings-save', disabled: v.saving }, 'Save')))
-      body.append(form, drawAgent(), drawIdentity(), drawCoAuthors(), drawRestart())
+      body.append(form, drawAgent(), drawCoAuthors(), drawRestart())
     }
 
     load()

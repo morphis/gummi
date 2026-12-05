@@ -6,9 +6,9 @@
 // ~~strikethrough~~, lists (nested by indent; a bullet run and a numbered run
 // are two lists) with `- [ ]` / `- [x]` task items, block quotes, rules, pipe
 // tables and links (http and https only, opened with rel=noopener).
-// With opts.files (a card's webapi.Files) a path under the card's worktree,
+// With opts.files (a card's webapi.Files) a path under the card's directory,
 // as an agent names a file it wrote, links to the server's copy of it — by
-// its absolute path anywhere, or relative to the worktree in a code span.
+// its absolute path anywhere, or relative to the card's directory in a code span.
 // Lines starting with `%%` are review notes and prompts; the spec view shows
 // notes on their own, so they are dropped here.
 
@@ -23,7 +23,7 @@ const QUOTE = /^\s{0,3}>\s?/
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
 const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 
-// files is the worktree a markdown() call links paths under, for as long
+// files is the directory a markdown() call links paths under, for as long
 // as the call runs (the renderer is synchronous).
 let files = null
 
@@ -236,7 +236,7 @@ export function inline (text) {
   return out
 }
 
-// paths links each worktree path in plain text, keeping the rest as breaks.
+// paths links each workspace path in plain text, keeping the rest as breaks.
 function paths (s) {
   if (!files) return breaks(s)
   const re = new RegExp(files.dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/[^\\s<>()\\[\\]`\'"]*[^\\s<>()\\[\\]`\'".,;:!?]', 'g')
@@ -245,14 +245,14 @@ function paths (s) {
   let m
   while ((m = re.exec(s))) {
     if (m.index > last) out.push(...breaks(s.slice(last, m.index)))
-    out.push(worktreeImage(m[0], '') || fileLink(m[0], m[0]))
+    out.push(workspaceImage(m[0], '') || fileLink(m[0], m[0]))
     last = re.lastIndex
   }
   if (last < s.length) out.push(...breaks(s.slice(last)))
   return out
 }
 
-// REL_PATH is a code span that reads as a path relative to the worktree, as
+// REL_PATH is a code span that reads as a path relative to the card's directory, as
 // most agents name the files they touched: `notes/out.txt`, `README.md:12`.
 // It must hold a slash or end in a file extension with a letter in it, so a
 // word or a version in code (`ls`, `true`, `1.2.3`) is not one.
@@ -260,7 +260,7 @@ const REL_PATH = /^(?:\.\/)?\.?[\w@+-][\w.@+-]*(?:\/[\w.@+-]+)*(?::\d+){0,2}$/
 const FILE_EXT = /\.(?=[A-Za-z0-9]{0,7}[A-Za-z])[A-Za-z0-9]{1,8}$/
 
 // codePath is a code span's text as the path fileLink reads: a relative
-// path is taken under the worktree, anything else is left as it is.
+// path is taken under the card's directory, anything else is left as it is.
 function codePath (p) {
   if (!files || !REL_PATH.test(p) || /(^|\/)\.\.(\/|$)/.test(p)) return p
   const bare = p.replace(/(?::\d+){1,2}$/, '')
@@ -269,7 +269,7 @@ function codePath (p) {
 }
 
 // fileLink is kids linked to the served copy of p when p is a file under
-// the worktree (a trailing :line or :line:col is dropped), else kids.
+// the card's directory (a trailing :line or :line:col is dropped), else kids.
 function fileLink (p, kids) {
   if (!files || !p.startsWith(files.dir + '/')) return kids
   const rel = p.slice(files.dir.length + 1).replace(/(?::\d+){1,2}$/, '')
@@ -280,11 +280,11 @@ function fileLink (p, kids) {
 
 const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|svg)$/i
 
-// worktreeImage is the image at p drawn inline when p names an image file
-// under the card's worktree (absolute, or relative to it), else null. The
+// workspaceImage is the image at p drawn inline when p names an image file
+// under the card's directory (absolute, or relative to it), else null. The
 // served copy is the only source it ever uses, so the page still fetches
 // nothing from outside the card's own files route.
-function worktreeImage (p, alt) {
+function workspaceImage (p, alt) {
   if (!files) return null
   if (!p.startsWith('/') && !/^[a-z][a-z0-9+.-]*:/i.test(p)) p = files.dir + '/' + p.replace(/^\.\//, '')
   if (!p.startsWith(files.dir + '/') || !IMAGE_EXT.test(p) || /(^|\/)\.\.(\/|$)/.test(p)) return null
@@ -334,11 +334,11 @@ function lightbox (href, alt) {
 }
 
 // otherImage reads a `![alt](dest)` that is not an attachment: an image of
-// the worktree, or else the `!` as text and the rest as an ordinary link.
+// the card's directory, or else the `!` as text and the rest as an ordinary link.
 function otherImage (dest, alt) {
   let p = dest
   try { p = decodeURI(dest) } catch { p = dest }
-  return [worktreeImage(p, alt) || ['!', link(dest, inline(alt))]].flat()
+  return [workspaceImage(p, alt) || ['!', link(dest, inline(alt))]].flat()
 }
 
 function attachmentImage (id, alt) {

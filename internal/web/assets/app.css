@@ -183,7 +183,6 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .row .word.q-paused{color:var(--warn)}
 .row .spend{font-family:var(--mono);font-size:11px;flex-shrink:0}
 .row .spend.near{color:var(--err);font-weight:600}
-.row .repo{font-family:var(--mono);font-size:10.5px;font-weight:600;padding:0 6px;border-radius:4px;height:17px;line-height:17px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:var(--rc);background:color-mix(in srgb,var(--rc) 14%,transparent)}
 .row .badge{font-size:10.5px;font-weight:600;padding:0 6px;border-radius:4px;height:17px;display:inline-block;line-height:17px;white-space:nowrap}
 .badge.run{color:var(--fg2)}
 .badge.paused{color:var(--warn)}

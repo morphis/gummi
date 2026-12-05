@@ -1,4 +1,4 @@
-// terminal.js — the Terminal tab: a shell in the card's worktree, on the
+// terminal.js — the Terminal tab: a shell in the workspace, on the
 // machine hosting the board. It is offered only when the server was
 // started with --terminal (the card's head says so).
 //
@@ -115,7 +115,7 @@ function render (pane, entry, ctx) {
   rerender = ctx.rerender
   if (!ctx.card?.terminal) {
     drop()
-    if (ctx.card) pane.append(h('div', { class: 'empty', testid: 'terminal-off' }, h('b', null, 'No terminal here'), 'This card has no worktree on the machine hosting the board.'))
+    if (ctx.card) pane.append(h('div', { class: 'empty', testid: 'terminal-off' }, h('b', null, 'No terminal here'), 'This card has no directory on the machine hosting the board.'))
     else pane.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     return
   }

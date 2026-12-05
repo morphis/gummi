@@ -1,10 +1,9 @@
 // rail.js — the card rail: the board's rows grouped by status (in the
-// server's order within a group) or by repository, a filter box and one
-// menu for the rest (grouping, kind, status, repository, what a row
-// shows), a compact form below 1280px or on `[`, and the foot that opens
+// server's order within a group), a filter box and one menu for the rest
+// (kind, status, what a row shows), a compact form below 1280px or on `[`, and the foot that opens
 // the board's other surfaces (new session, new card, fleet stats, More).
 
-import { $, h, icon, clear, kindTag, typeName, repoSlot, needsWord, STAGES, cr, isMobile, storage, ref } from './dom.js?v=__ASSET_V__'
+import { $, h, icon, clear, kindTag, typeName, needsWord, STAGES, cr, isMobile, storage, ref } from './dom.js?v=__ASSET_V__'
 import { on, set, state, rows } from './store.js?v=__ASSET_V__'
 import { openView, openMenu, retickMenu } from './views.js?v=__ASSET_V__'
 import { openPush } from './push.js?v=__ASSET_V__'
@@ -19,7 +18,7 @@ const GROUPS = [
   ['done', 'Done']
 ]
 const DONE_SHOWN = 3
-const KINDS = { FD: 'Feature', BG: 'Bug', RS: 'Research', GL: 'Goal', FF: 'Session', AG: 'Agent' }
+const KINDS = { FD: 'Feature', BG: 'Bug', RS: 'Research', GL: 'Goal', FF: 'Session' }
 // SHOWS is what a row's second line may add to its status word
 const SHOWS = [['stage', 'Stage'], ['spend', 'Spend']]
 // NEAR is how much of its budget a card has spent before the row says so
@@ -59,7 +58,7 @@ export function initRail ({ select, unpair, newSession }) {
     $('#filter').focus()
   })
   renderFoot(unpair, newSession)
-  on(['board', 'sel', 'filter', 'kinds', 'statuses', 'repo', 'doneAll', 'railGroup', 'railShow'], renderRail)
+  on(['board', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'railShow'], renderRail)
   on(['board'], retickMenu)
   on(['railManual'], applyRail)
   window.addEventListener('resize', applyRail)
@@ -105,21 +104,19 @@ function word (r) {
   // type a second time
   if (r.word) return r.word
   if (r.status === 'done') return 'closed'
-  return r.home ? '' : (r.stage === 'open' || r.kind === 'freeform') ? '' : 'idle'
+  return (r.stage === 'open' || r.kind === 'freeform') ? '' : 'idle'
 }
 
-// an agent is in no repository: its empty repo is not the default
-const inRepo = () => rows().filter(r => !r.home)
+// isAgent is a card that orchestrates sessions of its own: one the person
+// let start them, or one that has. It heads its own group on the rail.
+const isAgent = (r) => !r.dispatchedBy && (r.mayStartSessions || r.dispatched > 0)
 
-const spread = () => new Set(inRepo().map(r => r.repo || '')).size > 1
-
-function matches (r, repo) {
+function matches (r) {
   if (state.kinds.length && !state.kinds.includes(kindTag(r))) return false
   if (state.statuses.length && !state.statuses.includes(r.status)) return false
-  if (repo !== 'all' && (r.home || (r.repo || '') !== repo)) return false
   if (!state.filter) return true
   const group = GROUPS.find(g => g[0] === r.status)?.[1] || ''
-  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${r.stage} ${word(r)} ${group} ${KINDS[kindTag(r)] || ''} ${r.repo || ''}`.toLowerCase().includes(state.filter)
+  return `${r.id} ${ref(r.id)} ${typeName(r)} ${r.title} ${r.stage} ${word(r)} ${group} ${KINDS[kindTag(r)] || ''}`.toLowerCase().includes(state.filter)
 }
 
 // visibleIds is the rail's rows in on-screen order: what j and k walk.
@@ -129,38 +126,24 @@ export function visibleIds () {
 
 function clearFilters () {
   $('#filter').value = ''
-  set({ filter: '', kinds: [], statuses: [], repo: 'all' })
-  setGroup('status')
+  set({ filter: '', kinds: [], statuses: [] })
 }
 
 function untoken (t, v) {
   if (t === 'kind') set({ kinds: state.kinds.filter(k => k !== v) })
   if (t === 'status') set({ statuses: state.statuses.filter(k => k !== v) })
-  if (t === 'repo') set({ repo: 'all' })
-  if (t === 'group') setGroup('status')
 }
-
-function setGroup (g) { set({ railGroup: g }); storage.set('railGroup', g) }
 
 const flip = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v]
 
 // openFilters drops the one menu that holds what the chips used to: how
-// the rows are grouped, which kinds, statuses and repository show (each
+// which kinds and statuses show (each
 // with how many cards it has), and what a row's second line adds.
 function openFilters () {
   const all = rows()
   // read when drawn and again while the menu stays open (retickMenu)
   const n = (fn) => () => rows().filter(fn).length
-  const repos = [...new Set(inRepo().map(r => r.repo || ''))].sort()
-  // the repositories exist only where the board spans them (the default
-  // counts as one): a board that does not has nothing to tell apart
-  const wide = repos.length > 1
   const items = [
-    ...(wide
-      ? [{ head: 'Group by' },
-          { label: 'Status', radio: true, testid: 'rail-group-by-status', checked: () => state.railGroup !== 'repo', onClick: () => setGroup('status') },
-          { label: 'Repository', radio: true, testid: 'rail-group-by-repo', checked: () => state.railGroup === 'repo', onClick: () => setGroup('repo') }]
-      : []),
     ...(all.length ? [{ head: 'Kind' }] : []),
     ...[...new Set(all.map(kindTag))].map(k => ({
       label: KINDS[k] || k, count: n(r => kindTag(r) === k), testid: `rail-kind-${k}`, checked: () => state.kinds.includes(k), onClick: () => set({ kinds: flip(state.kinds, k) })
@@ -170,11 +153,6 @@ function openFilters () {
       label, count: n(r => r.status === k), testid: `rail-status-${k}`, checked: () => state.statuses.includes(k), onClick: () => set({ statuses: flip(state.statuses, k) })
     }))
   ]
-  if (wide) {
-    items.push({ head: 'Repository' }, ...repos.map(k => ({
-      label: k || 'default', radio: true, count: n(r => !r.home && (r.repo || '') === k), testid: `rail-repo-${k || 'default'}`, checked: () => state.repo === k, onClick: () => set({ repo: state.repo === k ? 'all' : k })
-    })))
-  }
   items.push({ head: 'A row shows' }, ...SHOWS.map(([k, label]) => ({
     label, testid: `rail-show-${k}`, checked: () => state.railShow.includes(k), onClick: () => { const next = flip(state.railShow, k); set({ railShow: next }); storage.set('railShow', next) }
   })))
@@ -182,13 +160,11 @@ function openFilters () {
   openMenu($('#filter-menu'), items, { testid: 'rail-filter-menu' })
 }
 
-// a repository filter left from a board that has since narrowed to one
-// repository filters nothing, and is not counted
-const filtersOn = () => state.kinds.length + state.statuses.length + (spread() && state.repo !== 'all' ? 1 : 0)
+const filtersOn = () => state.kinds.length + state.statuses.length
 
 // renderTokens names every filter that applies under the box, each with
 // its own way off — a filter is never on without saying so.
-function renderTokens (wide) {
+function renderTokens () {
   const box = $('#filter-tokens')
   clear(box)
   const tok = (t, v, label) => h('span', { class: 'tok', testid: `rail-token-${t}-${v || 'default'}` }, label,
@@ -196,8 +172,6 @@ function renderTokens (wide) {
   const toks = [
     ...state.kinds.map(k => tok('kind', k, (KINDS[k] || k).toLowerCase())),
     ...state.statuses.map(k => tok('status', k, (GROUPS.find(g => g[0] === k)?.[1] || k).toLowerCase())),
-    wide && state.repo !== 'all' ? tok('repo', state.repo, state.repo || 'default') : null,
-    wide && state.railGroup === 'repo' ? tok('group', 'repo', 'by repository') : null
   ].filter(Boolean)
   if (toks.length > 1) toks.push(h('button', { class: 'tok clear', type: 'button', data: { clear: '1' }, testid: 'rail-tokens-clear' }, 'clear'))
   box.append(...toks)
@@ -212,9 +186,8 @@ function renderTokens (wide) {
 
 function renderRail () {
   const all = rows()
-  const wide = spread()
-  renderTokens(wide)
-  const vis = all.filter(r => matches(r, wide ? state.repo : 'all'))
+  renderTokens()
+  const vis = all.filter(r => matches(r))
   const box = $('#cards')
   const top = box.scrollTop
   // the rows are drawn anew on every change, the one a keyboard just
@@ -230,7 +203,7 @@ function renderRail () {
   }
   // the compact rail has no room for the filter box and its menu: a filter
   // still applying says so at its top, and opens the full rail to change it
-  const filtered = [state.filter && `“${state.filter}”`, ...state.kinds, ...state.statuses, wide && state.repo !== 'all' && (state.repo || 'default')].filter(Boolean)
+  const filtered = [state.filter && `“${state.filter}”`, ...state.kinds, ...state.statuses].filter(Boolean)
   if (filtered.length) {
     box.append(h('button', {
       class: 'rail-filtered', type: 'button', testid: 'rail-filtered',
@@ -241,58 +214,46 @@ function renderRail () {
   }
   // agents first, in a group of their own whatever their status: the
   // status groups reorder with every turn, and an agent is there for months.
-  // A closed one goes to Done with every other closed card, unless the rail
-  // is grouped by repository: an agent is in none, so this is its only group
-  const byRepo = state.railGroup === 'repo' && wide
-  const agents = vis.filter(r => r.home && (byRepo || r.status !== 'done'))
+  // A closed one goes to Done with every other closed card.
+  const agents = vis.filter(r => isAgent(r) && r.status !== 'done')
   // an open session an agent dispatched stands directly under that agent
   // when the agent is in this group; otherwise it keeps its own place
   // and its "from <agent>" badge
   const nestedUnder = new Map()
   for (const r of vis) {
-    if (r.dispatchedBy && r.status !== 'done' && !r.home && agents.some(a => a.id === r.dispatchedBy && a.status !== 'done')) nestedUnder.set(r.id, r.dispatchedBy)
+    if (r.dispatchedBy && r.status !== 'done' && agents.some(a => a.id === r.dispatchedBy && a.status !== 'done')) nestedUnder.set(r.id, r.dispatchedBy)
   }
   const notNested = (r) => !nestedUnder.has(r.id)
   if (agents.length) {
     box.append(h('section', { class: 'group agents', testid: 'rail-group-agents', 'aria-label': 'Agents' },
       h('h3', null, 'Agents', h('span', null, String(agents.length))),
-      agents.flatMap(r => [rowEl(r, false), ...vis.filter(c => nestedUnder.get(c.id) === r.id).map(c => rowEl(c, false, true))])))
+      agents.flatMap(r => [rowEl(r), ...vis.filter(c => nestedUnder.get(c.id) === r.id).map(c => rowEl(c, true))])))
   }
-  if (byRepo) {
-    for (const repo of [...new Set(inRepo().map(r => r.repo || ''))].sort()) {
-      const list = vis.filter(r => !r.home && notNested(r) && (r.repo || '') === repo)
-      if (!list.length) continue
-      box.append(h('section', { class: 'group', testid: `rail-repo-group-${repo || 'default'}`, 'aria-label': repo || 'default' },
-        h('h3', null, repo || 'default', h('span', null, String(list.length))),
-        list.map(r => rowEl(r, false))))
+  for (const [k, label] of GROUPS) {
+    let list = vis.filter(r => r.status === k && !(isAgent(r) && k !== 'done') && notNested(r))
+    if (!list.length) continue
+    const total = list.length
+    const fold = k === 'done' && !state.doneAll && !state.filter && total > DONE_SHOWN
+    if (fold) {
+      // a folded card that is open (from the palette, a link) still shows,
+      // highlighted, under the ones the fold keeps: j and k walk on from it
+      const open = list.slice(DONE_SHOWN).find(r => r.id === state.sel)
+      list = list.slice(0, DONE_SHOWN)
+      if (open) list.push(open)
     }
-  } else {
-    for (const [k, label] of GROUPS) {
-      let list = vis.filter(r => r.status === k && !(r.home && k !== 'done') && notNested(r))
-      if (!list.length) continue
-      const total = list.length
-      const fold = k === 'done' && !state.doneAll && !state.filter && total > DONE_SHOWN
-      if (fold) {
-        // a folded card that is open (from the palette, a link) still shows,
-        // highlighted, under the ones the fold keeps: j and k walk on from it
-        const open = list.slice(DONE_SHOWN).find(r => r.id === state.sel)
-        list = list.slice(0, DONE_SHOWN)
-        if (open) list.push(open)
-      }
-      const more = state.doneAll ? 'Show fewer' : `Show all ${total}`
-      box.append(h('section', { class: ['group', k], testid: `rail-group-${k}`, 'aria-label': label },
-        h('h3', null, label, h('span', null, String(total))),
-        list.map(r => rowEl(r, wide)),
-        k === 'done' && total > DONE_SHOWN && !state.filter
-          ? h('button', { class: 'more-done', testid: 'rail-more-done', type: 'button', 'aria-label': more, title: more },
-            h('span', { class: 'lbl' }, more), h('span', { class: 'cmp', 'aria-hidden': 'true' }, state.doneAll ? '−' : `+${total - DONE_SHOWN}`))
-          : null))
-    }
+    const more = state.doneAll ? 'Show fewer' : `Show all ${total}`
+    box.append(h('section', { class: ['group', k], testid: `rail-group-${k}`, 'aria-label': label },
+      h('h3', null, label, h('span', null, String(total))),
+      list.map(r => rowEl(r)),
+      k === 'done' && total > DONE_SHOWN && !state.filter
+        ? h('button', { class: 'more-done', testid: 'rail-more-done', type: 'button', 'aria-label': more, title: more },
+          h('span', { class: 'lbl' }, more), h('span', { class: 'cmp', 'aria-hidden': 'true' }, state.doneAll ? '−' : `+${total - DONE_SHOWN}`))
+        : null))
   }
   if (!box.querySelector('.row')) {
     box.append(h('div', { class: 'empty', testid: 'rail-empty' }, all.length
       ? h('span', null, 'No cards match.', h('br'), h('button', { class: 'link clear-filters', type: 'button', testid: 'rail-empty-clear' }, 'Clear filters'))
-      : h('span', null, h('b', null, 'No cards yet'), h('br'), 'Start a session: say what you want done, and an agent works on it in a branch of its own.')))
+      : h('span', null, h('b', null, 'No cards yet'), h('br'), 'Start a session: say what you want done, and an agent works on it in this workspace.')))
   }
   // a board that changed under a resting pointer keeps that row's card up
   const still = hovered && box.querySelector(`.row[data-id="${CSS.escape(hovered)}"]`)
@@ -310,7 +271,7 @@ function renderRail () {
 // names the budget at all.
 const near = (r) => !!r.envelope && r.spend / r.envelope >= NEAR
 
-function rowEl (r, wide, nested = false) {
+function rowEl (r, nested = false) {
   const sel = r.id === state.sel
   const q = quality(r)
   const w = word(r)
@@ -321,7 +282,6 @@ function rowEl (r, wide, nested = false) {
   const sep = () => h('i', { 'aria-hidden': 'true' }, '·')
   const bits = [
     typeName(r) ? h('span', { class: 'type', testid: `rail-row-type-${r.id}` }, typeName(r)) : null,
-    wide && r.repo ? h('span', { class: 'repo', style: { '--rc': `var(--r${repoSlot(r.repo)})` }, title: `repository ${r.repo}`, testid: `rail-row-repo-${r.id}` }, r.repo) : null,
     w ? h('span', { class: ['word', `q-${q}`, r.status === 'running' && 'shimmer'], testid: `rail-row-word-${r.id}` }, w) : null,
     staged ? h('span', { class: 'stage' }, r.stage) : null,
     r.severity && r.status === 'todo' ? h('span', null, r.severity) : null,
@@ -345,7 +305,7 @@ function rowEl (r, wide, nested = false) {
     'aria-current': sel ? 'true' : null,
     type: 'button'
   },
-  h('span', { class: ['dot', `q-${q}`, r.home && 'home'], 'aria-hidden': 'true' }, q === 'done' ? '✔' : ''),
+  h('span', { class: ['dot', `q-${q}`, isAgent(r) && 'home'], 'aria-hidden': 'true' }, q === 'done' ? '✔' : ''),
   h('span', { class: 't' }, r.title),
   h('span', { class: 'meta' }, h('span', { class: 'l' }, bits.flatMap((b, i) => i ? [sep(), b] : [b])), money))
 }
@@ -383,8 +343,6 @@ function showHover (id) {
       fact('Status', [word(r), STAGES.includes(r.stage) ? r.stage : ''].filter(Boolean).join(' · ')),
       fact('Asks', r.needs?.question),
       fact('Doing', r.running?.why),
-      fact('Repository', r.repo),
-      fact('Home', r.home),
       fact('Waits on', r.waits?.map(ref).join(', ')),
       fact('Budget', `${cr(r.spend)} of ${r.envelope ? cr(r.envelope) : 'no cap'}`)),
     r.envelope ? h('span', { class: ['bar', near(r) && 'near'] }, h('i', { style: { '--pct': pct + '%' } })) : null)
@@ -411,14 +369,13 @@ function renderFoot (unpair, newSession) {
     openMenu(more, items, { up: true, testid: 'rail-more-menu' })
   })
   // what else can be started, behind the one button's arrow
-  const other = h('button', { class: 'split-more', testid: 'rail-new-menu', title: 'New agent, or the full form', 'aria-label': 'New agent, or the full form', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('chevron'))
+  const other = h('button', { class: 'split-more', testid: 'rail-new-menu', title: 'The full form', 'aria-label': 'The full form', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('chevron'))
   other.addEventListener('click', () => openMenu(other, [
-    { label: 'New agent', icon: 'home', testid: 'rail-new-agent', onClick: () => newSession?.({ home: true }) },
-    { label: 'New session…', icon: 'plus', testid: 'rail-new', hint: 'The full form: budget, agent, repository, base', onClick: () => openView('newcard') }
+    { label: 'New session…', icon: 'plus', testid: 'rail-new', hint: 'The full form: name, budget, agent', onClick: () => openView('newcard') }
   ], { up: true, testid: 'rail-new-menu-list' }))
   foot.append(
     h('div', { class: 'split' },
-      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'New session: one agent in its own worktree, no stages', type: 'button', onclick: () => newSession?.() }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '◆'), h('span', { class: 'lbl' }, 'New session')),
+      h('button', { class: 'newsession', testid: 'rail-new-session', title: 'New session: one agent in this workspace, no stages', type: 'button', onclick: () => newSession?.() }, h('span', { class: 'plus', 'aria-hidden': 'true' }, '◆'), h('span', { class: 'lbl' }, 'New session')),
       other),
     h('button', { class: 'iconbtn', testid: 'rail-fleet', title: 'Fleet stats (last 7 days)', 'aria-label': 'Fleet stats', type: 'button', onclick: () => openView('fleet') }, icon('fleet')),
     more)

@@ -30,9 +30,7 @@ export const state = {
   filter: '',
   kinds: [], // the rail's kind filter: card id prefixes, none meaning all
   statuses: [], // and its status filter: the rail's groups, none meaning all
-  railGroup: storage.get('railGroup', 'status'), // status | repo
   railShow: storage.get('railShow', ['spend']), // what a row's second line adds
-  repo: 'all', // the rail's repo filter: 'all', or a repo's name ('' is the default)
   doneAll: false,
   draft: '' // composer text, so decision code can read it
 }
