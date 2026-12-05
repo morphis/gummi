@@ -4,8 +4,9 @@
 // A phone's head has the way back to the sessions and the same in two lines.
 
 import { $, h, icon, clear, append, cr, money, ring, nearBudget, modelName, clock, ago, isMobile, ref } from './dom.js?v=__ASSET_V__'
-import { on, set, state, row } from './store.js?v=__ASSET_V__'
+import { on, set, state, row, rows } from './store.js?v=__ASSET_V__'
 import { openMenu } from './views.js?v=__ASSET_V__'
+import { liveLine } from './rail.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
 import { draftHead } from './session.js?v=__ASSET_V__'
 import { get, sessionPath } from './api.js?v=__ASSET_V__'
@@ -30,7 +31,7 @@ function render () {
   const draft = !state.sel && state.sessionDraft
   const c = state.session || row(state.sel)
   const sig = JSON.stringify([draft && state.sessionDraft, state.sel, c && [c.title, c.status, c.spend, c.envelope, c.model, c.started, c.terminal, c.running?.verb],
-    state.session?.actions, state.sessionErr?.message, popOpen, popOpen && tokens, state.live?.freeform?.lastTurn, isMobile(), state.workspace?.repo])
+    state.session?.actions, lineageKey(), state.sessionErr?.message, popOpen, popOpen && tokens, state.live?.freeform?.lastTurn, isMobile(), state.workspace?.repo])
   if (sig === drawn && el.firstChild) return
   drawn = sig
   const focused = el.contains(document.activeElement) ? document.activeElement.dataset.testid : null
@@ -57,7 +58,8 @@ function render () {
     status(c),
     h('span', { class: 'cid mono', testid: 'session-id', title: c.id, data: { id: c.id } }, ref(c.id)),
     model ? h('span', { class: 'model', testid: 'session-model-name', title: model }, h('i', { 'aria-hidden': 'true' }), modelName(model, !isMobile())) : null,
-    c.started && !isMobile() ? h('span', { testid: 'session-started', title: new Date(c.started).toLocaleString() }, `started ${startedAt(c.started)}`) : null
+    c.started && !isMobile() ? h('span', { testid: 'session-started', title: new Date(c.started).toLocaleString() }, `started ${startedAt(c.started)}`) : null,
+    lineage()
   ].filter(Boolean)
   const dotted = meta.flatMap((m, i) => i > 1 && !isMobile() ? [h('span', { class: 'sep', 'aria-hidden': 'true' }, '·'), m] : [m])
   append(el, [
@@ -90,6 +92,32 @@ function status (c) {
     retired: ['', 'Retired', 'session-retired']
   }[c.status] || ['', 'Open']
   return h('span', { class: ['status', cls], testid: tid || 'session-status' }, h('i', { 'aria-hidden': 'true' }), word)
+}
+
+const childrenOf = (id) => rows().filter(r => r.dispatchedBy === id)
+const lineageKey = () => {
+  const r = row(state.sel)
+  return r && [r.dispatchedBy, r.dispatchedByTitle, r.orchestrates, r.dispatched, r.orchestrates && childrenOf(r.id).map(k => [k.id, k.title, k.status])]
+}
+
+// lineage is whose a session is, or what it started: on a session an agent
+// started, a way to the agent; on an agent, the list of its sessions.
+function lineage () {
+  const r = row(state.sel)
+  if (r?.dispatchedBy) {
+    return h('span', { class: 'lineage', testid: 'session-parent' }, 'started by ',
+      h('a', { href: `#${r.dispatchedBy}`, testid: 'session-parent-link', onclick: (e) => { e.preventDefault(); ctx.select(r.dispatchedBy) } }, r.dispatchedByTitle || ref(r.dispatchedBy)))
+  }
+  if (!r?.orchestrates) return null
+  const n = r.dispatched || 0
+  const words = n ? `${n} ${n === 1 ? 'session' : 'sessions'}` : 'sessions, none open'
+  const btn = h('button', { class: 'link', type: 'button', testid: 'session-children-link', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, words)
+  btn.addEventListener('click', () => {
+    const all = childrenOf(r.id)
+    const open = all.filter(k => k.status !== 'done' && k.status !== 'retired')
+    openMenu(btn, (open.length ? open : all).map(k => ({ label: k.title, hint: liveLine(k), testid: `child-${k.id}`, onClick: () => ctx.select(k.id) })), { testid: 'session-children' })
+  })
+  return h('span', { class: 'lineage', testid: 'session-started-sessions' }, 'started ', btn)
 }
 
 // budget is the dial and the figure, and the popover under them.

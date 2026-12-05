@@ -54,6 +54,12 @@ export function initRail ({ select, unpair, newSession, palette }) {
   sessions.addEventListener('click', (e) => {
     if (e.target.closest('.more-done')) { set({ doneAll: !state.doneAll }); return }
     if (e.target.closest('.clear-filters')) { clearFilters(); return }
+    const fold = e.target.closest('.famtog')
+    if (fold) {
+      unfolded.set(fold.dataset.fam, fold.getAttribute('aria-expanded') !== 'true')
+      renderRail()
+      return
+    }
     const r = e.target.closest('[data-id]')
     if (r) selectSession(r.dataset.id)
   })
@@ -138,13 +144,45 @@ function word (r) {
   return ''
 }
 
+const via = (r) => `via ${r.dispatchedByTitle || ref(r.dispatchedBy)}`
+
+// ---- an agent's sessions, under its row ----
+const unfolded = new Map() // agent id -> the person's own choice
+
+// families maps each agent that can hold others (shown, and not closed) to
+// the sessions it started that are shown too.
+function families (list) {
+  const parents = new Map(list.filter(r => r.status !== 'done' && r.status !== 'retired').map(r => [r.id, r]))
+  const out = new Map()
+  for (const r of list) {
+    if (!r.dispatchedBy || !parents.has(r.dispatchedBy)) continue
+    out.set(r.dispatchedBy, [...(out.get(r.dispatchedBy) || []), r])
+  }
+  return out
+}
+
+const isOpen = (id, kids) => kids.some(k => k.id === state.sel) || (unfolded.get(id) ?? kids.some(k => k.status === 'needs' || k.status === 'running'))
+
+function famEl (r, kids, card) {
+  // the fold sits on the second line: an agent's row always has one
+  const own = card ? needsCard(r) : rowEl(r, 'rail-row', kids && `${kids.length} ${kids.length === 1 ? 'session' : 'sessions'}`)
+  if (!kids) return own
+  const open = isOpen(r.id, kids)
+  const what = `${open ? 'Hide' : 'Show'} the ${kids.length === 1 ? 'session' : `${kids.length} sessions`} it started`
+  return h('div', { class: ['fam', open && 'open'] }, own,
+    h('button', { class: 'famtog', type: 'button', testid: `rail-fold-${r.id}`, data: { fam: r.id }, 'aria-expanded': String(open), 'aria-label': what, title: what }, icon(open ? 'chev' : 'right')),
+    open ? h('div', { class: 'kids', testid: `rail-kids-${r.id}` }, kids.map(k => rowEl(k, k.status === 'needs' ? 'rail-child' : 'rail-row'))) : null)
+}
+
 // liveLine is the line under a row's title.
 export function liveLine (r) {
   if (r.status === 'done' || r.status === 'retired') return ''
   if (r.status === 'needs') {
     const q = String(r.needs?.question || '').replace(/^asks:\s*/i, '')
-    if (r.needs?.kind !== 'question') return q || needsWord(r.needs)
-    return `Asks: ${/^[A-Z][a-z]/.test(q) ? q[0].toLowerCase() + q.slice(1) : q}`
+    const said = r.needs?.kind !== 'question' ? q || needsWord(r.needs) : `Asks: ${/^[A-Z][a-z]/.test(q) ? q[0].toLowerCase() + q.slice(1) : q}`
+    // a session an agent started says whose it is, first so a long
+    // question never cuts it off
+    return r.dispatchedBy ? `${via(r)} · ${said}` : said
   }
   if (r.status !== 'running' && r.schedule) {
     return `⟳ ${r.schedule.cadence} · ${r.schedule.next ? 'next ' + until(r.schedule.next) : 'off'}`
@@ -162,7 +200,7 @@ function matches (r) {
 
 // visibleIds is the rail's rows in on-screen order: what j and k walk.
 export function visibleIds () {
-  return [...document.querySelectorAll('#sessions .row')].map(r => r.dataset.id)
+  return [...new Set([...document.querySelectorAll('#sessions .row')].map(r => r.dataset.id))]
 }
 
 function clearFilters () {
@@ -185,8 +223,9 @@ function openFilters () {
   const n = (fn) => () => rows().filter(fn).length
   const items = [
     { label: 'Find by title', testid: 'rail-find', hint: '/', onClick: () => setTimeout(openFilter, 0) },
-    ...(all.length ? [{ head: 'Kind' }] : []),
-    ...[...new Set(all.map(kindTag))].map(k => ({
+    // only the retired kinds are worth a word: a session needs none
+    ...(all.some(r => kindTag(r) !== 'FF') ? [{ head: 'Kind' }] : []),
+    ...[...new Set(all.map(kindTag))].filter(k => k !== 'FF').map(k => ({
       label: KINDS[k] || k, count: n(r => kindTag(r) === k), testid: `rail-kind-${k}`, checked: () => state.kinds.includes(k), onClick: () => set({ kinds: flip(state.kinds, k) })
     })),
     ...(all.length ? [{ head: 'Status' }] : []),
@@ -231,8 +270,12 @@ function renderRail () {
     box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     return
   }
+  const fams = families(vis)
+  // a session an agent started stands under the agent's row; one that needs
+  // the person is in Needs you as well
+  const nested = new Set([...fams.values()].flat().filter(r => r.status !== 'needs').map(r => r.id))
   for (const [k, label, statuses] of GROUPS) {
-    let list = vis.filter(r => statuses.includes(r.status))
+    let list = vis.filter(r => statuses.includes(r.status) && !nested.has(r.id))
     if (!list.length) continue
     // closed sessions read newest first: only a couple show
     if (k === 'done') list.sort((a, b) => String(b.activeAt || '').localeCompare(String(a.activeAt || '')))
@@ -247,7 +290,7 @@ function renderRail () {
     const label2 = state.doneAll ? 'Show fewer' : `Show ${total - DONE_SHOWN} more`
     box.append(h('section', { class: ['group', k], testid: `rail-group-${k}`, 'aria-label': label },
       h('h3', null, label, h('span', null, String(total))),
-      h('div', { class: 'rows' }, list.map(r => k === 'needs' && isMobile() ? needsCard(r) : rowEl(r))),
+      h('div', { class: 'rows' }, list.map(r => famEl(r, fams.get(r.id), k === 'needs' && isMobile()))),
       folds ? h('button', { class: 'more-done', testid: `rail-more-${k}`, type: 'button' }, label2) : null))
   }
   if (!box.querySelector('[data-id]')) {
@@ -263,14 +306,14 @@ function renderRail () {
   }
 }
 
-function rowEl (r) {
+function rowEl (r, tid = 'rail-row', spare = '') {
   const sel = r.id === state.sel && !state.page
   const q = quality(r)
-  const line = liveLine(r)
+  const line = liveLine(r) || spare
   return h('button', {
     class: ['row', sel && 'sel', r.status, r.status === 'retired' && 'retired'],
     data: { id: r.id, status: r.status, q },
-    testid: `rail-row-${r.id}`,
+    testid: `${tid}-${r.id}`,
     title: [r.title, word(r)].filter(Boolean).join(' — '),
     'aria-current': sel ? 'true' : null,
     type: 'button'
@@ -297,7 +340,7 @@ function needsCard (r) {
   const quick = d && !d.multi ? d.options.filter(o => !o.words && !o.chat && !o.danger).slice(0, 2) : []
   return h('div', { class: ['ncard', 'row', r.status], data: { id: r.id, status: r.status }, testid: `rail-row-${r.id}`, role: 'button', tabindex: '0' },
     h('div', { class: 'h' }, h('span', { class: 'dot q-needs', 'aria-hidden': 'true' }), h('span', { class: 't' }, r.title), h('span', { class: 'when' }, ago(r.activeAt))),
-    h('div', { class: 'q' }, d?.question ? splitQuestion(d.question)[0] : liveLine(r)),
+    h('div', { class: 'q' }, d?.question ? `${r.dispatchedBy ? via(r) + ' · ' : ''}${splitQuestion(d.question)[0]}` : liveLine(r)),
     h('div', { class: 'qa' },
       quick.map((o, i) => h('button', {
         class: ['qb', isRecommended(o) && 'rec'], type: 'button', testid: `quick-${r.id}-${i + 1}`, title: plainLabel(o),
@@ -332,15 +375,19 @@ function renderStrip () {
   clear(box)
   box.append(h('button', { class: 'mnew', type: 'button', testid: 'strip-new', title: 'New session (N)', 'aria-label': 'New session', onclick: () => openNew() }, icon('plus')))
   let n = 0
+  const fams = families(rows())
+  const kids = new Set([...fams.values()].flat().map(r => r.id))
   for (const [k, , statuses] of GROUPS.slice(0, 3)) {
-    const list = rows().filter(r => statuses.includes(r.status))
+    const list = rows().filter(r => statuses.includes(r.status) && !kids.has(r.id))
     if (!list.length) continue
     if (n++) box.append(h('span', { class: 'msep' }))
     for (const r of list) {
+      // its sessions have no tiles: its own says when one of them asks
+      const asking = fams.get(r.id)?.find(c => c.status === 'needs')
       box.append(h('button', {
-        class: ['mt', k, r.id === state.sel && !state.page && 'on'], type: 'button', testid: `strip-row-${r.id}`, 'aria-label': r.title,
+        class: ['mt', asking ? 'needs' : k, r.id === state.sel && !state.page && 'on'], type: 'button', testid: `strip-row-${r.id}`, 'aria-label': r.title,
         onclick: () => selectSession(r.id)
-      }, initialsOf(r.title), h('i'), h('span', { class: 'tip', role: 'tooltip' }, r.title, h('small', null, `${liveLine(r)} · ${ago(r.activeAt)}`))))
+      }, initialsOf(r.title), h('i'), h('span', { class: 'tip', role: 'tooltip' }, r.title, h('small', null, asking ? `${asking.title}: ${liveLine(asking)}` : `${liveLine(r)} · ${ago(r.activeAt)}`))))
     }
   }
   // a tooltip stands beside its tile: the strip scrolls, so it is placed

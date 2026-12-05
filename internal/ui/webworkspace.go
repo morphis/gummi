@@ -63,7 +63,7 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 	row.Dispatched = r.Dispatched
 	if r.DispatchedBy != "" {
 		row.DispatchedBy = string(r.DispatchedBy)
-		row.DispatchedByTitle = m.sessionName(r.DispatchedBy)
+		row.DispatchedByTitle = m.sessionTitle(r.DispatchedBy)
 	}
 	sp, live := m.envelopeSpend(f)
 	row.Spend = sp.Credits

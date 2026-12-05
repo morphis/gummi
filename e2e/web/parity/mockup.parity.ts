@@ -255,3 +255,81 @@ for (const theme of ['light', 'dark'] as const) {
     }
   });
 }
+
+// Whose a session is shows as nesting, never as a type badge. The mockup
+// does not draw this, so it is asserted and photographed on its own.
+for (const theme of ['light', 'dark'] as const) {
+  test(`parity nesting ${theme}`, async ({ browser }) => {
+    fs.mkdirSync(out, { recursive: true });
+    const scriptFile = path.join(out, `script-nesting.json`);
+    fs.writeFileSync(scriptFile, JSON.stringify({
+      'child-asks': [{ ask }, { say: 'Done.' }],
+      'child-runs': [{ tool: 'read', detail: 'CHANGELOG.md', hang: true }],
+    }));
+    const ws = await Workspace.create({ env: { GUMMI_E2E_SCRIPT: scriptFile, GUMMI_ENVELOPE: '20', GUMMI_MODEL: 'claude-sonnet-5-5' }, name: 'parity-nesting' });
+    await ws.closeSeeder();
+    const server = await GummiServer.start(ws);
+    try {
+      const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme });
+      const page = await desk.newPage();
+      await pair(page, server, 'Tester');
+      const call = async (p: string, body?: unknown) => {
+        const r = await api(page.context().request, server, body ? 'POST' : 'GET', p, body);
+        if (!r.ok) throw new Error(`${p} → ${r.status}: ${r.text}`);
+        return r.json;
+      };
+      // escaped, so the agent's own line does not play its children's turns
+      const start = (title: string, key: string) => `[call session_start {"title":"${title}","prompt":"Please: \\u0063${key.slice(1)}","envelope":3}]`;
+      const made = await call('/api/sessions', { kind: 'freeform', title: 'Release train', description: `${start('Pick the changelog wording', 'child-asks')}\n${start('Collect the changes', 'child-runs')}`, envelope: 2000, backend: 'headless', model: 'claude-sonnet-5-5' });
+      const agent = String(made.id ?? made.session?.id);
+      const rows = async () => (await call('/api/workspace')).rows as Array<{ id: string; title: string; status: string; dispatchedBy?: string }>;
+      await expect.poll(async () => (await rows()).filter(r => r.dispatchedBy === agent).map(r => r.status).sort(), { timeout: 30_000 }).toEqual(['needs', 'running']);
+      const kids = (await rows()).filter(r => r.dispatchedBy === agent);
+      const asks = kids.find(r => r.status === 'needs')!.id;
+      const runs = kids.find(r => r.status === 'running')!.id;
+
+      await page.goto(`${server.url}/#${agent}`);
+      await page.reload();
+      const nest = page.getByTestId(`rail-kids-${agent}`);
+      await expect(nest.getByTestId(`rail-row-${runs}`)).toBeVisible();
+      await expect(nest.getByTestId(`rail-child-${asks}`)).toBeVisible();
+      await expect(page.getByTestId('rail-group-needs').getByTestId(`rail-row-word-${asks}`).first()).toContainText('via Release train');
+      await expect(page.getByTestId('rail-group-running')).toHaveCount(0);
+      await expect(page.getByTestId('session-started-sessions')).toHaveText('started 2 sessions');
+      await removed(page);
+      await expect(page.locator('#sessions .row')).not.toContainText([/^(Agent|Session)$/]);
+      await page.screenshot({ path: path.join(out, `nesting-agent-${theme}.png`) });
+      await page.getByTestId('session-children-link').click();
+      await expect(page.getByTestId('session-children')).toContainText('Collect the changes');
+      await page.getByTestId(`child-${runs}`).click();
+      await expect(page.getByTestId('session-parent')).toHaveText('started by Release train');
+      await page.screenshot({ path: path.join(out, `nesting-child-${theme}.png`) });
+      await page.getByTestId('session-parent-link').click();
+      await expect(page.getByTestId('session-started-sessions')).toBeVisible();
+      await page.getByTestId('session-actions').click();
+      await expect(page.getByTestId('session-actions-menu')).toContainText(/start sessions/i);
+      await page.keyboard.press('Escape');
+      await page.getByTestId(`rail-fold-${agent}`).click();
+      await expect(nest).toHaveCount(0);
+      await page.getByTestId('rail-toggle').click();
+      await expect(page.getByTestId(`strip-row-${agent}`)).toBeVisible();
+      await expect(page.getByTestId(`strip-row-${runs}`)).toHaveCount(0);
+
+      const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: theme, storageState: await desk.storageState() });
+      const m = await phone.newPage();
+      await m.goto(server.url);
+      await expect(m.getByTestId(`rail-kids-${agent}`).getByTestId(`rail-row-${runs}`)).toBeVisible();
+      await expect(m.getByTestId('rail-group-needs')).toContainText('via Release train');
+      await m.screenshot({ path: path.join(out, `nesting-phone-list-${theme}.png`) });
+      await m.getByTestId(`rail-kids-${agent}`).getByTestId(`rail-row-${runs}`).click();
+      await expect(m.getByTestId('session-parent')).toHaveText('started by Release train');
+      await m.screenshot({ path: path.join(out, `nesting-phone-child-${theme}.png`) });
+      await phone.close();
+      await desk.close();
+    } finally {
+      await server.stop();
+      fs.copyFileSync(server.logFile, path.join(out, `server-nesting-${theme}.log`));
+      await ws.dispose();
+    }
+  });
+}

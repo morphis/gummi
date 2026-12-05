@@ -480,3 +480,18 @@ svg.i{display:block;flex:none}
   .days.mini{border-bottom:0}
   .agent-head .amodel{display:none}
 }
+
+/* an agent's sessions, under its row */
+.rail .fam{position:relative}
+.rail .famtog{position:absolute;left:5px;top:27px;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--fg3);background:none;border:0;padding:0;cursor:pointer}
+.rail .famtog:hover{background:var(--hover);color:var(--fg)}
+.rail .famtog svg.i{width:13px;height:13px}
+.rail .fam .kids{margin-left:16px;padding-left:4px;border-left:1px solid var(--line)}
+.head .lineage{white-space:nowrap}
+.head .lineage a,.head .lineage .link{color:var(--accent);font:inherit;text-decoration:none;padding:0;min-height:0;background:none;border:0;cursor:pointer}
+.head .lineage a:hover,.head .lineage .link:hover{text-decoration:underline}
+@media (max-width:760px){
+  .rail .famtog{left:11px;top:36px;width:26px;height:26px}
+  .msession .head .meta:has(.lineage){flex-wrap:wrap;row-gap:2px}
+  .msession .head .lineage{flex-basis:100%;overflow:hidden;text-overflow:ellipsis}
+}
