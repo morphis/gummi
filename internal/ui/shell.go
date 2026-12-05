@@ -1135,8 +1135,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyStoreMsg(msg)
 
 	case todaySpentMsg:
-		m.todaySpent(msg)
-		return m, nil
+		return m, m.todaySpent(msg)
 
 	case todayDueMsg:
 		m.today.due = false

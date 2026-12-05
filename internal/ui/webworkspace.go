@@ -183,6 +183,9 @@ type todaySpend struct {
 	// due marks a measurement put off by the window, with a tick coming
 	// to take it.
 	due bool
+	// again marks a change that arrived while a measurement was out: what
+	// it reads may be older than that change, so another follows it.
+	again bool
 }
 
 // todayDueMsg is the tick that takes a measurement the window put off.
@@ -209,7 +212,11 @@ const todayEvery = 3 * time.Second
 // it started in) over [local midnight, now]. Only a headless workspace asks:
 // the TUI has no header that shows it.
 func (m *Shell) measureToday() tea.Cmd {
-	if !m.headless || m.store == nil || m.today.running {
+	if !m.headless || m.store == nil {
+		return nil
+	}
+	if m.today.running {
+		m.today.again = true
 		return nil
 	}
 	now := m.now()
@@ -244,12 +251,18 @@ func (m *Shell) measureToday() tea.Cmd {
 	}
 }
 
-func (m *Shell) todaySpent(msg todaySpentMsg) {
+func (m *Shell) todaySpent(msg todaySpentMsg) tea.Cmd {
 	m.today.running = false
+	again := m.today.again
+	m.today.again = false
 	if msg.err != nil {
-		return
+		return nil
 	}
 	m.today = todaySpend{credits: msg.credits, week: msg.week, at: msg.at, day: msg.day, measured: true, total: msg.total, due: m.today.due}
+	if again {
+		return m.measureToday()
+	}
+	return nil
 }
 
 // WebSettings is GET /api/settings: what the settings dialog holds.

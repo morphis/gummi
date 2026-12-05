@@ -314,6 +314,18 @@ for (const theme of ['light', 'dark'] as const) {
       await removed(page);
       await expect(page.locator('#sessions .row')).not.toContainText([/^(Agent|Session)$/]);
       await apart(page, '#sessions .row');
+      // one figure: the footer, the Spend page's seven days, and no less than
+      // the open session has spent
+      const dollars = async (id: string) => Number(((await page.getByTestId(id).innerText()).match(/\$([\d.,]+)/)?.[1] ?? 'NaN').replace(/,/g, ''));
+      const own = await dollars('session-spend');
+      await expect.poll(() => dollars('rail-week'), { message: `footer under the session's ${own}` }).toBeGreaterThanOrEqual(own);
+      await page.getByTestId('rail-fleet').click();
+      await expect(page.getByTestId('spend-kpi-period')).toContainText('$');
+      await expect.poll(async () => await dollars('spend-kpi-period') - await dollars('rail-week'), { message: 'Spend page against the footer' }).toBe(0);
+      await page.goto(`${server.url}/#${agent}`);
+      await page.reload();
+      await expect(page.getByTestId('session-started-sessions')).toBeVisible();
+      await expect.poll(() => dollars('rail-week')).toBeGreaterThanOrEqual(own);
       await page.screenshot({ path: path.join(out, `nesting-agent-${theme}.png`) });
       await page.getByTestId('session-children-link').click();
       await expect(page.getByTestId('session-children')).toContainText('Collect the changes');
