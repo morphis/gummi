@@ -1,4 +1,4 @@
-import { expect, showTab, test } from '../fixtures/test';
+import { expect, test } from '../fixtures/test';
 import { shot } from '../fixtures/shots';
 
 // A notice stands low at the right, just above what is docked at the
@@ -11,15 +11,15 @@ test.use({ seed: { run: async (ws) => { id = await ws.seedReady('Add a noticed h
 test('a notice stands low at the right, clear of the dock and the head', async ({ pairedPage: page }, info) => {
   test.skip(info.project.name === 'phone', 'the phone docks a folded decision bar');
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
-  await showTab(page, 'diff');
-  await page.locator('[data-testid^="diff-line-"]').first().locator('.n').click();
-  await page.getByTestId('annotation-input').fill('Name it after what it does');
-  await page.getByTestId('annotation-save').click();
-  await expect(page.locator('[data-testid^="annotation-resolve-"]').first()).toBeVisible();
   await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 10_000 });
 
   const dockTop = async () => (await page.locator('.dock').boundingBox())!.y;
-  await page.locator('[data-testid^="annotation-resolve-"]').first().click();
+  // a plain notice, put up the way the page's own code puts one up
+  await page.evaluate(async () => {
+    const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => /\/assets\/toast\.js/.test(n));
+    const { toast } = await import(url!);
+    toast('Comment resolved');
+  });
   const toast = page.getByTestId('toast').filter({ hasText: 'resolved' });
   await expect(toast).toBeVisible();
   await expect.poll(async () => (await toast.boundingBox())!.y + (await toast.boundingBox())!.height).toBeLessThanOrEqual(await dockTop());

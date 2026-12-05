@@ -24,10 +24,10 @@ async function open(page: Page, server: { url: string }) {
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 }
 
-test('the landing dialog makes the page behind it inert and keeps Tab inside', async ({ pairedPage: page, server }) => {
+test('an action dialog makes the page behind it inert and keeps Tab inside', async ({ pairedPage: page, server }) => {
   await open(page, server);
   await page.getByTestId('card-actions').click();
-  await page.getByTestId('action-merge').click();
+  await page.getByTestId('action-rename').click();
   const dialog = page.getByTestId('action-dialog');
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId('app')).toHaveJSProperty('inert', true);

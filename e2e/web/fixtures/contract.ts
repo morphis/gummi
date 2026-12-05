@@ -4,16 +4,13 @@ import type { Page, Route } from '@playwright/test';
  * Contract-shaped answers (internal/webapi) for the routes a card page reads,
  * so the page's drawing can be tested before — and independently of — the
  * server filling each route. `mockCard(page, id)` answers thread, live,
- * spec, diff, pr, stats, composer, answer and annotations for one card and
- * pins a verify-failed decision on its head (the real head is fetched and
- * extended). Returns a handle to steer the next answer's outcome.
+ * stats and answer for one card and pins a verify-failed decision on its
+ * head (the real head is fetched and extended). Returns a handle to steer
+ * the next answer's outcome.
  */
 export interface MockHandle {
   answers: any[];
-  annotations: any[];
   nextAnswer: { status: number; body: any } | null;
-  diffRev: string;
-  changes: string[];
 }
 
 const t0 = '2026-09-27T09:12:00Z';
@@ -23,11 +20,10 @@ export const decision = {
   ref: 'dec-7',
   kind: 'verify',
   question: 'Verify failed on 1 of 3 checks. How should this card continue?',
-  anchor: 'diff',
   against: { token: 'dec-7@a41c9e2', label: 'verify at 10:03 · branch a41c9e2' },
   options: [
-    { id: 'sendback', label: 'Send back to implement with the failure', detail: 'implementer', words: false, carriesComments: true },
-    { id: 'note', label: 'Send back to implement with your note', words: true, relabel: 'Send back to implement with this note', carriesComments: true },
+    { id: 'sendback', label: 'Send back to implement with the failure', detail: 'implementer', words: false },
+    { id: 'note', label: 'Send back to implement with your note', words: true, relabel: 'Send back to implement with this note' },
     { id: 'excuse', label: 'Excuse the failing check', detail: 'needs a reason', words: true, relabel: 'Excuse the check for this reason' },
     { id: 'park', label: 'Park the card', detail: 'keeps the branch', words: false },
   ],
@@ -54,42 +50,6 @@ export function thread() {
     ],
   };
 }
-
-export const spec = {
-  path: 'docs/features/FD-001.md', rev: 'a41c9e2b', title: 'Add a wave helper',
-  markdown: '# Add a wave helper\n\n## Problem\n\nGreet only says hello. We want a `Wave` too.\n\n%% @gummi: a prompt the page must not show\n\n## Chosen approach\n\nAdd `Wave(name)` beside `Greet`.\n\n1. write it\n2. test it\n\n## Verification plan\n\n```gummi-checks\nbuild: go build ./...\ntest: go test ./...\n```\n',
-  sections: [{ name: 'Problem', line: 3 }, { name: 'Chosen approach', line: 9 }, { name: 'Verification plan', line: 16 }],
-  notes: [{ line: 5, author: 'user', by: 'Yuki', date: '09:29', text: 'Does clean share the same path?', resolved: false }],
-  checks: [{ name: 'build', cmd: 'go build ./...', last: { ok: true, at: at(41) } }, { name: 'test', cmd: 'go test ./...', last: { ok: false, at: at(41) } }],
-  openComments: 1,
-};
-
-export function diff(rev: string, annotations: any[]) {
-  return {
-    base: 'main', rev, pendingComments: annotations.filter((a) => !a.resolved).length, annotations,
-    files: [
-      { path: 'wave.go', add: 4, del: 1, hunks: [{ header: '@@ -1,3 +1,6 @@ package tiny', lines: [
-        { t: ' ', old: 1, new: 1, text: 'package tiny', idx: 5 },
-        { t: '-', old: 2, text: '// nothing waves', idx: 6 },
-        { t: '+', new: 2, text: '// Wave waves at name.', idx: 7 },
-        { t: '+', new: 3, text: 'func Wave(name string) string {', idx: 8 },
-        { t: '+', new: 4, text: '\treturn "wave, " + name // <b>not bold</b>', idx: 9 },
-        { t: '+', new: 5, text: '}', idx: 10 },
-      ] }] },
-      { path: 'wave_test.go', add: 3, del: 0, hunks: [{ header: '@@ -0,0 +1,3 @@', lines: [
-        { t: '+', new: 1, text: 'package tiny', idx: 14 },
-        { t: '+', new: 2, text: '', idx: 15 },
-        { t: '+', new: 3, text: 'func TestWave(t *testing.T) {}', idx: 16 },
-      ] }] },
-    ],
-  };
-}
-
-export const pr = {
-  linked: true, ref: '#7', url: 'https://github.com/example/tiny/pull/7', state: 'OPEN',
-  threads: [{ path: 'wave.go', line: 3, resolved: false, notes: [{ author: 'reviewer-a', body: 'Should `Wave` trim the name?', at: at(50) }] }],
-  pushCommand: 'git push origin feat/add-a-wave-helper',
-};
 
 export const stats = {
   id: 'FD-001', title: 'Add a wave helper', kind: 'feature', stage: 'verify',
@@ -145,7 +105,7 @@ export const sessionStats = {
 };
 
 export async function mockCard(page: Page, id: string, opts: { kind?: string; decision?: any; patch?: (card: any) => void } = {}): Promise<MockHandle> {
-  const m: MockHandle = { answers: [], annotations: [{ id: 1, file: 'wave.go', idx: 8, excerpt: 'func Wave', comment: 'Name it WaveAt?', by: 'Yuki', source: 'gummi', resolved: false }], nextAnswer: null, diffRev: 'a41c9e2', changes: [] };
+  const m: MockHandle = { answers: [], nextAnswer: null };
   // A request the page gave up on (a reload, or a card change the board
   // pushed while the card's own fetch was in flight) is already settled by
   // the time its handler answers; answering it again is not the test's
@@ -176,29 +136,6 @@ export async function mockCard(page: Page, id: string, opts: { kind?: string; de
   });
   await page.route(`${base}/thread*`, (r) => json(r, thread()));
   await page.route(`${base}/live`, (r) => json(r, { busy: true, verb: 'reading the failure', spent: 0.4, streaming: 'Looking at `clean_test.go`…', tool: { tool: 'read', label: 'clean_test.go', status: 'running' } }));
-  await page.route(`${base}/spec`, (r) => json(r, spec));
-  await page.route(`${base}/diff`, (r) => json(r, diff(m.diffRev, m.annotations)));
-  await page.route(`${base}/diff/annotations`, async (r) => {
-    const body = r.request().postDataJSON();
-    m.annotations.push({ id: m.annotations.length + 1, file: 'wave.go', idx: body.idx, excerpt: '', comment: body.comment, by: 'Tester', source: 'gummi', resolved: false });
-    await json(r, diff(m.diffRev, m.annotations));
-  });
-  for (const what of ['spec', 'diff']) {
-    await page.route(`${base}/${what}/changes`, async (r) => {
-      const confirm = r.request().postDataJSON()?.confirm;
-      m.changes.push(confirm ? `${what}:${confirm}` : what);
-      if (what === 'spec') {
-        await json(r, { ok: true, text: `${id}: re-running verify with 1 review comment(s)` });
-      } else if (!confirm) {
-        // the card is at verify: the diff's comments are implement's, so
-        // the board asks before it sends the card back (a 202 question)
-        await json(r, { error: 'confirm', needs: 'confirm', text: `send ${id} back to implement? the diff comments are implement's to answer — verify runs again after it`, confirm: 'c0ffee' }, 202);
-      } else {
-        await json(r, { ok: true, text: `${id}: sent back to implement with the diff comments` });
-      }
-    });
-  }
-  await page.route(`${base}/pr`, (r) => json(r, pr));
   await page.route(`${base}/stats`, (r) => json(r, stats));
   await page.route(`${base}/answer`, async (r) => {
     m.answers.push(r.request().postDataJSON());

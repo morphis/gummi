@@ -3,8 +3,8 @@ import type { Page } from '@playwright/test';
 import { shot } from '../fixtures/shots';
 
 // Fleet stats: the board's run over a window, fleetrun's fold. Seeded with
-// a landed session (a landing mark), one ready to land, and one whose
-// agent asked a question (an open wait on you).
+// a closed session (its closing mark), one with its work committed, and
+// one whose agent asked a question (an open wait on you).
 
 let ids: { landed: string; gate: string; ask: string };
 

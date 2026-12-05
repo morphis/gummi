@@ -17,7 +17,7 @@ async function openForm(page: Page) {
 
 const phone = (info: { project: { name: string } }) => info.project.name === 'phone';
 
-test('a session from the form, with its budget and profile', async ({ pairedPage: page, api }, info) => {
+test('a session from the form, with its budget, agent and model', async ({ pairedPage: page, api }, info) => {
   await openForm(page);
   // one kind is no choice: there is no picker
   await expect(page.getByTestId('newcard-kinds')).toHaveCount(0);
@@ -32,7 +32,8 @@ test('a session from the form, with its budget and profile', async ({ pairedPage
   await page.getByTestId('newcard-create').click();
   await expect(page.getByTestId('newcard-error-envelope')).toContainText('negative');
   await page.getByTestId('newcard-envelope').fill('3');
-  await page.getByTestId('newcard-profile').selectOption('e2e-alt');
+  await page.getByTestId('newcard-agent').selectOption('headless');
+  await page.getByTestId('newcard-model').fill('e2e-alt-implementer');
   await shot(page, info, 'newcard-session');
   await page.getByTestId('newcard-create').click();
   await expect(page.getByTestId('view-newcard')).toHaveCount(0);
@@ -40,7 +41,8 @@ test('a session from the form, with its budget and profile', async ({ pairedPage
   const id = (await page.getByTestId('card-id').getAttribute('data-id'))!;
   expect(id).toMatch(/^FF-/);
   const card = (await api('GET', `/api/cards/${id}`)).json;
-  expect(card).toMatchObject({ kind: 'freeform', stage: 'open', envelope: 300, profile: 'e2e-alt' });
+  expect(card).toMatchObject({ kind: 'freeform', stage: 'open', envelope: 300 });
+  expect(card.session).toEqual({ backend: 'headless', model: 'e2e-alt-implementer' });
 });
 
 test('a session opens at once', async ({ pairedPage: page }, info) => {

@@ -361,7 +361,6 @@ export interface RunOpts {
   envelope?: number;
   repo?: string;
   base?: string;
-  keepBranch?: boolean;
 }
 
 /** The fields of GET /api/cards/{id} the helpers and the harness read (it carries more). */
@@ -398,7 +397,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** A Conventional Commits subject a landing or commit accepts, from a title. */
+/** A Conventional Commits subject for a seeded commit, from a title. */
 export function commitSubject(title: string): string {
   const words = title.toLowerCase().replace(/\[[^\]]*\]/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   return `feat: ${words || 'work'}`;

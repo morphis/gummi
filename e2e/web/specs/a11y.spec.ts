@@ -51,8 +51,8 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
     const at = (s: string) => `${theme}/${s}`;
 
     await open(page, b.commented);
-    await audit(page, at('board, a commented diff'), found);
-    for (const tab of ['spec', 'diff', 'pr', 'stats']) {
+    await audit(page, at('board, a committed session'), found);
+    for (const tab of ['memory', 'stats']) {
       await showTab(page, tab);
       await expect(page.getByTestId('panel-pane')).toHaveAttribute('data-tab', tab);
       await expect(page.getByTestId('panel-loading')).toHaveCount(0);
@@ -77,7 +77,7 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
       ['newcard', async () => { await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); }],
       ['fleet', () => page.getByTestId('rail-fleet').click()],
     ];
-    for (const name of ['stacks', 'repos', 'doctor']) {
+    for (const name of ['schedules', 'skills', 'doctor', 'settings']) {
       views.push([name, async () => { await page.getByTestId('rail-more').click(); await page.getByTestId(`menu-${name}`).click(); }]);
     }
     for (const [name, go] of views) {

@@ -11,15 +11,14 @@ test('a change elsewhere on the board leaves the open card’s thread and panel 
   test.setTimeout(90_000);
   const made = await api('POST', '/api/cards', { kind: 'freeform', title: 'Hold still' });
   const id = String(made.json?.id);
-  await page.goto(`${server.url}/#${id}/diff`);
+  await page.goto(`${server.url}/#${id}/memory`);
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
   await expect(page.getByTestId('live-freeform-head')).toBeVisible();
   await expect(page.locator('#pane > *').first()).toBeVisible();
-  // the fixture's turn ends on a commit, which offers landing: once the
-  // head says so it has settled, and the page has drawn it once it falls
-  // quiet
-  await expect.poll(async () => ((await api('GET', `/api/cards/${id}`)).json?.actions || []).some((a: { id: string }) => a.id === 'merge'), { timeout: 30_000 }).toBe(true);
+  // once the head says its turn is over it has settled, and the page has
+  // drawn it once it falls quiet
+  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json?.status, { timeout: 30_000 }).not.toBe('running');
   await page.evaluate(() => new Promise<void>((done) => {
     let t = setTimeout(fin, 800);
     const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(fin, 800); });

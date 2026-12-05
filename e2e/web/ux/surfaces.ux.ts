@@ -27,8 +27,8 @@ for (const theme of ['light', 'dark'] as const) {
 
     // a card's documents, from the icons beside it
     await openCard(t, board.commented);
-    await t.shot('card', 'A card with work and an open comment');
-    for (const tab of ['spec', 'memory', 'stats', 'terminal', 'diff', 'tree', 'log', 'pr']) {
+    await t.shot('card', 'A card with committed work');
+    for (const tab of ['memory', 'stats', 'terminal']) {
       if (await toTab(t, tab, { soft: true })) await t.shot(`doc-${tab}`, `The ${tab} document: is its title right, is its empty state helpful?`);
     }
 

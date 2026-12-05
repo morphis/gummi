@@ -60,7 +60,7 @@ test.describe('a board served with --terminal', () => {
     await expect(rows(page)).toContainText('kept-2');
 
     // the shell is the card's: leaving the tab and coming back finds it
-    await showTab(page, 'diff');
+    await showTab(page, 'stats');
     await expect(term).toHaveCount(0);
     await showTab(page, 'terminal');
     await expect(term).toHaveAttribute('data-state', 'open');
@@ -222,6 +222,6 @@ test('a board served without --terminal has no Terminal tab', async ({ pairedPag
   const { id } = await sessionCard(api);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
-  await expect(page.getByTestId('tab-diff')).toBeVisible();
+  await expect(page.getByTestId('tab-stats')).toBeVisible();
   await expect(page.getByTestId('tab-terminal')).toHaveCount(0);
 });

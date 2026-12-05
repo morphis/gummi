@@ -64,14 +64,11 @@ test('the whole loop, from the keyboard alone', async ({ page, server }, info) =
 
   // g then a letter picks a document tab
   await page.keyboard.press('g');
-  await page.keyboard.press('d');
-  await expect(page.getByTestId('tab-diff')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('m');
+  await expect(page.getByTestId('tab-memory')).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('g');
   await page.keyboard.press('r');
   await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('g');
-  await page.keyboard.press('s');
-  await expect(page.getByTestId('tab-spec')).toHaveAttribute('aria-selected', 'true');
 
   // a digit highlights an answer and enter gives it: a session asks
   const made = await api(page.request, server, 'POST', '/api/cards', { kind: 'freeform', title: '[ask] Pick a side' });

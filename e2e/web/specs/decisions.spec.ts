@@ -19,11 +19,11 @@ async function open(page: Page, server: GummiServer, id: string) {
 
 // answerOption answers the pinned decision with one option: on a phone
 // from the docked bar (the documents view shows it), elsewhere from the
-// pinned block. One press gives it: what asks first (a landing's message,
-// a yes) is the server's to ask.
+// pinned block. One press gives it: what asks first (a yes) is the
+// server's to ask.
 async function answerOption(page: Page, phone: boolean, option: string) {
   if (phone) {
-    await showTab(page, 'diff');
+    await showTab(page, 'stats');
     await page.getByTestId('mdec-toggle').click();
     await page.getByTestId(`mdec-option-${option}`).click();
     return;
@@ -58,24 +58,6 @@ test.describe('two sessions waiting on their questions', () => {
     await shot(page, info, 'nextup');
     await chip.click();
     await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', b);
-  });
-});
-
-test.describe('a session linked to a pull request', () => {
-  let id: string;
-  test.use({ seed: { run: async (ws) => { id = await ws.seedReady('Add a farewell helper'); await ws.linkPR(id); } } });
-
-  // it lands on GitHub: the menu offers no local landing for it, and the
-  // way to land it here anyway is the menu's own unlink
-  test('offers no local landing', async ({ pairedPage: page, server }, info) => {
-    await open(page, server, id);
-    if (isPhone(info)) await page.getByTestId('tab-thread').click();
-    await page.getByTestId('card-actions').click();
-    await expect(page.getByTestId('card-actions-menu')).toBeVisible();
-    await expect(page.getByTestId('action-merge')).toHaveCount(0);
-    await expect(page.getByTestId('action-prunlink')).toBeVisible();
-    await expect(page.getByTestId('landing-dialog')).toHaveCount(0);
-    await shot(page, info, 'pr-merge-refused');
   });
 });
 
@@ -305,7 +287,7 @@ test('a phone sends a multi-pick answer from the docked bar', async ({ pairedPag
   const c = (await api('POST', '/api/cards', { kind: 'freeform', title: '[ask-multi] Add a plural helper' })).json;
   await expect.poll(async () => (await api('GET', `/api/cards/${c.id}`)).json.decision?.multi).toBe(true);
   await open(page, server, c.id);
-  await showTab(page, 'diff');
+  await showTab(page, 'stats');
   await page.getByTestId('mdec-toggle').click();
   await expect(page.getByTestId('mdec-send')).toBeDisabled();
   await page.getByTestId('mdec-option-0').click();

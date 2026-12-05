@@ -1,11 +1,11 @@
 import { expect, GummiServer, test } from '../fixtures/test';
 
 // These prove the harness, not the web UI: the scripted agent, the seeding
-// helpers and fake gh, all through the workspace's seeding board. No browser.
+// helpers, all through the workspace's seeding board. No browser.
 
 test.describe.configure({ mode: 'serial' });
 
-test("a session's turn edits its tree, and the diff is real", async ({ workspace: ws }) => {
+test("a session's turn edits its tree", async ({ workspace: ws }) => {
   const id = await ws.seedSession('Add a wave helper');
   expect(id).toMatch(/^FF-\d+$/);
 
@@ -13,8 +13,6 @@ test("a session's turn edits its tree, and the diff is real", async ({ workspace
   expect(c.kind).toBe('freeform');
   expect(c.status).not.toBe('running');
   expect(await ws.git('-C', ws.worktree(id), 'status', '--porcelain')).toContain('NOTES.md');
-  const diff = await ws.call('GET', `/api/cards/${id}/diff`);
-  expect(JSON.stringify(diff)).toContain('Add a wave helper');
 });
 
 test('a ready session has its work committed on its branch', async ({ workspace: ws }) => {
@@ -34,10 +32,9 @@ test('[ask] stops on an open question, and the answer reaches the session', asyn
   expect((await ws.card(ask.id)).decision?.kind).not.toBe('ask');
 });
 
-test('a landed card is done and on main', async ({ workspace: ws }) => {
-  const id = await ws.seedLanded('Add a nod helper', 'feat: add a nod helper');
+test('a closed card is done', async ({ workspace: ws }) => {
+  const id = await ws.seedClosed('Add a nod helper');
   expect((await ws.card(id)).stage).toBe('done');
-  expect(await ws.git('log', '-1', '--format=%s', 'main')).toContain('feat: add a nod helper');
 });
 
 test('session cards', async ({ workspace: ws }) => {
@@ -48,17 +45,6 @@ test('session cards', async ({ workspace: ws }) => {
     expect(c.kind).toBe('freeform');
     expect(c.status).not.toBe('running');
   }
-});
-
-test('fake gh answers a linked PR', async ({ workspace: ws }) => {
-  const id = await ws.seedReady('Add a farewell helper');
-  await ws.linkPR(id, 7);
-  const pr = await ws.call('GET', `/api/cards/${id}/pr?refresh=1`);
-  expect(JSON.stringify(pr)).toContain('e2e/tiny');
-  expect(JSON.stringify(pr)).toContain('Should this helper take a name?');
-
-  const calls = ws.ghCalls().map((c) => c.slice(0, 2).join(' '));
-  expect(calls).toEqual(expect.arrayContaining(['pr view', 'api repos/e2e/tiny', 'api graphql']));
 });
 
 test.describe('slow', () => {

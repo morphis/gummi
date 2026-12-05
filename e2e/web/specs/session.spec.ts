@@ -16,14 +16,15 @@ test('a session starts from its first message, on the model picked beside Send',
   await expect(page.getByTestId('card-title')).toHaveText('New session');
   // nothing is minted until the first message is sent
   expect((await api('GET', '/api/board')).json.rows).toHaveLength(0);
-  // the default is the default profile's implementer
+  // the default is the workspace's default agent and model
   await expect(page.getByTestId('model-picker-btn')).toContainText('e2e-implementer');
 
   await page.getByTestId('model-picker-btn').click();
   await expect(page.getByTestId('model-picker')).toBeVisible();
-  await page.getByTestId('model-search').fill('alt-impl');
+  // a model nobody suggested is offered as typed, on the agent that runs it
+  await page.getByTestId('model-search').fill('e2e-alt-implementer');
   await shot(page, info, 'session-model-picker');
-  await page.getByTestId('model-headless-e2e-alt-implementer').click();
+  await page.getByTestId('model-typed-headless').click();
   await expect(page.getByTestId('model-picker')).toHaveCount(0);
   await expect(page.getByTestId('model-picker-btn')).toContainText('e2e-alt-implementer');
 
@@ -51,10 +52,9 @@ test('a session starts from its first message, on the model picked beside Send',
   // a second draft shows nothing of the card it was opened from, before
   // its first message is sent
   if (phone) return;
-  // a session may keep a spec (DESIGN §24.2): its Spec tab is there, and
-  // offers to start one
-  await expect(page.getByTestId('tab-diff')).toBeVisible();
-  await expect(page.getByTestId('tab-spec')).toBeVisible();
+  // a session's panel holds its memory and its cost
+  await expect(page.getByTestId('tab-memory')).toBeVisible();
+  await expect(page.getByTestId('tab-stats')).toBeVisible();
   await showTab(page, 'stats');
   await expect(page.locator('#pane')).not.toBeEmpty();
   await page.getByTestId('rail-new-session').click();
@@ -80,8 +80,8 @@ test('the model picker survives the keyboard it raises, on a phone', async ({ pa
   await expect(page.getByTestId('model-picker')).toBeVisible();
   await page.setViewportSize({ width: full.width, height: Math.round(full.height * 0.5) });
   await expect(page.getByTestId('model-picker')).toBeVisible();
-  await page.getByTestId('model-search').fill('alt-impl');
-  await expect(page.getByTestId('model-headless-e2e-alt-implementer')).toBeVisible();
+  await page.getByTestId('model-search').fill('e2e-alt-implementer');
+  await expect(page.getByTestId('model-typed-headless')).toBeVisible();
 
   await page.setViewportSize(full);
 });
@@ -100,7 +100,8 @@ test('a session switches its model mid-conversation, and a stage card has no pic
   await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /Message headless/);
 
   await page.getByTestId('model-picker-btn').click();
-  await page.getByTestId('model-headless-e2e-alt-implementer').click();
+  await page.getByTestId('model-search').fill('e2e-alt-implementer');
+  await page.getByTestId('model-typed-headless').click();
   await expect(page.getByTestId('model-picker-btn')).toContainText('e2e-alt-implementer');
   await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.session?.model).toBe('e2e-alt-implementer');
 

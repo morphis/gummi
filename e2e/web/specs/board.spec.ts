@@ -70,14 +70,14 @@ test('a deep link opens the card and the tab it names', async ({ pairedPage: pag
   await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('the panel tabs switch, and 501 routes read as not available yet', async ({ pairedPage: page }, info) => {
+test('the panel tabs switch', async ({ pairedPage: page }, info) => {
   // the tabs sit on a card's screen on a phone: enter one first
   if (info.project.name === 'phone') await page.getByTestId(`rail-row-${ids.session}`).click();
-  for (const tab of ['diff', 'pr', 'stats', 'spec']) {
+  for (const tab of ['memory', 'stats']) {
     await showTab(page, tab);
     await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('panel-pane')).toHaveAttribute('data-tab', tab);
-    await expect(page.getByTestId('panel-pane').locator('.empty, .spec, .sect, .diffhead').first()).toBeVisible();
+    await expect(page.getByTestId('panel-pane')).not.toBeEmpty();
   }
 });
 
@@ -87,7 +87,7 @@ test('the rail, the conversation and one surface sit side by side and never over
   await expect(page.getByTestId('surface')).toBeHidden();
   const closed = await page.getByTestId('conversation').boundingBox();
   expect((await page.getByTestId('panel').boundingBox())!.width).toBeLessThan(60);
-  for (const tab of ['spec', 'diff', 'stats']) {
+  for (const tab of ['memory', 'stats']) {
     await showTab(page, tab);
     await expect(page.getByTestId('surface')).toBeVisible();
     // whichever surface is open, the conversation keeps its 400px
@@ -138,12 +138,12 @@ test('the phone opens on the cards, and a card opens from them with its screen n
   await expect(page.getByTestId('rail')).toBeHidden();
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', ids.session);
   await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
-  await showTab(page, 'diff');
+  await showTab(page, 'stats');
   await expect(page.getByTestId('panel')).toBeVisible();
   await expect(page.getByTestId('rail')).toBeHidden();
   // the documents say whose they are
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', ids.session);
-  await expect(page.getByTestId('tab-diff')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'false');
   await shot(page, info, 'panel');
   await page.getByTestId('tab-thread').click();
@@ -192,16 +192,16 @@ test('a surface that is not built yet says so', async ({ pairedPage: page }) => 
 });
 
 // The compact rail (a laptop's default) keeps what the full one would
-// tell: the landed cards past the fold, as "+N", a folded card that is
+// tell: the closed cards past the fold, as "+N", a folded card that is
 // open, highlighted, and a filter still applying, with a way to change it.
 test.describe('the compact rail', () => {
-  let landed: string[];
+  let closed: string[];
   test.use({ seed: { run: async (ws) => {
-    landed = [];
-    for (const t of ['Add a one helper', 'Add a two helper', 'Add a three helper', 'Add a four helper']) landed.push(await ws.seedClosed(t));
+    closed = [];
+    for (const t of ['Add a one helper', 'Add a two helper', 'Add a three helper', 'Add a four helper']) closed.push(await ws.seedClosed(t));
   } } });
 
-  test('keeps the landed overflow, a folded open card and a filter in reach', async ({ pairedPage: page }, info) => {
+  test('keeps the closed overflow, a folded open card and a filter in reach', async ({ pairedPage: page }, info) => {
     test.skip(info.project.name !== 'laptop', 'the compact rail is the laptop’s default');
     test.setTimeout(120_000);
     await expect(page.getByTestId('app')).toHaveClass(/rail-compact/);
@@ -209,7 +209,7 @@ test.describe('the compact rail', () => {
     await expect(page.getByTestId('rail-more-done').locator('.cmp')).toHaveText('+1');
     await expect(page.getByTestId('rail-more-done').locator('.lbl')).toBeHidden();
     const shown = await page.getByTestId('rail-group-done').locator('.row').evaluateAll((rs) => rs.map((r) => (r as HTMLElement).dataset.id));
-    const folded = landed.find((id) => !shown.includes(id))!;
+    const folded = closed.find((id) => !shown.includes(id))!;
     await page.keyboard.press('Control+k');
     await page.keyboard.type(folded);
     await page.keyboard.press('Enter');

@@ -41,24 +41,15 @@ export async function toThread(t: Tour): Promise<boolean> {
   return t.click('show the thread', t.page.getByTestId('tab-thread'));
 }
 
-/**
- * One of a card's documents on screen: Spec, Memory, Run, Terminal have an
- * icon each; the diff, log, tree and pull request share the Changes one,
- * behind the switch in its header.
- */
+/** One of a card's documents on screen: Memory, Cost and Terminal have an icon each. */
 export async function toTab(t: Tour, name: string, opts: { soft?: boolean } = {}): Promise<boolean> {
-  const changes = ['diff', 'log', 'tree', 'pr'].includes(name);
-  const icon = t.page.getByTestId(`tab-${changes ? 'diff' : name}`);
+  const icon = t.page.getByTestId(`tab-${name}`);
   const label = `open the ${name} document`;
   const open = async () => {
     if ((await icon.getAttribute('aria-selected', { timeout: 3_000 })) !== 'true') await icon.click();
-    if (changes) {
-      const leaf = t.page.getByTestId(name === 'diff' ? 'changes-diff' : `tab-${name}`);
-      if ((await leaf.getAttribute('aria-selected', { timeout: 3_000 })) !== 'true') await leaf.click();
-    }
     await expect(t.page.getByTestId('panel-loading')).toHaveCount(0);
   };
-  return opts.soft ? t.maybe(label, open) : t.act(label, open, changes ? 2 : 1);
+  return opts.soft ? t.maybe(label, open) : t.act(label, open, 1);
 }
 
 /** Sends one message from the composer and waits for the turn to end. */

@@ -46,33 +46,28 @@ test('a freeform turn is sent by one enter and ends on the page when it ends', a
   expect(JSON.stringify(card.decision ?? {})).not.toContain('working on a turn');
 });
 
-// A freeform card walks no stages, so once it lands it has none to have
-// passed: the head and the rail must not tick a plan, an implement and a
-// verify it never had.
-test('a landed freeform card claims no stages', async ({ pairedPage: page, server, api }, info) => {
+// A freeform card walks no stages, so once it is closed it has none to
+// have passed: the head and the rail must not tick a plan, an implement and
+// a verify it never had.
+test('a closed freeform card claims no stages', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
   const id = String((await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the padding' })).json?.id);
-  // an idle session pins no decision: its landing is its menu's merge
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.actions?.some((a: any) => a.id === 'merge'), { timeout: 30_000 }).toBe(true);
+  // an idle session pins no decision: its closing is its menu's close
+  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.actions?.some((a: any) => a.id === 'close'), { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.status, { timeout: 30_000 }).not.toBe('running');
   expect((await api('GET', `/api/cards/${id}`)).json.decision).toBeUndefined();
-  // landing refuses loose work: the session's notes are committed first,
-  // with a message of the person's own
-  if ((await api('GET', `/api/cards/${id}`)).json.actions?.some((a: any) => a.id === 'commit')) {
-    const c = await api('POST', `/api/cards/${id}/actions/commit`, { message: 'docs: note the padding' });
-    expect(c.status, c.text).toBe(200);
-  }
-  let r = await api('POST', `/api/cards/${id}/actions/merge`, { message: 'chore: pad the padding' });
+  let r = await api('POST', `/api/cards/${id}/actions/close`, {});
   for (let i = 0; i < 3 && r.json?.confirm; i++) {
-    r = await api('POST', `/api/cards/${id}/actions/merge`, { message: 'chore: pad the padding', confirm: r.json.confirm });
+    r = await api('POST', `/api/cards/${id}/actions/close`, { confirm: r.json.confirm });
   }
   await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.stage, { timeout: 30_000 }).toBe('done');
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
-  await expect(page.getByTestId('card-stages')).toContainText('landed');
+  await expect(page.getByTestId('card-stages')).toContainText('closed');
   await expect(page.getByTestId('card-stages')).not.toContainText('verify');
   await expect(page.getByTestId('stage-verify')).toHaveCount(0);
   if (info.project.name === 'phone') await page.getByTestId('card-back').click();
-  await expect(page.getByTestId(`rail-row-${id}`)).toContainText('landed');
+  await expect(page.getByTestId(`rail-row-${id}`)).toContainText('closed');
 });
 
 // A line sent while the agent is mid-turn waits under the conversation
@@ -230,38 +225,6 @@ test('a project command is offered while its name is typed', async ({ pairedPage
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('');
   await expect(page.getByTestId('thread')).toContainText('/review the parser', { timeout: 30_000 });
-});
-
-// A session's work stays uncommitted until the person commits it — or
-// lands, which commits what is left as a final checkpoint first. The
-// menu says so on both entries, and a commit sent with no message is
-// refused in words rather than asked again as if nothing was sent.
-test('commit and land say what each commits, and an empty commit message is refused', async ({ pairedPage: page, server, api, workspace }, info) => {
-  test.setTimeout(90_000);
-  const id = String((await api('POST', '/api/cards', { kind: 'freeform', title: 'Poke at the margins' })).json?.id);
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.actions?.some((a: any) => a.id === 'merge'), { timeout: 30_000 }).toBe(true);
-  fs.writeFileSync(path.join(workspace.worktree(id), 'MARGINS.md'), 'wider\n');
-  await expect.poll(async () => (await api('GET', `/api/cards/${id}`)).json.actions?.some((a: any) => a.id === 'commit'), { timeout: 30_000 }).toBe(true);
-  const actions = (await api('GET', `/api/cards/${id}`)).json.actions as any[];
-  expect(actions.find((a) => a.id === 'commit').detail).toContain('final checkpoint');
-  expect(actions.find((a) => a.id === 'commit').detail).not.toContain('never commits');
-  expect(actions.find((a) => a.id === 'merge').detail).toContain('uncommitted work has to be committed first');
-
-  const refused = await api('POST', `/api/cards/${id}/actions/commit`, { message: '' });
-  expect(refused.status).toBe(400);
-  expect(String(refused.json?.error)).toContain('a commit needs a message');
-
-  if (info.project.name === 'phone') return;
-  await page.goto(`${server.url}/#${id}`);
-  // beside the open panel the head's Commit… may fold into the card's
-  // menu, where it is always an entry
-  await page.getByTestId('card-actions').click();
-  await page.getByTestId('action-commit').click();
-  // the message opens on the session's title; emptied, it is refused
-  await expect(page.getByTestId('action-input')).toHaveValue('Poke at the margins');
-  await page.getByTestId('action-input').fill('');
-  await page.getByTestId('action-confirm').click();
-  await expect(page.getByTestId('action-error')).toContainText('needs a message');
 });
 
 // A question the session's agent asks is answered in the person's own words

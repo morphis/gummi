@@ -5,9 +5,9 @@ import { pixelPNG } from '../fixtures/paths';
 import { shot } from '../fixtures/shots';
 
 // Image attachments, against a real `gummi web`: the new-card form attaches
-// by reference (the spec shows the image once the card exists), and the
-// composer's own upload + thread rendering (the only surfaces every e2e
-// profile here can actually exercise, since every one of them runs the
+// by reference (the opening turn shows the image once the card exists), and
+// the composer's own upload + thread rendering (the only surfaces this e2e
+// workspace can actually exercise, since its agent is the
 // headless backend — out of scope for image delivery, so its composer and
 // a session draft's attach control are never offered at all).
 
@@ -43,8 +43,8 @@ test('a session draft hides its attach control on the headless backend', async (
   await expect(page.getByTestId('draft-hero')).toBeVisible();
 
   // the draft has no card yet, so its paperclip answers for the agent the
-  // draft's pair names — every profile this harness configures runs the
-  // headless backend, which never reports the image capability
+  // draft's pair names — this harness's default agent is the headless
+  // backend, which never reports the image capability
   await expect(page.getByTestId('composer-attach')).toBeHidden();
 });
 
@@ -55,8 +55,8 @@ test('the composer hides its attach control on the headless backend, and a threa
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', id);
   if (phone(info)) await page.getByTestId('tab-thread').click();
 
-  // every profile this harness configures runs the headless backend, which
-  // never reports the image capability, so the control stays hidden
+  // this harness's default agent is the headless backend, which never
+  // reports the image capability, so the control stays hidden
   await expect(page.getByTestId('composer-attach')).toBeHidden();
 
   // the upload endpoint itself doesn't gate on the card's backend — upload

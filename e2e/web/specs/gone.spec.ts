@@ -69,7 +69,7 @@ test('a card dialog closes when another card is opened', async ({ pairedPage: pa
   await page.goto(`${server.url}/#${verified}`);
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', verified);
   await page.getByTestId('card-actions').click();
-  await page.getByTestId('action-merge').click();
+  await page.getByTestId('action-rename').click();
   await expect(page.getByTestId('action-dialog')).toBeVisible();
   await page.evaluate((id) => { location.hash = '#' + id; }, doomed);
   await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', doomed);

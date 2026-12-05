@@ -20,7 +20,7 @@ test.describe('back', () => {
     await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
 
     // the documents are not a step of their own: back from them is the cards
-    await showTab(page, 'diff');
+    await showTab(page, 'stats');
     await page.goBack();
     await expect(page.getByTestId('rail')).toBeVisible();
     expect(page.url()).toContain(server.url);
@@ -107,7 +107,7 @@ test.describe('back', () => {
 
   test('a card picked in the palette does not keep the old card’s tab in the address', async ({ pairedPage: page, server }, info) => {
     test.skip(info.project.name === 'phone', 'the desktop’s palette');
-    await page.goto(`${server.url}/#${a}/log`);
+    await page.goto(`${server.url}/#${a}/memory`);
     await expect(page.getByTestId('card-id')).toHaveAttribute('data-id', a);
     await page.getByTestId('btn-palette').click();
     await page.getByTestId(`palette-row-${b}`).click();
@@ -137,8 +137,8 @@ test.describe('back', () => {
     // a card's thread follows its tab into the address, so a reload opens
     // what was showing
     await page.getByTestId(`rail-row-${a}`).click();
-    await showTab(page, 'diff');
-    await expect(page).toHaveURL(new RegExp(`#${a}/diff$`));
+    await showTab(page, 'stats');
+    await expect(page).toHaveURL(new RegExp(`#${a}/stats$`));
     await page.getByTestId('tab-thread').click();
     await expect(page).toHaveURL(new RegExp(`#${a}$`));
     await page.reload();

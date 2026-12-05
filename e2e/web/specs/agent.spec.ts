@@ -21,9 +21,7 @@ test('an agent starts with no branch surfaces', async ({ pairedPage: page }, inf
   await expect(page.getByTestId('card-home')).toHaveText(`⌂.gummi/homes/${id}`);
   await expect(page.getByTestId('rail-group-agents').getByTestId(`rail-row-${id}`)).toBeVisible();
 
-  // no branch, so no Changes surface to diff, log or publish from (its
-  // icon is tab-diff; the log and PR tabs live inside it), and no memory
+  // no memory: its cost is the panel's only document surface
   await expect(page.getByTestId('tab-stats')).toBeVisible();
-  for (const t of ['diff', 'memory']) await expect(page.getByTestId(`tab-${t}`)).toHaveCount(0);
-  await expect(page.getByTestId('session-land')).toHaveCount(0);
+  await expect(page.getByTestId('tab-memory')).toHaveCount(0);
 });

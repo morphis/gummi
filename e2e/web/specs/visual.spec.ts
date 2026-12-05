@@ -102,20 +102,18 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
   for (const theme of ['light', 'dark'] as const) {
     await L.theme_(theme);
 
-    // the board, with a session ready to land open
+    // the board, with a session whose work is committed open
     await L.open(b.ready);
     await L.rail();
     await L.snap('rail');
     await L.open(b.ready);
     await L.snap('ready-thread');
 
-    // a session with a comment on its diff: the diff, its spec, its stats
+    // another committed session: its thread, its memory, its cost
     await L.open(b.commented);
     await L.snap('commented-thread');
-    await L.tab('diff');
-    await L.snap('commented-diff');
-    await L.tab('pr');
-    await L.snap('commented-pr');
+    await L.tab('memory');
+    await L.snap('commented-memory');
     await L.tab('stats');
     await L.snap('commented-stats');
 
@@ -127,17 +125,15 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
     await L.open(b.running!);
     await L.snap('running-thread');
 
-    // landed, sessions, a stack
+    // closed, sessions
     await L.open(b.closed);
-    await L.snap('landed-thread');
+    await L.snap('closed-thread');
     await L.tab('stats');
-    await L.snap('landed-stats');
+    await L.snap('closed-stats');
     await L.open(b.sessions[1]);
     await L.snap('session-thread');
     await L.open(b.freeform!);
     await L.snap('freeform-thread');
-    await L.open(b.stacked[0]);
-    await L.snap('stacked-thread');
 
     // the card's menu and one of its dialogs
     await L.open(b.sessions[0]);
@@ -180,7 +176,7 @@ test('every surface, in both themes', async ({ pairedPage: page, server, api }, 
 
     // the board's other surfaces
     await L.view('newcard', async () => { await L.rail(); await page.getByTestId('rail-new-menu').click(); await page.getByTestId('rail-new').click(); });
-    await L.view('stacks', () => L.more('stacks'));
+    await L.view('schedules', () => L.more('schedules'));
     await L.view('doctor', () => L.more('doctor'));
     await L.view('fleet', async () => { await L.rail(); await page.getByTestId('rail-fleet').click(); });
   }

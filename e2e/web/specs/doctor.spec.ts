@@ -4,7 +4,7 @@ import { shot } from '../fixtures/shots';
 
 // Doctor: the readiness checklist `gummi doctor` prints, opened from the
 // rail's More menu. The quick run never probes a backend; the deep run
-// asks first, because it contacts every model the profiles name.
+// asks first, because it contacts the models the workspace runs.
 
 async function openDoctor(page: Page) {
   await page.getByTestId('rail-more').click();
@@ -45,7 +45,7 @@ test('deep checks warn before contacting the backends, then probe', async ({ pai
   const deep = page.waitForResponse((r) => r.url().includes('/api/doctor?deep=1'), { timeout: 60_000 });
   await page.getByTestId('doctor-deep-confirm-yes').click();
   await deep;
-  // every model the profiles name was probed: none is left "not probed"
+  // every model the workspace runs was probed: none is left "not probed"
   await expect(page.getByTestId('doctor-checks').locator('li[data-status="unknown"]')).toHaveCount(0, { timeout: 60_000 });
   await shot(page, info, 'doctor-deep');
 });

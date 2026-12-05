@@ -2,8 +2,8 @@ import { expect, showTab, test } from '../fixtures/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// A freeform card's project memory reads on the page the way a workflow
-// card's spec does: the workspace's global memory and the card's own
+// A freeform card's project memory reads on the page: the workspace's
+// global memory and the card's own
 // memory and dead-ends, as the files stand — the documents its session
 // reads at spawn, the card's own two filled as it works. Each document
 // folds to a header row: the card's own is open by default, the other
