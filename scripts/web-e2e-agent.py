@@ -22,6 +22,9 @@ unless the turn asks for something else with a keyword:
                    text of about 1200 characters with three options, so a
                    test can prove a long question and every answer both
                    stay in reach on a phone as well as a desktop.
+    [ask-many]     as [ask-long], with six answers whose details run to
+                   several lines, more than a phone's question sheet holds,
+                   so a test can prove the answers scroll inside it.
     [ask-gives-up] as [ask-where], but the agent's own tool call times out
                    before the person answers (GUMMI_E2E_ASK_TIMEOUT seconds,
                    default 2): it says so and ends its turn with the
@@ -362,7 +365,7 @@ def freeform_turn(turn, text):
 # The question variants a session can be started with: each asks where the
 # helper lives, the way the retired plan stage's [ask] did, and its answer
 # comes back as "Decided with the user: <answer>".
-SESSION_ASKS = ("[ask-where]", "[ask-multi]", "[ask-long]", "[ask-gives-up]", "[ask-dies]", "[ask-spends]")
+SESSION_ASKS = ("[ask-where]", "[ask-multi]", "[ask-long]", "[ask-many]", "[ask-gives-up]", "[ask-dies]", "[ask-spends]")
 
 
 def session_where_ask(turn, text):
@@ -370,7 +373,8 @@ def session_where_ask(turn, text):
     gives_up = "[ask-gives-up]" in text
     dies = "[ask-dies]" in text
     spends = "[ask-spends]" in text
-    long_q = "[ask-long]" in text
+    many = "[ask-many]" in text
+    long_q = "[ask-long]" in text or many
     turn.say("There are two ways to place the helper. I need you to pick one.")
     options = [
         {"label": "A new file (recommended)", "detail": "one function and its test, nothing else touched"},
@@ -378,6 +382,12 @@ def session_where_ask(turn, text):
     ]
     if long_q:
         options.append({"label": "A shared package", "detail": "a new package other sessions can import too"})
+    if many:
+        options += [{"label": label, "detail": detail} for label, detail in (
+            ("Beside the command", "in cmd/, next to the one caller it has today, so it moves the day a second caller appears and not before"),
+            ("In the test helpers", "only the tests use it for now; it would have to move out again the moment the command wants it"),
+            ("A generated file", "written by go generate from the README's table, so the two can never drift apart, at the cost of a build step"),
+        )]
     answer = call_tool("ask_user", timeout=ASK_TIMEOUT if gives_up or dies else None,
                        spend=ASK_SPEND if spends else 0, args={
         "question": (LONG_QUESTION % ctx["session"]) if long_q else "Where should %s's helper live?" % ctx["session"],
@@ -396,7 +406,7 @@ def chat_reply(turn, text):
 # session
 # --------------------------------------------------------------------------
 
-KEYWORDS = ("[ask-where]", "[ask-multi]", "[ask-long]", "[ask]", "[ask-gives-up]", "[ask-dies]", "[ask-spends]", "[slow]")
+KEYWORDS = ("[ask-where]", "[ask-multi]", "[ask-long]", "[ask-many]", "[ask]", "[ask-gives-up]", "[ask-dies]", "[ask-spends]", "[slow]")
 
 # A session's contract hint (engine.freeformContractHint) opens with this;
 # a one-shot (triage, the objective auditor, the curator) has none.

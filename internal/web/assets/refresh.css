@@ -526,11 +526,13 @@ svg.i{display:block;flex:none}
 .rail .row .s .obj.running,.rail .row .s .obj.active{color:var(--run)}
 #decision{flex:none}
 /* a question of any length keeps its answers in reach: the card is capped
-   and never scrolls itself; the question (and its context) scrolls inside
-   it while the answers stay whole below */
+   and never scrolls itself; the question (and its context) gives up its
+   room first and scrolls inside it, and answers that still do not fit
+   scroll in their own list rather than run out of the card */
 #decision .decision{flex:none;display:flex;flex-direction:column;max-height:min(62vh,560px);overflow:hidden}
 #decision .decision > *{flex:none}
-#decision .decision > .q{flex:0 1 auto;min-height:3em;overflow:auto;overscroll-behavior:contain}
+#decision .decision > .q{flex:0 1000 auto;min-height:3em;overflow:auto;overscroll-behavior:contain}
+#decision .decision > .opts{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .tbl tr.clickrow{cursor:pointer}
 /* nothing on a phone may widen the page sideways (it would read as a new
    screen width to viewport.js) */
@@ -580,3 +582,6 @@ svg.i{display:block;flex:none}
 #decision .decision > .q.long{font-weight:450;font-size:14px;line-height:1.5}
 #decision .decision > .q p{margin:0}
 #decision .decision > .q p + p{margin-top:8px}
+/* a question squeezed by many answers keeps two whole lines, not one and a sliver */
+#decision .decision > .q{min-height:calc(2lh + 20px)}
+@media (max-width:760px){ .dock-inner #decision .decision > .q{min-height:calc(2lh + 16px)} html.kb .dock-inner #decision .decision > .q{min-height:0} }

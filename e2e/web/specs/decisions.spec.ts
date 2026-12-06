@@ -75,6 +75,37 @@ test.describe('an agent’s question', () => {
     await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.decision?.kind).not.toBe('ask');
   });
 
+  // More answers than the capped box holds: the list scrolls inside the
+  // box instead of running out of its bottom, where the last answers were
+  // cut off with no way to reach them.
+  test('many answers scroll inside the box', async ({ pairedPage: page, server, api }) => {
+    const id = await ask(api, '[ask-many] Add a much-debated helper');
+    await open(page, server, id);
+    const decision = page.getByTestId('decision');
+    await expect(decision).toHaveAttribute('data-kind', 'ask');
+    const geo = await decision.evaluate((box) => {
+      const opts = box.querySelector('.opts')!;
+      const b = box.getBoundingClientRect();
+      const o = opts.getBoundingClientRect();
+      return { bottom: b.bottom - o.bottom, scrollTop: box.scrollTop, scrolls: opts.scrollHeight > opts.clientHeight + 1 };
+    });
+    expect(geo.bottom, 'the answers list ends inside the box').toBeGreaterThanOrEqual(-0.5);
+    expect(geo.scrollTop, 'the box itself is never scrolled').toBe(0);
+    expect(geo.scrolls, 'six long answers overflow the list, so it scrolls').toBe(true);
+    const options = decision.locator('.opt:visible');
+    await expect(options).toHaveCount(6);
+    for (let i = 0; i < 6; i++) {
+      const opt = options.nth(i);
+      await opt.scrollIntoViewIfNeeded();
+      const hit = await opt.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!at && (at === el || el.contains(at));
+      });
+      expect(hit, `answer ${i + 1} is reachable and tappable`).toBe(true);
+    }
+  });
+
   // A question long enough to overflow the decision's cap on every
   // viewport: the question yields first (scrolling inside its own region,
   // down to a floor of about two lines) so the answers list never gets
