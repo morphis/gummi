@@ -267,7 +267,7 @@ function connectEvents (resync = false) {
     hello: (c) => setStream(c.stream),
     // a live change for the session this page told the stream it shows
     // carries the block; any other is word to fetch it
-    live: (c) => { if (c.id === state.sel) c.live ? pushLive(c.id, c.live) : loadLive(c.id) },
+    live: (c) => { if (c.id === state.sel && !c.gone && state.gone !== c.id) c.live ? pushLive(c.id, c.live) : loadLive(c.id) },
     toast: (c) => toast(c.text, { err: c.err }),
     viewers: (c) => set({ viewers: c.viewers || [] }),
     resync: () => refreshAll()

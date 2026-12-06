@@ -206,15 +206,18 @@ func (s *Server) Publish(c webapi.Change) { s.hub.publish(c) }
 const fillTimeout = 2 * time.Second
 
 // fillLive is session id's live block for the streams focused on it (hub.fill),
-// or nil when it cannot be read.
-func (s *Server) fillLive(id string) *webapi.Live {
+// or nil when it cannot be read; gone when the workspace no longer has it.
+func (s *Server) fillLive(id string) (*webapi.Live, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), fillTimeout)
 	defer cancel()
 	live, ok, err := s.readLive(ctx, id)
-	if err != nil || !ok {
-		return nil
+	if err != nil {
+		return nil, false
 	}
-	return &live
+	if !ok {
+		return nil, true
+	}
+	return &live, false
 }
 
 // Close ends every event stream, so an http.Server.Shutdown that follows

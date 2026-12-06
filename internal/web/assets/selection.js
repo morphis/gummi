@@ -153,7 +153,8 @@ let liveAgain = false
 let liveAsks = 0 // live reads started, for which one an outgoing line waits on
 let pushedAt = 0 // liveAsks when the stream last brought the live block
 export async function loadLive (id = state.sel) {
-  if (!id || !liveRoute) { if (!liveRoute) loadThread(id); return }
+  if (!id || state.gone === id) return
+  if (!liveRoute) { loadThread(id); return }
   if (liveBusy) { liveAgain = true; return }
   liveBusy = true
   const n = ++liveAsks

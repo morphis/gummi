@@ -95,9 +95,12 @@ type hub struct {
 	now    func() time.Time
 	window time.Duration
 	// fill reads a session's live block for a live change some stream is
-	// focused on; nil sends every live change bare. It runs off the lock,
-	// and flushMu keeps flushes in order while it does.
-	fill    func(id string) *webapi.Live
+	// focused on; nil sends every live change bare. gone says the session
+	// is no longer on the workspace: its live change is dropped, since the
+	// page it would send to a read of a deleted session's live block, and the
+	// session change that follows says it is gone. It runs off the lock, and
+	// flushMu keeps flushes in order while it does.
+	fill    func(id string) (live *webapi.Live, gone bool)
 	flushMu sync.Mutex
 
 	mu        sync.Mutex
@@ -178,8 +181,11 @@ func (h *hub) flush() {
 	h.mu.Unlock()
 
 	full := map[string][]byte{}
+	gone := map[string]bool{}
 	for _, id := range focused {
-		if live := h.fill(id); live != nil {
+		live, g := h.fill(id)
+		gone[id] = g
+		if live != nil {
 			if data, err := json.Marshal(webapi.Change{Kind: webapi.ChangeLive, ID: id, Live: live}); err == nil {
 				full[id] = data
 			}
@@ -194,6 +200,9 @@ func (h *hub) flush() {
 	for _, c := range batch {
 		var withLive []byte
 		if c.Kind == webapi.ChangeLive {
+			if gone[c.ID] {
+				continue
+			}
 			withLive = full[c.ID]
 		}
 		h.emitLocked(c, withLive)

@@ -147,9 +147,9 @@ func TestHubCloseEndsEveryStream(t *testing.T) {
 func TestHubSendsALiveChangeWholeToTheStreamShowingItsSession(t *testing.T) {
 	h := newHub(nil, time.Millisecond)
 	var reads []string
-	h.fill = func(id string) *webapi.Live {
+	h.fill = func(id string) (*webapi.Live, bool) {
 		reads = append(reads, id)
-		return &webapi.Live{Busy: true, Verb: "asking"}
+		return &webapi.Live{Busy: true, Verb: "asking"}, false
 	}
 	shows, other := Who{DeviceID: "d1"}, Who{DeviceID: "d2"}
 	a, _, _ := h.subscribe(shows, "")
@@ -186,6 +186,28 @@ func TestHubSendsALiveChangeWholeToTheStreamShowingItsSession(t *testing.T) {
 		if c := (webapi.Change{}); json.Unmarshal(ev.data, &c) != nil || c.Live != nil {
 			t.Errorf("the ring keeps %s, want it bare", ev.data)
 		}
+	}
+	quiet(t, a)
+}
+
+// A live change about a session the workspace no longer has is dropped
+// rather than sent bare: the page showing it would read a live block that
+// is gone, and the session change after it says the session is gone.
+func TestHubDropsALiveChangeAboutAGoneSession(t *testing.T) {
+	h := newHub(nil, time.Millisecond)
+	h.fill = func(id string) (*webapi.Live, bool) { return nil, true }
+	who := Who{DeviceID: "d1"}
+	a, _, _ := h.subscribe(who, "")
+	drain(t, a, 1)
+	if !h.focus(who.DeviceID, a.stream, "FD-1") {
+		t.Fatal("could not focus the stream")
+	}
+	h.publish(webapi.Change{Kind: webapi.ChangeLive, ID: "FD-1"})
+	h.publish(webapi.Change{Kind: webapi.ChangeSession, ID: "FD-1"})
+	ev := drain(t, a, 1)
+	var c webapi.Change
+	if err := json.Unmarshal(ev[0].data, &c); err != nil || c.Kind != webapi.ChangeSession {
+		t.Errorf("got %s, want only the session change", ev[0].data)
 	}
 	quiet(t, a)
 }
