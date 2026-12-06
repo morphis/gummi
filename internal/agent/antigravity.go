@@ -201,9 +201,9 @@ func (a *Antigravity) NewSession(ctx context.Context, opts SessionOpts) (Session
 	s := &agySession{
 		cmd: cmd, cancel: cancel, stdin: stdin, stderr: stderr,
 		workdir: opts.WorkDir,
-		raw: make(chan Event, 64), events: make(chan Event),
+		raw:     make(chan Event, 64), events: make(chan Event),
 		stop: make(chan struct{}), readDone: make(chan struct{}),
-		calls: map[string]chan agyResponse{},
+		calls:     map[string]chan agyResponse{},
 		toolsDone: map[string]bool{}, skillRoot: skillRoot,
 	}
 	go s.forward()

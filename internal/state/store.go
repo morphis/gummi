@@ -1166,7 +1166,7 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 		"", 0, "", "",
 		// the goal_* columns are vestigial: goals are gone
 		string(f.FoundBy),
-		"", // research_mode is vestigial
+		"",                // research_mode is vestigial
 		"", "", "", "", 0, // base, branch_scheme, branch, stack_id, stack_pos are vestigial
 		f.SessionBackend, f.SessionModel, false, false, // main_checkout, home are vestigial
 		// delegate_budget/delegate_all are vestigial: delegation is gone

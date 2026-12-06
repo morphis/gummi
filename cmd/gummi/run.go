@@ -57,10 +57,7 @@ func runRun(fl cliFlags, args []string) error {
 	defer store.Close()
 	hookd := wireHooks(store, ws)
 	defer hookd.Close()
-	eng, agents, why, err := engineFromEnv(store, ws)
-	if err != nil {
-		return err
-	}
+	eng, agents, why := engineFromEnv(store, ws)
 	if eng == nil {
 		return fmt.Errorf("no coding agent could start (%s); a run needs one — see `gummi doctor`", why)
 	}

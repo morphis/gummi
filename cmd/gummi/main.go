@@ -178,11 +178,7 @@ func quitOnHangup(p *tea.Program) func() {
 // a session is asked to run: the line on stderr is gone by then, and on a
 // web host was never in front of the person asking.
 func buildEngine(store *state.Store, ws state.Workspace, locks *state.SessionLocks) (_ *engine.Engine, cleanup func(), why string) {
-	eng, agents, why, err := engineFromEnv(store, ws)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "gummi:", err)
-		why = err.Error()
-	}
+	eng, agents, why := engineFromEnv(store, ws)
 	if eng == nil {
 		return nil, nil, why
 	}
@@ -203,11 +199,11 @@ func buildEngine(store *state.Store, ws state.Workspace, locks *state.SessionLoc
 
 // engineFromEnv constructs the orchestrator and its agents from the
 // environment, without restoring prior sessions; buildEngine wraps it for
-// the workspace (adding Restore + a combined cleanup). On a nil engine with a
-// nil error, why says what kept every agent from starting: a string rather
-// than a second error because it is not one to its callers — a workspace with
-// no agent is a static workspace, which is allowed.
-func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, why string, _ error) {
+// the workspace (adding Restore + a combined cleanup). On a nil engine, why
+// says what kept every agent from starting: a string rather than an error
+// because it is not one to its callers — a workspace with no agent is a
+// static workspace, which is allowed.
+func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, why string) {
 	var instructions []string
 	var curator *config.Curator
 	triage := true
@@ -231,7 +227,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 	ag, err := startAdapter(backend)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
-		return nil, nil, err.Error(), nil
+		return nil, nil, err.Error()
 	}
 	agents := map[string]agent.Agent{backend: ag, "": ag}
 	var sessionBudget float64
@@ -253,12 +249,12 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		Backend: backend, Model: model, Persist: true,
 		StageBudget: sessionBudget, TurnReserve: turnReserve,
 		Instructions: instructions,
-		Curator: curator, Triage: triage,
+		Curator:      curator, Triage: triage,
 		// A session may run on any installed agent, not only the default
 		// (DESIGN §19.8); this is how the workspace starts one it did not launch.
 		StartAgent: startSessionAdapter,
 	})
-	return eng, agents, "", nil
+	return eng, agents, ""
 }
 
 // defaultBackendName returns the backend name selected by GUMMI_AGENT

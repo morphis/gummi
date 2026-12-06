@@ -237,8 +237,8 @@ func (s Spend) Zero() bool {
 // Session is one unit of work in the workspace: a freeform session, or the
 // read-only row of a retired workflow kind.
 type Session struct {
-	ID   SessionID
-	Num  int  // numeric part of ID, unique
+	ID       SessionID
+	Num      int    // numeric part of ID, unique
 	Kind     Kind   // freeform for every session gummi makes; feature (the empty default), bug, research or goal on an old row
 	Title    string // human title, free text
 	OneLiner string // short description from the creation form

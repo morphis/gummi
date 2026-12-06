@@ -418,10 +418,10 @@ func (ff *FreeformSession) audit(ctx context.Context, sess *Conversation, o doma
 	defer cancel()
 	prompt := auditPrompt(o, lastReply(sess))
 	as, err := ag.NewSession(ctx, agent.SessionOpts{
-		WorkDir:    workDir,
-		Role:       agent.RoleAuditor,
-		Model:      arc.Model,
-		ReadOnly:   ag.Capabilities().ReadOnlyEnforce,
+		WorkDir:  workDir,
+		Role:     agent.RoleAuditor,
+		Model:    arc.Model,
+		ReadOnly: ag.Capabilities().ReadOnlyEnforce,
 		SystemHints: []string{
 			"You audit another agent's work against an objective. Read-only: do not modify any file; " +
 				"read what you need in the workspace to see the evidence for yourself.",
