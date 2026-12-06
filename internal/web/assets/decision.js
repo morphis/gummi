@@ -522,9 +522,6 @@ async function send (id, body, label, tookWords, danger) {
     if (tookWords) ctx.clearComposer()
     const next = rows().find(r => r.status === 'needs' && r.id !== id)
     if (state.sel === id) set({ session: session && session.id ? session : state.session, hi: 0, picked: [], mdecOpen: false, showNext: next ? next.id : null })
-    // "waits on …" answers nothing: the workspace says what the session waits
-    // for in a toast of its own, and "Answered" would claim it moved
-    if (body.option !== 'wait') toast(`Answered: ${label}`)
     ctx.refresh(id)
   } catch (err) {
     refused(id, err, body, label, tookWords, danger)

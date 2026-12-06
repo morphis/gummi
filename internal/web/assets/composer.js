@@ -466,7 +466,9 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
     clearSent(text, body.attachments)
     setNote('')
     if (r?.session && state.sel === id) set({ session: r.session })
-    const where = { steer: 'Steered the agent', consult: 'Asked a consult session', freeform: 'Sent to the session', verb: 'Ran the command', answer: 'Answered', read: 'Sent — the workspace reads it to place it' }[r?.route]
+    // a message, a steer or an answer shows in the thread at once, so it
+    // needs no toast saying it went; a line that leaves nothing there does
+    const where = { consult: 'Asked a consult session', verb: 'Ran the command', read: 'Sent — the workspace reads it to place it' }[r?.route]
     if (where) toast(where)
     ctxRef.refresh?.(id)
   } catch (err) {
