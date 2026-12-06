@@ -8773,7 +8773,11 @@ things carry what they learned forward:
   `workspace_read` and `workspace_grep` over the workspace itself;
 - **`past_search`**, on every session: a keyword search over the chat
   turns of every other card's thread, newest first, or one card's thread
-  read from its start (`engine/pastsearch.go`, `Store.PastMessages`).
+  read from its start or from a hit's turn (`from`). A query whose
+  words no single turn holds falls back to the turns holding the most of
+  them, ranked and marked as partial, rather than "nothing found": the
+  words an agent guesses are seldom all the words a past thread used
+  (`engine/pastsearch.go`, `Store.PastMessages`).
 
 ### 30.5 What else went
 

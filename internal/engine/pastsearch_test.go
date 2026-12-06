@@ -63,7 +63,7 @@ func TestPastSearchFindsEveryTermInOtherThreads(t *testing.T) {
 	e, self, flaky, docs := pastEngine(t)
 	ctx := context.Background()
 
-	got := e.pastSearch(ctx, self.ID, "PARSER", "")
+	got := e.pastSearch(ctx, self.ID, "PARSER", "", 0)
 	for _, want := range []string{"random order", "deploy docs now cover", "The Parser test flakes", string(flaky.ID), string(docs.ID), `"fix the flaky parser test"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("a search for parser lacks %q:\n%s", want, got)
@@ -74,13 +74,66 @@ func TestPastSearchFindsEveryTermInOtherThreads(t *testing.T) {
 	}
 
 	// every term must appear: "parser map" is one message, not three
-	got = e.pastSearch(ctx, self.ID, "parser Map", "")
+	got = e.pastSearch(ctx, self.ID, "parser Map", "", 0)
 	if !strings.Contains(got, "random order") || strings.Contains(got, "deploy docs") || strings.Contains(got, "flakes on CI") {
 		t.Errorf("a two-term search is not all-terms:\n%s", got)
 	}
 
-	if got := e.pastSearch(ctx, self.ID, "kubernetes", ""); got != "nothing found" {
+	if got := e.pastSearch(ctx, self.ID, "kubernetes", "", 0); got != "nothing found" {
 		t.Errorf("a search for nothing = %q", got)
+	}
+	if got := e.pastSearch(ctx, self.ID, "kubernetes helm", "", 0); got != "nothing found" {
+		t.Errorf("a search none of whose words appear = %q", got)
+	}
+}
+
+// TestPastSearchFallsBackToTheClosestTurns: when no turn holds every word,
+// the turns holding the most of them come back, said so and ranked, rather
+// than nothing.
+func TestPastSearchFallsBackToTheClosestTurns(t *testing.T) {
+	e, self, _, _ := pastEngine(t)
+	ctx := context.Background()
+
+	got := e.pastSearch(ctx, self.ID, "parser map kubernetes", "", 0)
+	if !strings.HasPrefix(got, `no turn holds all of "parser map kubernetes"`) {
+		t.Fatalf("a partial answer does not say so:\n%s", got)
+	}
+	best := strings.Index(got, "random order")
+	other := strings.Index(got, "deploy docs now cover")
+	if best < 0 || other < 0 || best > other {
+		t.Errorf("the turn holding two words is not ranked above those holding one:\n%s", got)
+	}
+	if !strings.Contains(got, "(2 of 3 words)") || !strings.Contains(got, "(1 of 3 words)") {
+		t.Errorf("a partial hit does not say how many words it holds:\n%s", got)
+	}
+	if strings.Contains(got, "has anyone fixed") {
+		t.Errorf("the fallback read the asking session's own thread:\n%s", got)
+	}
+
+	// a search every word of which is found somewhere together is not partial
+	if got := e.pastSearch(ctx, self.ID, "parser map", "", 0); strings.Contains(got, "no turn holds") {
+		t.Errorf("an all-terms hit was answered as partial:\n%s", got)
+	}
+}
+
+// TestPastSearchReadsFromAHitsTurn: a hit names its turn, and a read of its
+// session from that turn starts there instead of at the thread's start.
+func TestPastSearchReadsFromAHitsTurn(t *testing.T) {
+	e, self, flaky, _ := pastEngine(t)
+	ctx := context.Background()
+
+	if got := e.pastSearch(ctx, self.ID, "random order", "", 0); !strings.Contains(got, "turn 1,") {
+		t.Errorf("a hit does not name its turn:\n%s", got)
+	}
+	got := e.pastSearch(ctx, self.ID, "", string(flaky.ID), 1)
+	if !strings.Contains(got, "from turn 1") {
+		t.Errorf("a read from a turn does not say where it starts:\n%s", got)
+	}
+	if strings.Contains(got, "flakes on CI") || !strings.Contains(got, "random order") || !strings.Contains(got, "ship the fix") {
+		t.Errorf("a read from turn 1 is not the thread from there on:\n%s", got)
+	}
+	if !strings.Contains(got, "[turn 2,") {
+		t.Errorf("a read does not number its turns:\n%s", got)
 	}
 }
 
@@ -90,7 +143,7 @@ func TestPastSearchReadsOneThreadFromItsStart(t *testing.T) {
 	e, self, flaky, _ := pastEngine(t)
 	ctx := context.Background()
 
-	got := e.pastSearch(ctx, self.ID, "", string(flaky.ID))
+	got := e.pastSearch(ctx, self.ID, "", string(flaky.ID), 0)
 	if !strings.HasPrefix(got, string(flaky.ID)) || !strings.Contains(got, "from its start") {
 		t.Errorf("a read does not name the thread it reads:\n%s", got)
 	}
@@ -105,11 +158,11 @@ func TestPastSearchReadsOneThreadFromItsStart(t *testing.T) {
 	}
 
 	// the number alone names the session too
-	if alt := e.pastSearch(ctx, self.ID, "", "2"); alt != got {
+	if alt := e.pastSearch(ctx, self.ID, "", "2", 0); alt != got {
 		t.Errorf("reading by number = %q, want what reading by id gave", alt)
 	}
 
-	got = e.pastSearch(ctx, self.ID, "parser", string(flaky.ID))
+	got = e.pastSearch(ctx, self.ID, "parser", string(flaky.ID), 0)
 	if strings.Contains(got, "deploy docs") || !strings.Contains(got, "random order") {
 		t.Errorf("a search kept to one session left it:\n%s", got)
 	}
@@ -120,10 +173,10 @@ func TestPastSearchReadsOneThreadFromItsStart(t *testing.T) {
 func TestPastSearchRefusesWhatItCannotAnswer(t *testing.T) {
 	e, self, _, _ := pastEngine(t)
 	ctx := context.Background()
-	if got := e.pastSearch(ctx, self.ID, "  ", " "); got != "give a query, a session, or both" {
+	if got := e.pastSearch(ctx, self.ID, "  ", " ", 0); got != "give a query, a session, or both" {
 		t.Errorf("an empty search = %q", got)
 	}
-	if got := e.pastSearch(ctx, self.ID, "parser", "FF-999"); !strings.Contains(got, `no session "FF-999"`) {
+	if got := e.pastSearch(ctx, self.ID, "parser", "FF-999", 0); !strings.Contains(got, `no session "FF-999"`) {
 		t.Errorf("an unknown session = %q", got)
 	}
 }
@@ -193,7 +246,7 @@ func TestPastSearchFindsWhatALiveSessionSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitTurn(t, e)
-	got := e.pastSearch(ctx, asks.ID, "zebra", "")
+	got := e.pastSearch(ctx, asks.ID, "zebra", "", 0)
 	for _, want := range []string{"what about the zebra?", "zebra crossing is painted", string(said.ID)} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("past_search zebra = %q, want it to hold %q", got, want)

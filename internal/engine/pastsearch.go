@@ -35,8 +35,9 @@ func pastSearchTool() agent.ToolDef {
 		Name: pastSearchToolName,
 		Description: "Search what earlier sessions in this workspace said: the person's and the agent's " +
 			"turns of every other session's conversation, newest first. Give query (words that must all appear, any case) " +
-			"to search; give session (an id from a hit) to keep to one thread, or session alone to read " +
-			"that thread from its start.",
+			"to search; when no turn holds them all, the turns holding the most of them come back instead. " +
+			"Give session (an id from a hit) to keep to one thread, or session alone to read that thread " +
+			"from its start, or from the turn a hit names with from.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -48,6 +49,10 @@ func pastSearchTool() agent.ToolDef {
 					"type":        "string",
 					"description": "A session id (e.g. FF-12): search or read that session's thread only.",
 				},
+				"from": map[string]any{
+					"type":        "integer",
+					"description": "With session and no query: read the thread from this turn on (a hit's turn number) instead of from its start.",
+				},
 			},
 		},
 	}
@@ -55,7 +60,8 @@ func pastSearchTool() agent.ToolDef {
 
 const pastSearchHint = `past_search finds what earlier sessions in this workspace said and did:
 search every other session's thread by keyword, then read the one that
-matters from its start. Look before you redo work someone already did.`
+matters from its start or from a hit's turn. Look before you redo work
+someone already did.`
 
 // handlePastSearch answers past_search.
 func (e *Engine) handlePastSearch(s *Conversation, tc *agent.ToolCall) {
@@ -65,13 +71,18 @@ func (e *Engine) handlePastSearch(s *Conversation, tc *agent.ToolCall) {
 	var a struct {
 		Query   string `json:"query"`
 		Session string `json:"session"`
+		From    int    `json:"from"`
 	}
 	_ = json.Unmarshal(tc.Args, &a)
-	e.resolveNow(s, tc.ID, e.pastSearch(context.Background(), s.Session.ID, a.Query, a.Session))
+	e.resolveNow(s, tc.ID, e.pastSearch(context.Background(), s.Session.ID, a.Query, a.Session, a.From))
 }
 
-// pastSearch is past_search's answer for the session self.
-func (e *Engine) pastSearch(ctx context.Context, self domain.SessionID, query, session string) string {
+// pastSearch is past_search's answer for the session self. A search no
+// turn answers with every term falls back to the turns holding the most of
+// them, said so, rather than to "nothing found": an agent's query words are
+// a guess at the words a past thread used. from starts a read of session
+// at that turn.
+func (e *Engine) pastSearch(ctx context.Context, self domain.SessionID, query, session string, from int) string {
 	terms := strings.Fields(query)
 	session = strings.TrimSpace(session)
 	if len(terms) == 0 && session == "" {
@@ -85,12 +96,19 @@ func (e *Engine) pastSearch(ctx context.Context, self domain.SessionID, query, s
 		}
 		q.Session, q.Skip = f.ID, ""
 		if len(terms) == 0 {
-			q.Limit = pastReadMax
+			q.Limit, q.From = pastReadMax, max(from, 0)
 		}
 	}
 	msgs, err := e.cfg.Store.PastMessages(ctx, q)
 	if err != nil {
 		return err.Error()
+	}
+	partial := false
+	if len(msgs) == 0 && len(terms) > 1 {
+		q.Any, partial = true, true
+		if msgs, err = e.cfg.Store.PastMessages(ctx, q); err != nil {
+			return err.Error()
+		}
 	}
 	if len(msgs) == 0 {
 		return "nothing found"
@@ -109,8 +127,13 @@ func (e *Engine) pastSearch(ctx context.Context, self domain.SessionID, query, s
 	}
 	reading := session != "" && len(terms) == 0
 	var b strings.Builder
-	if reading {
+	switch {
+	case reading && q.From > 0:
+		fmt.Fprintf(&b, "%s, from turn %d:\n", title(q.Session), q.From)
+	case reading:
 		fmt.Fprintf(&b, "%s, from its start:\n", title(q.Session))
+	case partial:
+		fmt.Fprintf(&b, "no turn holds all of %q; the turns holding the most of its words:\n", strings.Join(terms, " "))
 	}
 	for _, p := range msgs {
 		if strings.TrimSpace(p.Content) == "" {
@@ -121,13 +144,20 @@ func (e *Engine) pastSearch(ctx context.Context, self domain.SessionID, query, s
 			at = p.At.Local().Format("2006-01-02 15:04")
 		}
 		if reading {
-			fmt.Fprintf(&b, "\n[%s %s]\n%s\n", at, p.Author, clipRunes(p.Content, pastReadSnippet))
+			fmt.Fprintf(&b, "\n[turn %d, %s %s]\n%s\n", p.Ord, at, p.Author, clipRunes(p.Content, pastReadSnippet))
 			continue
 		}
-		fmt.Fprintf(&b, "\n%s — %s, %s:\n%s\n", title(p.Session), at, p.Author, snippetAround(p.Content, terms, pastSnippet))
+		words := ""
+		if partial {
+			words = fmt.Sprintf(" (%d of %d words)", p.Matched, len(terms))
+		}
+		fmt.Fprintf(&b, "\n%s — turn %d, %s, %s%s:\n%s\n", title(p.Session), p.Ord, at, p.Author, words, snippetAround(p.Content, terms, pastSnippet))
 	}
-	if !reading && len(msgs) == pastHitsMax {
+	switch {
+	case !reading && len(msgs) == pastHitsMax:
 		b.WriteString("\n(more hits than shown: narrow the query or name a session)")
+	case reading && len(msgs) == pastReadMax:
+		fmt.Fprintf(&b, "\n(the thread goes on: read on with from %d)", msgs[len(msgs)-1].Ord+1)
 	}
 	return strings.TrimSpace(b.String())
 }
