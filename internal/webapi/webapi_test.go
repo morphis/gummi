@@ -207,12 +207,8 @@ func TestFormShape(t *testing.T) {
 func TestSettingsShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Settings{
 		Name: "east", Repo: "gummi", MaxName: 40,
-		CoAuthors: []string{"Grace Hopper <grace@example.com>"}, MaxCoAuthors: 10, Agent: SessionModel{Backend: "claude", Model: "sonnet"},
+		Agent: SessionModel{Backend: "claude", Model: "sonnet"},
 	}))
-}
-
-func TestCoAuthorsRequestShape(t *testing.T) {
-	golden.RequireEqual(t, marshal(t, CoAuthorsRequest{CoAuthors: []string{"Grace Hopper <grace@example.com>"}}))
 }
 
 func TestAgentRequestShape(t *testing.T) {

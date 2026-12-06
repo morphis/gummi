@@ -8,7 +8,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/schedule"
@@ -270,7 +269,6 @@ func (m *Shell) WebSettings() webapi.Settings {
 	b, model := m.agentDefault()
 	return webapi.Settings{
 		Name: m.name, Repo: filepath.Base(m.ws.Root), MaxName: config.MaxNameLen,
-		CoAuthors: append([]string{}, coauthor.CoAuthors()...), MaxCoAuthors: config.MaxCoAuthors,
 		Agent: webapi.SessionModel{Backend: b, Model: model},
 	}
 }
@@ -282,25 +280,6 @@ func (b *Bridge) Settings(ctx context.Context) (webapi.Settings, error) {
 		return webapi.Settings{}, err
 	}
 	return out, nil
-}
-
-// SetCoAuthors is PUT /api/settings/coauthors: the people named in a
-// Co-authored-by trailer on every commit made in this workspace from here
-// on. A list the workspace refuses is a bad request.
-func (b *Bridge) SetCoAuthors(ctx context.Context, req webapi.CoAuthorsRequest) (webapi.Settings, error) {
-	var refused error
-	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
-		if err := m.setCoAuthors(req.CoAuthors); err != nil {
-			refused = webErr(WebBadRequest, "%s", err.Error())
-		}
-		return nil
-	}); err != nil {
-		return webapi.Settings{}, err
-	}
-	if refused != nil {
-		return webapi.Settings{}, refused
-	}
-	return b.Settings(ctx)
 }
 
 // SetAgent is PUT /api/settings/agent: the agent and model a new session

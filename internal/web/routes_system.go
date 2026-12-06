@@ -13,7 +13,6 @@ func (s *Server) systemRoutes() {
 	s.api("GET /api/settings", s.handleSettings)
 	s.api("PUT /api/settings", s.handleSetSettings)
 	s.api("PUT /api/settings/agent", s.handleSetAgent)
-	s.api("PUT /api/settings/coauthors", s.handleSetCoAuthors)
 }
 
 // handleSettings is GET /api/settings: the workspace's own knobs.
@@ -52,23 +51,6 @@ func (s *Server) handleSetAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.opt.Workspace.SetAgent(r.Context(), req)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// handleSetCoAuthors is PUT /api/settings/coauthors: who is named in a
-// Co-authored-by trailer on this workspace's commits, written to its
-// config.
-func (s *Server) handleSetCoAuthors(w http.ResponseWriter, r *http.Request) {
-	var req webapi.CoAuthorsRequest
-	if err := readJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
-		return
-	}
-	out, err := s.opt.Workspace.SetCoAuthors(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return

@@ -157,12 +157,6 @@ type Settings struct {
 	Repo string `json:"repo"`
 	// MaxName is the longest name the workspace accepts, in characters.
 	MaxName int `json:"maxName"`
-	// CoAuthors are the people named in a Co-authored-by trailer on every
-	// commit made in this workspace, each "Name <email>". Empty means no
-	// trailer.
-	CoAuthors []string `json:"coAuthors"`
-	// MaxCoAuthors is how many the workspace accepts.
-	MaxCoAuthors int `json:"maxCoAuthors"`
 	// Agent is the agent and model a new session runs on when nothing is
 	// picked: the workspace's default (config.yaml's agent block).
 	Agent SessionModel `json:"agent"`
@@ -173,12 +167,6 @@ type Settings struct {
 type AgentRequest struct {
 	Backend string `json:"backend"`
 	Model   string `json:"model"`
-}
-
-// CoAuthorsRequest is PUT /api/settings/coauthors' body: the whole list,
-// each entry "Name <email>". An empty list switches the trailer off.
-type CoAuthorsRequest struct {
-	CoAuthors []string `json:"coAuthors"`
 }
 
 // SettingsRequest is PUT /api/settings' body. An empty Name clears the

@@ -20,7 +20,6 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/agentcli"
-	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/gummidir"
@@ -398,27 +397,7 @@ func seedWorkspace(ws string) (_ state.Workspace, fresh bool, _ error) {
 		}
 		fresh = true
 	}
-	coauthor.UseCoAuthorHooks(w.HooksDir(), w.Root)
-	useCoAuthors(w)
 	return w, fresh, nil
-}
-
-// useCoAuthors names the workspace's configured co-authors for every
-// commit this process makes. A config that does not load names none here:
-// the command that reads it for its own purposes reports why. A hook that
-// cannot be written costs the trailer on an agent's commits only, and the
-// settings report it where a person saves the list.
-func useCoAuthors(w state.Workspace) {
-	userPath, err := config.UserConfigPath()
-	if err != nil {
-		userPath = ""
-	}
-	cfg, _, err := config.LoadLayered(userPath, w.ConfigFile())
-	if err != nil {
-		_ = coauthor.UseCoAuthors(nil)
-		return
-	}
-	_ = coauthor.UseCoAuthors(cfg.CoAuthors)
 }
 
 // findGummiRoot searches upward from dir (dir included) for the nearest

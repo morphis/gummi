@@ -7,16 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/coauthor"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
@@ -214,35 +211,6 @@ func TestSettingsNameThroughTheWorkspace(t *testing.T) {
 	}
 	if code := b.call(http.MethodPut, "/api/settings", webapi.SettingsRequest{Name: strings.Repeat("x", 99)}, nil); code != http.StatusBadRequest {
 		t.Fatalf("a too long name = %d, want 400", code)
-	}
-}
-
-// The co-authors set from the page are the workspace's config, and what
-// this process's commits name from then on.
-func TestCoAuthorsThroughTheWorkspace(t *testing.T) {
-	b := newWorkspaceHarness(t)
-	t.Cleanup(func() { coauthor.UseCoAuthors(nil) })
-	var got webapi.Settings
-	b.must(http.StatusOK, http.MethodGet, "/api/settings", nil, &got)
-	if got.CoAuthors == nil || len(got.CoAuthors) != 0 || got.MaxCoAuthors == 0 {
-		t.Fatalf("settings before = %+v", got)
-	}
-	want := []string{"Ada Lovelace <ada@example.com>", "Grace Hopper <grace@example.com>"}
-	b.must(http.StatusOK, http.MethodPut, "/api/settings/coauthors",
-		webapi.CoAuthorsRequest{CoAuthors: []string{" Ada Lovelace <ada@example.com> ", "Co-authored-by: Grace Hopper <grace@example.com>"}}, &got)
-	if !slices.Equal(got.CoAuthors, want) || !slices.Equal(coauthor.CoAuthors(), want) {
-		t.Fatalf("co-authors = %q, in use %q", got.CoAuthors, coauthor.CoAuthors())
-	}
-	raw, err := os.ReadFile(filepath.Join(b.root, ".gummi", "config.yaml"))
-	if err != nil || !strings.Contains(string(raw), "- Grace Hopper <grace@example.com>") {
-		t.Fatalf("the workspace config = %q, %v", raw, err)
-	}
-	if code := b.call(http.MethodPut, "/api/settings/coauthors", webapi.CoAuthorsRequest{CoAuthors: []string{"nobody"}}, nil); code != http.StatusBadRequest {
-		t.Fatalf("a co-author with no email = %d, want 400", code)
-	}
-	b.must(http.StatusOK, http.MethodPut, "/api/settings/coauthors", webapi.CoAuthorsRequest{}, &got)
-	if len(got.CoAuthors) != 0 || len(coauthor.CoAuthors()) != 0 {
-		t.Fatalf("after clearing = %q, in use %q", got.CoAuthors, coauthor.CoAuthors())
 	}
 }
 

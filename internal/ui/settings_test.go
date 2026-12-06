@@ -11,26 +11,24 @@ import (
 // settingsHarness is a settings dialog whose writes are recorded rather
 // than stored.
 type settingsHarness struct {
-	d         *settingsDialog
-	name      string
-	coAuthors [][]string
-	refuse    error
-	agents    []string
+	d      *settingsDialog
+	name   string
+	refuse error
+	agents []string
 }
 
-func newSettingsHarness(name string, coAuthors []string) *settingsHarness {
+func newSettingsHarness(name, agent string) *settingsHarness {
 	h := &settingsHarness{}
-	h.d = newSettingsDialog(name, coAuthors,
+	h.d = newSettingsDialog(name,
 		func(n string) error { h.name = n; return nil },
-		func(list []string) error {
+		agent,
+		func(b, model string) error {
 			if h.refuse != nil {
 				return h.refuse
 			}
-			h.coAuthors = append(h.coAuthors, list)
+			h.agents = append(h.agents, b+" "+model)
 			return nil
-		},
-		"",
-		func(b, model string) error { h.agents = append(h.agents, b+" "+model); return nil })
+		})
 	return h
 }
 
@@ -40,57 +38,39 @@ func (h *settingsHarness) typeText(s string) {
 	}
 }
 
-func TestSettingsDialogSavesCoAuthorsTypedInTheBox(t *testing.T) {
-	h := newSettingsHarness("laptop", nil)
-	h.d.HandleKey(tea.KeyPressMsg{Code: tea.KeyTab})
-	h.typeText("Ada <ada@example.com>")
-	// enter is a new line in the box, not a save
-	if closed, _ := h.d.HandleKey(tea.KeyPressMsg{Code: tea.KeyEnter}); closed {
-		t.Fatal("enter in the co-authors box closed the dialog")
-	}
-	h.typeText("Grace <grace@example.com>")
-	closed, _ := h.d.HandleKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
-	if !closed {
-		t.Fatalf("ctrl+s did not save; problem %q", h.d.problem)
-	}
-	want := []string{"Ada <ada@example.com>", "Grace <grace@example.com>"}
-	if h.name != "laptop" || len(h.coAuthors) != 1 || !slices.Equal(h.coAuthors[0], want) {
-		t.Fatalf("saved name %q co-authors %q, want laptop %q", h.name, h.coAuthors, want)
-	}
-}
-
-func TestSettingsDialogLeavesAnUntouchedCoAuthorListAlone(t *testing.T) {
-	h := newSettingsHarness("", []string{"Ada <ada@example.com>"})
+func TestSettingsDialogSavesNameAndLeavesUntouchedAgentAlone(t *testing.T) {
+	h := newSettingsHarness("", "claude sonnet")
 	h.typeText("east")
 	if closed, _ := h.d.HandleKey(tea.KeyPressMsg{Code: tea.KeyEnter}); !closed {
 		t.Fatalf("enter in the name field did not save; problem %q", h.d.problem)
 	}
-	if h.name != "east" || h.coAuthors != nil {
-		t.Fatalf("saved name %q co-authors %q, want east and no co-author write", h.name, h.coAuthors)
+	if h.name != "east" || h.agents != nil {
+		t.Fatalf("saved name %q agents %q, want east and no agent write", h.name, h.agents)
 	}
 }
 
-func TestSettingsDialogShowsARefusedCoAuthorList(t *testing.T) {
-	h := newSettingsHarness("", nil)
-	h.refuse = errors.New("bad entry")
+func TestSettingsDialogSavesAgentTypedInTheField(t *testing.T) {
+	h := newSettingsHarness("laptop", "")
 	h.d.HandleKey(tea.KeyPressMsg{Code: tea.KeyTab})
-	h.typeText("nobody")
+	h.typeText("claude sonnet")
+	if closed, _ := h.d.HandleKey(tea.KeyPressMsg{Code: tea.KeyEnter}); !closed {
+		t.Fatalf("enter in the agent field did not save; problem %q", h.d.problem)
+	}
+	want := []string{"claude sonnet"}
+	if h.name != "laptop" || !slices.Equal(h.agents, want) {
+		t.Fatalf("saved name %q agents %q, want laptop %q", h.name, h.agents, want)
+	}
+}
+
+func TestSettingsDialogShowsARefusedAgent(t *testing.T) {
+	h := newSettingsHarness("", "")
+	h.refuse = errors.New("unknown backend")
+	h.d.HandleKey(tea.KeyPressMsg{Code: tea.KeyTab})
+	h.typeText("bogus")
 	if closed, _ := h.d.HandleKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}); closed {
-		t.Fatal("a refused list closed the dialog")
+		t.Fatal("a refused agent closed the dialog")
 	}
-	if h.d.problem != "co-authors: bad entry" || h.d.focus != settingsFieldCoAuthors {
-		t.Fatalf("problem %q focus %d, want the refusal on the co-authors box", h.d.problem, h.d.focus)
-	}
-}
-
-func TestSettingsDialogClearsCoAuthors(t *testing.T) {
-	h := newSettingsHarness("", []string{"Ada <ada@example.com>"})
-	h.d.HandleKey(tea.KeyPressMsg{Code: tea.KeyTab})
-	h.d.coAuthors.SetValue("")
-	if closed, _ := h.d.HandleKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}); !closed {
-		t.Fatalf("ctrl+s did not save; problem %q", h.d.problem)
-	}
-	if len(h.coAuthors) != 1 || !slices.Equal(h.coAuthors[0], []string{""}) {
-		t.Fatalf("co-author writes %q, want one clearing write", h.coAuthors)
+	if h.d.problem != "agent: unknown backend" || h.d.focus != settingsFieldAgent {
+		t.Fatalf("problem %q focus %d, want the refusal on the agent field", h.d.problem, h.d.focus)
 	}
 }

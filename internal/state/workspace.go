@@ -34,10 +34,6 @@ func (w Workspace) StateDir() string { return filepath.Join(w.GummiDir(), "state
 // to somebody's workspace.
 func (w Workspace) WebDir() string { return filepath.Join(w.StateDir(), "web") }
 
-// HooksDir holds the git hooks gummi names to git in its own environment
-// (coauthor.UseCoAuthorHooks), never a repository's.
-func (w Workspace) HooksDir() string { return filepath.Join(w.StateDir(), "hooks") }
-
 // AttachmentsDir holds uploaded images, content-addressed by sha256
 // (internal/attachment). Workspace content, never committed — the same
 // `.gummi/attachments/<id>.<ext>` path a spec-anchored link names, always

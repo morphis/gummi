@@ -1,7 +1,6 @@
 // Package config loads .gummi/config.yaml — the workspace's gummi
 // settings: the permission mode, the default agent,
-// environment probes, instructions, hooks, co-authors and the skill
-// curator.
+// environment probes, instructions, hooks and the skill curator.
 package config
 
 import (
@@ -59,12 +58,6 @@ type Config struct {
 	// entries both run — a personal pager beside a workspace's own
 	// pipeline — in that order.
 	Hooks []hooks.Hook `yaml:"hooks"`
-	// CoAuthors are the people named in a Co-authored-by trailer on every
-	// commit made in this workspace, each written "Name <email>": gummi
-	// appends them to the commits it makes and tells a session's agent to end
-	// its own with them. Empty means no trailer. A workspace list replaces
-	// a user-level one.
-	CoAuthors []string `yaml:"coauthors"`
 	// Curator turns on the skill curator (DESIGN §23.4): the background
 	// job that distils what sessions recorded into the workspace's skill
 	// pack. Absent, nothing curates and nothing spends. Workspace-only.
@@ -217,9 +210,6 @@ func Load(path string) (Config, error) {
 			return Config{}, fmt.Errorf("%s: name: %w", path, err)
 		}
 		c.Name = name
-	}
-	if c.CoAuthors, err = ParseCoAuthors(c.CoAuthors); err != nil {
-		return Config{}, fmt.Errorf("%s: coauthors: %w", path, err)
 	}
 	switch c.Permissions {
 	case "", "allow-all", "guarded":
@@ -413,18 +403,6 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["hooks"] = "default"
 	}
 
-	// coauthors layer like permissions: a workspace list replaces a
-	// user-level one, which is the fallback.
-	if len(ws.CoAuthors) > 0 {
-		merged.CoAuthors = ws.CoAuthors
-		sources["coauthors"] = workspacePath
-	} else if len(user.CoAuthors) > 0 {
-		merged.CoAuthors = user.CoAuthors
-		sources["coauthors"] = userPath
-	} else {
-		sources["coauthors"] = "default"
-	}
-
 	return merged, sources, nil
 }
 
@@ -440,12 +418,6 @@ const Template = `# gummi configuration. See docs/CONFIGURATION.md.
 
 # permissions: allow-all (default) or guarded.
 permissions: allow-all
-
-# coauthors: — people named in a Co-authored-by trailer on every commit
-# made in this workspace, each written "Name <email>". A commit-msg hook
-# gummi names to git adds them to every commit made under the workspace. Unset means no trailer. The web page's settings write this key.
-# coauthors:
-#   - Ada Lovelace <ada@example.com>
 
 # instructions: — a list of absolute paths to extra instruction files that
 # are appended to the workspace environment note, in user-then-workspace

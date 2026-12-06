@@ -72,19 +72,17 @@ domain → state → engine → ui, with agent as a leaf service.
 | `agentcli` | Detects which coding-agent CLIs are installed on this machine; shared by the first-run setup and `cmd/gummi`'s default-backend fallback. |
 | `agent` | Adapter layer over concrete agents. Interfaces hide the backend: `copilot` (default), `claude`, `opencode`, `antigravity` (agy over ACP) — the four supported agents — plus `headless` (the line protocol the TUI and web e2e scripts drive) and `fake.go` for tests. |
 | `sessionmint` | The one recipe for minting a session. Refuses the retired kinds. |
-| `coauthor` | The workspace's co-authors: the `Co-authored-by` trailers and the `commit-msg` hook gummi names to git in its own environment (`coauthorhook.go`). |
 | `schedule` | Pure policy for **schedules and heartbeats** — sessions that come back on a clock. Cron parse, compile, `Due`, `Next` and `Advance` (missed fires coalesce). No clock, no IO, no store. |
 | `sessionrun` | Pure read model: one session's record → how it ran (its passes, what each cost, how long it waited). Shared by the session's run tab and the week view. |
 | `fleetrun` | Pure fold at the workspace scale: every session's run → the stats tab's report. Reuses `sessionrun` per session. |
 | `skillpack` | The workspace skill pack (DESIGN §23): `.gummi/skills`, its curator's writes, a session's staged changes and their delivery to claude, copilot, opencode and antigravity. |
 | `firstrun` | Pure rules of the first-run setup: which agents are usable, the preselected model, and the `agent:` block it writes. |
-| `config` | Loads `.gummi/config.yaml` (permissions, the default agent, triage, hooks, co-authors). |
+| `config` | Loads `.gummi/config.yaml` (permissions, the default agent, triage, hooks). |
 | `notify` | Terminal bell / desktop notification on needs-attention. |
 | `hooks` | Runs `hooks:` scripts when the workspace changes. |
 | `atomicfile` | Crash-safe file writes. |
 | `attachment` | The content-addressed store for images a person attaches through the web page, under `.gummi/attachments`, keyed by the sha256 of their bytes. |
 | `envprobe` | Runs the person-configured environment prerequisite probes (`config.yaml`'s `env:` map), in every permission mode. |
-| `gitenv` | Carries git configuration in this process's environment (`GIT_CONFIG_COUNT/KEY/VALUE`), inherited by every process gummi starts; nothing is written to a repository. Each user owns a named set of entries. |
 | `gummidir` | Where a workspace keeps its gummi directory: `<root>/.gummi`, or the directory `$GUMMI_DIR` names. A leaf every other package asks. |
 | `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache in a session's scratch directory) without following links. Use it for any per-session directory an agent may have built in. |
 | `childproc` | How gummi starts a process it supervises: `Group` (own process group, killed whole on cancel) and `Start` (on Linux, dies with gummi even when gummi is killed outright). Use both for any agent backend, probe or watch you spawn. |
