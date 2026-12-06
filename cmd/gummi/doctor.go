@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -18,7 +17,6 @@ import (
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
-	"github.com/morphis/gummi/internal/envprobe"
 	"github.com/morphis/gummi/internal/firstrun"
 	"github.com/morphis/gummi/internal/skillpack"
 	"github.com/morphis/gummi/internal/state"
@@ -127,8 +125,7 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		add("workspace", statusWarn, "no .gummi workspace yet", "created automatically the first time `gummi` or `gummi web` opens the workspace")
 	}
 
-	// 2b. env prerequisites — operator-configured probes reported as
-	// status, never readiness. A missing/absent prerequisite is legitimate.
+	// 2. config — load user and workspace config files.
 	userPath, upErr := config.UserConfigPath()
 	if upErr != nil {
 		add("config:user-path", statusWarn, upErr.Error(), "set XDG_CONFIG_HOME or ensure HOME is available")
@@ -140,7 +137,6 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		wsCfg = config.Config{}
 		sources = map[string]string{}
 	}
-	checks = append(checks, envChecks(wsCfg, ws.Root)...)
 	checks = append(checks, configLayeringChecks(wsCfg, sources, userPath, ws.ConfigFile(), ws.Root)...)
 
 	// 3. agent — the backend and model a session starts on when nobody
@@ -598,28 +594,6 @@ func firstField(s string) string {
 	return ""
 }
 
-// envChecks emits one env:<name> check per configured prerequisite,
-// probing it in dir. The result is advisory: PRESENT maps to ok, while
-// ABSENT or errored maps to warn so that missing machinery never flips
-// doctor's Ready bit.
-func envChecks(cfg config.Config, dir string) []doctorCheck {
-	if len(cfg.Env) == 0 {
-		return nil
-	}
-	results := envprobe.Run(context.Background(), dir, cfg.Env)
-	checks := make([]doctorCheck, 0, len(results))
-	for _, r := range results {
-		status := statusWarn
-		if r.Present && r.Err == nil {
-			status = statusOK
-		}
-		probe := cfg.Env[r.Name].Probe
-		detail := fmt.Sprintf("%s — probe: %s — %s", r.Describe, probe, envprobe.StatusString(r))
-		checks = append(checks, doctorCheck{Name: "env:" + r.Name, Status: status, Detail: detail})
-	}
-	return checks
-}
-
 // writeCageCheck reports how far the default backend confines its own
 // file writes — the fact an operator needs before picking it, not after a
 // run goes wrong.
@@ -725,24 +699,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 
 	render("permissions")
 	render("instructions")
-
-	var envKeys []string
-	for k := range cfg.Env {
-		envKeys = append(envKeys, k)
-	}
-	sort.Strings(envKeys)
-	for _, k := range envKeys {
-		src := sources["env."+k]
-		if src == "" {
-			src = "default"
-		}
-		detail := cfg.Env[k].Describe
-		if detail == "" {
-			detail = cfg.Env[k].Probe
-		}
-		detail += " (" + sourceLabel(src) + ")"
-		checks = append(checks, doctorCheck{Name: "config:env." + k, Status: statusOK, Detail: detail})
-	}
 
 	for _, inst := range cfg.Instructions {
 		var status, detail string

@@ -88,71 +88,21 @@ func TestLoadIgnoresRetiredRepoKeys(t *testing.T) {
 	}
 }
 
-func TestLoadEnvPrereqs(t *testing.T) {
+// TestLoadIgnoresTheRetiredEnvKey: `env:` probes are gone. An old config
+// that still carries it loads, even with entries the old validation refused.
+func TestLoadIgnoresTheRetiredEnvKey(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	content := `env:
-  docker:
-    probe: docker info >/dev/null 2>&1
-    describe: local Docker daemon
-  gpu:
-    probe: nvidia-smi -L >/dev/null 2>&1
-    describe: NVIDIA GPU
-`
+	content := "env:\n  docker:\n    probe: \"\"\n    describe: local Docker daemon\npermissions: guarded\n"
 	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load(p)
 	if err != nil {
-		t.Fatalf("loading env config: %v", err)
+		t.Fatalf("a config with the retired env key did not load: %v", err)
 	}
-	if len(c.Env) != 2 {
-		t.Fatalf("got %d env prereqs, want 2", len(c.Env))
-	}
-	if c.Env["docker"].Probe != "docker info >/dev/null 2>&1" || c.Env["docker"].Describe != "local Docker daemon" {
-		t.Errorf("docker prereq = %+v", c.Env["docker"])
-	}
-}
-
-func TestLoadEnvRejectsEmptyProbe(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("env:\n  bad:\n    probe: \"\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Load(p)
-	if err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "empty probe") {
-		t.Fatalf("expected empty-probe error naming file, got: %v", err)
-	}
-}
-
-func TestLoadEnvRejectsEmptyName(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("env:\n  \"\":\n    probe: \"true\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Load(p)
-	if err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "empty name") {
-		t.Fatalf("expected empty-name error naming file, got: %v", err)
-	}
-}
-
-func TestLoadEnvRejectsBadNameCharacters(t *testing.T) {
-	cases := []string{"has space", "has\ttab", "has]bracket", "has\nnewline"}
-	for _, name := range cases {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			p := filepath.Join(dir, "config.yaml")
-			content := fmt.Sprintf("env:\n  %q:\n    probe: \"true\"\n", name)
-			if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			_, err := Load(p)
-			if err == nil || !strings.Contains(err.Error(), p) || !strings.Contains(err.Error(), "']' or whitespace") {
-				t.Fatalf("expected bad-name error naming file, got: %v", err)
-			}
-		})
+	if c.Permissions != "guarded" {
+		t.Errorf("permissions = %q, want guarded: the other keys still load", c.Permissions)
 	}
 }
 
@@ -279,50 +229,6 @@ func TestLoadLayeredDefaults(t *testing.T) {
 		if sources[key] != "default" {
 			t.Errorf("%s source = %q, want default", key, sources[key])
 		}
-	}
-}
-
-func TestLoadLayeredEnvCollisionWorkspaceWins(t *testing.T) {
-	dir := t.TempDir()
-	userPath := filepath.Join(dir, "user.yaml")
-	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("env:\n  x:\n    probe: user\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(wsPath, []byte("env:\n  x:\n    probe: ws\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	merged, sources, err := LoadLayered(userPath, wsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if merged.Env["x"].Probe != "ws" {
-		t.Errorf("env[x].probe = %q, want ws", merged.Env["x"].Probe)
-	}
-	if sources["env.x"] != wsPath {
-		t.Errorf("env.x source = %q, want %q", sources["env.x"], wsPath)
-	}
-}
-
-func TestLoadLayeredEnvUserOnly(t *testing.T) {
-	dir := t.TempDir()
-	userPath := filepath.Join(dir, "user.yaml")
-	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("env:\n  y:\n    probe: user\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(wsPath, []byte("{}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	merged, sources, err := LoadLayered(userPath, wsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if merged.Env["y"].Probe != "user" {
-		t.Errorf("env[y].probe = %q, want user", merged.Env["y"].Probe)
-	}
-	if sources["env.y"] != userPath {
-		t.Errorf("env.y source = %q, want %q", sources["env.y"], userPath)
 	}
 }
 

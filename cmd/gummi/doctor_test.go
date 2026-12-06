@@ -37,10 +37,10 @@ func TestConfigLayeringChecksSourceFiles(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(wsPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(userPath, []byte("permissions: guarded\nenv:\n  docker:\n    probe: docker info\n    describe: Docker\n"), 0o600); err != nil {
+	if err := os.WriteFile(userPath, []byte("permissions: guarded\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(wsPath, []byte("permissions: allow-all\nenv:\n  docker:\n    probe: docker version\n    describe: Docker daemon\n"), 0o600); err != nil {
+	if err := os.WriteFile(wsPath, []byte("permissions: allow-all\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,10 +52,6 @@ func TestConfigLayeringChecksSourceFiles(t *testing.T) {
 	c := checkByName(doctorReport{Checks: checks}, "config:permissions")
 	if c.Status != statusOK || !strings.Contains(c.Detail, "workspace: "+wsPath) {
 		t.Errorf("permissions check = %+v", c)
-	}
-	c = checkByName(doctorReport{Checks: checks}, "config:env.docker")
-	if c.Status != statusOK || !strings.Contains(c.Detail, "workspace: "+wsPath) {
-		t.Errorf("env.docker check = %+v", c)
 	}
 }
 
@@ -546,50 +542,6 @@ func TestProbeUnknownNotCachedAsFail(t *testing.T) {
 				t.Errorf("inconclusive probe persisted as ok:false for %q; would replay as a fail", k)
 			}
 		}
-	}
-}
-
-func TestDoctorEnvSection(t *testing.T) {
-	clearDoctorEnv(t)
-	repo := gitRepo(t)
-	writeConfig(t, repo, `env:
-  present-tool:
-    probe: "true"
-    describe: a tool that is present
-  absent-tool:
-    probe: "false"
-    describe: a tool that is absent
-`)
-	// Put a fake headless agent on PATH without stripping /bin/sh.
-	agentDir := t.TempDir()
-	p := filepath.Join(agentDir, "fakeagent")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", agentDir+":"+os.Getenv("PATH"))
-	t.Setenv("GUMMI_AGENT", "headless")
-	t.Setenv("GUMMI_AGENT_CMD", "fakeagent --serve")
-	t.Setenv("GUMMI_ENVELOPE", "500")
-
-	r := buildDoctorReport(repo, doctorOpts{})
-	if !r.Ready {
-		t.Fatalf("env section must not flip readiness: %+v", r.Checks)
-	}
-
-	present := checkByName(r, "env:present-tool")
-	if present.Status != statusOK {
-		t.Errorf("present env check = %+v, want ok", present)
-	}
-	if !strings.Contains(present.Detail, "a tool that is present") || !strings.Contains(present.Detail, "PRESENT") {
-		t.Errorf("present env detail = %q, want describe and PRESENT", present.Detail)
-	}
-
-	absent := checkByName(r, "env:absent-tool")
-	if absent.Status != statusWarn {
-		t.Errorf("absent env check = %+v, want warn", absent)
-	}
-	if !strings.Contains(absent.Detail, "a tool that is absent") || !strings.Contains(absent.Detail, "ABSENT") {
-		t.Errorf("absent env detail = %q, want describe and ABSENT", absent.Detail)
 	}
 }
 

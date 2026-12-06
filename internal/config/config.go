@@ -1,6 +1,6 @@
 // Package config loads .gummi/config.yaml — the workspace's gummi
 // settings: the permission mode, the default agent,
-// environment probes, instructions, hooks and the skill curator.
+// instructions, hooks and the skill curator.
 package config
 
 import (
@@ -36,11 +36,6 @@ type Config struct {
 	// default, empty) or "off". The read runs on the session's own model
 	// and is charged to the session.
 	Triage string `yaml:"triage"`
-	// Env is the operator-configured environment prerequisite map. Each
-	// entry names a prerequisite that may be referenced by [env: <name>]
-	// tags in a verification plan; gummi probes each entry's Probe command
-	// at Verify kickoff and in `gummi doctor`.
-	Env map[string]EnvPrereq `yaml:"env"`
 	// Instructions is a list of extra instruction-file paths that are
 	// appended to the workspace environment note, in user-then-workspace
 	// order. Every entry must be an absolute path; Load rejects relative or
@@ -156,40 +151,6 @@ func CuratorCron(c *Curator) (string, error) {
 	return expr, nil
 }
 
-// EnvPrereq is one operator-configured environment prerequisite.
-type EnvPrereq struct {
-	// Probe is the shell command that decides whether the prerequisite is
-	// present. It runs via `sh -c` in the session's worktree. A clean exit 0
-	// means PRESENT; a clean non-zero exit (other than the shell's 126/127
-	// "not executable"/"command not found" codes) means ABSENT.
-	Probe string `yaml:"probe"`
-	// Describe is a short human-readable description of the prerequisite,
-	// included in kickoff reports and `gummi doctor` output.
-	Describe string `yaml:"describe"`
-}
-
-// validateEnvName holds a name that may appear inside an [env: <name>] tag
-// to what that tag can carry.
-func validateEnvName(path, section, name string) error {
-	if name == "" {
-		return fmt.Errorf("%s: %s: entry has an empty name", path, section)
-	}
-	if strings.ContainsAny(name, "]") || strings.ContainsAny(name, " \t\n\r") {
-		return fmt.Errorf("%s: %s: name %q contains a ']' or whitespace character", path, section, name)
-	}
-	return nil
-}
-
-// EnvProbes is every name a verification plan may cite with [env: <name>]
-// and the command that probes it: the env prerequisites.
-func (c Config) EnvProbes() map[string]EnvPrereq {
-	out := make(map[string]EnvPrereq, len(c.Env))
-	for k, v := range c.Env {
-		out[k] = v
-	}
-	return out
-}
-
 // Load reads and parses config.yaml. A missing file yields the default
 // (allow-all) config, not an error.
 func Load(path string) (Config, error) {
@@ -223,14 +184,6 @@ func Load(path string) (Config, error) {
 	}
 	if err := CheckAgent(c.Agent); err != nil {
 		return Config{}, fmt.Errorf("%s: agent: %w", path, err)
-	}
-	for name, p := range c.Env {
-		if err := validateEnvName(path, "env", name); err != nil {
-			return Config{}, err
-		}
-		if strings.TrimSpace(p.Probe) == "" {
-			return Config{}, fmt.Errorf("%s: env: %q has an empty probe", path, name)
-		}
 	}
 	for i, inst := range c.Instructions {
 		if inst == "" {
@@ -289,9 +242,8 @@ func UserConfigPath() (string, error) {
 // LoadLayered loads the user-level and workspace config files and returns a
 // merged Config plus a source map describing which file supplied each value.
 // A missing user config is treated as an empty Config. The returned map has
-// one entry per top-level field: "permissions",
-// "instructions", and "env.<name>" for each
-// distinct env key. Scalar fields that are unset in both files use the
+// one entry per top-level field ("permissions", "instructions", etc.).
+// Scalar fields that are unset in both files use the
 // literal "default". Instructions list both contributing paths when both
 // files supply entries.
 func LoadLayered(userPath, workspacePath string) (Config, map[string]string, error) {
@@ -360,16 +312,6 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["agent"] = userPath
 	} else {
 		sources["agent"] = "default"
-	}
-
-	merged.Env = make(map[string]EnvPrereq, len(user.Env)+len(ws.Env))
-	for k, v := range user.Env {
-		merged.Env[k] = v
-		sources["env."+k] = userPath
-	}
-	for k, v := range ws.Env {
-		merged.Env[k] = v
-		sources["env."+k] = workspacePath
 	}
 
 	merged.Instructions = make([]string, 0, len(user.Instructions)+len(ws.Instructions))

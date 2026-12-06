@@ -82,7 +82,6 @@ domain → state → engine → ui, with agent as a leaf service.
 | `hooks` | Runs `hooks:` scripts when the workspace changes. |
 | `atomicfile` | Crash-safe file writes. |
 | `attachment` | The content-addressed store for images a person attaches through the web page, under `.gummi/attachments`, keyed by the sha256 of their bytes. |
-| `envprobe` | Runs the person-configured environment prerequisite probes (`config.yaml`'s `env:` map), in every permission mode. |
 | `gummidir` | Where a workspace keeps its gummi directory: `<root>/.gummi`, or the directory `$GUMMI_DIR` names. A leaf every other package asks. |
 | `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache in a session's scratch directory) without following links. Use it for any per-session directory an agent may have built in. |
 | `childproc` | How gummi starts a process it supervises: `Group` (own process group, killed whole on cancel) and `Start` (on Linux, dies with gummi even when gummi is killed outright). Use both for any agent backend, probe or watch you spawn. |

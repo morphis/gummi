@@ -113,7 +113,7 @@ Scaffolded on first run. Every key is optional.
 | `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title). Runs on the session's own agent and model and is charged to it |
 | `coauthors` | ignored: the co-author hook is gone. An existing config that has it still loads |
 | `checks` | ignored: nothing has read it since the workflow was retired. an existing config that has it still loads |
-| `env` | environment prerequisites, each `{probe, describe}`; `gummi doctor` runs each probe and reports it |
+| `env` | ignored: environment prerequisite probes are gone. An existing config that has it still loads |
 | `instructions` | extra instruction files (absolute paths) appended to the workspace environment note, user then workspace |
 | `curator` | turns on the skill curator (DESIGN §23.4), the background job that distils what sessions recorded into the workspace's skill pack. Absent, nothing curates and nothing spends. Keys: `backend` (required; the agent it runs on), `model` (empty: the one gummi pins for the backend, as for `agent`), `budget` (required; positive credits per run), `monthly` (a cap across every run in a calendar month, at least one run's `budget`; 0 or unset is no monthly cap), `schedule` (when it runs, a cron expression or a shorthand such as `@daily`, the default) and `review_gap` (the least time between the last run's start and a run a staged change starts, a duration such as `6h`, the default, at least `30m`; `off` leaves staged changes to the schedule). Workspace-only: a `curator` in the user config is an error |
 
