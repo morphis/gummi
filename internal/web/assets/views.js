@@ -10,9 +10,9 @@
 //   openModal({...})         a dialog with a title, a body and buttons.
 //   openMenu(anchor, items)  a small popup menu under or over a button.
 
-import { h, icon, busy } from './dom.js?v=__ASSET_V__'
+import { h, icon, busy, isMobile } from './dom.js?v=__ASSET_V__'
 import { pushLayer } from './back.js?v=__ASSET_V__'
-import { on, state } from './store.js?v=__ASSET_V__'
+import { on, set, state } from './store.js?v=__ASSET_V__'
 
 const views = new Map()
 let ctxFactory = () => ({})
@@ -54,6 +54,7 @@ export function openView (name, params = {}) {
     })
   }
   linkCSS(def.css)
+  if (isMobile()) return openPage(name, def, title, params)
   const body = h('div', { class: 'mbody', testid: `view-${name}-body` })
   let cleanup = null
   const m = openModal({
@@ -74,6 +75,56 @@ export function openView (name, params = {}) {
   }
   return m
 }
+
+// On a phone a view is a page of its own, the way Spend is: it stands in
+// the screen's place above the tab bar, not as a dialog over the list. The
+// tabs' own views (Schedules, Skills) are reached and left by the tab bar;
+// one opened from More has a back arrow. Leaving it — another tab, Spend,
+// the sessions, the phone's back — closes it.
+const TAB_VIEWS = new Set(['schedules', 'skills'])
+let page = null // { name, close }
+export function pageView () { return page?.name || null }
+export function closePage () { page?.close() }
+
+function openPage (name, def, title, params) {
+  closeOverlay()
+  page?.close({ keepState: true })
+  const host = document.getElementById('viewpage')
+  const body = h('div', { class: 'mbody', testid: `view-${name}-body` })
+  let cleanup = null
+  let layerDone = null
+  const close = ({ keepState = false } = {}) => {
+    if (page?.close !== close) return
+    page = null
+    try { cleanup?.(); def.unmount?.() } catch (err) { console.error(err) }
+    host.replaceChildren()
+    host.hidden = true
+    layerDone?.()
+    if (!keepState && state.page === `view:${name}`) set({ page: null })
+  }
+  const back = TAB_VIEWS.has(name)
+    ? null
+    : h('button', { class: 'iconbtn vback', type: 'button', 'aria-label': 'Back', title: 'Back', testid: 'modal-close', onclick: () => close() }, icon('back'))
+  host.replaceChildren(h('section', { class: 'vpage', 'aria-label': title, testid: `view-${name}` },
+    h('div', { class: 'vphead' }, back, h('h1', null, title)), body))
+  host.hidden = false
+  host.scrollTop = 0
+  page = { name, close }
+  set({ page: `view:${name}`, sessionDraft: null, view: 'sessions' })
+  layerDone = pushLayer(close)
+  const ctx = { ...ctxFactory(), params, close }
+  try {
+    const r = def.mount(body, ctx)
+    if (typeof r === 'function') cleanup = r
+    else if (r && typeof r.then === 'function') r.then(fn => { if (typeof fn === 'function') cleanup = fn }).catch(err => console.error(err))
+  } catch (err) {
+    console.error(err)
+    body.append(h('div', { class: 'empty err' }, h('b', null, `${title} did not open`), String(err.message || err)))
+  }
+  return { close }
+}
+// another page taking the screen (Spend, the sessions) closes this one
+on(['page'], () => { if (page && state.page !== `view:${page.name}`) page.close({ keepState: true }) })
 
 // openerFor is where focus goes back to when an overlay closes: whatever
 // had it when the overlay opened. An overlay a shortcut opened with nothing
@@ -254,7 +305,13 @@ document.addEventListener('keydown', (e) => {
     if (document.contains(anchor)) anchor.focus()
     return
   }
-  if (!current) return
+  if (!current) {
+    // a phone's view page closes on escape, the way its dialog did
+    if (!page) return
+    e.preventDefault()
+    page.close()
+    return
+  }
   e.preventDefault()
   current.close()
 })

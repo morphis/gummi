@@ -73,7 +73,9 @@ function apply () {
   const app = $('#app')
   app.dataset.view = state.view
   app.classList.toggle('drafting', !!state.sessionDraft && !state.sel)
-  const cur = state.page === 'spend' ? 'spend' : 'sessions'
+  app.classList.toggle('on-page', !!state.page?.startsWith('view:'))
+  const v = state.page?.startsWith('view:') ? state.page.slice(5) : null
+  const cur = state.page === 'spend' ? 'spend' : v ? ([...$('#tabbar').children].some(b => b.dataset.tab === v) ? v : 'more') : 'sessions'
   for (const b of $('#tabbar').children) {
     b.classList.toggle('on', b.dataset.tab === cur)
     if (b.dataset.tab === cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current')

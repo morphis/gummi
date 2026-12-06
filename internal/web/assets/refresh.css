@@ -542,3 +542,20 @@ svg.i{display:block;flex:none}
   html.kb .dock-inner #decision .decision > header,html.kb .dock-inner #decision .decision::before{display:none}
   html.kb .dock-inner #decision .decision > .q{padding-top:10px}
 }
+
+/* a view (Schedules, Skills, Settings …) as a page of its own on a phone,
+   standing where Spend stands: views.js openPage */
+.viewpage{display:none}
+@media (max-width:760px){
+  .app.on-page .viewpage:not([hidden]){display:block;grid-column:1;overflow:auto;min-width:0;min-height:0;background:var(--bg)}
+  .app.on-page .main{grid-template-columns:minmax(0,1fr)}
+  .app.on-page .center,.app.on-page .right,.app.on-page .rail,.app.on-page .msession,.app.on-page .top{display:none !important}
+  .app.on-page{grid-template-rows:0 0 minmax(0,1fr) auto}
+  .app.on-page .tabbar{display:flex !important}
+  .vpage{padding:8px 16px 24px}
+  .vphead{display:flex;align-items:center;gap:4px;padding:4px 2px 10px}
+  .vphead h1{margin:0;font:650 26px/1.2 var(--brand);letter-spacing:-.01em}
+  .vphead .vback{width:44px;height:44px;margin-left:-12px;display:grid;place-items:center;color:var(--fg2)}
+  .vphead .vback svg.i{width:22px;height:22px}
+  .vpage .mbody{display:flex;flex-direction:column;gap:12px;font-size:14px;color:var(--fg2)}
+}
