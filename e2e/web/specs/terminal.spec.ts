@@ -61,7 +61,9 @@ test.describe('a workspace served with --terminal', () => {
 
     // the shell is the session's: putting the pane away and opening it again finds it
     await page.getByTestId('panel-close').click();
-    await expect(term).toHaveCount(0);
+    await expect(term).toBeHidden();
+    // the keyboard goes back to the button that opens it again
+    await expect(page.getByTestId('session-terminal')).toBeFocused();
     await showTerminal(page);
     await expect(term).toHaveAttribute('data-state', 'open');
     await expect(rows(page)).toContainText('sum-42');

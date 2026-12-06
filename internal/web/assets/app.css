@@ -6,9 +6,9 @@
 :root{
   color-scheme:light;
   --bg:#F7F7F9; --panel:#FFFFFF; --rail:#F7F7F9; --sunk:#F0F0F4; --hover:#EDEDF2; --line:#E6E6EC; --line2:#D6D6DF;
-  --fg:#17161C; --fg2:#45434F; --fg3:#6E6B7A; --fg4:#A3A1AE;
+  --fg:#17161C; --fg2:#45434F; --fg3:#63606F; --fg4:#716E7C;
   --accent:#5B44D9; --accent-fg:#FFFFFF; --accent-soft:#EEEBFC; --accent-line:#CFC6F7; --band:#EEEBFC;
-  --needs:#B86A00; --needs-soft:#FFF4E0; --needs-line:#F3D49E; --run:#1C7FC4; --run-soft:#E5F2FB;
+  --needs:#975700; --needs-soft:#FFF4E0; --needs-line:#F3D49E; --run:#166AA3; --run-soft:#E5F2FB;
   --s-plan:#D2317A; --s-impl:#A87F00; --s-verify:#1E7A3F; --s-done:#6E6B7A; --s-open:#1C7FC4; --s-home:#0B8A84;
   --ok:#1E7A3F; --ok-soft:#E4F4E9; --warn:#805500; --err:#B02C3F; --on-err:#FFFFFF;
   --r0:#2D63C7; --r1:#B25A00; --r2:#8A3FCB; --r3:#3C7A1F; --r4:#B0306A; --r5:#8A7000;
@@ -27,7 +27,7 @@
   :root:not([data-theme="light"]){
   color-scheme:dark;
   --bg:#111015; --panel:#18171E; --rail:#111015; --sunk:#1F1E26; --hover:#23222B; --line:#26252E; --line2:#34323F;
-  --fg:#EDECF3; --fg2:#BDBAC9; --fg3:#8E8B9C; --fg4:#5D5A69;
+  --fg:#EDECF3; --fg2:#BDBAC9; --fg3:#9D9AAB; --fg4:#8D8A9B;
   --accent:#9886FF; --accent-fg:#14121C; --accent-soft:#231F3D; --accent-line:#3E3670; --band:#231F3D;
   --needs:#F2B03B; --needs-soft:#2C2214; --needs-line:#5A4318; --run:#4FB4FF; --run-soft:#13263A;
   --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8E8B9C; --s-open:#4FB4FF; --s-home:#4FD8CF;
@@ -44,7 +44,7 @@
 :root[data-theme="dark"]{
   color-scheme:dark;
   --bg:#111015; --panel:#18171E; --rail:#111015; --sunk:#1F1E26; --hover:#23222B; --line:#26252E; --line2:#34323F;
-  --fg:#EDECF3; --fg2:#BDBAC9; --fg3:#8E8B9C; --fg4:#5D5A69;
+  --fg:#EDECF3; --fg2:#BDBAC9; --fg3:#9D9AAB; --fg4:#8D8A9B;
   --accent:#9886FF; --accent-fg:#14121C; --accent-soft:#231F3D; --accent-line:#3E3670; --band:#231F3D;
   --needs:#F2B03B; --needs-soft:#2C2214; --needs-line:#5A4318; --run:#4FB4FF; --run-soft:#13263A;
   --s-plan:#FF5FA2; --s-impl:#F2D24B; --s-verify:#79E06A; --s-done:#8E8B9C; --s-open:#4FB4FF; --s-home:#4FD8CF;

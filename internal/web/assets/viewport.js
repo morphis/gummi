@@ -24,7 +24,10 @@ function sync () {
   const top = Math.round(vv ? vv.offsetTop : 0)
   // the tallest the page has been at this width is the screen without a
   // keyboard; a rotation or a new window width starts the measure again
-  if (window.innerWidth !== width) { width = window.innerWidth; tallest = 0 }
+  // (a few pixels either way is the layout breathing, not a new screen: a
+  // page that briefly overflows would otherwise forget the full height the
+  // moment the keyboard arrives)
+  if (Math.abs(window.innerWidth - width) > 48) { width = window.innerWidth; tallest = 0 }
   tallest = Math.max(tallest, h, window.innerHeight)
   root.style.setProperty('--app-h', h + 'px')
   root.style.setProperty('--app-top', top + 'px')

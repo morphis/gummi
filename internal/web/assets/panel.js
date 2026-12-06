@@ -62,11 +62,14 @@ export function initPanel (c) {
     load(state.tab, true)
   })
   on(['session'], () => {
-    // the session has just said it has no such tab: move to its cost
-    // (without opening the panel the way a person's choice of a tab does).
-    // No session yet is the next session's head still in flight, which says
-    // nothing: a tab only a session has must survive the switch to one.
-    if (state.session && byName[state.tab]?.hidden?.(state.session)) { set({ rightHidden: true, view: state.view === 'panel' ? 'thread' : state.view }); applyHidden(); if (location.hash.includes('/')) writeHash(state.sel, shownTab()) }
+    // the session has just said it has no such tab: the surface closes
+    // while it says so (applyHidden reads it afresh each time), and a head
+    // that arrives later with the tab back opens it again. Nothing is
+    // remembered as the person's choice to close it, and the address keeps
+    // the tab it was linked with. No session yet is the next session's head
+    // still in flight, which says nothing.
+    if (state.session && byName[state.tab]?.hidden?.(state.session) && state.view === 'panel') set({ view: 'thread' })
+    applyHidden()
     renderTabs()
     // the tab may have been drawn before the head arrived (its read can
     // answer first), or the head has moved what a tab draws from it (a
@@ -313,8 +316,9 @@ function renderSurfaceHead (s, phone) {
   {
     box.append(h('button', {
       class: 'iconbtn close', type: 'button', testid: 'panel-close', title: 'Close (])', 'aria-label': `Close ${s.label}`,
-      // the button goes with its surface: focus moves to the icon that opens it again
-      onclick: () => { togglePanel(); $(`#tab-${s.tabs[0].name}`)?.focus() }
+      // the button goes with its surface: focus moves to the head's button
+      // that opens it again
+      onclick: () => { togglePanel(); $(`[data-testid="session-${s.tabs[0].name}"]`)?.focus() }
     }, icon('close')))
   }
   if (hadFocus) box.querySelector('.seg [aria-selected="true"]')?.focus()

@@ -103,8 +103,11 @@ test.describe('an agent’s question', () => {
 
     // (c) every answer, scrolled into view within the list, is the element
     // at its own centre point (reachable and tappable)
-    const options = decision.locator('.opt');
+    // (the card draws "chat about this" as its closing line, not as an
+    // option: the hidden option is not one to reach)
+    const options = decision.locator('.opt:visible');
     const count = await options.count();
+    expect(count, 'the answers are drawn').toBeGreaterThan(1);
     for (let i = 0; i < count; i++) {
       const opt = options.nth(i);
       await opt.scrollIntoViewIfNeeded();

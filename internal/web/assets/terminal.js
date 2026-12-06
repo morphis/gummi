@@ -109,7 +109,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { 
 // the pane is redrawn whenever its session changes, which takes the terminal
 // out of the page and puts it back: the keyboard stays with it unless the
 // person put it somewhere else in between
-document.addEventListener('focusin', (e) => { if (cur) cur.focus = cur.root.contains(e.target) })
+// (the page's own starting point, #app, is not a place a person put it)
+document.addEventListener('focusin', (e) => { if (cur && e.target?.id !== 'app') cur.focus = cur.root.contains(e.target) })
 
 function render (pane, entry, ctx) {
   rerender = ctx.rerender

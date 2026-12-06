@@ -70,9 +70,12 @@ function render () {
     h('div', { class: 'head-actions' },
       resume ? h('button', { class: 'btn', testid: `action-btn-${resume.id}`, type: 'button', title: resume.detail || resume.label, onclick: () => runAction(state.session, resume) }, resume.label) : null,
       budget(c),
-      state.session?.terminal ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-terminal', title: 'Open a terminal in the workspace (g t)', 'aria-label': 'Terminal', onclick: () => ctx.setTab('terminal') }, icon('terminal'), h('span', null, 'Terminal')) : null,
+      state.session?.terminal ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-terminal', title: 'Open a terminal in the workspace (g t)', 'aria-label': 'Terminal', onmousedown: (e) => e.preventDefault(), onclick: () => ctx.setTab('terminal') }, icon('terminal'), h('span', null, 'Terminal')) : null,
       menuBtn),
     state.sessionErr && !state.session ? h('div', { class: 'headerr', testid: 'session-error' }, state.sessionErr.message) : null])
+  // a press on the Terminal button keeps the focus off the button
+  // (onmousedown): the shell it opens takes the keyboard, and the browser's
+  // focus-on-press would land on the button after it and take it back
   if (focused) el.querySelector(`[data-testid="${focused}"]`)?.focus({ preventScroll: true })
 }
 

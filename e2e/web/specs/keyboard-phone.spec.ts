@@ -24,11 +24,12 @@ test.describe('typing on a phone', () => {
     const kb = { width: full.width, height: Math.round(full.height * 0.5) };
     await page.setViewportSize(kb);
     await expect(page.locator('html')).toHaveClass(/\bkb\b/);
-    await expect(page.getByTestId('panel-tabs')).toBeHidden();
     await expect(page.getByTestId('topbar')).toBeHidden();
+    // the head keeps its title; its second line gives way
+    await expect(page.getByTestId('session-status')).toBeHidden();
 
     // everything the person needs is inside what the keyboard leaves
-    for (const tid of ['composer-input', 'composer-send', 'decision-question', 'session-id']) {
+    for (const tid of ['composer-input', 'composer-send', 'decision-question', 'session-title']) {
       const box = await page.getByTestId(tid).boundingBox();
       expect(box, `${tid} is on screen`).not.toBeNull();
       expect(box!.y, `${tid} starts on screen`).toBeGreaterThanOrEqual(0);
@@ -41,11 +42,12 @@ test.describe('typing on a phone', () => {
     expect(await page.evaluate(() => [document.scrollingElement!.scrollTop, document.scrollingElement!.scrollLeft])).toEqual([0, 0]);
     await shot(page, info, 'typing-keyboard');
 
-    // the keyboard goes away: the tabs and the top bar are back
+    // the keyboard goes away: the head's second line is back (a session's
+    // screen has no top bar of its own; the sessions list keeps it)
     await page.getByTestId('composer-input').blur();
     await page.setViewportSize(full);
     await expect(page.locator('html')).not.toHaveClass(/\bkb\b/);
-    await expect(page.getByTestId('panel-tabs')).toBeVisible();
-    await expect(page.getByTestId('topbar')).toBeVisible();
+    await expect(page.getByTestId('session-status')).toBeVisible();
+    await expect(page.getByTestId('topbar')).toBeHidden();
   });
 });

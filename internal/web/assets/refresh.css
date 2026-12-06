@@ -18,7 +18,7 @@ svg.i{display:block;flex:none}
 .wsw .ws{gap:8px}
 .wsw svg.i{width:14px;height:14px;color:var(--fg4)}
 .wsw .inst{font-family:var(--mono);font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);max-width:22ch;overflow:hidden;text-overflow:ellipsis}
-.top .cmd{flex:0 1 460px;margin:0 auto;display:flex;align-items:center;gap:10px;height:34px;padding:0 10px 0 12px;border:1px solid var(--line);background:var(--sunk);border-radius:9px;color:var(--fg4);min-width:0;text-align:left}
+.top .cmd{flex:0 1 460px;margin:0 auto;display:flex;align-items:center;gap:10px;height:34px;padding:0 10px 0 12px;border:1px solid var(--line);background:var(--sunk);border-radius:9px;color:var(--fg3);min-width:0;text-align:left}
 .top .cmd span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .top .cmd svg.i{width:15px;height:15px}
 .top .pills{margin-left:0;gap:8px}
@@ -192,7 +192,7 @@ svg.i{display:block;flex:none}
 #decision .decision > header{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--needs-soft);color:var(--needs);font-weight:600;font-size:13px;border:0;margin:0;text-transform:none;letter-spacing:0}
 #decision .decision > header b{font-weight:600}
 #decision .decision > header svg.i{width:15px;height:15px;stroke-width:2.2}
-#decision .decision > header .more{margin-left:auto;font-weight:400;opacity:.8;display:flex;gap:10px;color:inherit;font-size:13px}
+#decision .decision > header .more{margin-left:auto;font-weight:400;display:flex;gap:10px;color:inherit;font-size:13px}
 #decision .decision > .q{padding:14px 16px 6px;font-size:15.5px;font-weight:600;max-height:none;margin:0;white-space:pre-wrap}
 #decision .decision > .ctx{padding:0 16px 10px;color:var(--fg3);font-size:13px;white-space:pre-wrap}
 #decision .decision > .opts{display:flex;flex-direction:column;gap:6px;padding:4px 12px 12px;max-height:none;overflow:visible;margin:0}
@@ -232,6 +232,9 @@ svg.i{display:block;flex:none}
 
 /* ---------- the terminal beside the thread ---------- */
 .right .tabs{display:none !important}
+/* no column of icons beside it any more: the terminal may take all but the
+   conversation's 400px, which keeps it above the resizer's 326px floor */
+.surface{max-width:max(326px,calc(100vw - var(--rail-w) - 400px))}
 .app.no-right .right{display:none}
 
 /* ---------- Spend ---------- */
@@ -376,7 +379,7 @@ svg.i{display:block;flex:none}
   .composer .send{width:44px;height:44px;border-radius:50%;border:0}
   .composer .attach{width:44px;height:44px}
   /* the question as a sheet docked above the composer */
-  .dock-inner #decision .decision{margin:-6px -12px 0;border-width:1px 0 0;border-radius:20px 20px 0 0;box-shadow:0 -10px 30px rgba(20,18,30,.10);max-height:60vh;overflow:auto}
+  .dock-inner #decision .decision{margin:-6px -12px 0;border-width:1px 0 0;border-radius:20px 20px 0 0;box-shadow:0 -10px 30px rgba(20,18,30,.10);max-height:60vh}
   .dock-inner #decision .decision::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:var(--line2);margin:8px auto 4px}
   .dock-inner #decision .decision > header{background:none;padding:4px 16px 0;font-size:12.5px}
   .dock-inner #decision .decision > .q{padding:6px 16px 10px;font-size:16px;font-weight:650;line-height:1.3}
@@ -510,5 +513,20 @@ svg.i{display:block;flex:none}
 .rail .row .s .obj{font-weight:600;color:var(--needs)}
 .rail .row .s .obj.running,.rail .row .s .obj.active{color:var(--run)}
 #decision{flex:none}
-#decision .decision{flex:none}
+/* a question of any length keeps its answers in reach: the card is capped
+   and never scrolls itself; the question (and its context) scrolls inside
+   it while the answers stay whole below */
+#decision .decision{flex:none;display:flex;flex-direction:column;max-height:min(62vh,560px);overflow:hidden}
+#decision .decision > *{flex:none}
+#decision .decision > .q{flex:0 1 auto;min-height:3em;overflow:auto;overscroll-behavior:contain}
 .tbl tr.clickrow{cursor:pointer}
+/* nothing on a phone may widen the page sideways (it would read as a new
+   screen width to viewport.js) */
+@media (max-width:760px){html,body{overflow-x:clip}}
+/* typing on a phone: the head keeps its title row and the docked question
+   its question and answers, so the conversation keeps room above them */
+@media (max-width:760px){
+  html.kb #head .meta{display:none !important}
+  html.kb .dock-inner #decision .decision > header,html.kb .dock-inner #decision .decision::before{display:none}
+  html.kb .dock-inner #decision .decision > .q{padding-top:10px}
+}
