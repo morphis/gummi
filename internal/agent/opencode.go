@@ -110,7 +110,7 @@ func (o *Opencode) NewSession(_ context.Context, opts SessionOpts) (Session, err
 	if err != nil {
 		return nil, fmt.Errorf("opencode adapter: locating own executable: %w", err)
 	}
-	cfg, err := buildOpencodeConfig(opts.WorkDir, opts.MCPSockPath, opts.GummiSessionID, exe, append(slices.Clone(opts.ExtraReadAllows), opts.SkillDirs...), opts.ReadOnly, append([]string{opts.ScratchDir}, opts.WriteDirs...), opts.Permission)
+	cfg, err := buildOpencodeConfig(opts.WorkDir, opts.MCPSockPath, opts.GummiSessionID, exe, append(slices.Clone(opts.ExtraReadAllows), opts.SkillDirs...), opts.ReadOnly, append([]string{opts.ScratchDir}, opts.WriteDirs...))
 	if err != nil {
 		return nil, fmt.Errorf("opencode adapter: building session config: %w", err)
 	}
@@ -359,12 +359,10 @@ type opencodeSession struct {
 	// compaction waits on; modelBound marks that the server session is on
 	// this session's model (2.x keeps it on the session, so a resumed one
 	// is put on it before its first turn); toolNames holds each open call's
-	// name from its input's start; permSession the session each held call
-	// was asked under, which its reply is addressed to.
-	exec        *ocExec
-	modelBound  bool
-	toolNames   map[string]string
-	permSession map[string]string
+	// name from its input's start.
+	exec       *ocExec
+	modelBound bool
+	toolNames  map[string]string
 }
 
 // ocTurn is one turn in flight: its context (canceled by Interrupt, which
@@ -922,19 +920,6 @@ func (s *opencodeSession) sessionIDValue() string {
 	return s.sessionID
 }
 
-// ResolvePermission implements PermissionResolver: it answers the
-// server's held tool call. Approve lets this one call run ("once" — never
-// a saved rule); deny refuses it, the refusal reaching the model as the
-// call's error. The request id names the call whichever session raised
-// it — this session's own, or a task child's.
-func (s *opencodeSession) ResolvePermission(ctx context.Context, requestID string, approve bool) error {
-	reply := "reject"
-	if approve {
-		reply = "once"
-	}
-	return s.srv.respond(ctx, s.permissionSession(requestID), requestID, reply)
-}
-
 func (s *opencodeSession) interruptedValue() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1309,31 +1294,13 @@ func (s *opencodeSession) dispatch(data []byte) {
 		if !folded {
 			s.emit(Event{Kind: EventError, Err: errors.New(detail)})
 		}
-	case "permission.asked":
-		// A guarded workspace's tool-call approval, held server-side until it
-		// is answered by its request id. Unlike every other bus event this
-		// one is not dropped on a foreign session id — a task child asks
-		// under its own, and its held call holds this session's turn with
-		// it, so it must surface and be answerable. The turn produced
-		// activity the moment it was held, whatever else it relays after.
-		s.mu.Lock()
-		if t := s.turn; t != nil && !t.finishing {
-			t.msg.mark(true)
-		}
-		s.mu.Unlock()
-		s.emit(Event{
-			Kind:   EventPermission,
-			Tool:   ev.Properties.Permission,
-			Detail: strings.Join(ev.Properties.Patterns, ", "),
-			CallID: ev.Properties.ID,
-		})
 	case "question.asked":
 		// opencode's question tool is denied in the session config; one
 		// that is asked anyway (an operator config that re-enables it)
 		// would hold the turn on an answer gummi never gives. Refuse it,
-		// so the model sees the call fail and carries on. Like a held
-		// permission, a task child's question holds this session's turn
-		// too, so the session id is not checked.
+		// so the model sees the call fail and carries on. A task child's
+		// question holds this session's turn too, so the session id is
+		// not checked.
 		if ev.Properties.ID == "" {
 			return
 		}

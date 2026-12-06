@@ -78,7 +78,7 @@ func TestClaudeCodeRoundTripAndSettlement(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	sess, err := ag.NewSession(ctx, SessionOpts{WorkDir: t.TempDir(), Permission: PermissionAllowAll})
+	sess, err := ag.NewSession(ctx, SessionOpts{WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestClaudeSendTurnImageBlocks(t *testing.T) {
 	}
 	defer ag.Close()
 	ctx := context.Background()
-	sess, err := ag.NewSession(ctx, SessionOpts{WorkDir: t.TempDir(), Permission: PermissionAllowAll})
+	sess, err := ag.NewSession(ctx, SessionOpts{WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,22 +498,6 @@ sys.exit(2)
 	}
 }
 
-func TestClaudeCodeRejectsGuarded(t *testing.T) {
-	ag, err := NewClaudeCode(writeFakeClaude(t, fakeClaudeScript))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ag.Close()
-	if _, err := ag.NewSession(context.Background(), SessionOpts{
-		WorkDir: t.TempDir(), Permission: PermissionGuarded,
-	}); err == nil || !strings.Contains(err.Error(), "guarded") {
-		t.Errorf("guarded session error = %v, want a clear guarded rejection", err)
-	}
-	if support, known := GuardedSupport("claude"); !known || support {
-		t.Errorf(`GuardedSupport("claude") = (%v, %v), want (false, true) to match this rejection`, support, known)
-	}
-}
-
 // A foreign (non-Anthropic) model id is rejected at session start with a
 // clear message naming the model, rather than forwarded as --model to fail
 // opaquely mid-run. Anthropic ids and an empty id still start.
@@ -720,7 +704,6 @@ func TestClaudeCodeRealCLI(t *testing.T) {
 		MCPSockPath:    filepath.Join(t.TempDir(), "FD-012.sock"),
 		GummiSessionID: "FD-012",
 		Model:          "haiku",
-		Permission:     PermissionAllowAll,
 	})
 	if err != nil {
 		t.Fatal(err)

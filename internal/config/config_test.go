@@ -13,34 +13,27 @@ func TestLoadMissingIsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("missing config should be default, not error: %v", err)
 	}
-	if c.Guarded() {
-		t.Error("missing config should default to allow-all")
+	if !c.TriageOn() {
+		t.Error("missing config should default to triage on")
 	}
 }
 
-func TestLoadPermissions(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("permissions: guarded\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c, err := Load(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Permissions != "guarded" || !c.Guarded() {
-		t.Errorf("permissions = %q", c.Permissions)
-	}
-}
-
-func TestLoadRejectsBadPermissions(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("permissions: yolo\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Load(p); err == nil {
-		t.Error("unknown permission mode should error")
+// TestAStalePermissionsKeyIsIgnored: permissions: guarded is gone; existing
+// configs carrying any permissions: value still load cleanly.
+func TestAStalePermissionsKeyIsIgnored(t *testing.T) {
+	for _, val := range []string{"guarded", "allow-all", "yolo"} {
+		dir := t.TempDir()
+		p := filepath.Join(dir, "config.yaml")
+		if err := os.WriteFile(p, []byte("permissions: "+val+"\ntriage: off\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(p)
+		if err != nil {
+			t.Fatalf("permissions: %s must not fail the load: %v", val, err)
+		}
+		if c.Triage != "off" {
+			t.Errorf("triage = %q, want off: the other keys still load", c.Triage)
+		}
 	}
 }
 
@@ -50,12 +43,8 @@ func TestTemplateParses(t *testing.T) {
 	if err := os.WriteFile(p, []byte(Template), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c, err := Load(p)
-	if err != nil {
+	if _, err := Load(p); err != nil {
 		t.Fatalf("template does not parse: %v", err)
-	}
-	if c.Permissions != "allow-all" {
-		t.Errorf("template permissions = %q", c.Permissions)
 	}
 }
 
@@ -64,15 +53,15 @@ func TestTemplateParses(t *testing.T) {
 func TestAStaleSandboxKeyIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("permissions: guarded\nsandbox: enforce\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("triage: off\nsandbox: enforce\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load(p)
 	if err != nil {
 		t.Fatalf("a stale sandbox key must not fail the load: %v", err)
 	}
-	if c.Permissions != "guarded" {
-		t.Errorf("permissions = %q, want guarded: the other keys still load", c.Permissions)
+	if c.Triage != "off" {
+		t.Errorf("triage = %q, want off: the other keys still load", c.Triage)
 	}
 }
 
@@ -93,7 +82,7 @@ func TestLoadIgnoresRetiredRepoKeys(t *testing.T) {
 func TestLoadIgnoresTheRetiredEnvKey(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	content := "env:\n  docker:\n    probe: \"\"\n    describe: local Docker daemon\npermissions: guarded\n"
+	content := "env:\n  docker:\n    probe: \"\"\n    describe: local Docker daemon\ntriage: off\n"
 	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +90,8 @@ func TestLoadIgnoresTheRetiredEnvKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a config with the retired env key did not load: %v", err)
 	}
-	if c.Permissions != "guarded" {
-		t.Errorf("permissions = %q, want guarded: the other keys still load", c.Permissions)
+	if c.Triage != "off" {
+		t.Errorf("triage = %q, want off: the other keys still load", c.Triage)
 	}
 }
 
@@ -175,21 +164,21 @@ func TestLoadLayeredScalarPrecedence(t *testing.T) {
 	dir := t.TempDir()
 	userPath := filepath.Join(dir, "user.yaml")
 	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("permissions: guarded\n"), 0o600); err != nil {
+	if err := os.WriteFile(userPath, []byte("triage: off\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(wsPath, []byte("permissions: allow-all\n"), 0o600); err != nil {
+	if err := os.WriteFile(wsPath, []byte("triage: on\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	merged, sources, err := LoadLayered(userPath, wsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if merged.Permissions != "allow-all" {
-		t.Errorf("permissions = %q, want allow-all", merged.Permissions)
+	if merged.Triage != "on" {
+		t.Errorf("triage = %q, want on", merged.Triage)
 	}
-	if sources["permissions"] != wsPath {
-		t.Errorf("permissions source = %q, want %q", sources["permissions"], wsPath)
+	if sources["triage"] != wsPath {
+		t.Errorf("triage source = %q, want %q", sources["triage"], wsPath)
 	}
 }
 
@@ -197,7 +186,7 @@ func TestLoadLayeredUserScalarUsedWhenWorkspaceUnset(t *testing.T) {
 	dir := t.TempDir()
 	userPath := filepath.Join(dir, "user.yaml")
 	wsPath := filepath.Join(dir, "ws.yaml")
-	if err := os.WriteFile(userPath, []byte("permissions: guarded\n"), 0o600); err != nil {
+	if err := os.WriteFile(userPath, []byte("triage: off\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(wsPath, []byte("instructions: [/x.md]\n"), 0o600); err != nil {
@@ -207,8 +196,8 @@ func TestLoadLayeredUserScalarUsedWhenWorkspaceUnset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if merged.Permissions != "guarded" || sources["permissions"] != userPath {
-		t.Errorf("permissions = %q source %q, want guarded from %q", merged.Permissions, sources["permissions"], userPath)
+	if merged.Triage != "off" || sources["triage"] != userPath {
+		t.Errorf("triage = %q source %q, want off from %q", merged.Triage, sources["triage"], userPath)
 	}
 	if sources["instructions"] != wsPath {
 		t.Errorf("instructions source = %q, want %q", sources["instructions"], wsPath)
@@ -225,7 +214,7 @@ func TestLoadLayeredDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{"permissions", "instructions"} {
+	for _, key := range []string{"triage", "instructions"} {
 		if sources[key] != "default" {
 			t.Errorf("%s source = %q, want default", key, sources[key])
 		}
@@ -356,15 +345,15 @@ func TestLoadLayeredHooksConcat(t *testing.T) {
 func TestAStaleAutopilotLanesKeyIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("permissions: guarded\nautopilot_lanes: 2\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("triage: off\nautopilot_lanes: 2\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Load(p)
 	if err != nil {
 		t.Fatalf("a stale autopilot_lanes key must not fail the load: %v", err)
 	}
-	if c.Permissions != "guarded" {
-		t.Errorf("permissions = %q, want guarded: the other keys still load", c.Permissions)
+	if c.Triage != "off" {
+		t.Errorf("triage = %q, want off: the other keys still load", c.Triage)
 	}
 }
 
@@ -379,7 +368,7 @@ func TestSetNameKeepsTheRestOfTheFile(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(path)
 	raw = append([]byte("# keep me\n"), raw...)
-	raw = append(raw, []byte("permissions: guarded # and me\n")...)
+	raw = append(raw, []byte("triage: off # and me\n")...)
 	if err := os.WriteFile(path, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +376,7 @@ func TestSetNameKeepsTheRestOfTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(path)
-	for _, want := range []string{"# keep me", "permissions: guarded # and me", "name: west"} {
+	for _, want := range []string{"# keep me", "triage: off # and me", "name: west"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("config lost %q:\n%s", want, got)
 		}
@@ -395,7 +384,7 @@ func TestSetNameKeepsTheRestOfTheFile(t *testing.T) {
 	if err := SetName(path, ""); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := Load(path); c.Name != "" || c.Permissions != "guarded" {
+	if c, _ := Load(path); c.Name != "" || c.Triage != "off" {
 		t.Errorf("after clearing: %+v", c)
 	}
 	if err := SetName(path, "two\nlines"); err == nil {

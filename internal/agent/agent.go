@@ -49,18 +49,6 @@ const (
 	RoleTriage Role = "triage"
 )
 
-// Permission is the policy a session applies to tool calls. gummi's
-// default is allow-all under the sandbox assumption (DESIGN §4.4).
-type Permission string
-
-const (
-	// PermissionAllowAll auto-approves every tool call.
-	PermissionAllowAll Permission = "allow-all"
-	// PermissionGuarded surfaces each tool call for approval via the
-	// needs-attention queue.
-	PermissionGuarded Permission = "guarded"
-)
-
 // ToolDef declares a gummi-owned client tool exposed to the agent's
 // model. The adapter surfaces each invocation as EventClientToolCall
 // and blocks that call until the orchestrator answers via ToolResolver
@@ -84,18 +72,6 @@ type ToolCall struct {
 // result back to the model as the tool's output.
 type ToolResolver interface {
 	Resolve(ctx context.Context, callID, result string) error
-}
-
-// PermissionResolver is implemented by sessions whose backend can hold a
-// tool call for approval and take the answer by request id. In guarded
-// mode the backend surfaces a held call as EventPermission (request id in
-// CallID); the call stays blocked — no tokens burned — until the
-// orchestrator answers it through here, approve letting it run once and
-// deny refusing it, with the refusal reaching the model as the call's
-// error. It is the answering path guarded mode has never had: every other
-// guarded backend either auto-approves or refuses without surfacing.
-type PermissionResolver interface {
-	ResolvePermission(ctx context.Context, requestID string, approve bool) error
 }
 
 // Identified is implemented by sessions whose backend assigns a durable
@@ -131,8 +107,6 @@ type SessionOpts struct {
 	// SystemHints are stage instructions appended to the agent's
 	// system prompt (spec path, dev-guide, budget notes).
 	SystemHints []string
-	// Permission is the tool-call policy.
-	Permission Permission
 	// MaxCredits caps session spend (Copilot credits, 1 = $0.01); 0
 	// means uncapped. Enforced by the adapter as a backstop.
 	MaxCredits float64
@@ -496,9 +470,6 @@ const (
 	// tool (ToolCall populated). The call blocks until the orchestrator
 	// answers via ToolResolver.Resolve.
 	EventClientToolCall EventKind = "client-tool-call"
-	// EventPermission reports a pending tool-call approval (guarded
-	// mode); the orchestrator answers via the queue.
-	EventPermission EventKind = "permission"
 	// EventUsage carries per-turn spend (Usage populated).
 	EventUsage EventKind = "usage"
 	// EventContext reports the conversation's context-window usage
@@ -580,7 +551,7 @@ type ToolResult struct {
 type Event struct {
 	Kind     EventKind
 	Text     string      // text for deltas/messages
-	Tool     string      // tool name for tool-call/permission events
+	Tool     string      // tool name for tool-call events
 	Detail   string      // tool-call salient argument (command, path, …); may be empty
 	CallID   string      // backend tool-call id, pairing tool-result to tool-call
 	Parent   string      // tool-call/result: the CallID of the subagent spawn that made this call; empty for the agent's own

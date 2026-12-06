@@ -14,17 +14,6 @@ import (
 	"github.com/morphis/gummi/internal/state"
 )
 
-// consultPermission is the fixed tool-call policy every consult session
-// spawns with — allow-all (PermissionGuarded is refused outright by some
-// adapters and hangs the others, since nothing in this codebase ever
-// emits agent.EventPermission to answer it). Allow-all is not what keeps
-// a consult from writing: the gummi tools it is given are read-only, and
-// the backend's own shell and file tools are stripped by ReadOnly where
-// the backend can enforce that (ConsultConfined). Where it cannot, "allow"
-// lets them run in the main checkout, and the session says so
-// (ConsultNotice) rather than claim a read-only it does not have.
-const consultPermission = agent.PermissionAllowAll
-
 // ConsultConfined reports whether a consult session on a backend with
 // caps runs read-only: only a backend that can structurally strip its
 // own write tools (ReadOnlyEnforce) is asked to. A consult on any other
@@ -208,7 +197,6 @@ func (c *ConsultSession) spawn(ctx context.Context, seed []Message) error {
 		WorkDir:    e.cfg.Workspace.Root,
 		Role:       agent.RoleConsult,
 		Model:      c.rc.Model,
-		Permission: consultPermission,
 		// Read-only wherever the backend can enforce it: a consult runs in
 		// the workspace with no cage of its own, so only the stripped tool
 		// surface keeps it from writing there.

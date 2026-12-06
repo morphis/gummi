@@ -145,64 +145,6 @@ func TestOpencodeIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("guarded approval holds and answers", func(t *testing.T) {
-		dir := filepath.Join(wt, "guarded")
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		gsess, err := ag.NewSession(context.Background(), SessionOpts{
-			WorkDir:     dir, // its own cage root
-			MCPSockPath: stubSock,
-			FeatureID:   "FD-011",
-			Model:       ocIntegrationModel(),
-			Permission:  PermissionGuarded,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer gsess.Close()
-		if err := gsess.Send(context.Background(),
-			"Use your shell tool to run exactly: echo guarded-ok > guarded.txt. Do nothing else."); err != nil {
-			t.Fatal(err)
-		}
-		var resolver PermissionResolver
-		var ruling func()
-		var sawAsk bool
-		deadline := time.After(180 * time.Second)
-		for {
-			select {
-			case e := <-gsess.Events():
-				switch e.Kind {
-				case EventPermission:
-					if e.CallID != "" && resolver == nil {
-						var ok bool
-						if resolver, ok = gsess.(PermissionResolver); !ok {
-							t.Fatal("opencode session does not resolve permissions")
-						}
-						ruling = func() {
-							_ = resolver.ResolvePermission(context.Background(), e.CallID, true)
-						}
-						ruling()
-						sawAsk = true
-					}
-				case EventIdle:
-					if !sawAsk {
-						t.Fatal("the guarded session ran its tool call without surfacing an approval")
-					}
-					data, err := os.ReadFile(filepath.Join(dir, "guarded.txt"))
-					if err != nil || string(data) != "guarded-ok\n" {
-						t.Fatalf("the approved call never ran (err=%v, data=%q)", err, data)
-					}
-					return
-				case EventError:
-					t.Fatalf("the guarded turn errored: %v", e.Err)
-				}
-			case <-deadline:
-				t.Skip("the guarded turn did not finish in time (network?)")
-			}
-		}
-	})
-
 	t.Run("compact summarizes the session and the next turn continues", func(t *testing.T) {
 		if err := sess.(Compactor).Compact(context.Background()); err != nil {
 			t.Fatal(err)

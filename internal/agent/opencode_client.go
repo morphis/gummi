@@ -224,28 +224,6 @@ func (o opencodeServer) summarize(ctx context.Context, id, provider, model strin
 	return nil
 }
 
-// respond answers a permission request the server raised: "once" lets
-// this one call through, "reject" refuses it. On 1.x the request id alone
-// names it — whichever session raised it, a task child's included — on
-// the endpoint that replaced the deprecated session-scoped one; 2.x
-// addresses it under sessionID, the session that asked.
-func (o opencodeServer) respond(ctx context.Context, sessionID, requestID, reply string) error {
-	path, body := "/permission/"+url.PathEscape(requestID)+"/reply", map[string]string{"reply": reply}
-	if o.v2 {
-		path, body = v2Session(sessionID)+"/permission/"+url.PathEscape(requestID)+"/reply", map[string]string{"decision": reply}
-	}
-	resp, err := o.do(ctx, http.MethodPost, path, body)
-	if err != nil {
-		return err
-	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("answering the permission: %s", resp.Status)
-	}
-	return nil
-}
-
 // rejectQuestion refuses a question opencode's own question tool raised:
 // the tool call fails and the turn carries on, instead of holding until
 // an answer gummi has no way to give.

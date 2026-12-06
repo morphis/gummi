@@ -207,15 +207,7 @@ func buildEngine(store *state.Store, ws state.Workspace, locks *state.SessionLoc
 // nil error, why says what kept every agent from starting: a string rather
 // than a second error because it is not one to its callers — a workspace with
 // no agent is a static workspace, which is allowed.
-// The error is non-nil only when permissions: guarded is paired with a
-// backend that can't honor it (agent.GuardedSupport); every other
-// nil-engine path keeps returning a nil error.
 func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, why string, _ error) {
-	// Honor the repo's permission mode from config.yaml. Without this the
-	// parsed value was inert and "permissions: guarded" silently ran allow-all.
-	// Loaded before buildAgents so a guarded/backend mismatch is caught
-	// before any backend process starts.
-	perm := agent.PermissionAllowAll
 	var instructions []string
 	var curator *config.Curator
 	triage := true
@@ -229,19 +221,11 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		fmt.Fprintln(os.Stderr, "gummi:", err)
 	} else {
 		def = cfg.Agent
-		if cfg.Guarded() {
-			perm = agent.PermissionGuarded
-		}
 		instructions = cfg.Instructions
 		curator = cfg.Curator
 		triage = cfg.TriageOn()
 	}
 	backend, model := defaultAgent(def)
-	if perm == agent.PermissionGuarded {
-		if support, known := agent.GuardedSupport(backend); known && !support {
-			return nil, nil, "", fmt.Errorf("permissions: guarded is incompatible with the default backend %q", backend)
-		}
-	}
 	// The default backend starts now; any other a session picks starts
 	// when it is first asked for (startSessionAdapter).
 	ag, err := startAdapter(backend)
@@ -268,7 +252,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		Agents: agents, Store: store, Workspace: ws,
 		Backend: backend, Model: model, Persist: true,
 		StageBudget: sessionBudget, TurnReserve: turnReserve,
-		Permission: perm, Instructions: instructions,
+		Instructions: instructions,
 		Curator: curator, Triage: triage,
 		// A session may run on any installed agent, not only the default
 		// (DESIGN §19.8); this is how the workspace starts one it did not launch.

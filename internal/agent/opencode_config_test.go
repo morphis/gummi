@@ -10,12 +10,7 @@ import (
 
 func buildConfig(t *testing.T, extra []string) map[string]any {
 	t.Helper()
-	return buildConfigPerm(t, extra, PermissionAllowAll)
-}
-
-func buildConfigPerm(t *testing.T, extra []string, permission Permission) map[string]any {
-	t.Helper()
-	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", extra, false, nil, permission)
+	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", extra, false, nil)
 	if err != nil {
 		t.Fatalf("buildOpencodeConfig: %v", err)
 	}
@@ -83,7 +78,7 @@ func TestBuildOpencodeConfigNoMCP(t *testing.T) {
 		"no sock":    {"FD-011", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			raw, err := buildOpencodeConfig("/tmp/wt", args[1], args[0], "/opt/gummi", nil, false, nil, PermissionAllowAll)
+			raw, err := buildOpencodeConfig("/tmp/wt", args[1], args[0], "/opt/gummi", nil, false, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +132,7 @@ func TestBuildOpencodeConfigExtraReads(t *testing.T) {
 // pattern map), while read stays open — the deny is structural, so
 // enforce/warn/off sandbox modes cannot re-arm the write tools.
 func TestBuildOpencodeConfigReadOnly(t *testing.T) {
-	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", nil, true, nil, PermissionAllowAll)
+	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", nil, true, nil)
 	if err != nil {
 		t.Fatalf("buildOpencodeConfig: %v", err)
 	}
@@ -175,7 +170,7 @@ func TestBuildOpencodeConfigOpensTheScratchDir(t *testing.T) {
 	const scratch = "/ws/.gummi/state/scratch/FD-025"
 	perm := func(readOnly bool, extra []string) map[string]any {
 		t.Helper()
-		raw, err := buildOpencodeConfig("/tmp/wt", "", "FD-025", "/opt/gummi", extra, readOnly, []string{scratch}, PermissionAllowAll)
+		raw, err := buildOpencodeConfig("/tmp/wt", "", "FD-025", "/opt/gummi", extra, readOnly, []string{scratch})
 		if err != nil {
 			t.Fatalf("buildOpencodeConfig: %v", err)
 		}
@@ -231,61 +226,25 @@ func TestWorktreeCageAllowsRelativeInWorktreePaths(t *testing.T) {
 	}
 }
 
-// Guarded adds only the ask-on-request behavior on top of the cage: with
-// everything else byte-identical, the catch-all asks instead of allows,
-// so the server surfaces what the cage does not name. The cage itself —
-// edit, write, external_directory, read — must not move.
-func TestBuildOpencodeConfigGuardedOnlyAsksOnTopOfTheCage(t *testing.T) {
-	allow := buildConfig(t, []string{"/ws/.gummi/specs/FD-011-artifact.md"})
-	guarded := buildConfigPerm(t, []string{"/ws/.gummi/specs/FD-011-artifact.md"}, PermissionGuarded)
-	permAllow := allow["permission"].(map[string]any)
-	permGuarded := guarded["permission"].(map[string]any)
-	if permGuarded["*"] != "ask" {
-		t.Errorf("guarded permission[*] = %v, want ask", permGuarded["*"])
-	}
-	for key, v := range permAllow {
-		if key == "*" {
-			continue
-		}
-		if !reflect.DeepEqual(v, permGuarded[key]) {
-			t.Errorf("cage rule %s moved between modes: %v vs %v", key, v, permGuarded[key])
-		}
-	}
-	if len(permAllow) != len(permGuarded) {
-		t.Errorf("permission keys %v vs %v — the modes must differ in the catch-all alone", keys(permAllow), keys(permGuarded))
-	}
-}
-
 // opencode's question tool holds a turn until an answer comes through an
-// API gummi does not drive, so it is denied in both modes — after the
-// catch-all, since the last matching rule wins and guarded's "*": "ask"
-// would otherwise reach it.
+// API gummi does not drive, so it is denied — after the catch-all, since
+// the last matching rule wins.
 func TestBuildOpencodeConfigDeniesTheQuestionTool(t *testing.T) {
-	for _, mode := range []Permission{PermissionAllowAll, PermissionGuarded} {
-		raw, err := buildOpencodeConfig("/tmp/wt", "", "", "/opt/gummi", nil, false, nil, mode)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var m map[string]map[string]any
-		if err := json.Unmarshal(raw, &m); err != nil {
-			t.Fatal(err)
-		}
-		if got := m["permission"]["question"]; got != "deny" {
-			t.Errorf("%s: permission.question = %v, want deny", mode, got)
-		}
-		s := string(raw)
-		if strings.Index(s, `"question"`) < strings.Index(s, `"*":`) {
-			t.Errorf("%s: question rule precedes the catch-all, which would override it: %s", mode, s)
-		}
+	raw, err := buildOpencodeConfig("/tmp/wt", "", "", "/opt/gummi", nil, false, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func keys(m map[string]any) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+	var m map[string]map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
 	}
-	return out
+	if got := m["permission"]["question"]; got != "deny" {
+		t.Errorf("permission.question = %v, want deny", got)
+	}
+	s := string(raw)
+	if strings.Index(s, `"question"`) < strings.Index(s, `"*":`) {
+		t.Errorf("question rule precedes the catch-all, which would override it: %s", s)
+	}
 }
 
 // A workflow step's run directory (SessionOpts.WriteDirs) is opened beside
@@ -294,7 +253,7 @@ func keys(m map[string]any) []string {
 // the worktree is.
 func TestBuildOpencodeConfigOpensAStepsRunDir(t *testing.T) {
 	const scratch, runDir = "/ws/.gummi/state/scratch/FF-002", "/ws/.gummi/runs/FF-001/2"
-	raw, err := buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", []string{"/ws/skill"}, false, []string{scratch, runDir}, PermissionAllowAll)
+	raw, err := buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", []string{"/ws/skill"}, false, []string{scratch, runDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +270,7 @@ func TestBuildOpencodeConfigOpensAStepsRunDir(t *testing.T) {
 	}
 	// external_directory is "allow" outright with read allowances, as before;
 	// without them it opens the two directories alone
-	raw, _ = buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", nil, false, []string{"", runDir}, PermissionAllowAll)
+	raw, _ = buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", nil, false, []string{"", runDir})
 	_ = json.Unmarshal(raw, &m)
 	ext, _ := m["permission"].(map[string]any)["external_directory"].(map[string]any)
 	if ext["*"] != "deny" || ext[runDir+"/**"] != "allow" || len(ext) != 2 {

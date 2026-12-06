@@ -1,6 +1,5 @@
 // Package config loads .gummi/config.yaml — the workspace's gummi
-// settings: the permission mode, the default agent,
-// instructions, hooks and the skill curator.
+// settings: the default agent, instructions, hooks and the skill curator.
 package config
 
 import (
@@ -24,8 +23,6 @@ type Config struct {
 	// running side by side can be told apart. Workspace-only — a name in
 	// the user config would be every instance's name. Empty means unnamed.
 	Name string `yaml:"name"`
-	// Permissions is "allow-all" (default) or "guarded" (DESIGN §4.4).
-	Permissions string `yaml:"permissions"`
 	// Agent is the backend and model a session starts on when neither the
 	// person nor the agent that started it picked one. The first-run setup
 	// writes it; absent, the engine's default backend runs on its own
@@ -152,7 +149,7 @@ func CuratorCron(c *Curator) (string, error) {
 }
 
 // Load reads and parses config.yaml. A missing file yields the default
-// (allow-all) config, not an error.
+// config, not an error.
 func Load(path string) (Config, error) {
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -171,11 +168,6 @@ func Load(path string) (Config, error) {
 			return Config{}, fmt.Errorf("%s: name: %w", path, err)
 		}
 		c.Name = name
-	}
-	switch c.Permissions {
-	case "", "allow-all", "guarded":
-	default:
-		return Config{}, fmt.Errorf("%s: permissions must be \"allow-all\" or \"guarded\", got %q", path, c.Permissions)
 	}
 	switch c.Triage {
 	case "", "on", "off":
@@ -215,11 +207,6 @@ func Load(path string) (Config, error) {
 	return c, nil
 }
 
-// Guarded reports whether the config selects guarded permission mode
-// (agents' tool calls require approval). The default (empty or "allow-all")
-// is not guarded.
-func (c Config) Guarded() bool { return c.Permissions == "guarded" }
-
 // TriageOn reports whether a session's first request is triaged: unless
 // the config says "off".
 func (c Config) TriageOn() bool { return c.Triage != "off" }
@@ -242,7 +229,7 @@ func UserConfigPath() (string, error) {
 // LoadLayered loads the user-level and workspace config files and returns a
 // merged Config plus a source map describing which file supplied each value.
 // A missing user config is treated as an empty Config. The returned map has
-// one entry per top-level field ("permissions", "instructions", etc.).
+// one entry per top-level field ("triage", "instructions", etc.).
 // Scalar fields that are unset in both files use the
 // literal "default". Instructions list both contributing paths when both
 // files supply entries.
@@ -282,16 +269,6 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["name"] = workspacePath
 	} else {
 		sources["name"] = "default"
-	}
-
-	if ws.Permissions != "" {
-		merged.Permissions = ws.Permissions
-		sources["permissions"] = workspacePath
-	} else if user.Permissions != "" {
-		merged.Permissions = user.Permissions
-		sources["permissions"] = userPath
-	} else {
-		sources["permissions"] = "default"
 	}
 
 	if ws.Triage != "" {
@@ -357,9 +334,6 @@ const Template = `# gummi configuration. See docs/CONFIGURATION.md.
 # agent:
 #   backend: claude
 #   model: claude-sonnet-5-5
-
-# permissions: allow-all (default) or guarded.
-permissions: allow-all
 
 # instructions: — a list of absolute paths to extra instruction files that
 # are appended to the workspace environment note, in user-then-workspace

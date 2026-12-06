@@ -27,17 +27,10 @@ import (
 // allowance cannot slip through otherwise) and the named paths are then
 // whitelisted under `read`, while edits/writes stay caged by permission.edit.
 //
-// Everything the cage does not name is ruled by the catch-all rule, and
-// that is where allow-all and guarded part: allow-all approves every
-// other tool (what `opencode run --auto` used to do), guarded asks — the
-// server surfaces each unmatched call as a permission request the session
-// answers. The cage itself is identical between the two: guarded only
-// adds surfaced approvals on top of it. That has a consequence worth
-// stating: an edit or write inside the working directory matches the
-// cage's allow, not the catch-all, so guarded never asks for one — it asks
-// for the shell, the web and every other tool the cage leaves unnamed.
+// Everything the cage does not name is allowed by the catch-all rule
+// (what `opencode run --auto` used to do).
 //
-// opencode's own `question` tool is denied outright, in both modes. It
+// opencode's own `question` tool is denied outright. It
 // holds the turn until someone answers through opencode's question API,
 // which gummi does not drive: a model that reached for it stalled its
 // session with nothing raised. gummi's ask_user is the question channel.
@@ -59,7 +52,7 @@ import (
 // Every pattern map relies on opencode letting the LAST matching rule
 // win and on encoding/json writing keys sorted: "*" sorts before any
 // absolute path, so the catch-all deny lands first and each allow after.
-func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extraReadAllows []string, readOnly bool, openDirs []string, permission Permission) ([]byte, error) {
+func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extraReadAllows []string, readOnly bool, openDirs []string) ([]byte, error) {
 	workdirOnly := workdirCage(workdir)
 	var external any = "deny"
 	var opened []string
@@ -100,11 +93,7 @@ func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extr
 		}
 		perm["read"] = readOnly
 	}
-	if permission == PermissionGuarded {
-		perm["*"] = "ask"
-	} else {
-		perm["*"] = "allow"
-	}
+	perm["*"] = "allow"
 	perm["question"] = "deny"
 
 	out := map[string]any{"permission": perm}

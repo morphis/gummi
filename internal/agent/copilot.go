@@ -153,12 +153,7 @@ func (c *Copilot) NewSession(ctx context.Context, opts SessionOpts) (Session, er
 	if len(opts.SkillDirs) > 0 {
 		cfg.SkillDirectories = opts.SkillDirs
 	}
-	// Allow-all is gummi's default (sandbox assumption). In guarded
-	// mode we leave OnPermissionRequest nil so requests surface as
-	// events for the needs-attention queue.
-	if opts.Permission != PermissionGuarded {
-		cfg.OnPermissionRequest = copilot.PermissionHandler.ApproveAll
-	}
+	cfg.OnPermissionRequest = copilot.PermissionHandler.ApproveAll
 	// The CLI enforces a floor on its own session cap (currently 30
 	// credits); below that floor, the orchestrator enforces the budget
 	// itself. So only pass the CLI cap when it clears the floor — it's an

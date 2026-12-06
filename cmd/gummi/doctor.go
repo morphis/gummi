@@ -175,10 +175,6 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	c, _ := agent.CapabilitiesFor(def)
 	checks = append(checks, writeCageCheck(def, c))
 
-	// guarded — when permissions: guarded is set, whether the default
-	// backend can honor it.
-	checks = append(checks, guardedChecks(wsCfg, def)...)
-
 	// 5. auth (offline) — pairing with the backend check above.
 	checks = append(checks, authCheck(bi, opts))
 
@@ -626,24 +622,6 @@ func writeCageCheck(def string, caps agent.Capabilities) doctorCheck {
 	}
 }
 
-// guardedChecks reports, when permissions: guarded is set, whether the
-// default backend can honor it; with allow-all there is nothing to check.
-// A backend absent from agent.GuardedSupport's matrix is never flagged.
-func guardedChecks(cfg config.Config, def string) []doctorCheck {
-	if !cfg.Guarded() {
-		return nil
-	}
-	if support, known := agent.GuardedSupport(def); known && !support {
-		return []doctorCheck{{
-			Name:        "guarded",
-			Status:      statusFail,
-			Detail:      fmt.Sprintf("backend %q cannot honor guarded permissions", def),
-			Remediation: "run sessions on a guarded-capable backend (copilot), or set permissions: allow-all",
-		}}
-	}
-	return []doctorCheck{{Name: "guarded", Status: statusOK, Detail: "guarded permissions honored by " + def}}
-}
-
 // configLayeringChecks renders one line per top-level config field showing
 // which file supplied the winning value, plus one existence check per
 // configured instruction path so bad entries are visible rather than silently
@@ -685,8 +663,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 		}
 		var value string
 		switch key {
-		case "permissions":
-			value = cfg.Permissions
 		case "instructions":
 			value = strings.Join(cfg.Instructions, ", ")
 		}
@@ -697,7 +673,6 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 		checks = append(checks, doctorCheck{Name: "config:" + key, Status: statusOK, Detail: detail})
 	}
 
-	render("permissions")
 	render("instructions")
 
 	for _, inst := range cfg.Instructions {

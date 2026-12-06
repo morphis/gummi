@@ -92,7 +92,6 @@ func (ff *FreeformSession) triage(ctx context.Context, sess *Conversation, msg s
 		WorkDir:        workDir,
 		Role:           agent.RoleTriage,
 		Model:          rc.Model,
-		Permission:     e.cfg.Permission,
 		ReadOnly:       ConsultConfined(ag.Capabilities()),
 		SystemHints:    []string{triageSystemHint},
 		GummiSessionID: string(ff.id),

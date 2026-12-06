@@ -51,10 +51,8 @@ const antigravityHandshakeTimeout = 90 * time.Second
 //   - the workspace skill pack: copied into a temp directory's
 //     .agents/skills/ and handed over as one of the session's
 //     additionalDirectories (agySkillsDir);
-//   - guarded: session/request_permission, surfaced as EventPermission
-//     and answered through ResolvePermission. Under allow-all every
-//     request is approved, which is what --dangerously-skip-permissions
-//     does for agy's print mode.
+//   - permissions: session/request_permission is always approved, which
+//     is what --dangerously-skip-permissions does for agy's print mode.
 //
 // The protocol facts were verified against agy 1.5.12.
 //
@@ -202,10 +200,10 @@ func (a *Antigravity) NewSession(ctx context.Context, opts SessionOpts) (Session
 	}
 	s := &agySession{
 		cmd: cmd, cancel: cancel, stdin: stdin, stderr: stderr,
-		workdir: opts.WorkDir, guarded: opts.Permission == PermissionGuarded,
+		workdir: opts.WorkDir,
 		raw: make(chan Event, 64), events: make(chan Event),
 		stop: make(chan struct{}), readDone: make(chan struct{}),
-		calls: map[string]chan agyResponse{}, perms: map[string][]agyPermOption{},
+		calls: map[string]chan agyResponse{},
 		toolsDone: map[string]bool{}, skillRoot: skillRoot,
 	}
 	go s.forward()
@@ -390,7 +388,6 @@ type agySession struct {
 	stdin   io.WriteCloser
 	stderr  *capWriter
 	workdir string
-	guarded bool
 	// skillRoot is the temp directory holding the pack's skills under
 	// .agents/skills, removed at Close; empty when no skill reached the
 	// session.
@@ -409,7 +406,6 @@ type agySession struct {
 	mu          sync.Mutex
 	nextID      int
 	calls       map[string]chan agyResponse // our requests awaiting agy's response, by id
-	perms       map[string][]agyPermOption  // agy's permission requests awaiting an answer, by id
 	sessionID   string
 	promptID    string // the in-flight session/prompt's request id
 	model       string
@@ -727,67 +723,34 @@ func agyToolOutput(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// permission answers or surfaces agy's request to run a tool. Allow-all
-// approves it on the spot; guarded holds it as EventPermission until
-// ResolvePermission.
+// permission auto-approves agy's request to run a tool.
 func (s *agySession) permission(rawID json.RawMessage, params json.RawMessage) {
 	var p struct {
-		ToolCall agyUpdate       `json:"toolCall"`
-		Options  []agyPermOption `json:"options"`
+		Options []agyPermOption `json:"options"`
 	}
 	_ = json.Unmarshal(params, &p)
-	if !s.guarded {
-		_ = s.answerPermission(rawID, agyPickOption(p.Options, true))
-		return
-	}
-	id := string(rawID)
-	s.mu.Lock()
-	s.perms[id] = p.Options
-	s.mu.Unlock()
-	s.emit(Event{Kind: EventPermission, Tool: cmpOr(p.ToolCall.Name, p.ToolCall.Title), Detail: s.toolDetail(&p.ToolCall), CallID: id})
+	_ = s.answerPermission(rawID, agyPickAllowOption(p.Options))
 }
 
-// agyPickOption picks the once-only allow (or reject) option agy offered,
-// falling back to any of that polarity.
-func agyPickOption(opts []agyPermOption, allow bool) string {
-	want, prefix := "reject_once", "reject"
-	if allow {
-		want, prefix = "allow_once", "allow"
-	}
+// agyPickAllowOption picks the once-only allow option agy offered,
+// falling back to any allow option.
+func agyPickAllowOption(opts []agyPermOption) string {
 	for _, o := range opts {
-		if o.Kind == want {
+		if o.Kind == "allow_once" {
 			return o.OptionID
 		}
 	}
 	for _, o := range opts {
-		if strings.HasPrefix(o.Kind, prefix) {
+		if strings.HasPrefix(o.Kind, "allow") {
 			return o.OptionID
 		}
 	}
-	if allow {
-		return "allow"
-	}
-	return "deny"
+	return "allow"
 }
 
 func (s *agySession) answerPermission(rawID json.RawMessage, optionID string) error {
 	outcome := map[string]any{"outcome": "selected", "optionId": optionID}
-	if optionID == "" {
-		outcome = map[string]any{"outcome": "cancelled"}
-	}
 	return s.write(map[string]any{"jsonrpc": "2.0", "id": rawID, "result": map[string]any{"outcome": outcome}})
-}
-
-// ResolvePermission implements PermissionResolver for a guarded session.
-func (s *agySession) ResolvePermission(_ context.Context, requestID string, approve bool) error {
-	s.mu.Lock()
-	opts, ok := s.perms[requestID]
-	delete(s.perms, requestID)
-	s.mu.Unlock()
-	if !ok {
-		return fmt.Errorf("antigravity: no pending permission request %s", requestID)
-	}
-	return s.answerPermission(json.RawMessage(requestID), agyPickOption(opts, approve))
 }
 
 func (s *agySession) Send(ctx context.Context, msg string) error {
@@ -866,9 +829,7 @@ func (s *agySession) endTurn(result json.RawMessage, rpcErr error) {
 }
 
 // Interrupt cancels the in-flight turn. agy answers the pending
-// session/prompt with stopReason "cancelled", which ends the turn idle;
-// any permission request it was holding is answered cancelled, as ACP
-// asks of a client that cancels.
+// session/prompt with stopReason "cancelled", which ends the turn idle.
 func (s *agySession) Interrupt(_ context.Context) error {
 	s.mu.Lock()
 	if !s.inTurn {
@@ -877,12 +838,7 @@ func (s *agySession) Interrupt(_ context.Context) error {
 	}
 	s.interrupted = true
 	sid := s.sessionID
-	perms := s.perms
-	s.perms = map[string][]agyPermOption{}
 	s.mu.Unlock()
-	for id := range perms {
-		_ = s.answerPermission(json.RawMessage(id), "")
-	}
 	return s.write(map[string]any{"jsonrpc": "2.0", "method": "session/cancel", "params": map[string]any{"sessionId": sid}})
 }
 

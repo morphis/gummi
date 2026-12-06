@@ -256,44 +256,14 @@ func TestAntigravityInterruptEndsIdle(t *testing.T) {
 
 func TestAntigravityAllowAllApproves(t *testing.T) {
 	ag, _ := newFakeAgy(t)
-	s, err := ag.NewSession(context.Background(), SessionOpts{WorkDir: t.TempDir(), Permission: PermissionAllowAll})
+	s, err := ag.NewSession(context.Background(), SessionOpts{WorkDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Send(context.Background(), "ask")
 	evs := collectTurn(t, s)
-	for _, e := range evs {
-		if e.Kind == EventPermission {
-			t.Fatalf("allow-all surfaced a permission: %+v", e)
-		}
-	}
 	if !strings.Contains(evs[len(evs)-2].Text, `"optionId": "allow"`) {
 		t.Errorf("fake saw %q, want the allow option", evs[len(evs)-2].Text)
-	}
-}
-
-func TestAntigravityGuardedSurfacesPermission(t *testing.T) {
-	ag, _ := newFakeAgy(t)
-	s, err := ag.NewSession(context.Background(), SessionOpts{WorkDir: t.TempDir(), Permission: PermissionGuarded})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = s.Send(context.Background(), "ask")
-	var perm Event
-	select {
-	case perm = <-s.Events():
-	case <-time.After(10 * time.Second):
-		t.Fatal("no permission event")
-	}
-	if perm.Kind != EventPermission || perm.Tool != "run_command" || perm.Detail != "rm -rf build" {
-		t.Fatalf("permission event = %+v", perm)
-	}
-	if err := s.(PermissionResolver).ResolvePermission(context.Background(), perm.CallID, false); err != nil {
-		t.Fatal(err)
-	}
-	evs := collectTurn(t, s)
-	if !strings.Contains(evs[len(evs)-2].Text, `"optionId": "deny"`) {
-		t.Errorf("fake saw %q, want the deny option", evs[len(evs)-2].Text)
 	}
 }
 

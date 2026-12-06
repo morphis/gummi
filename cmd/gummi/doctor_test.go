@@ -37,10 +37,10 @@ func TestConfigLayeringChecksSourceFiles(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(wsPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(userPath, []byte("permissions: guarded\n"), 0o600); err != nil {
+	if err := os.WriteFile(userPath, []byte("instructions:\n  - /u/a.md\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(wsPath, []byte("permissions: allow-all\n"), 0o600); err != nil {
+	if err := os.WriteFile(wsPath, []byte("instructions:\n  - /w/b.md\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -49,9 +49,9 @@ func TestConfigLayeringChecksSourceFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	checks := configLayeringChecks(cfg, sources, userPath, wsPath, wsDir)
-	c := checkByName(doctorReport{Checks: checks}, "config:permissions")
-	if c.Status != statusOK || !strings.Contains(c.Detail, "workspace: "+wsPath) {
-		t.Errorf("permissions check = %+v", c)
+	c := checkByName(doctorReport{Checks: checks}, "config:instructions")
+	if c.Status != statusOK || !strings.Contains(c.Detail, "user: "+userPath) || !strings.Contains(c.Detail, "workspace: "+wsPath) {
+		t.Errorf("instructions check = %+v", c)
 	}
 }
 
@@ -86,16 +86,16 @@ func TestDoctorConfigLoadErrorProducesFailingCheck(t *testing.T) {
 	}
 	// Invalid YAML triggers a config:load fail, but the rest of the report
 	// still renders (workspace falls back to empty config).
-	if err := os.WriteFile(wsPath, []byte("permissions: yolo\n"), 0o600); err != nil {
+	if err := os.WriteFile(wsPath, []byte("triage: maybe\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
 	r := buildDoctorReport(wsDir, doctorOpts{})
-	if c := checkByName(r, "config:load"); c.Status != statusFail || !strings.Contains(c.Detail, "permissions") {
+	if c := checkByName(r, "config:load"); c.Status != statusFail || !strings.Contains(c.Detail, "triage") {
 		t.Errorf("config:load check = %+v", c)
 	}
-	if c := checkByName(r, "config:permissions"); c.Status != statusOK {
-		t.Errorf("config:permissions should still render, got %+v", c)
+	if c := checkByName(r, "config:instructions"); c.Status != statusOK {
+		t.Errorf("config:instructions should still render, got %+v", c)
 	}
 }
 
@@ -256,20 +256,6 @@ func writeConfig(t *testing.T, repo, body string) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// TestDoctorGuardedSilentOnAllowAll: with permissions: allow-all, no
-// guarded:* check is emitted at all, even with a claude role present.
-func TestDoctorGuardedSilentOnAllowAll(t *testing.T) {
-	clearDoctorEnv(t)
-	repo := gitRepo(t)
-	writeConfig(t, repo, "permissions: allow-all\n")
-	r := buildDoctorReport(repo, doctorOpts{})
-	for _, c := range r.Checks {
-		if strings.HasPrefix(c.Name, "guarded:") {
-			t.Errorf("unexpected guarded check emitted under allow-all: %+v", c)
-		}
 	}
 }
 
@@ -687,21 +673,5 @@ func TestProbeCacheExpired(t *testing.T) {
 	}
 	if c.Status != statusFail {
 		t.Fatalf("reach = %+v, want fail", c)
-	}
-}
-
-func TestGuardedChecks(t *testing.T) {
-	guarded := config.Config{Permissions: "guarded"}
-	if c := guardedChecks(guarded, "claude"); len(c) != 1 || c[0].Status != statusFail {
-		t.Errorf("guarded on claude = %+v, want a fail", c)
-	}
-	if c := guardedChecks(guarded, "copilot"); len(c) != 1 || c[0].Status != statusOK {
-		t.Errorf("guarded on copilot = %+v, want ok", c)
-	}
-	if c := guardedChecks(guarded, "headless"); len(c) != 1 || c[0].Status != statusOK {
-		t.Errorf("guarded on headless = %+v, want ok (not in the matrix)", c)
-	}
-	if c := guardedChecks(config.Config{}, "claude"); c != nil {
-		t.Errorf("allow-all = %+v, want no check", c)
 	}
 }

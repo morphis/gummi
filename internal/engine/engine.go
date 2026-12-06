@@ -60,7 +60,6 @@ type Config struct {
 	// lock around the whole command, and tests) disables session locking.
 	SessionLocks *state.SessionLocks
 	Model        string
-	Permission   agent.Permission
 	// Persist writes session transcripts to Store so they survive a
 	// restart (Restore reloads them).
 	Persist bool
@@ -234,9 +233,6 @@ type Engine struct {
 // New builds an engine from the config. The caller owns every agent's
 // lifetime.
 func New(cfg Config) *Engine {
-	if cfg.Permission == "" {
-		cfg.Permission = agent.PermissionAllowAll
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Engine{
 		ctx:            ctx,

@@ -333,9 +333,6 @@ type ocV2Event struct {
 			Message string `json:"message"`
 		} `json:"error"`
 		Reason string `json:"reason"` // execution.interrupted: "user" | "shutdown" | …
-		// permission.asked
-		Action    string   `json:"action"`
-		Resources []string `json:"resources"`
 		// form.created
 		Form struct {
 			ID        string `json:"id"`
@@ -497,25 +494,6 @@ func (s *opencodeSession) dispatchV2(data []byte) {
 			}
 		}
 		s.relayTool("tool_use", p)
-	case "permission.asked":
-		// as on 1.x, a task child's held call holds this session's turn
-		// too, so it surfaces whichever session asked; the reply is
-		// addressed under the session that asked, so that is kept
-		s.mu.Lock()
-		if s.permSession == nil {
-			s.permSession = map[string]string{}
-		}
-		s.permSession[d.ID] = d.SessionID
-		if t := s.turn; t != nil && !t.finishing {
-			t.msg.mark(true)
-		}
-		s.mu.Unlock()
-		s.emit(Event{
-			Kind:   EventPermission,
-			Tool:   d.Action,
-			Detail: strings.Join(d.Resources, ", "),
-			CallID: d.ID,
-		})
 	case "form.created":
 		// 2.x asks its questions as forms; one asked anyway would hold the
 		// turn on an answer gummi never gives, so it is cancelled, as a
@@ -614,17 +592,6 @@ func (s *opencodeSession) toolName(id string, done bool) string {
 		name = "tool"
 	}
 	return name
-}
-
-// permissionSession is the session a held 2.x call was asked under.
-func (s *opencodeSession) permissionSession(requestID string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if id := s.permSession[requestID]; id != "" {
-		delete(s.permSession, requestID)
-		return id
-	}
-	return s.sessionID
 }
 
 // readV2 reads a 2.x response's body, failing on a status other than ok —

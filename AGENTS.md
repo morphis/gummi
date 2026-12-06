@@ -77,7 +77,7 @@ domain → state → engine → ui, with agent as a leaf service.
 | `fleetrun` | Pure fold at the workspace scale: every session's run → the stats tab's report. Reuses `sessionrun` per session. |
 | `skillpack` | The workspace skill pack (DESIGN §23): `.gummi/skills`, its curator's writes, a session's staged changes and their delivery to claude, copilot, opencode and antigravity. |
 | `firstrun` | Pure rules of the first-run setup: which agents are usable, the preselected model, and the `agent:` block it writes. |
-| `config` | Loads `.gummi/config.yaml` (permissions, the default agent, triage, hooks). |
+| `config` | Loads `.gummi/config.yaml` (the default agent, triage, instructions, hooks, curator). |
 | `notify` | Terminal bell / desktop notification on needs-attention. |
 | `hooks` | Runs `hooks:` scripts when the workspace changes. |
 | `atomicfile` | Crash-safe file writes. |

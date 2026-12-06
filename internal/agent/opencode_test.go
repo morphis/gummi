@@ -205,36 +205,6 @@ func TestOpencodeRequiresModel(t *testing.T) {
 	}
 }
 
-// Guarded is accepted and stamps the session's config with the ask-on-
-// request catch-all; the adapter answers what the server asks for.
-func TestOpencodeGuardedAccepted(t *testing.T) {
-	_, spawns := stubServeOpencode(t)
-	o := &Opencode{bin: "opencode"}
-	sess, err := o.NewSession(context.Background(), SessionOpts{WorkDir: t.TempDir(), Model: "opencode/x", Permission: PermissionGuarded})
-	if err != nil {
-		t.Fatalf("guarded NewSession should succeed: %v", err)
-	}
-	if sess == nil {
-		t.Fatal("guarded NewSession returned a nil session")
-	}
-	env := strings.Join((*spawns)[0].env, "\n")
-	cfgPath := sess.(*opencodeSession).configPath
-	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		t.Fatalf("session config not readable: %v", err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatal(err)
-	}
-	perm := m["permission"].(map[string]any)
-	if perm["*"] != "ask" {
-		t.Errorf("guarded config's catch-all = %v, want ask", perm["*"])
-	}
-	_ = env
-	_ = sess.Close()
-}
-
 func TestOpencodeCapabilitiesReportsMCPTools(t *testing.T) {
 	c := (&Opencode{}).Capabilities()
 	if !c.MCPTools {

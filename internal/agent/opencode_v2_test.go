@@ -574,39 +574,17 @@ func TestOpencodeV2InterruptYieldsIdle(t *testing.T) {
 	}
 }
 
-// TestOpencodeV2PermissionFromChild: a held call surfaces whichever session
-// asked, and its reply is addressed under that session.
-func TestOpencodeV2PermissionFromChild(t *testing.T) {
+// TestOpencodeV2ChildSessionSpend: a child session's step spend is relayed
+// as this session's spend.
+func TestOpencodeV2ChildSessionSpend(t *testing.T) {
 	f, _ := stubServeOpencodeV2(t)
-	sess := ocSessionV2(t, SessionOpts{WorkDir: t.TempDir(), Model: "opencode/x", Permission: PermissionGuarded})
+	sess := ocSessionV2(t, SessionOpts{WorkDir: t.TempDir(), Model: "opencode/x"})
 	if err := sess.Send(context.Background(), "go"); err != nil {
 		t.Fatal(err)
 	}
 	f.waitPrompts(t, 1)
 	f.pushOurs("session.execution.started", "")
 	f.push("session.created", fmt.Sprintf(`{"sessionID":"ses_child","parentID":%q}`, sess.SessionID()))
-	f.push("permission.asked", `{"id":"per_1","sessionID":"ses_child","action":"shell","resources":["ls -la"]}`)
-	var perm Event
-	deadline := time.After(5 * time.Second)
-	for perm.Kind != EventPermission {
-		select {
-		case perm = <-sess.Events():
-		case <-deadline:
-			t.Fatal("no permission event")
-		}
-	}
-	if perm.Tool != "shell" || perm.Detail != "ls -la" || perm.CallID != "per_1" {
-		t.Errorf("permission = %+v", perm)
-	}
-	if err := sess.ResolvePermission(context.Background(), "per_1", true); err != nil {
-		t.Fatal(err)
-	}
-	f.mu.Lock()
-	replies := f.replies
-	f.mu.Unlock()
-	if len(replies) != 1 || replies[0].RequestID != "ses_child/per_1" || replies[0].Body["decision"] != "once" {
-		t.Errorf("replies = %+v", replies)
-	}
 	// a child's step is spend this session ran up
 	f.push("session.step.ended", `{"sessionID":"ses_child","cost":0.02,"tokens":{"input":10,"output":1}}`)
 	f.pushOurs("session.execution.succeeded", "")

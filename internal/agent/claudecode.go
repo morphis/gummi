@@ -182,20 +182,10 @@ func (c *ClaudeCode) NewSession(_ context.Context, opts SessionOpts) (Session, e
 	if closed {
 		return nil, errors.New("claude agent is closed")
 	}
-	// Guarded mode needs the control-protocol approval path (P3). Until it
-	// ships, fail loudly rather than downgrade silently: bypassPermissions
-	// would un-guard the session, and the CLI's default mode auto-denies
-	// every permission-needing tool with no visible prompt (proposal §2).
-	if opts.Permission == PermissionGuarded {
-		return nil, errors.New("claude adapter: guarded permissions are not supported yet " +
-			"(the CLI's default mode silently auto-denies tools and bypassPermissions would " +
-			"un-guard the session); set permissions: allow-all or use the copilot backend")
-	}
 	// The CLI only routes to Anthropic models, so a foreign model id would
 	// otherwise be forwarded as --model and fail deep in the run with the
 	// CLI's opaque "issue with the selected model" error (proposal §6). Reject
-	// it here, at session start, naming the file and the fix — the same
-	// fail-fast posture as the guarded/BYOK rejections above.
+	// it here, at session start, naming the file and the fix.
 	if foreign, provider := ForeignModel(opts.Model); foreign {
 		return nil, fmt.Errorf("claude backend cannot drive model %q (looks like a %s model); "+
 			"the Claude Code CLI only routes to Anthropic models — pick a claude-* "+

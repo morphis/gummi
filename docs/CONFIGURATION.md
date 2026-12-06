@@ -19,9 +19,7 @@ the model picker switches one mid-conversation.
   rediscover. A conversation the server no longer has falls back to a
   fresh session.
 - **claude**: the Claude Code CLI in streaming print mode
-  (`GUMMI_CLAUDE_BIN` overrides the binary). Requires `permissions:
-  allow-all`; guarded mode is rejected because the CLI's default permission
-  mode silently auto-denies tools. Claude Code manages its own endpoint
+  (`GUMMI_CLAUDE_BIN` overrides the binary). Claude Code manages its own endpoint
   routing through its native config (`ANTHROPIC_BASE_URL`, login).
   Two things gummi asks of the CLI that are worth knowing: it narrows the
   built-in **tool roster** (`--tools`) to the surface the session's
@@ -39,10 +37,7 @@ the model picker switches one mid-conversation.
   config is owned by opencode itself (`opencode auth`, `opencode.json`).
   Conversations carry across gummi processes by their opencode session
   id; a session opencode cannot find is dropped and the turn re-runs on a
-  fresh one. Under `permissions: guarded`, edits and writes inside the
-  workspace are not asked for: the workspace cage allows them outright, and
-  guarded asks only for what the cage does not name (the shell, web
-  fetches, everything outside the workspace). opencode's own `question`
+  fresh one. opencode's own `question`
   tool is always denied; agents ask through gummi's `ask_user`.
 - **antigravity**: Google's Antigravity CLI, 1.5 or newer
   (`GUMMI_ANTIGRAVITY_BIN` overrides the binary, default `agy`). gummi runs
@@ -50,9 +45,7 @@ the model picker switches one mid-conversation.
   session, the person's own sign-in, settings, skills and MCP servers, with
   gummi's tools added for that session alone. A model is one of the ids
   `agy models` lists (e.g. `gemini-4-neon-high`); empty is agy's default.
-  Conversations resume by agy's session id. Under `permissions: guarded`,
-  every action agy asks permission for is surfaced; under `allow-all` it is
-  approved. agy reports tokens, not money, so spend is priced at the
+  Conversations resume by agy's session id. agy reports tokens, not money, so spend is priced at the
   default token rate. It cannot run a read-only session (consult, triage,
   the auditor, the curator), and its file tools are not caged to the
   workspace. The skill pack reaches it as a per-session copy under
@@ -107,7 +100,7 @@ Scaffolded on first run. Every key is optional.
 | key | meaning |
 |---|---|
 | `name` | what this gummi instance is called: shown in the TUI's status bar and the web page's header and tab title, so several workspaces running side by side can be told apart. One line, at most 40 characters; empty means unnamed. Workspace-only: a `name` in the user config is an error. The settings in the web page and the TUI write it |
-| `permissions` | `allow-all` (default; gummi assumes it runs in a sandbox) or `guarded` (agent tool calls need approval through the inbox) |
+| `permissions` | ignored: guarded permission mode is gone; sessions always run allow-all. An existing config that has it still loads |
 | `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `antigravity`, `headless`) and `model` (forwarded verbatim; empty is the model the first-run setup would preselect for the backend, which gummi pins on each session as it starts and shows by name — gummi never runs a session on an agent's unnamed default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
 | `sandbox` | ignored: the sandbox mode is gone. Nothing confines a session but its backend's own file-tool policy (the `write-cage` line of `gummi doctor`), and no backend confines the shell. An existing config that has it still loads |
 | `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title). Runs on the session's own agent and model and is charged to it |

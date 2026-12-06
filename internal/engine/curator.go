@@ -698,7 +698,6 @@ func (e *Engine) curatorSession(ctx context.Context, ag agent.Agent, c *config.C
 		WorkDir:        dir,
 		Role:           agent.RoleScribe,
 		Model:          c.Model,
-		Permission:     e.cfg.Permission,
 		SystemHints:    []string{curatorHint},
 		Tools:          tools,
 		MaxCredits:     budget * capHeadroom,
@@ -742,12 +741,6 @@ func (e *Engine) curatorSession(ctx context.Context, ag agent.Agent, c *config.C
 					out = "error: " + derr.Error()
 				}
 				resolve(tctx, sess, ev.ToolCall.ID, out)
-			case agent.EventPermission:
-				// Nobody is at the workspace to answer a curator's permission:
-				// it is refused at once and the model goes another way.
-				if r, ok := sess.(agent.PermissionResolver); ok {
-					_ = r.ResolvePermission(context.Background(), ev.CallID, false)
-				}
 			case agent.EventTextDelta:
 				text.delta(ev.Text)
 			case agent.EventMessage:

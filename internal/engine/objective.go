@@ -421,7 +421,6 @@ func (ff *FreeformSession) audit(ctx context.Context, sess *Conversation, o doma
 		WorkDir:    workDir,
 		Role:       agent.RoleAuditor,
 		Model:      arc.Model,
-		Permission: e.cfg.Permission,
 		ReadOnly:   ConsultConfined(ag.Capabilities()),
 		SystemHints: []string{
 			"You audit another agent's work against an objective. Read-only: do not modify any file; " +

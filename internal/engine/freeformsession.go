@@ -369,7 +369,6 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		Role:           agent.RoleImplementer,
 		Model:          rc.Model,
 		SystemHints:    hints,
-		Permission:     e.cfg.Permission,
 		MaxCredits:     backendCap(f, budget),
 		Tools:          tools,
 		MCPSockPath:    mcpPath,
@@ -1254,12 +1253,6 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		}
 	case agent.EventClientToolCall:
 		e.dispatchFreeformClientTool(ff, sess, ev.ToolCall)
-		return
-	case agent.EventPermission:
-		// A guarded workspace's tool call, held until answered — surfaced on
-		// the freeform session through the same decisions machinery its
-		// ask_user questions ride.
-		e.handlePermissionEvent(sess, ev)
 		return
 	case agent.EventContext:
 		sess.setContext(ev.Context)

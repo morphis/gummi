@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/morphis/gummi/internal/config"
@@ -60,31 +59,6 @@ func TestDefaultAgent(t *testing.T) {
 	t.Setenv("GUMMI_MODEL", "sonnet")
 	if b, m := defaultAgent(def); b != "claude" || m != "sonnet" {
 		t.Errorf("env = %q %q, want claude sonnet", b, m)
-	}
-}
-
-// TestNewEngineFromEnvBlocksGuardedMismatch: permissions: guarded with a
-// default backend that cannot honor it refuses before any backend starts.
-func TestNewEngineFromEnvBlocksGuardedMismatch(t *testing.T) {
-	clearDoctorEnv(t)
-	bin, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GUMMI_CLAUDE_BIN", bin)
-	t.Setenv("GUMMI_AGENT", "claude")
-	repo := gitRepo(t)
-	writeConfig(t, repo, "permissions: guarded\n")
-	ws, err := state.Open(repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	eng, _, _, err := engineFromEnv(nil, ws)
-	if eng != nil {
-		t.Fatalf("eng = %v, want nil on a guarded/claude mismatch", eng)
-	}
-	if err == nil || !strings.Contains(err.Error(), `"claude"`) {
-		t.Fatalf("err = %v, want a guarded mismatch naming claude", err)
 	}
 }
 
