@@ -466,11 +466,12 @@ svg.i{display:block;flex:none}
   .app:not(.drafting) .composer .bar{display:contents}
   .app:not(.drafting) .composer .attach{grid-row:9;grid-column:1;border:1px solid var(--line2);border-radius:50%;margin-right:8px}
   .app:not(.drafting) .composer .attach[hidden]{display:none}
-  .app:not(.drafting) .composer textarea{grid-row:9;grid-column:2;min-height:44px;max-height:min(160px,30vh);border:1px solid var(--line2);border-radius:22px;padding:11px 100px 9px 16px;background:var(--panel)}
+  .app:not(.drafting) .composer textarea{grid-row:9;grid-column:2;min-height:44px;max-height:min(160px,30vh);border:1px solid var(--line2);border-radius:22px;padding:11px 122px 9px 16px;background:var(--panel)}
+  .app:not(.drafting) .composer textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .app:not(.drafting) .composer textarea:focus{border-color:var(--accent)}
   .app:not(.drafting) .composer:has(.mslot:empty) textarea{padding-right:16px}
   .app:not(.drafting) .composer.wrapped:has(.mslot:not(:empty)) textarea{padding:11px 16px 44px}
-  .app:not(.drafting) .composer .mslot{grid-row:9;grid-column:2;justify-self:end;align-self:end;z-index:1;margin:0 6px 6px 0;max-width:88px}
+  .app:not(.drafting) .composer .mslot{grid-row:9;grid-column:2;justify-self:end;align-self:end;z-index:1;margin:0 6px 6px 0;max-width:110px}
   .app:not(.drafting) .composer .mbtn{height:32px;min-height:32px;max-width:100%;border:0;border-radius:16px;background:var(--sunk);padding:0 8px}
   .app:not(.drafting) .composer .mbtn .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
   .app:not(.drafting) .composer .mbtn .lg{flex:none}
