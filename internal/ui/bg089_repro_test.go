@@ -79,7 +79,7 @@ func TestBG089ResearchWorkspaceKeysDropAttach(t *testing.T) {
 	r := sessionRow{F: domain.Session{ID: id, Kind: domain.KindResearch, Stage: domain.StageVerify}}
 
 	m := &Shell{rows: []sessionRow{r}}
-	for _, b := range m.backlogBindings() {
+	for _, b := range m.workspaceBindings() {
 		if b.key == "a" {
 			t.Errorf("research session's key table still offers %q: %s", b.key, b.help)
 		}

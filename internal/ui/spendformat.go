@@ -34,22 +34,6 @@ func runModel(snap engine.Snapshot) string {
 	return snap.Model
 }
 
-// spendSummary formats the running spend: metered credits when the
-// backend reports them, otherwise tokens priced at the provider's rate.
-func spendSummary(snap engine.Snapshot) string {
-	if snap.Spend.Credits > 0 {
-		return domain.FormatDollars(snap.Spend.Credits)
-	}
-	if tok := snap.Spend.InputTokens + snap.Spend.OutputTokens; tok > 0 {
-		out := humanTokens(tok) + " tok"
-		if snap.SpentCredits > 0 {
-			out += " ≈" + domain.FormatDollars(snap.SpentCredits)
-		}
-		return out
-	}
-	return ""
-}
-
 // liveSessionSpent returns the session's total spend as the session driving it
 // has it — engine.Conversation.SessionSpent, which moves with every usage event
 // the engine books against the store row — when that is ahead of the
@@ -210,6 +194,3 @@ func estLabel(sp domain.Spend) string {
 // money renders a credit figure as adaptive-precision dollars; see
 // domain.FormatDollars (shared with the engine's stage-exit receipt).
 func money(credits float64) string { return domain.FormatDollars(credits) }
-
-// usd is money under the name the stats views use for it.
-func usd(credits float64) string { return domain.FormatDollars(credits) }

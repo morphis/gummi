@@ -25,10 +25,7 @@ const (
 // tab, something on it, and a session page or a draft open over it. The
 // list itself, full width, has no use for a second copy of itself.
 func (m *Shell) railWanted() bool {
-	if m.tab != TabWorkspace || len(m.rows) == 0 {
-		return false
-	}
-	return m.sessionOpen || m.draft != nil
+	return len(m.rows) > 0 && m.sessionOpen
 }
 
 // railView draws the rail w wide and h tall: a head naming the list,
@@ -48,29 +45,19 @@ func (m *Shell) railView(w, h int) string {
 	n := len(m.rows)
 	add(" " + s.PaneTitleActive.Render("SESSIONS") + "  " + s.Faint.Render(strconv.Itoa(n)))
 	add("")
-	if m.draft != nil {
-		label := draftLine(m.draft.form.Text())
-		if label == "" {
-			label = draftPrompt
-		}
-		add(s.Band(" "+s.SelMarker.Render("+")+" "+ansi.Truncate(label, max(inner-4, 1), "…"), inner, true))
-		add("")
-	}
 
-	entries := m.backlogEntries()
+	entries := m.sessionListEntries()
 	var rows []string
 	sel := 0
 	for _, e := range entries {
 		switch {
 		case e.session:
-			selected := e.row == m.sel && m.draft == nil
+			selected := e.row == m.sel
 			if selected {
 				sel = len(rows)
 			}
 			rows = append(rows, m.railLines(e.row, selected, inner)...)
 		case e.note != "":
-			// the workspace's waiting sentence does not fit a rail: the row's
-			// mark already says it waits, and the page says why
 		case e.header == "":
 			rows = append(rows, "")
 		default:
@@ -78,7 +65,7 @@ func (m *Shell) railView(w, h int) string {
 		}
 	}
 	body := max(h-len(lines), 1)
-	start, end := backlogWindow(len(rows), sel, body)
+	start, end := listWindow(len(rows), sel, body)
 	for _, r := range rows[start:end] {
 		add(r)
 	}

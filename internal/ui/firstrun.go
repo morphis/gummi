@@ -11,8 +11,6 @@ import (
 	"context"
 	"sync"
 
-	tea "charm.land/bubbletea/v2"
-
 	"github.com/morphis/gummi/internal/agentcli"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/engine"
@@ -109,56 +107,4 @@ func (o firstRunOps) save(_ context.Context, w firstrun.Wizard, a firstrun.Answe
 		o.eng.SetDefaultChoice(a.Backend, a.Model)
 	}
 	return nil
-}
-
-// firstRunLoadedMsg carries the wizard's facts to the workspace.
-type firstRunLoadedMsg struct{ w firstrun.Wizard }
-
-// firstRunDoneMsg is a save's outcome: the notice, or what went wrong.
-type firstRunDoneMsg struct {
-	notice string
-	err    error
-}
-
-// firstRunInit is the command Init runs: look at the machine off the loop
-// and show the wizard. A headless Shell shows nothing — the page asks.
-func (m *Shell) firstRunInit() tea.Cmd {
-	if !m.firstRun || m.headless {
-		return nil
-	}
-	ops := m.firstRunOps()
-	return func() tea.Msg { return firstRunLoadedMsg{w: ops.load(context.Background())} }
-}
-
-// skipFirstRun closes the wizard without a save.
-func (m *Shell) skipFirstRun() tea.Cmd {
-	m.firstRun = false
-	text := firstrun.Skipped()
-	return func() tea.Msg { return noticeMsg{text: text} }
-}
-
-func (m *Shell) updateFirstRun(msg tea.Msg) (tea.Cmd, bool) {
-	switch msg := msg.(type) {
-	case firstRunLoadedMsg:
-		if m.firstRun {
-			m.Overlay.Push(newFirstRunDialog(m, msg.w))
-		}
-		return nil, true
-	case firstRunDoneMsg:
-		d, ok := m.Overlay.Top().(*firstRunDialog)
-		if msg.err != nil {
-			if ok {
-				d.err, d.saving = sanitize(msg.err.Error()), false
-				return nil, true
-			}
-			return func() tea.Msg { return noticeMsg{text: sanitize(msg.err.Error()), isErr: true} }, true
-		}
-		if ok {
-			m.Overlay.Pop()
-		}
-		m.firstRun = false
-		text := msg.notice
-		return func() tea.Msg { return noticeMsg{text: sanitize(text)} }, true
-	}
-	return nil, false
 }

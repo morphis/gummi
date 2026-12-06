@@ -9,8 +9,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
 
-	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
@@ -96,58 +94,6 @@ func TestQuitWithoutLiveSessionQuits(t *testing.T) {
 	}
 	if m.Overlay.Top() != nil {
 		t.Fatal("idle q pushed a dialog when none should appear")
-	}
-}
-
-// waitLive waits until the session's conversation is mid-turn.
-func waitLive(t *testing.T, eng *engine.Engine, id domain.SessionID) {
-	t.Helper()
-	deadline := time.After(testWaitTimeout)
-	for {
-		if s := eng.Freeform(id); s != nil && s.Busy() {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatal("session never went live")
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-}
-
-// liveFake is a fake agent whose stage turns never emit EventIdle, so
-// the session it drives stays running — and therefore Live() — for the
-// test to steer, arm a consult against, or inspect mid-turn. The scribe
-// role still idles, or the discovery pass the setup runs would never
-// resolve.
-func liveFake(reply string) agent.Agent {
-	return &agent.Fake{Responder: func(opts agent.SessionOpts, _ string) []agent.Event {
-		if opts.Role == agent.RoleScribe {
-			return []agent.Event{{Kind: agent.EventIdle}}
-		}
-		return []agent.Event{{Kind: agent.EventMessage, Text: reply}}
-	}}
-}
-
-// waitForTurn waits until a session's conversation transcript carries text. It
-// is settleChat's counterpart for a liveFake session, which never goes
-// idle and so never "settles".
-func waitForTurn(t *testing.T, eng *engine.Engine, id domain.SessionID, text string) {
-	t.Helper()
-	deadline := time.After(testWaitTimeout)
-	for {
-		if s := eng.Freeform(id); s != nil {
-			for _, msg := range s.Snapshot().Transcript {
-				if strings.Contains(msg.Content, text) {
-					return
-				}
-			}
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("%s never carried a turn containing %q", id, text)
-		case <-time.After(10 * time.Millisecond):
-		}
 	}
 }
 

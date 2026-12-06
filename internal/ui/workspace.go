@@ -5,9 +5,11 @@ import (
 	"strconv"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/ui/theme"
 )
 
 // rowGroup is which of the workspace's three groups a row sits in: the
@@ -115,6 +117,19 @@ func (m *Shell) needsAttention(r sessionRow) (icon string, ok bool) {
 		return "", false
 	}
 	return attnIcon(m.styles, it.Kind), true
+}
+
+func attnIcon(s *theme.Styles, k attnKind) string {
+	switch k {
+	case attnFailure:
+		return s.Error.Render("✗")
+	case attnQuestion:
+		return s.Info.Render("?")
+	case attnBudget:
+		return s.Warning.Render("$")
+	default:
+		return s.Warning.Render("✉")
+	}
 }
 
 // A workspace row leads with what kind of session it is, padded so titles line
@@ -322,3 +337,269 @@ func (m *Shell) workspaceCounts() string {
 // groupWord is a group's word, lower-case: the status bar's counts and,
 // upper-cased, the workspace's headings.
 var groupWord = map[rowGroup]string{groupOpen: "open", groupDone: "done", groupRetired: "retired"}
+
+// openSession opens the selected session's thread view.
+func (m *Shell) openSession() tea.Cmd {
+	r, ok := m.selected()
+	if !ok {
+		return nil
+	}
+	m.clearTransientNotice()
+	m.sessionOpen = true
+	m.actionCursor = 0
+	m.actionsExpanded = false
+	m.threadScroll = 0
+	m.loadThreadDraft(r.F.ID)
+	m.focusThreadInput()
+	return m.loadSessionEvents(r.F.ID)
+}
+
+// leaveSession returns to the session list, stashing any unsent draft.
+func (m *Shell) leaveSession() {
+	m.clearTransientNotice()
+	if r, ok := m.selected(); ok {
+		m.saveThreadDraft(r.F.ID)
+	}
+	m.sessionOpen = false
+	m.blurActions()
+}
+
+func (m *Shell) saveThreadDraft(id domain.SessionID) {
+	if v := m.threadInput.Value(); v != "" {
+		m.threadDrafts[id] = v
+	} else {
+		delete(m.threadDrafts, id)
+	}
+}
+
+func (m *Shell) loadThreadDraft(id domain.SessionID) {
+	m.threadInput.SetValue(m.threadDrafts[id])
+}
+
+func (m *Shell) stepSession(delta int) tea.Cmd {
+	if from, ok := m.selected(); ok {
+		m.saveThreadDraft(from.F.ID)
+	}
+	m.moveSel(delta)
+	return m.arriveOnSession()
+}
+
+func (m *Shell) jumpToSession(id domain.SessionID) (tea.Cmd, bool) {
+	at := -1
+	for i := range m.rows {
+		if m.rows[i].F.ID == id {
+			at = i
+			break
+		}
+	}
+	if at < 0 {
+		return nil, false
+	}
+	if from, ok := m.selected(); ok && from.F.ID != id {
+		m.saveThreadDraft(from.F.ID)
+	}
+	m.sel = at
+	if !m.sessionOpen {
+		notice := m.notice
+		cmd := m.openSession()
+		m.notice = notice
+		return cmd, true
+	}
+	return m.arriveOnSession(), true
+}
+
+func (m *Shell) arriveOnSession() tea.Cmd {
+	m.actionCursor = 0
+	m.actionsExpanded = false
+	m.threadScroll = 0
+	r, ok := m.selected()
+	if !ok {
+		return nil
+	}
+	m.loadThreadDraft(r.F.ID)
+	return m.loadSessionEvents(r.F.ID)
+}
+
+// sessionListKey handles navigation between the session list and an open
+// session page.
+func (m *Shell) sessionListKey(key string) (tea.Cmd, bool) {
+	if !m.sessionOpen {
+		switch key {
+		case "f":
+			m.toggleArchive()
+			return nil, true
+		case "enter", "right", "l":
+			return m.openSession(), true
+		}
+		return nil, false
+	}
+	switch key {
+	case "esc", "left":
+		m.leaveSession()
+		return nil, true
+	case "j", "down":
+		m.moveAction(1)
+		return nil, true
+	case "k", "up":
+		m.moveAction(-1)
+		return nil, true
+	case "J":
+		return m.stepSession(1), true
+	case "K":
+		return m.stepSession(-1), true
+	case "right":
+		return nil, true
+	case "alt+o":
+		m.threadOutputs = !m.threadOutputs
+		return nil, true
+	case "enter":
+		if a, ok := m.sessionActions().Selected(); ok {
+			m.clearTransientNotice()
+			return m.runSessionAction(a), true
+		}
+		return nil, true
+	}
+	return nil, false
+}
+
+type sessionListEntry struct {
+	header   string
+	session  bool
+	row      int
+	shortcut int
+	note     string
+}
+
+func (m *Shell) sessionListEntries() []sessionListEntry {
+	var out []sessionListEntry
+	var last workspaceGroup
+	splitDone := m.archiveCount() > 0
+	order, nested := m.displayOrderNested()
+	m.nestedRows = map[domain.SessionID]bool{}
+	for i, idx := range order {
+		groupRow := m.rows[idx]
+		if parent, ok := nested[idx]; ok {
+			groupRow = m.rows[parent]
+			m.nestedRows[m.rows[idx].F.ID] = true
+		}
+		if group := m.groupOf(groupRow, splitDone); i == 0 || group != last {
+			if i > 0 {
+				out = append(out, sessionListEntry{})
+			}
+			head := string(group)
+			if group == groupArchived {
+				head = m.archiveLine()
+			}
+			out = append(out, sessionListEntry{header: head})
+			last = group
+		}
+		out = append(out, sessionListEntry{session: true, row: idx, shortcut: i + 1})
+		if _, waiting := m.inbox.get(m.rows[idx].F.ID); waiting {
+			if claims := m.sessionNarration(m.nextInputFor(m.rows[idx])); len(claims) > 0 {
+				out = append(out, sessionListEntry{note: claims[0]})
+			}
+		}
+	}
+	return out
+}
+
+func (m *Shell) sessionListView(w, h int) string {
+	s := m.styles
+	if len(m.rows) == 0 {
+		var b strings.Builder
+		b.WriteString("\n " + s.PaneTitleActive.Render("WORKSPACE") + "\n\n")
+		b.WriteString(" " + s.Faint.Render("no sessions yet") + "\n")
+		b.WriteString(" " + s.Muted.Render("press ") + s.KeyHint.Render("n") + s.Muted.Render(" to start one") + "\n")
+		return b.String()
+	}
+
+	entries := m.sessionListEntries()
+	sel := 0
+	for i, e := range entries {
+		if e.session && e.row == m.sel {
+			sel = i
+			break
+		}
+	}
+	body := max(h-2, 1)
+	scrolls := len(entries) > body
+	if scrolls {
+		body = max(h-4, 1)
+	}
+	start, end := listWindow(len(entries), sel, body)
+
+	var b strings.Builder
+	line := func(str string) { b.WriteString(ansi.Truncate(str, w, "…") + "\n") }
+	n := len(m.rows)
+	line(" " + s.PaneTitleActive.Render("WORKSPACE") + "  " +
+		s.Faint.Render(strconv.Itoa(n)+" session"+plural(n)))
+	line("")
+	if scrolls {
+		line(scrollNote(s.Faint.Render, "↑", start))
+	}
+	for _, e := range entries[start:end] {
+		if !e.session {
+			if e.note != "" {
+				line("      " + s.Faint.Render(sanitize(e.note)))
+				continue
+			}
+			if e.header == "" {
+				line("")
+				continue
+			}
+			line(" " + s.PaneTitleActive.Render(e.header))
+			continue
+		}
+		b.WriteString(m.sessionLine(m.rows[e.row], e.shortcut, e.row == m.sel, m.workspacePaneFocused(), w) + "\n")
+	}
+	if scrolls {
+		line(scrollNote(s.Faint.Render, "↓", len(entries)-end))
+	}
+	return b.String()
+}
+
+func listWindow(n, sel, body int) (start, end int) {
+	if n <= body {
+		return 0, n
+	}
+	start = clamp(sel-body/2, 0, n-body)
+	return start, start + body
+}
+
+func scrollNote(render func(...string) string, arrow string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return "  " + render(arrow+" "+strconv.Itoa(n)+" more")
+}
+
+func (m *Shell) sessionPageView(w, h int) string {
+	s := m.styles
+	if _, ok := m.selected(); !ok {
+		return m.sessionListView(w, h)
+	}
+	order := m.displayOrder()
+	pos := 0
+	for i, idx := range order {
+		if idx == m.sel {
+			pos = i + 1
+			break
+		}
+	}
+	crumbRows, blank := sessionPageChrome(h)
+	out := m.threadView(w, max(h-crumbRows-blank, 1))
+	if blank > 0 {
+		out += "\n"
+	}
+	if crumbRows == 0 {
+		return out
+	}
+	step := "J/K"
+	if m.threadInput.Focused() {
+		step = "alt+j/k"
+	}
+	crumb := s.Faint.Render("‹ ") + s.KeyHint.Render("esc") + s.Faint.Render(" sessions") +
+		s.Faint.Render("  ·  "+strconv.Itoa(pos)+" of "+strconv.Itoa(len(order))) +
+		"  " + s.KeyHint.Render(step) + s.Faint.Render(" prev/next")
+	return ansi.Truncate(crumb, w, "…") + "\n" + out
+}

@@ -147,41 +147,14 @@ func scheduleFireNotice(fire engine.ScheduleFire) string {
 	}
 }
 
-// updateSchedule answers the schedule messages before the main switch
-// sees them, the way updateStack does for stacks.
+// updateSchedule answers the schedule poll messages before the main switch
+// sees them.
 func (m *Shell) updateSchedule(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case schedulePollMsg:
 		return m.scheduleTick(), true
 	case scheduleTickMsg:
 		return m.onScheduleTick(msg), true
-	case schedulesLoadedMsg:
-		if d, ok := m.Overlay.Top().(*schedulesDialog); ok {
-			d.rows = msg.rows
-			d.err = ""
-			if msg.err != nil {
-				d.err = msg.err.Error()
-			}
-			d.cursor = clamp(d.cursor, 0, max(len(d.rows)-1, 0))
-		}
-		return nil, true
-	case scheduleFiredMsg:
-		// A forced fire reports the way the poll's fires do: notice and
-		// alert for anything that is not a busy skip.
-		text := scheduleFireNotice(msg.fire)
-		if msg.fire.Outcome.Status != domain.ScheduleSkippedBusy {
-			m.alert(domain.SessionID("schedule:"+string(msg.fire.ID)), text)
-		}
-		isErr := msg.fire.Outcome.Status == domain.ScheduleFailed
-		return func() tea.Msg { return noticeMsg{text: sanitize(text), isErr: isErr, reload: true} }, true
-	case scheduleModelsMsg:
-		// The schedule dialog's model probe landed. Only the top dialog
-		// takes it, and only for the backend it named — the row may have
-		// moved on while the probe ran.
-		if d, ok := m.Overlay.Top().(*scheduleForm); ok {
-			d.setModels(msg.backend, msg.models)
-		}
-		return nil, true
 	}
 	return nil, false
 }

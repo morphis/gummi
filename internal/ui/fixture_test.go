@@ -94,3 +94,11 @@ func selectRow(t *testing.T, m *Shell, id domain.SessionID) {
 	}
 	t.Fatalf("row %s not found in %d rows", id, len(m.rows))
 }
+
+func attachedWorkspace(t *testing.T, w, h int) *Shell {
+	t.Helper()
+	m := populatedShell(w, h)
+	ws, store := uiRepo(t)
+	m.Attach(store, ws)
+	return m
+}

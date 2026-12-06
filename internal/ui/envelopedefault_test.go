@@ -1,10 +1,7 @@
 package ui
 
 import (
-	"strings"
 	"testing"
-
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/ui/theme"
@@ -46,10 +43,5 @@ func TestCreationDialogsPrefillDefaultEnvelope(t *testing.T) {
 	want := domain.DollarsInput(DefaultEnvelopeCredits)
 	if got := newSessionForm(DefaultEnvelopeCredits, nil).env.Value(); got != want {
 		t.Errorf("the budget prefills %q, want %q", got, want)
-	}
-	m := populatedShell(100, 30)
-	m.draft = m.newSessionDraft()
-	if strip := ansi.Strip(strings.Join(m.draftStrip(100), "\n")); !strings.Contains(strip, "budget $"+domain.DollarsInput(m.envelopePrefill())) {
-		t.Errorf("the draft's strip does not carry the budget with its unit:\n%s", strip)
 	}
 }

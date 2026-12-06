@@ -44,13 +44,6 @@ func TestAProjectCommandOnAFreeformSessionIsATurn(t *testing.T) {
 	}
 	m.rows = append(m.rows, r)
 	m.sel = len(m.rows) - 1
-	var labels []string
-	for _, c := range m.sessionCommands(nil) {
-		labels = append(labels, c.label)
-	}
-	if !strings.Contains(strings.Join(labels, "\n"), "/review — review the diff") {
-		t.Errorf("the / menu does not offer the project command:\n%s", strings.Join(labels, "\n"))
-	}
 	if got := m.webComposer(r, "/review the parser").Says; !strings.Contains(got, "/review (.claude/commands/review.md)") {
 		t.Errorf("the web composer says %q for a project command", got)
 	}

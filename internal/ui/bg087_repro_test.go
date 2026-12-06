@@ -51,15 +51,6 @@ func TestBG087NoticeDoesNotOutliveItsSurface(t *testing.T) {
 		}
 	})
 
-	t.Run("switching tabs", func(t *testing.T) {
-		m := setup(t)
-		m.notice = noticeMsg{text: notice}
-		m.setTab(TabInbox)
-		if m.notice.text != "" {
-			t.Errorf("the notice survived switching to the inbox tab: %q", m.notice.text)
-		}
-	})
-
 	t.Run("opening a session", func(t *testing.T) {
 		m := setup(t)
 		m.notice = noticeMsg{text: notice}

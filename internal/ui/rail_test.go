@@ -3,8 +3,6 @@ package ui
 import (
 	"strings"
 	"testing"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 // TestTheRailStandsBesideAnOpenPage: the session rail is drawn beside a
@@ -19,12 +17,6 @@ func TestTheRailStandsBesideAnOpenPage(t *testing.T) {
 	m.openSession()
 	if !strings.Contains(m.View().Content, "SESSIONS") {
 		t.Error("an open session page should have the rail beside it")
-	}
-
-	m.leaveSession()
-	m.draft = m.newSessionDraft()
-	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "SESSIONS") || !strings.Contains(v, "+ "+draftPrompt) {
-		t.Error("a draft should have the rail beside it, naming the draft")
 	}
 
 	narrow := populatedShell(100, 34)

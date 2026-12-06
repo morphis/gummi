@@ -5,9 +5,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
-
-	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
@@ -140,61 +137,6 @@ func TestScheduleTickPollRearms(t *testing.T) {
 	_, cmd = m.Update(scheduleTickMsg{err: fmt.Errorf("store unavailable")})
 	if cmd == nil {
 		t.Fatal("a failed tick did not rearm the poll; the clock would stop")
-	}
-}
-
-// TestScheduleFiredMsgAlerts: a forced run-now reports like the poll's
-// fire does — one alert for anything that is not a busy skip.
-func TestScheduleFiredMsgAlerts(t *testing.T) {
-	m := populatedShell(120, 34)
-	n := &scheduleTestNotifier{}
-	m.AddAttentionNotifier(n)
-
-	m.Update(scheduleFiredMsg{fire: scheduleFire("hourly", "hourly", domain.ScheduleHeartbeat, domain.ScheduleOK, "FF-001", "")})
-	if got := n.taken(); len(got) != 1 {
-		t.Fatalf("a forced ok fire raised %v, want one alert", got)
-	}
-
-	n.mu.Lock()
-	n.got = nil
-	n.mu.Unlock()
-	m.Update(scheduleFiredMsg{fire: scheduleFire("hourly", "hourly", domain.ScheduleHeartbeat, domain.ScheduleSkippedBusy, "FF-001", "mid-turn")})
-	if got := n.taken(); len(got) != 0 {
-		t.Fatalf("a forced skip raised %v, want none", got)
-	}
-}
-
-// TestSchedulesDialogToggleKeyOpensConfirm: enabling asks (it is the
-// switch that starts spending); disabling does not.
-func TestSchedulesDialogToggleKeyOpensConfirm(t *testing.T) {
-	m := populatedShell(120, 34)
-	off := domain.Schedule{
-		ID: "nightly", Name: "nightly triage", Kind: domain.ScheduleMint,
-		Cron: "0 5 * * *", Prompt: "p", Envelope: 50, NextRun: time.Date(2026, 7, 4, 5, 0, 0, 0, time.UTC),
-	}
-	on := domain.Schedule{
-		ID: "hourly", Name: "hourly", Kind: domain.ScheduleHeartbeat,
-		Target: "FF-001", Cron: "0 * * * *", Prompt: "p", Enabled: true,
-		NextRun: time.Date(2026, 7, 3, 13, 0, 0, 0, time.UTC),
-	}
-	d := &schedulesDialog{m: m, rows: []domain.Schedule{off, on}}
-	m.Overlay.Push(d)
-
-	// e on the disabled row asks to enable; answering no leaves it off.
-	m.Overlay.HandleKey(tea.KeyPressMsg{Code: 'e'})
-	if !m.Overlay.Contains("confirm-schedule-enable") {
-		t.Fatal("enabling a disabled schedule did not ask")
-	}
-	m.Overlay.HandleKey(tea.KeyPressMsg{Code: 'n'})
-	if m.Overlay.Contains("confirm-schedule-enable") {
-		t.Fatal("the confirm did not close on n")
-	}
-
-	// e on the enabled row disables at once: it is safe and does not ask.
-	d.cursor = 1
-	m.Overlay.HandleKey(tea.KeyPressMsg{Code: 'e'})
-	if m.Overlay.Contains("confirm-schedule-enable") || m.Overlay.Contains("confirm-schedule-disable") {
-		t.Fatal("disabling an enabled schedule asked; it is safe and does not")
 	}
 }
 

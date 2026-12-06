@@ -41,27 +41,6 @@ func TestActionFocusResetsOnSilentSelectionChange(t *testing.T) {
 	}
 }
 
-// TestSpaceOpensCommandMenu: the menu is the space key's whole job, and
-// space must not be swallowed by the workspace's letter switch.
-func TestSpaceOpensCommandMenu(t *testing.T) {
-	m := populatedShell(100, 30)
-	m.workspaceKey("space")
-	if !m.Overlay.Contains("command-menu") {
-		t.Fatal("space did not open the command menu")
-	}
-}
-
-// TestRunCommandRoutesGlobalKeys: q and ? are answered above handleKey's
-// attached check and never reach workspaceVerb, so the menu has to route
-// them itself or those entries are silent no-ops.
-func TestRunCommandRoutesGlobalKeys(t *testing.T) {
-	m := populatedShell(100, 30)
-	m.runCommand("?")
-	if !m.Overlay.Contains("help") {
-		t.Fatal("the menu's help entry did not open the help overlay")
-	}
-}
-
 // TestQuitIdleStillOneKeypress: the confirm must not become the default.
 func TestQuitIdleStillOneKeypress(t *testing.T) {
 	m := populatedShell(100, 30)
@@ -70,25 +49,5 @@ func TestQuitIdleStillOneKeypress(t *testing.T) {
 	}
 	if m.Overlay.HasDialogs() {
 		t.Fatal("idle quit opened a dialog")
-	}
-}
-
-// TestActionFocusResetsOnAttentionJump: jumping to a session from the
-// inbox tab moves the selection to another session; a cursor left on merge
-// would otherwise merge that one.
-func TestActionFocusResetsOnAttentionJump(t *testing.T) {
-	m := populatedShell(100, 30)
-	m.syncActionFocus()
-	m.actionFocused = true
-	m.actionCursor = 3
-	for _, r := range m.rows {
-		m.inbox.add(r.F.ID, attnQuestion, "gate")
-	}
-	m.setTab(TabInbox)
-	m.inboxSel = 0
-	m.inboxKey("enter")
-	if m.actionFocused || m.actionCursor != 0 {
-		t.Fatalf("focus=%v cursor=%d after the inbox jump, want false/0",
-			m.actionFocused, m.actionCursor)
 	}
 }

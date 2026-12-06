@@ -37,7 +37,7 @@ func bandedRows(view, bg string) []string {
 func TestSelectedSessionWearsFocusedBand(t *testing.T) {
 	m := populatedShell(120, 34)
 	s := m.styles
-	view := m.backlogView(36, 34)
+	view := m.sessionListView(36, 34)
 
 	rows := bandedRows(view, bandBG(t, s, true))
 	if len(rows) != 1 {

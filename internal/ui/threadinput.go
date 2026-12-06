@@ -653,15 +653,14 @@ func (m *Shell) submitThreadInput(r sessionRow) tea.Cmd {
 	}
 }
 
-// openCommandMenu opens the "/" overlay, pre-filtered by filter (empty
-// for the bare "/"), and clears the line it was typed on.
+// openCommandMenu reports available slash commands when no command menu
+// overlay is present, and clears the composer line.
 func (m *Shell) openCommandMenu(filter string) tea.Cmd {
-	cm := newCommandMenu(m.globalCommands(), m.runCommand)
 	if filter != "" {
-		cm.filter.SetValue(filter)
-		cm.setCursor(0)
+		m.notice = noticeMsg{text: "unknown command /" + filter + " — try /park, /close, /ask, /objective, /rename"}
+	} else {
+		m.notice = noticeMsg{text: "commands: /park, /close, /ask, /objective, /rename"}
 	}
-	m.Overlay.Push(cm)
 	m.threadInput.Reset()
 	return nil
 }
@@ -1006,7 +1005,7 @@ func (m *Shell) threadInputBindings() []binding {
 			if m.threadFreeForm && d.ask != nil {
 				// armed: the composer owns the keyboard the way a plain
 				// input does; enter delivers the line as the answer
-				return m.withSessionTabs([]binding{
+				return []binding{
 					// sticky (F15): this enter delivers the line as the
 					// decision's answer — on a gate that can mean
 					// attaching an agent — so a tight bar sheds pgup/pgdn
@@ -1017,7 +1016,7 @@ func (m *Shell) threadInputBindings() []binding {
 					m.threadOutputsBinding(),
 					{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"},
 					{key: "esc", label: "picker", help: "drop the free-form channel — the decision's own keys come back (the draft is kept)", bar: true},
-				})
+				}
 			}
 			label, help := "answer", "answer the highlighted option"
 			switch {
@@ -1086,7 +1085,7 @@ func (m *Shell) threadInputBindings() []binding {
 			// esc stays last: the status bar drops hints from the
 			// second-to-last backwards precisely so the surface's escape
 			// hatch outlives every other row (statusbar.Render).
-			return m.withSessionTabs(append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true}))
+			return append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true})
 		}
 	}
 	var unqueue []binding
@@ -1107,7 +1106,7 @@ func (m *Shell) threadInputBindings() []binding {
 	// esc last, for the reason the decision table gives above: the bar
 	// sheds the second-to-last hint first, so the way out is the last
 	// thing to go.
-	return m.withSessionTabs(append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true}))
+	return append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true})
 }
 
 // threadEnterLabel names what enter will actually do with a verb-leading

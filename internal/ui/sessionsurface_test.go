@@ -47,36 +47,6 @@ func workspaceKeyTable() []string {
 // either fire, degrade to a NON-EMPTY pre-filtered menu, or route to a
 // refusal that says why. None may silently do nothing.
 //
-// This is the divergence to prevent: an action absent from the list but
-// answered by its key.
-func TestInvariantLockstep(t *testing.T) {
-	for _, kind := range []domain.Kind{domain.KindFreeform, domain.KindFeature, domain.KindBug, domain.KindResearch} {
-		for _, stage := range []domain.Stage{domain.StageOpen, domain.StageTodo, domain.StagePlan, domain.StageImplement, domain.StageVerify} {
-			if (kind == domain.KindFreeform) != (stage == domain.StageOpen) {
-				continue
-			}
-			m := attachedWorkspace(t, 120, 34)
-			m.sessionOpen = true
-			m.rows[m.sel].F.Kind = kind
-			m.rows[m.sel].F.Stage = stage
-			r := m.rows[m.sel]
-
-			for verb := range verbs {
-				if !m.verbDegrades(r, verb) {
-					// it fires; the routing tests cover what it fires.
-					continue
-				}
-				cm := newCommandMenu(m.globalCommands(), m.runCommand)
-				cm.filter.SetValue(verb)
-				if len(cm.visible()) == 0 {
-					t.Errorf("%s/%s: /%s degrades to a menu with no rows — a dead end",
-						kind, stage, verb)
-				}
-			}
-		}
-	}
-}
-
 // surfaceInputs is a broad sweep of the states a session can stop in: a
 // session in every state it holds, and every retired workflow kind at
 // every stage. The invariants below hold over the whole sweep, not over

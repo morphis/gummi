@@ -14,8 +14,6 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
-	"github.com/morphis/gummi/internal/sessionrun"
-	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
 )
@@ -130,37 +128,6 @@ func TestHandOffIsOfferedOnAFreeformSession(t *testing.T) {
 	}
 }
 
-// TestTheStatsTabReportsAFreeformCardsBill: a freeform session has no passes
-// — nothing mirrors a stage enter for it — but it has a real bill, and the
-// pty drive caught this surface saying "nothing has run on this session yet"
-// in front of a session that had spent nine thousand credits.
-func TestTheStatsTabReportsAFreeformSessionsBill(t *testing.T) {
-	f := freeformRow(12, "drop the leaked pty fd", true).F
-	f.Spend = domain.Spend{Credits: 9036}
-	run := sessionrun.Report(sessionrun.Input{
-		Session: f,
-		Spend: []state.StageSpend{
-			{Stage: domain.StageOpen, Role: "implementer", Model: "stand-in", Credits: 9036},
-		},
-	})
-	out := ansi.Strip(strings.Join(statsLines(theme.New(theme.GummiDark()), run, 90), "\n"))
-	if strings.Contains(out, "nothing has run on this session yet") {
-		t.Errorf("the stats tab denies a spent session ran:\n%s", out)
-	}
-	for _, want := range []string{"WHERE IT WENT", "$90.36", "THE ENVELOPE"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the stats tab never reports %q:\n%s", want, out)
-		}
-	}
-
-	// A session that genuinely has not run still says so.
-	bare := sessionrun.Report(sessionrun.Input{Session: freeformRow(13, "not started", false).F})
-	if !strings.Contains(ansi.Strip(strings.Join(statsLines(theme.New(theme.GummiDark()), bare, 90), "\n")),
-		"nothing has run on this session yet") {
-		t.Error("an unstarted session no longer says nothing has run")
-	}
-}
-
 // TestWhileAFreeformTurnRunsTheAnswerIsToStopIt: a turn in flight owns the
 // screen, and stopping it is the only answer worth offering — nothing else
 // on this workspace stops an interactive session, and the deps picker (which p
@@ -262,19 +229,6 @@ func TestRenameHandsTheComposerTheSessionsTitle(t *testing.T) {
 	m.runSessionAction(sessionAction{id: "rename", label: "rename…"})
 	if got := m.threadInput.Value(); got != "/rename drop the leaked pty fd" {
 		t.Fatalf("the composer reads %q", got)
-	}
-}
-
-// TestAnInboxRowOfASessionNamesNoStage: a session holds "open" all its
-// life, so its inbox row says "question", never "open question".
-func TestAnInboxRowOfASessionNamesNoStage(t *testing.T) {
-	m := freeformShell(t, 120, 34, true)
-	id := m.rows[m.sel].F.ID
-	if got := inboxRowLabel(m.inboxStage(id), attnQuestion); got != "question" {
-		t.Errorf("a session's inbox row reads %q, want %q", got, "question")
-	}
-	if got := inboxRowText(m.inboxStage(id), "open the PR?"); got != "open the PR?" {
-		t.Errorf("a session's question lost its first word: %q", got)
 	}
 }
 

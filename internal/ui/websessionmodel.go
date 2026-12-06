@@ -264,3 +264,12 @@ func pinnedFirst(eng *engine.Engine, backend string, suggest []string) []string 
 	}
 	return out
 }
+
+// pairWords is an agent and model as a person reads them: "sonnet · claude",
+// or the agent alone when gummi knows no model for it.
+func pairWords(backend, model string) string {
+	if model == "" {
+		return backend
+	}
+	return model + " · " + backend
+}

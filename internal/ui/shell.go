@@ -56,18 +56,9 @@ type Shell struct {
 	// children are an old database's hidden child sessions of the sessions on
 	// the workspace (a workflow step's, a crew's), by id: never rows, but their
 	// spend is their session's.
-	children map[domain.SessionID]domain.Session
-	sel      int
-	// tab picks which of gummi's top-level tabs owns the main pane
-	// (tabs.go): workspace, stats, or inbox. cardOpen is the workspace tab's own
-	// page-within-a-tab — the selected session opened full width — and
-	// belongs to no other tab.
-	tab         Tab
+	children    map[domain.SessionID]domain.Session
+	sel         int
 	sessionOpen bool
-	// draft is a new session before its first message (sessiondraft.go),
-	// drawn over the workspace tab's pane while it is open; draftKept is one
-	// left with words in it, which the next n brings back.
-	draft, draftKept *sessionDraft
 	// threadInput is the session page's persistent message/verb box
 	// (thread.go, threadinput.go): a Shell field rather than one rebuilt
 	// per render so an unsent draft survives leaving and returning to the
@@ -88,8 +79,7 @@ type Shell struct {
 	// one writer).
 	openOnLoad domain.SessionID
 
-	inboxSel int // cursor into m.inbox.list(), the inbox tab's own selection
-	notice   noticeMsg
+	notice noticeMsg
 
 	// The dashboard's action list is the second focus region on the workspace:
 	// → moves into it, ← back to the sessions. Only the cursor and the focus
@@ -151,14 +141,6 @@ type Shell struct {
 	// ephemeral, like sortMode: the workspace opens with history folded away,
 	// which is the state that makes the list about today.
 	archiveOpen bool
-	// stats is the mounted stats tab (statsview.go), nil when closed:
-	// where the selected session's credits and hours went.
-	stats *statsView
-	// wsstats is the workspace stats tab (wsstats.go), nil until its
-	// first visit mounts it: where the whole workspace's credits and hours
-	// went, and when — the timeline. The session's own tab is stats; this
-	// is the same question at the scale of the workspace.
-	wsstats *wsStatsView
 	// webActor is who a web request that runs outside an intent (a goal's
 	// verb, run by Bridge.Await) acts as, for the length of its call on
 	// the loop: humanActor reads it, so the record names the person.
@@ -292,14 +274,14 @@ type Shell struct {
 func NewShell(t theme.Theme, version string) *Shell {
 	styles := theme.New(t)
 	m := &Shell{
-		styles:         styles,
-		version:        version,
-		now:            time.Now,
-		turnSending: map[domain.SessionID]string{},
-		sessionEvents:  map[domain.SessionID][]state.SessionEvent{},
-		threadDrafts:   map[domain.SessionID]string{},
-		copilotHint:    true,
-		motionEnabled:  true,
+		styles:        styles,
+		version:       version,
+		now:           time.Now,
+		turnSending:   map[domain.SessionID]string{},
+		sessionEvents: map[domain.SessionID][]state.SessionEvent{},
+		threadDrafts:  map[domain.SessionID]string{},
+		copilotHint:   true,
+		motionEnabled: true,
 		// -1, so the first row load always measures: a zero would read as
 		// "already measured, and the answer was nothing landed".
 		// the composer is themed from the same styles as everything else
@@ -678,9 +660,6 @@ func (m *Shell) Init() tea.Cmd {
 	if m.engine != nil {
 		cmds = append(cmds, m.listenEngineCmd())
 	}
-	if cmd := m.firstRunInit(); cmd != nil {
-		cmds = append(cmds, cmd)
-	}
 	if m.copilotHint {
 		cmds = append(cmds, m.fetchCopilotQuota())
 	}
@@ -688,11 +667,6 @@ func (m *Shell) Init() tea.Cmd {
 		// probe the store for writes no event reports: another
 		// process's commits, this process's own off the event path
 		cmds = append(cmds, storeTick())
-		// The stats tab's own slow refresh. It reads the record rather
-		// than the event stream, so nothing wakes it when a running lane
-		// grows or a wait is answered — a tick does, only while the tab
-		// is on screen (updateWsStats).
-		cmds = append(cmds, wsStatsTick())
 		// The schedules' clock. Nothing announces a cadence coming due;
 		// this is the only thing that fires one.
 		cmds = append(cmds, schedulePoll())
@@ -955,19 +929,7 @@ func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if msg, ok := msg.(statsLoadedMsg); ok {
-		return m, m.statsLoaded(msg)
-	}
 	if cmd, ok := m.updateSchedule(msg); ok {
-		return m, cmd
-	}
-	if cmd, ok := m.updateFirstRun(msg); ok {
-		return m, cmd
-	}
-	if cmd, ok := m.updateCurator(msg); ok {
-		return m, cmd
-	}
-	if cmd, ok := m.updateWsStats(msg); ok {
 		return m, cmd
 	}
 	switch msg := msg.(type) {
@@ -1096,10 +1058,6 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case copilotQuotaTickMsg:
 		return m, m.fetchCopilotQuota()
 
-	case sessionModelsMsg:
-		m.handleSessionModelsMsg(msg)
-		return m, nil
-
 	case turnSentMsg:
 		delete(m.turnSending, msg.id)
 		if msg.err != nil {
@@ -1107,18 +1065,8 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case weekReportMsg:
-		if d, ok := m.Overlay.Top().(*weekDialog); ok {
-			rep := msg.report
-			d.report = &rep
-		}
-		return m, nil
-
 	case sessionCreatedMsg:
 		return m, m.sessionCreated(msg)
-
-	case draftFailedMsg:
-		return m, m.draftFailed(msg)
 
 	case storeTickMsg:
 		return m, tea.Batch(storeTick(), m.probeStore())
@@ -1208,15 +1156,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // handlePaste routes bracketed-paste text to whichever pane input is
 // editing; a paste with no input focused is dropped.
 func (m *Shell) handlePaste(msg tea.PasteMsg) tea.Cmd {
-	// Scoped to the workspace tab, exactly as handleKey scopes the same
-	// surface (its boardSurfacesLive gate). Both composers can report
-	// Focused() at once — a session page stays open across a tab switch and
-	// nothing blurs its input — so an ungated test here answered for
-	// whichever branch came first, and this one did.
-	if m.workspaceSurfacesLive() && m.draft != nil {
-		return m.draftPaste(msg)
-	}
-	if m.workspaceSurfacesLive() && m.sessionOpen && m.threadInput.Focused() {
+	if m.sessionOpen && m.threadInput.Focused() {
 		return m.handleThreadPaste(msg)
 	}
 	return nil
@@ -1246,60 +1186,17 @@ func (m *Shell) quitCmd() tea.Cmd {
 //	tier 3  everything below — the active surface's own verbs.
 func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
-	switch key {
-	case "alt+1":
-		return m.gotoTab(TabWorkspace)
-	case "alt+2":
-		return m.gotoTab(TabStats)
-	case "alt+3":
-		return m.gotoTab(TabInbox)
-	case "alt+/":
-		// the help key that is always gummi's. ? is the convenient one,
-		// but it is also ordinary punctuation, so it has to yield wherever
-		// the user is typing prose — the chat box, the bug-import filter,
-		// the workspace's own composer. Those are exactly the surfaces whose
-		// key rules are least guessable, which left the help unreachable
-		// in the places it was most wanted. alt is the prefix for keys a
-		// terminal multiplexer won't have claimed (DESIGN).
+	if key == "alt+/" {
 		m.Overlay.Push(m.helpOverlay())
 		return nil
-	}
-	if key == "tab" {
-		return m.nextTab()
 	}
 	if key == "?" && !m.textEntry() {
 		m.Overlay.Push(m.helpOverlay())
 		return nil
 	}
-	// tier 3: whichever surface owns the main pane, in the same order
-	// mainView paints them, and only on the tab they belong to.
-	if m.workspaceSurfacesLive() {
-		// a new session's draft is over everything on the workspace tab
-		if m.draft != nil {
-			m.clearTransientNotice()
-			return m.handleDraftKey(msg)
-		}
-		// the session page's tabs, answered before any of the three surfaces
-		// they switch between gets the key (sessiontabs.go)
-		if m.sessionOpen {
-			if cmd, ok := m.sessionTabKey(key); ok {
-				return cmd
-			}
-		}
-		// The stats surface clears a standing notice before acting on the
-		// key: a reader stays on it for many keystrokes, and a refusal
-		// raised by one of them must not sit under all the rest.
-		if m.stats != nil {
-			m.clearTransientNotice()
-			return m.handleStatsKey(key)
-		}
-		if m.sessionOpen && m.threadInput.Focused() {
-			return m.handleThreadInputKey(msg)
-		}
+	if m.sessionOpen && m.threadInput.Focused() {
+		return m.handleThreadInputKey(msg)
 	}
-	// q quits only from the workspace root: every surface above answers it as
-	// an alias for esc, and a q that quit gummi from inside a spec would
-	// be far worse than one that doesn't.
 	if key == "q" {
 		return m.quitCmd()
 	}
@@ -1309,111 +1206,20 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return m.workspaceKey(key)
 }
 
-// boardSurfacesLive reports whether the workspace tab's own overlaying
-// surfaces — a chat, a spec, a diff, an ingest review, a bug import, the
-// dependency picker, the live ingest feed — should be drawn and fed the
-// keyboard.
-//
-// They are scoped to the workspace tab on purpose. Each one belongs to a
-// session, and a session belongs to the workspace. mainView, draw and handleKey
-// used to test them *before* m.tab, so with a chat open, switching to
-// the inbox still rendered the chat and still handed it every key. That
-// was unreachable while switching tabs from a chat was impossible; the
-// tab keys going global is exactly what exposes it.
-//
-// Hidden while you are elsewhere, restored when you come back — never
-// discarded. A chat holds an unsent input buffer, and throwing that away
-// on a tab switch would be its own, worse bug.
-func (m *Shell) workspaceSurfacesLive() bool { return m.tab == TabWorkspace }
-
-// gotoTab switches to t and does the arrival work every route into a tab
-// shares, so alt+N and the tab cycle cannot drift apart on it.
-func (m *Shell) gotoTab(t Tab) tea.Cmd {
-	m.setTab(t)
-	if m.tab == TabStats {
-		// The stats tab measures on first arrival so it never opens on a
-		// page nobody has read yet, and re-arms nothing afterwards — its
-		// tick handles the refresh, and r handles the impatient.
-		return m.ensureWsStats()
-	}
-	return nil
-}
-
-// textEntry reports whether the surface holding the keyboard is taking
-// free-form text right now. Only ? consults it: every other global is a
-// modifier chord (alt+N) or a key no text field wants (tab), but a
-// question mark is ordinary punctuation, and a user typing "should we
-// retry?" into a chat must get the character rather than the help
-// overlay.
 func (m *Shell) textEntry() bool {
-	if !m.workspaceSurfacesLive() {
-		return false
-	}
-	// The thread composer stays focused for as long as the session page is
-	// open, including while a spec or diff review surface is drawn over
-	// it and answering the keyboard itself (handleKey's tier 3: m.spec
-	// and m.diff are checked before the cardOpen-and-focused thread-input
-	// fallback). Reporting textEntry here regardless used to make "?"
-	// (both surfaces list it in their own key table, footer and all) type
-	// a literal "?" into a draft nobody was looking at instead of opening
-	// help — the one key their tables advertised that did nothing (§2.1).
-	// The reason this function exists is "don't steal a printable key
-	// from someone typing prose", and that reason does not hold when a
-	// review surface, not the composer, is what the user is actually
-	// looking at and typing into.
-	if m.draft != nil {
-		return m.draft.typing()
-	}
 	return m.sessionOpen && m.threadInput.Focused()
 }
 
-// workspaceKey answers the workspace's keys. It is split out from handleKey so
-// the session action list and the command menu can invoke an action by name
-// without a second copy of the guards each case carries (a research session
-// refusing a merge, a session with no worktree refusing a diff). Both paths
-// funnel through here, so what a surface offers and what the handler
-// does cannot drift apart.
 func (m *Shell) workspaceKey(key string) tea.Cmd {
-	// tab, alt+1/2/3 and ? never arrive here: handleKey answers them
-	// above every surface, which is what makes them global rather than
-	// "global as long as nothing is open".
-	if m.tab == TabStats {
-		return m.wsStatsKey(key)
-	}
-	if m.tab == TabInbox {
-		return m.inboxKey(key)
-	}
-	if m.tab != TabWorkspace {
-		return nil
-	}
-	// reconcile before anything can act: m.sel is written from half a
-	// dozen places (the attention cycle, the inbox jump, pgup/pgdn, a
-	// reload) and a cursor left over from another session would otherwise
-	// run its action against this one. Idempotent, so the per-site calls
-	// stay for rendering and this is the backstop for correctness.
 	m.syncActionFocus()
-	// the workspace tab answers movement, enter and esc itself (there is one
-	// list on screen at a time — the backlog, or the session page it opens);
-	// everything it doesn't claim is a workspace verb, unchanged.
-	if cmd, handled := m.backlogKey(key); handled {
+	if cmd, handled := m.sessionListKey(key); handled {
 		return cmd
 	}
-	if key == " " || key == "space" {
-		m.Overlay.Push(newCommandMenu(m.globalCommands(), m.runCommand))
-		return nil
-	}
-	// On the session page pgup/pgdn scroll the conversation. On the workspace
-	// they still jump to the first and last session — but the session page
-	// already steps sessions with J/K, so the pair is free here, and a long
-	// thread has nothing else to reach its history with.
 	if m.sessionOpen && (key == "pgup" || key == "pgdown") {
 		m.scrollThread(key == "pgup")
 		return nil
 	}
 	if key == "/" && m.sessionOpen {
-		// The session page's own route into the thread's input
-		// (threadinput.go's doc comment): consumed here, not inserted, the
-		// same convention bugIngestView's own "/" uses to focus its filter.
 		m.focusThreadInput()
 		return nil
 	}
@@ -1454,9 +1260,6 @@ func (m *Shell) scrollThread(up bool) {
 // passing back through the focus interception.
 func (m *Shell) workspaceVerb(key string) tea.Cmd {
 	switch key {
-	case "i":
-		m.openInbox()
-		return nil
 	case "enter":
 		if r, ok := m.selected(); ok {
 			m.clearTransientNotice()
@@ -1496,23 +1299,8 @@ func (m *Shell) workspaceVerb(key string) tea.Cmd {
 			m.syncActionFocus()
 		}
 	case "n":
-		return m.openSessionDraft(nil)
-	case "W":
-		// The one screen that answers "was running this worth it". It
-		// reports and never acts: every key that would change something
-		// belongs on the session it would change.
-		return m.openWeek()
-	case "L":
-		// Schedules and heartbeats: what comes back on a clock without a
-		// person typing. The list is the only place the workspace shows them,
-		// so the key lives beside W's — another whole-workspace surface.
-		return m.openSchedules()
-	case "E":
-		// The skill pack and its curator (DESIGN §23): the one place a
-		// person checks, pins and reverts what reaches every session
-		// without them. K would read better, but the session page steps
-		// sessions with J/K and lists the workspace's keys beside its own.
-		return m.openCurator()
+		m.Overlay.Push(m.openSessionForm())
+		return nil
 	case "u":
 		if r, ok := m.selected(); ok {
 			if n := envelopeRefusal(r); n != nil {
@@ -1784,7 +1572,7 @@ func (m *Shell) draw(scr uv.Screen) {
 		uv.NewStyledString(m.railView(l.Rail.Dx(), l.Rail.Dy())).Draw(scr, l.Rail)
 	}
 
-	uv.NewStyledString(m.tabBarView(l.Tabs.Dx())).Draw(scr, l.Tabs)
+	uv.NewStyledString(m.headerBarView(l.Tabs.Dx())).Draw(scr, l.Tabs)
 	// a long error/remedy, or any notice of several lines, is wrapped
 	// into a band above the status bar rather than truncated into a
 	// one-line pill ("set permiss…"); it borrows the bottom rows of the
@@ -1918,25 +1706,6 @@ func (m *Shell) loadSessionEvents(id domain.SessionID) tea.Cmd {
 	}
 }
 
-// openInbox switches to the needs-attention tab. It used to push a modal
-// dialog (inbox_dialog.go); that dialog is gone now that the queue is a
-// first-class tab, so this is just the tab switch — kept as its own
-// function because `i` (workspaceVerb) still names it, not setTab directly.
-func (m *Shell) openInbox() {
-	m.setTab(TabInbox)
-}
-
-// suggestFor derives a feature's ranked next actions for the inbox
-// overlay (the dashboard's next block does the same via nextInputFor).
-func (m *Shell) suggestFor(id domain.SessionID) []nextAction {
-	for _, r := range m.rows {
-		if r.F.ID == id {
-			return nextActions(m.nextInputFor(r))
-		}
-	}
-	return nil
-}
-
 // topUpBudget durably raises a feature's envelope and resumes its
 // exhausted stage (the "top up" action of a budget gate).
 func (m *Shell) topUpBudget(id domain.SessionID) tea.Cmd {
@@ -2005,40 +1774,19 @@ func budgetAttentionText(stage domain.Stage, committed bool) string {
 	return string(stage) + " hit its budget — top it up or park it from the inbox"
 }
 
+func (m *Shell) headerBarView(w int) string {
+	if w <= 0 {
+		return ""
+	}
+	return " " + m.styles.PaneTitleActive.Render(m.brand())
+}
+
 func (m *Shell) mainView(w, h int) string {
-	if m.workspaceSurfacesLive() {
-		// With a session page open, the artifact and the diff are that page's
-		// tabs rather than surfaces that replaced it, so each draws the
-		// bar naming where it is and how to get back (sessiontabs.go).
-		// Reached from the backlog list there is no page underneath and no
-		// bar — the same surface, mounted without a session page around it.
-		if m.draft != nil {
-			return m.draftView(w, h)
-		}
-		if m.stats != nil {
-			if m.sessionOpen {
-				return m.sessionSurface(sessionTabStats, w, h, m.statsViewRender)
-			}
-			return m.statsViewRender(w, h)
-		}
-	}
-	switch m.tab {
-	case TabStats:
-		return m.wsStatsRender(w, h)
-	case TabInbox:
-		return m.inboxView(w, h)
-	}
 	if len(m.rows) > 0 {
-		// the workspace tab owns the whole pane: the backlog list, or one
-		// session's page opened out of it.
 		if m.sessionOpen {
-			// no cardSurface here: the thread tab's bar rides the session
-			// page's own chrome line rather than taking a second row of
-			// its own (sessionPageView). The artifact and diff have no such
-			// line, so those two get the standalone bar above.
 			return m.sessionPageView(w, h)
 		}
-		return m.backlogView(w, h)
+		return m.sessionListView(w, h)
 	}
 	return logo.Splash(m.styles, m.version, w, h)
 }

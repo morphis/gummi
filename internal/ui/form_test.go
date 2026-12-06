@@ -7,7 +7,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/ui/theme"
 )
@@ -46,30 +45,6 @@ func door(onSubmit func(formResult) tea.Cmd) *sessionForm {
 }
 
 var keyEnter = tea.KeyPressMsg{Code: tea.KeyEnter}
-
-// TestWrapHintBreaksOnSeparators: a key and what it does stay on one
-// line — the hint folds at " · " or not at all.
-func TestWrapHintBreaksOnSeparators(t *testing.T) {
-	hint := "tab/shift+tab rows · alt+g browse issues · alt+o options · alt+enter newline · enter create · esc cancel"
-	rows := wrapHint(hint, 46)
-	if len(rows) < 2 {
-		t.Fatalf("a 103-column hint did not fold at 46 columns: %q", rows)
-	}
-	for _, row := range rows {
-		if ansi.StringWidth(row) > 46 {
-			t.Errorf("folded hint row is %d columns: %q", ansi.StringWidth(row), row)
-		}
-		if strings.HasPrefix(row, "·") || strings.HasSuffix(row, "·") {
-			t.Errorf("hint folded mid-separator: %q", row)
-		}
-	}
-	if got := strings.Join(rows, " · "); got != hint {
-		t.Errorf("folding changed the hint:\n got %q\nwant %q", got, hint)
-	}
-	if rows := wrapHint(hint, 200); len(rows) != 1 {
-		t.Errorf("a hint that fits should stay on one line, got %d", len(rows))
-	}
-}
 
 // TestCardFormCharLimit: the text takes as much as the thread composer
 // does, and no more.
@@ -208,18 +183,18 @@ func TestWorkspaceNOpensTheDoor(t *testing.T) {
 	m, _ := newWorkspace(t)
 	m = pump(t, m, m.Init())
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
-	if m.draft == nil || m.Overlay.HasDialogs() {
-		t.Fatal("n did not open a new session's draft")
+	if !m.Overlay.Contains("new-session") {
+		t.Fatal("n did not open the new-session dialog")
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.draft != nil || m.draftKept != nil {
-		t.Fatal("esc on an empty draft should drop it")
+	if m.Overlay.HasDialogs() {
+		t.Fatal("esc did not close the new-session dialog")
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = typeString(t, m, "Dark mode")
 	m = press(t, m, keyEnter)
-	if m.draft != nil || len(m.rows) != 1 {
-		t.Fatalf("create: draft=%v rows=%d notice=%q", m.draft != nil, len(m.rows), m.notice.text)
+	if m.Overlay.HasDialogs() || len(m.rows) != 1 {
+		t.Fatalf("create: dialogs=%v rows=%d notice=%q", m.Overlay.HasDialogs(), len(m.rows), m.notice.text)
 	}
 	if !strings.Contains(m.notice.text, "“Dark mode” created") {
 		t.Errorf("notice = %q", m.notice.text)

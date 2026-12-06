@@ -44,18 +44,3 @@ func clamp(v, min, max int) int {
 	}
 	return v
 }
-
-// selectCycleDelta maps a keypress to a step for a left/right-style select
-// field: -1/+1, or ok=false if the key doesn't drive one. Every creation
-// dialog's cycle fields (repo, profile, severity) share this so a
-// field never needs a memorized letter to operate — arrows, vi h/l, and
-// space (a generic "next") all just work.
-func selectCycleDelta(key string) (delta int, ok bool) {
-	switch key {
-	case "left", "h":
-		return -1, true
-	case "right", "l", "space":
-		return 1, true
-	}
-	return 0, false
-}
