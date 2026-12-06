@@ -1,9 +1,8 @@
 // views/settings.js — the workspace's own settings: the name this gummi
 // instance goes by, so workspaces running side by side can be told apart in a
 // header and a browser tab (the terminal's settings dialog writes the same
-// config key), the agent and model a new session runs on when none is
-// picked, who git writes this workspace's commits as, and who those
-// commits name as co-authors.
+// config key), and the agent and model a new session runs on when none is
+// picked.
 
 import { h, clear } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
@@ -95,31 +94,6 @@ registerView('settings', {
             h('button', { type: 'submit', class: 'btn primary', testid: 'settings-agent-save', disabled: v.saving }, 'Save'))))
     }
 
-    async function saveCoAuthors (coAuthors) {
-      v.saving = true
-      v.err = null
-      draw()
-      try {
-        v.cur = await ctx.api.put('/api/settings/coauthors', { coAuthors })
-        const n = v.cur.coAuthors.length
-        ctx.toast?.(n ? `Commits name ${n} co-author${n === 1 ? '' : 's'}` : 'Commits name no co-author')
-      } catch (err) { v.err = err }
-      v.saving = false
-      if (v.alive) draw()
-    }
-
-    function drawCoAuthors () {
-      const list = h('textarea', { class: 'mono', testid: 'settings-coauthors', 'aria-label': 'Co-authors', rows: 3, placeholder: 'Ada Lovelace <ada@example.com>', autocomplete: 'off', spellcheck: 'false' })
-      list.value = (v.cur.coAuthors || []).join('\n')
-      return h('section', { class: 'vcreds' },
-        h('div', { class: 'vhead' }, h('b', null, 'Co-authors'),
-          tip('One per line, written Name <email>. Each is added as a Co-authored-by trailer to every commit made in this workspace from here on: a git hook of gummi’s own adds them to the commits a session’s agent makes, whatever the repository’s instructions say about trailers. Nothing is written to the repository. A session started before the first co-author was set commits through the hook from its next start. Leave empty for no trailer.', 'settings-coauthors-tip')),
-        h('form', { class: 'vform', onsubmit: (e) => { e.preventDefault(); saveCoAuthors(list.value.split('\n').map((s) => s.trim()).filter(Boolean)) } },
-          h('div', { class: 'field' }, list),
-          h('div', { class: 'vrow' },
-            h('button', { type: 'submit', class: 'btn primary', testid: 'settings-coauthors-save', disabled: v.saving }, 'Save'))))
-    }
-
     async function restart () {
       if (!window.confirm('Restart gummi? Running sessions keep their conversation and resume on their next turn.')) return
       v.saving = true
@@ -143,7 +117,7 @@ registerView('settings', {
         tipField('Instance name', 'Shown in this header, the browser tab and the terminal’s status bar. Leave empty for none.', input, 'settings-name-tip'),
         h('div', { class: 'vrow' },
           h('button', { type: 'submit', class: 'btn primary', testid: 'settings-save', disabled: v.saving }, 'Save')))
-      body.append(form, drawAgent(), drawCoAuthors(), drawRestart())
+      body.append(form, drawAgent(), drawRestart())
     }
 
     load()

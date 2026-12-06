@@ -14,6 +14,7 @@ test('the default agent and model are picked from the model picker', async ({ pa
   const phone = info.project.name === 'phone';
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   await openSettings(page, phone);
+  await expect(page.getByTestId('settings-coauthors')).toHaveCount(0);
 
   const pair = page.getByTestId('settings-pair');
   await pair.click();
