@@ -8,6 +8,7 @@
 import { h, clear } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
 import { field, errorBox } from './kit.js?v=__ASSET_V__'
+import { pairField } from '../modelpick.js?v=__ASSET_V__'
 
 // tip is the "?" beside a label: the explanation a person asks for instead
 // of one the form always carries. Hover, focus or a tap shows it; the
@@ -41,7 +42,7 @@ registerView('settings', {
       try {
         const [cur, form] = await Promise.all([ctx.api.get('/api/settings'), ctx.api.get('/api/form').catch(() => null)])
         v.cur = cur
-        v.agents = (form?.models?.agents || []).filter(a => a.installed)
+        v.catalog = form?.models || null
       } catch (err) { v.err = err }
       if (v.alive) draw()
     }
@@ -73,21 +74,23 @@ registerView('settings', {
     }
 
     // drawAgent is the workspace's default agent and model: what a new
-    // session runs on when nothing is picked for it. The agents offered
-    // are the ones the session picker offers (GET /api/form).
+    // session runs on when nothing is picked for it, chosen in the
+    // composer's own picker (GET /api/form's catalog), with the agent
+    // found on this host as its first row.
     function drawAgent () {
       const cur = v.cur.agent || {}
-      const names = (v.agents || []).map(a => a.name)
-      if (cur.backend && !names.includes(cur.backend)) names.push(cur.backend)
-      const backend = h('select', { testid: 'settings-agent' },
-        h('option', { value: '', selected: !cur.backend }, 'the one found on this host'),
-        names.map(n => h('option', { value: n, selected: n === cur.backend }, n)))
-      const model = h('input', { type: 'text', testid: 'settings-model', value: cur.model || '', placeholder: 'its own default', autocomplete: 'off', spellcheck: 'false' })
+      const pair = pairField({
+        catalog: v.catalog,
+        value: { backend: cur.backend, model: cur.model },
+        testid: 'settings-pair',
+        blank: { label: 'the one found on this host', sub: 'whichever agent gummi finds installed, on its own default model' },
+        note: 'New sessions run on this agent and model unless one is picked for them.'
+      })
       return h('section', { class: 'vcreds' },
         h('div', { class: 'vhead' }, h('b', null, 'Default agent'),
           tip('The coding agent and model a new session runs on when none is picked for it. A session can still pick its own when it starts, and switch later. Saved to agent in .gummi/config.yaml.', 'settings-agent-tip')),
-        h('form', { class: 'vform', onsubmit: (e) => { e.preventDefault(); saveAgent(backend.value, model.value.trim()) } },
-          h('div', { class: 'vrow' }, field('Agent', backend), field('Model', model)),
+        h('form', { class: 'vform', onsubmit: (e) => { e.preventDefault(); const p = pair.value(); saveAgent(p.backend, p.model) } },
+          h('div', { class: 'vrow' }, field('Agent and model', pair.el)),
           h('div', { class: 'vrow' },
             h('button', { type: 'submit', class: 'btn primary', testid: 'settings-agent-save', disabled: v.saving }, 'Save'))))
     }
