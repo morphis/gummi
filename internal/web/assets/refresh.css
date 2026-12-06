@@ -373,7 +373,7 @@ svg.i{display:block;flex:none}
   .msg.mine .bubble{max-width:86%;border-radius:16px 16px 5px 16px}
   .agent-head{grid-template-columns:26px auto 1fr;column-gap:10px}
   .agent-head .ag{width:26px;height:26px}
-  #thread .msg.reply,#thread .tools.activity,#thread .live-steps,#thread-live > .live,#thread .msg.gummi{margin-left:36px}
+  #thread .msg.reply,#thread .tools.activity,#thread .live-steps,#thread-live > .live,#thread .msg.gummi{margin-left:0}
   .center .dock{padding:6px 12px 14px}
   .composer .enter{visibility:hidden;flex:1}
   .composer .send{width:44px;height:44px;border-radius:50%;border:0}
