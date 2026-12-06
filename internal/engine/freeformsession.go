@@ -23,9 +23,9 @@ import (
 // This file is its working life, assembled out of two shapes that already
 // exist:
 //
-//   - From ConsultSession: keyed per session, idempotent to open, and a
-//     backend that idles out after 20 minutes and respawns carrying its
-//     own transcript. A freeform conversation outlives any one backend.
+//   - Keyed per session, idempotent to open, and a backend that idles out
+//     after 20 minutes and respawns carrying its own transcript. A freeform
+//     conversation outlives any one backend.
 //   - From an engine.Conversation: folded so every surface renders it with
 //     the same Snapshot machinery — no scheduling, no gate, no verdict, no
 //     advance.
@@ -43,9 +43,8 @@ import (
 // the envelope is the only bound.
 
 // freeformIdleTimeout bounds how long a freeform session's backend stays
-// spawned with no turns sent. It is consultIdleTimeout's twin and for the
-// same reasons (long enough to read what the agent did before the next
-// turn, short enough that an abandoned conversation's subprocess
+// spawned with no turns sent (long enough to read what the agent did before
+// the next turn, short enough that an abandoned conversation's subprocess
 // does not outlive the session). Engine.freeformIdleTimeout is seeded
 // from it so a test can shrink it.
 const freeformIdleTimeout = 20 * time.Minute
@@ -158,10 +157,10 @@ func (e *Engine) OpenFreeform(ctx context.Context, f domain.Session) (*FreeformS
 	if f.Stage == domain.StageDone {
 		return nil, fmt.Errorf("%s is closed; reopen it before sending it a turn", f.ID)
 	}
-	// Serialized end to end for the reason consultMu exists: spawning a
-	// backend is too slow to hold e.mu across, so a check-then-act around
-	// a released lock would let two callers for the same session both see
-	// "not open yet" and both spawn one — and here that would also mean
+	// Serialized end to end: spawning a backend is too slow to hold e.mu
+	// across, so a check-then-act around a released lock would let two
+	// callers for the same session both see "not open yet" and both spawn
+	// one — and here that would also mean
 	// two writers on one session.
 	e.freeformMu.Lock()
 	defer e.freeformMu.Unlock()
@@ -1194,8 +1193,8 @@ func (ff *FreeformSession) onIdleTimeout() {
 
 // pumpFreeform relays one freeform backend's agent events into
 // handleFreeform and exits when that backend stops or its event channel
-// closes — pumpConsult's shape, parametrized by the specific *Session
-// this goroutine was started for, since ff.sess can move on to a
+// closes, parametrized by the specific *Conversation this goroutine was
+// started for, since ff.sess can move on to a
 // respawned one while this pump is still draining the old backend's
 // final events. It is handed the backend it relays, ag, rather than
 // reading it off sess: the session's handle can be dropped (a restore's
@@ -1230,8 +1229,8 @@ func (e *Engine) pumpFreeform(ff *FreeformSession, sess *Conversation, ag agent.
 	}
 }
 
-// handleFreeform folds one backend event into the freeform session —
-// handleConsult's shape, plus the envelope a session that spends needs.
+// handleFreeform folds one backend event into the freeform session,
+// including the envelope a session that spends needs.
 func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agent.Event) {
 	switch ev.Kind {
 	case agent.EventTextDelta:
@@ -1370,10 +1369,8 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
 // the point: the review loop on a freeform session is the one that already
 // exists, not a second implementation of it.
 //
-// Inline on the pump goroutine, unlike dispatchConsultClientTool, which
-// hands its call to a goroutine because card_diff shells out to git and
-// would stall every event behind it; the pr_* tools, which push and call
-// gh, are handed to one too. Every other tool reachable here —
+// Inline on the pump goroutine; the pr_* tools, which push and call
+// gh, are handed to a goroutine. Every other tool reachable here —
 // resolve_annotation, the watch pair, the memory pair — resolves at once
 // (store and file writes, no human in the loop), so it is dispatched the
 // way a stage session's is.

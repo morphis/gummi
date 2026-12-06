@@ -19,7 +19,6 @@ const (
 var verbs = map[string]bool{
 	"park":  true,
 	"close": true,
-	"ask":   true,
 }
 
 // parsedInput is parseInput's result.

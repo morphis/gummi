@@ -92,7 +92,7 @@ func (ff *FreeformSession) triage(ctx context.Context, sess *Conversation, msg s
 		WorkDir:        workDir,
 		Role:           agent.RoleTriage,
 		Model:          rc.Model,
-		ReadOnly:       ConsultConfined(ag.Capabilities()),
+		ReadOnly:       ag.Capabilities().ReadOnlyEnforce,
 		SystemHints:    []string{triageSystemHint},
 		GummiSessionID: string(ff.id),
 		// No Tools and no MCP endpoint: its product is the one line.

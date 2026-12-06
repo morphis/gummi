@@ -100,32 +100,11 @@ type Engine struct {
 	mu     sync.Mutex
 	closed bool
 
-	// consult holds every session's consult session, keyed by feature:
-	// OpenConsult is idempotent per session for the engine's whole lifetime
-	// (see consultsession.go), so once a session's entry exists here it is
-	// reused, never replaced, until Close.
-	consult map[domain.SessionID]*ConsultSession
-	// consultMu serializes OpenConsult end to end: spawning a backend is
-	// too slow to do under e.mu, so the check-then-act around a released
-	// lock needs a lock of its own or two concurrent callers for the same
-	// session both see "not open yet" and both spawn one. Held only by
-	// OpenConsult, and never while e.mu is also held.
-	consultMu sync.Mutex
-	// consultIdleTimeout bounds how long a ConsultSession's backend stays
-	// spawned with no turns sent (Implementation notes: 20 minutes,
-	// closing only the backend, never the transcript). A field rather
-	// than a bare constant so a test can shrink it and observe the real
-	// timer fire deterministically instead of waiting out the golden
-	// value.
-	consultIdleTimeout time.Duration
-
-	// freeform holds every session's conversation, keyed by feature — the
-	// same shape as consult, and for the same reason: OpenFreeform is
-	// idempotent per session for the engine's whole lifetime, so a session page
-	// reopened, or a diff surface sending its comments, reaches the one
-	// session that session has. Unlike consult these sessions WRITE: each
-	// holds its per-session lock and its envelope, in the workspace (see
-	// freeformsession.go).
+	// freeform holds every session's conversation, keyed by feature:
+	// OpenFreeform is idempotent per session for the engine's whole lifetime,
+	// so a session page reopened, or a diff surface sending its comments,
+	// reaches the one session that session has. Each holds its per-session
+	// lock and its envelope, in the workspace (see freeformsession.go).
 	freeform map[domain.SessionID]*FreeformSession
 	// freeformClosed keeps the conversation of each freeform session whose
 	// session ended (FreeformHistory), so a closed session still shows what
@@ -152,13 +131,13 @@ type Engine struct {
 	catalogCtx    context.Context
 	catalogCancel context.CancelFunc
 	catalogWG     sync.WaitGroup
-	// freeformMu serializes OpenFreeform end to end — consultMu's job, for
-	// the identical check-then-act reason. Held by OpenFreeform and SwitchSessionModel, and
+	// freeformMu serializes OpenFreeform end to end: spawning a backend is
+	// too slow to do under e.mu, so the check-then-act around a released
+	// lock needs a lock of its own. Held by OpenFreeform and SwitchSessionModel, and
 	// never while e.mu is also held.
 	freeformMu sync.Mutex
 	// freeformIdleTimeout bounds how long a freeform session's backend stays
-	// spawned with no turns sent — consultIdleTimeout's twin, a field for
-	// the same test reason.
+	// spawned with no turns sent; a field so tests can shrink it.
 	freeformIdleTimeout time.Duration
 	// limitSlack is the wait past a usage limit's stated reset (limitresume.go).
 	limitSlack time.Duration
@@ -242,11 +221,9 @@ func New(cfg Config) *Engine {
 		raw:            make(chan Event, 256),
 		events:         make(chan Event),
 		stopped:        make(chan struct{}),
-		consult:        map[domain.SessionID]*ConsultSession{},
 		freeform:       map[domain.SessionID]*FreeformSession{},
 		freeformClosed: map[domain.SessionID]*Conversation{},
 	}
-	e.consultIdleTimeout = consultIdleTimeout
 	e.freeformIdleTimeout = freeformIdleTimeout
 	e.limitSlack = limitSlack
 	e.envWarn = func(msg string) {
@@ -343,8 +320,8 @@ func (e *Engine) lockSession(id domain.SessionID) (func(), error) {
 
 // scratchFilesDirFor returns the session's scratch-files directory, created
 // best-effort — the shared derivation every session kind that stamps one
-// uses (stage sessions, and the consult and freeform conversations a
-// backend with a redirected-home requirement anchors there). Empty when
+// uses (freeform conversations a backend with a redirected-home requirement
+// anchors there). Empty when
 // the workspace has no root or creation fails: callers treat "" as "no
 // anchor", never as an error.
 func (e *Engine) scratchFilesDirFor(id domain.SessionID) string {
@@ -415,20 +392,14 @@ type imagesSupporter interface {
 // unlike checkImageCapable (SendTurn's own gate), which stays backend-
 // level only so a model-level refusal still surfaces as an error at the
 // adapter rather than needing a live check on every send. The line
-// reaches the conversation it would be routed to: a freeform session's own
-// (never in e.live — OpenFreeform's doc comment on
-// FreeformSession.Conversation), or — any other session — its consult
-// session.
+// reaches a freeform session's own conversation (OpenFreeform's doc comment
+// on FreeformSession.Conversation).
 //
-// The consult path answers even before a session exists: an idle session's
-// first prose line opens one (OpenConsult), and its attach control would
-// otherwise be hidden exactly where a screenshot of the thing being asked
-// about is most wanted. Nothing is spawned to answer; the backend the
-// open would resolve answers structurally, and only the per-model part
-// (copilot's vision flag) stays unknowable until the session is live — a
-// refusal then surfaces at the send, with the line restored. The same
-// structural answer covers a freeform session whose session nothing has
-// opened yet — a restart before its first turn.
+// Nothing is spawned to answer; for a freeform session whose backend nothing
+// has opened yet (e.g. a restart before its first turn), the backend the open
+// would resolve answers structurally, and only the per-model part (copilot's
+// vision flag) stays unknowable until the session is live — a refusal then
+// surfaces at the send, with the line restored.
 func (e *Engine) SessionTakesImages(ctx context.Context, id domain.SessionID) bool {
 	if ff := e.Freeform(id); ff != nil {
 		if s := ff.Conversation(); s != nil {
@@ -448,15 +419,7 @@ func (e *Engine) SessionTakesImages(ctx context.Context, id domain.SessionID) bo
 		_, backend := e.sessionRole(f)
 		return e.structurallyTakesImages(backend)
 	}
-	if f.Kind == domain.KindGoal {
-		return false
-	}
-	if c := e.Consult(id); c != nil {
-		if s := c.Conversation(); s != nil {
-			return e.imageCapable(ctx, s)
-		}
-	}
-	return e.structurallyTakesImages(e.defaultChoice().Backend)
+	return false
 }
 
 // imageCapable is the live answer an existing session gives about its own
@@ -672,11 +635,6 @@ func (e *Engine) Close() error {
 	if e.cancel != nil {
 		e.cancel()
 	}
-	consults := make([]*ConsultSession, 0, len(e.consult))
-	for _, c := range e.consult {
-		consults = append(consults, c)
-	}
-	e.consult = map[domain.SessionID]*ConsultSession{}
 	freeforms := make([]*FreeformSession, 0, len(e.freeform))
 	for _, ff := range e.freeform {
 		freeforms = append(freeforms, ff)
@@ -685,9 +643,6 @@ func (e *Engine) Close() error {
 	e.mu.Unlock()
 
 	e.stopCatalogProbes()
-	for _, c := range consults {
-		c.stopBackend()
-	}
 	// A brief turn canceled above writes its "did not answer" note and any
 	// line it sends from the queue. Both must be on the record before the
 	// teardown below saves the conversation and drops the session lock, so
@@ -741,10 +696,7 @@ func toolLine(ev agent.Event) string {
 }
 
 // recordUsage folds one usage sample into the store's running totals —
-// the feature's overall spend and its per-(stage, role, model) breakdown
-// — shared by the stage pump (handle's EventUsage case) and a session's
-// consult session (handleConsult), so a question answered outside a
-// stage still lands in the same figures a stage's own spend does. It
+// the feature's overall spend and its per-(stage, role, model) breakdown. It
 // persists the credit-equivalent (not raw credits): a token-only stage
 // reports tokens with zero credits, and storing that raw would make its
 // spend invisible to the credits-denominated envelope once any credits-
@@ -753,11 +705,7 @@ func toolLine(ev agent.Event) string {
 //
 // s is the session the sample belongs to — its credit rate and
 // pending-estimate bookkeeping (creditEquivalent, take/notePendingEst)
-// live there, regardless of whether s backs a stage session or a
-// ConsultSession (both are *Session underneath). id/stage/role name what
-// to attribute the sample to: a stage session passes its own
-// Feature.ID/Feature.Stage/Role; handleConsult passes the bound session's
-// id, its stage, and agent.RoleConsult.
+// live there. id/stage/role name what to attribute the sample to.
 func (e *Engine) recordUsage(s *Conversation, id domain.SessionID, stage domain.Stage, role agent.Role, u agent.Usage) {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return

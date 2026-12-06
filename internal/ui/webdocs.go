@@ -103,7 +103,7 @@ func (m *Shell) WebThreadDocs(id string) (*WebDocs, error) {
 }
 
 func liveWorthSending(l webapi.Live) bool {
-	return l.Busy || l.Consult != nil || l.Freeform != nil
+	return l.Busy || l.Freeform != nil
 }
 
 // fresh re-reads the session: the workspace row is a snapshot of the last

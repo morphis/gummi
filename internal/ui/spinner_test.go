@@ -41,9 +41,9 @@ func TestSpinnerLifecycle(t *testing.T) {
 		t.Fatal("spinner started with nothing animating")
 	}
 
-	// activity appears (a line on its way to a consult): the next update
+	// activity appears (a line on its way): the next update
 	// starts exactly one tick loop
-	m.consultSending = map[domain.SessionID]string{"FF-001": "hi"}
+	m.turnSending = map[domain.SessionID]string{"FF-001": "hi"}
 	_, cmd = m.Update(noticeMsg{text: "merging"})
 	if !m.spinning || cmd == nil {
 		t.Fatal("spinner did not start when activity appeared")
@@ -64,7 +64,7 @@ func TestSpinnerLifecycle(t *testing.T) {
 	}
 
 	// activity ends: the next tick stops the loop without advancing
-	m.consultSending = nil
+	m.turnSending = nil
 	frame := m.frame
 	_, cmd = m.Update(spinnerTickMsg{})
 	if m.spinning || cmd != nil {
@@ -75,7 +75,7 @@ func TestSpinnerLifecycle(t *testing.T) {
 	}
 
 	// activity returns: the clock restarts
-	m.consultSending = map[domain.SessionID]string{"FF-001": "hi"}
+	m.turnSending = map[domain.SessionID]string{"FF-001": "hi"}
 	_, cmd = m.Update(noticeMsg{text: "back"})
 	if !m.spinning || cmd == nil {
 		t.Fatal("spinner did not restart on new activity")
@@ -88,7 +88,7 @@ func TestSpinnerLifecycle(t *testing.T) {
 func TestSpinnerMotionOff(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0-test")
 	m.SetMotion(false)
-	m.consultSending = map[domain.SessionID]string{"FF-001": "hi"}
+	m.turnSending = map[domain.SessionID]string{"FF-001": "hi"}
 
 	_, cmd := m.Update(noticeMsg{text: "merging"})
 	if m.spinning || cmd != nil {

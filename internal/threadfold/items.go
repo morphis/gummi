@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 )
@@ -33,10 +32,6 @@ const (
 	// ViaAnswer is a line that answered an ask — the echo of the ask's
 	// own answer in the session transcript.
 	ViaAnswer = "answer"
-	// ViaConsult is a turn of the session's consult conversation: a question
-	// a person asked it (ItemYou) or its answer (ItemMessage). It is read
-	// only; it never steered the session.
-	ViaConsult = "consult"
 )
 
 // historyAuthor is who an old session's agent turns are headed with: the
@@ -90,16 +85,14 @@ type ToolCall struct {
 }
 
 // Items folds a session's event log into the items a page draws, oldest
-// first: every consult turn where it was asked, and — from a retired
-// session's first stage on — its messages, tool calls, and one note per
-// ask answered, park or pause. Every other kind an old log holds (its
-// stage boundaries, gate crossings, rebases, publishes, mode changes, the
-// decisions it raised) is not drawn: the stage machinery is gone, and an
-// answered ask already says what its decision was. A session's own events
-// (its asks, its parks) come before any stage, so its log folds to its
-// consult turns alone; its conversation is the live one. events may hold
-// tool_result rows; they are merged onto their calls first
-// (state.FoldToolResults).
+// first: from a retired session's first stage on, its messages, tool calls,
+// and one note per ask answered, park or pause. Every other kind an old log
+// holds (its stage boundaries, gate crossings, rebases, publishes, mode
+// changes, the decisions it raised) is not drawn: the stage machinery is gone,
+// and an answered ask already says what its decision was. A session's own
+// events (its asks, its parks) come before any stage, so its log folds to
+// empty; its conversation is the live one. events may hold tool_result rows;
+// they are merged onto their calls first (state.FoldToolResults).
 func Items(events []state.SessionEvent) []Item {
 	events = state.FoldToolResults(events)
 	answers := askAnswers(events)
@@ -116,13 +109,7 @@ func Items(events []state.SessionEvent) []Item {
 
 	history := false
 	for _, ev := range events {
-		switch ev.Kind {
-		case state.EventConsult:
-			// a consult turn goes where it was asked, whatever the
-			// session was doing
-			emit(consultItem(ev))
-			continue
-		case state.EventStageEnter:
+		if ev.Kind == state.EventStageEnter {
 			history = true
 			continue
 		}
@@ -186,24 +173,6 @@ func attachmentRefs(refs []state.AttachmentRef) []engine.AttachmentRef {
 		out[i] = engine.AttachmentRef{ID: r.ID, Name: r.Name, MediaType: r.MediaType, Size: r.Size}
 	}
 	return out
-}
-
-// consultItem is one consult turn: the person's question, or the consult
-// agent's answer.
-func consultItem(ev state.SessionEvent) Item {
-	var p MessagePayload
-	_ = json.Unmarshal([]byte(ev.Payload), &p)
-	it := Item{
-		Seq: ev.Seq, Key: "ev:" + seqKey(ev.Seq), At: ev.At,
-		Text: Sanitize(p.Content), Via: ViaConsult,
-	}
-	if p.Author == string(engine.AuthorUser) {
-		it.T, it.Author, it.By = ItemYou, AuthorLabel(p.Author, ""), state.PersonName(p.By)
-		it.Attachments = attachmentRefs(p.Images)
-		return it
-	}
-	it.T, it.Author = ItemMessage, string(agent.RoleConsult)
-	return it
 }
 
 // askAnswers is the answers people gave to the log's asks. The session

@@ -229,14 +229,6 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 			"envelope", "u", "budget", "set the session's budget (dollars; 0 = uncapped)", false,
 			freeform && envelopeRefusal(r) == nil,
 		},
-		// no accelerator: `ask` is a word you type on the composer. On a
-		// session every line already reaches the agent that can answer
-		// AND act, so a second, read-only channel beside it would be a
-		// worse version of what the composer already does.
-		{
-			"ask", "", "ask", "ask the session's agent a question — read-only, never steers", false,
-			!freeform,
-		},
 		{
 			"inbox", "i", "inbox", "open the needs-you inbox", false,
 			in.attn != "",

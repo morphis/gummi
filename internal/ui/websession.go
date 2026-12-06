@@ -275,7 +275,7 @@ func (m *Shell) webDecisionsMore(ctx context.Context, id domain.SessionID, shown
 // the ones that only open a surface the page already shows (its tabs, its
 // thread) or a terminal the browser has no way to host.
 var webActionHidden = map[string]bool{
-	"attach": true, "inbox": true, "ask": true, expandID: true,
+	"attach": true, "inbox": true, expandID: true,
 }
 
 // webActions is the session's menu: sessionActionsFor plus the repository
@@ -459,9 +459,6 @@ func (m *Shell) webLineRoute(r sessionRow, text string, c lineClass) (webapi.Rou
 		}
 		return webapi.RouteMenu, "opens the session's menu"
 	case verbCommand:
-		if parsed.Verb == "ask" {
-			return webapi.RouteConsult, "asks the session's consult agent — read-only, never steers"
-		}
 		if m.verbDegrades(r, parsed.Verb) {
 			if c.d == nil || len(c.d.actions) == 0 {
 				// no decision is pinned: there are no answers above to
@@ -509,12 +506,12 @@ func (m *Shell) projectCommandsPrefixed(r sessionRow, word string, limit int) []
 }
 
 // webMessageRoute is where sendThreadMessage delivers prose: the session's
-// own session, or a retired workflow session's consult session.
+// own session.
 func (m *Shell) webMessageRoute(r sessionRow) (webapi.Route, string) {
 	if r.F.IsFreeform() {
 		return webapi.RouteFreeform, freeformTurnRoute(r)
 	}
-	return webapi.RouteConsult, "asks the session's consult agent — read-only, never steers"
+	return webapi.RouteFreeform, "retired session — read-only"
 }
 
 // freeformTurnRoute says where a session's turn goes.

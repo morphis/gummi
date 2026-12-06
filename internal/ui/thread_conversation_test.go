@@ -249,9 +249,6 @@ func TestThreadSendsToTheSession(t *testing.T) {
 // the composer ready below.
 func TestThreadConversationGolden(t *testing.T) {
 	ag := agent.NewFake("Persist per-device via localStorage; account sync is a follow-up.")
-	// a backend that confines a consult, so the thread's consult block is
-	// the read-only one (TestThreadConsultBlockSaysWhenUnconfined draws
-	// the other)
 	ag.Caps.ReadOnlyEnforce = true
 	m, eng := sessionWorkspace(t, ag)
 	settleChat(t, eng) // kickoff reply lands before the user types

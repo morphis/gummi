@@ -428,9 +428,8 @@ func clock(sess []Pass, evs []state.SessionEvent) Clock {
 		c.Elapsed = last.Sub(first)
 	}
 	// Waiting is what is left over, and it is floored at zero rather than
-	// allowed to go negative: sessions can overlap (a consult alongside a
-	// stage), and a session that ran two things at once did not thereby
-	// spend negative time waiting.
+	// allowed to go negative: overlapping runs on the same session should
+	// not produce negative waiting time.
 	if c.Waiting = c.Elapsed - c.Agent; c.Waiting < 0 {
 		c.Waiting = 0
 	}

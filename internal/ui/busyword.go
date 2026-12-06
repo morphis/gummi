@@ -8,11 +8,11 @@ import (
 // spinner, and the thread's busy line with its clock.
 
 // cardBusyWord names the work behind a busy workspace row's spinner, only
-// meaningful when cardBusy(r) is true: a consult line on its way, a
+// meaningful when cardBusy(r) is true: a turn on its way, a
 // session's turn (or its objective's audit), or another gummi
 // process driving the session.
 func (m *Shell) sessionBusyWord(r sessionRow) string {
-	if m.consultSending[r.F.ID] != "" {
+	if m.turnSending[r.F.ID] != "" {
 		return "asking"
 	}
 	if m.freeformTurnBusy(r) {

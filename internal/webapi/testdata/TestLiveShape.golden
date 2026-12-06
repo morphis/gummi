@@ -1,20 +1,32 @@
 {
   "busy": true,
   "verb": "asking",
-  "consult": {
+  "freeform": {
     "busy": true,
-    "notice": "consult is not confined on copilot: it can write to the checkout",
+    "role": "implementer",
     "verb": "thinking",
+    "streaming": "Running the te",
     "turns": [
       {
         "author": "you",
-        "text": "why two funcs?"
+        "text": "keep it small",
+        "time": "2026-09-27T09:12:00Z"
       },
       {
         "author": "thinking",
         "text": "one per backend"
+      },
+      {
+        "author": "tool",
+        "tool": {
+          "tool": "Read",
+          "label": "Read  main.go",
+          "detail": "main.go",
+          "status": "ok"
+        }
       }
     ],
+    "omitted": 340,
     "tool": {
       "tool": "Read",
       "label": "Read  main.go",
@@ -42,27 +54,5 @@
       "note": "the lexer is still slow",
       "auditing": true
     }
-  },
-  "freeform": {
-    "busy": false,
-    "role": "implementer",
-    "streaming": "Running the te",
-    "turns": [
-      {
-        "author": "you",
-        "text": "keep it small",
-        "time": "2026-09-27T09:12:00Z"
-      },
-      {
-        "author": "tool",
-        "tool": {
-          "tool": "Read",
-          "label": "Read  main.go",
-          "detail": "main.go",
-          "status": "ok"
-        }
-      }
-    ],
-    "omitted": 340
   }
 }

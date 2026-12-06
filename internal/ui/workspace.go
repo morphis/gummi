@@ -50,15 +50,15 @@ func (m *Shell) sessionGlyph(f domain.Session) string {
 	return s.Muted.Render("●")
 }
 
-// cardBusy reports whether a session has a real busy source: a consult line
+// cardBusy reports whether a session has a real busy source: a turn
 // is being sent, its session is mid-turn, or another gummi process is
 // driving it mid-turn.
 //
 // It is a pure function of (m.rows, the session's conversation,
-// m.consultSending) — no other mutable state feeds it — so it renders
+// m.turnSending) — no other mutable state feeds it — so it renders
 // identically whenever called twice within one frame.
 func (m *Shell) sessionBusy(r sessionRow) bool {
-	if m.consultSending[r.F.ID] != "" {
+	if m.turnSending[r.F.ID] != "" {
 		return true
 	}
 	return m.freeformTurnBusy(r)

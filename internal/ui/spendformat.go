@@ -59,7 +59,7 @@ func spendSummary(snap engine.Snapshot) string {
 //
 // The session's figure is a mirror, seeded from the store when the
 // session spawned and moved only by that session's own samples: a scribe
-// pass, a consult, a critique session booked beside it never reach it.
+// pass or a critique session booked beside it never reach it.
 // It used to win outright, and a session mid-plan read 13.27 on the workspace
 // while `gummi status` read 46.22. The row is reloaded after every write
 // this process makes (freshness.go), so between two reloads the fresher

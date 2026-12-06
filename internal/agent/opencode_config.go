@@ -75,7 +75,7 @@ func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extr
 		"write":              workdirOnly,
 		"external_directory": external,
 	}
-	// A ReadOnly session (a consult): pin edit and write to "deny" outright
+	// A ReadOnly session: pin edit and write to "deny" outright
 	// so opencode's file tools are structurally absent, while read (and external_directory, above)
 	// stay open.
 	if readOnly {

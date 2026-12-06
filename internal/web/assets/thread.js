@@ -153,8 +153,8 @@ function render () {
     } else if (t.err) {
       placeholder(box, h('div', { class: 'empty err', testid: 'thread-error' }, h('b', null, 'The thread did not load'), t.err.message))
     } else if (talking(state.live) || items.length !== t.items.length) {
-      // a conversation with no history in the log (a session, a consult)
-      // is the live block's to draw; "nothing has happened" would be wrong
+      // a conversation with no history in the log is the live block's to draw;
+      // "nothing has happened" would be wrong
       placeholder(box, null)
     } else {
       placeholder(box, h('div', { class: 'empty', testid: 'thread-empty' }, h('b', null, `${sessionName(state.sel)} has not started`),
@@ -179,7 +179,8 @@ function talking (l) {
   if (state.session?.status === 'running') return true
   if (!l) return false
   if (l.busy) return true
-  return ['consult', 'freeform'].some(k => l[k] && (l[k].turns?.length || l[k].streaming || l[k].busy || l[k].sending))
+  const c = l.freeform
+  return !!(c && (c.turns?.length || c.streaming || c.busy || c.sending))
 }
 
 function placeholder (box, el) {
@@ -235,10 +236,7 @@ function message (it) {
     return h('div', { class: 'msg gummi' }, h('div', { class: 'who' }, h('b', null, 'gummi'), h('span', null, clock(it.time))), body)
   }
   if (it.author === 'you') return you(it)
-  // a consult answer sits where it was asked, and says it steered nothing
-  const consult = it.via === 'consult'
-  return h('div', { class: 'msg reply', testid: consult ? 'thread-consult' : 'reply' },
-    consult ? h('div', { class: 'who' }, h('b', null, it.author || 'agent'), h('span', { class: 'via' }, 'consult')) : null,
+  return h('div', { class: 'msg reply', testid: 'reply' },
     h('div', { class: 'body' }, md(it.text)),
     replyFoot(it))
 }
@@ -299,7 +297,7 @@ function you (it) {
         }
       }, whole ? 'show less' : 'show more')
     : null
-  return h('div', { class: 'msg mine', testid: it.via === 'consult' ? 'thread-consult' : 'bubble' },
+  return h('div', { class: 'msg mine', testid: 'bubble' },
     h('div', { class: 'bubble' }, body, more, attachmentThumbs(it.attachments)),
     h('div', { class: 'who' },
       it.via ? h('span', { class: 'via' }, it.via) : null,
@@ -489,7 +487,7 @@ function lastStep (t) {
 
 // ---- the live block ----
 // What the session's log does not hold yet: the message still streaming, the tool in flight, and
-// the session's other conversations (consult, freeform), which never reach the
+// the session's live conversation (freeform), which never reaches the
 // log. Every part is kept by key and drawn again only when what it says
 // moved, and the block is reconciled in place rather than refilled: a
 // streaming delta redraws only the tail, and a workspace change elsewhere
@@ -516,18 +514,12 @@ function renderLive () {
   if (r) {
     if (l) {
       if (l.busy) parts.push(busyLine('live', 'live', `agent is ${l.verb || 'working'}`, null))
-      for (const k of ['consult', 'freeform']) {
-        const c = l[k]
-        if (!c || !(c.turns?.length || c.streaming || c.busy || c.sending || c.err)) continue
-        // a consult says what it may do: read-only, or the engine's notice
-        // when the backend it runs on cannot confine it
-        const label = c.notice ? 'consult · not confined' : 'consult · read-only'
-        if (k === 'consult') parts.push(cached(`${k}:head`, label, () => h('div', { class: 'ev-head', testid: `live-${k}-head` }, h('b', null, label))))
-        if (c.notice) parts.push(cached(`${k}:notice`, c.notice, () => h('div', { class: 'live warnc', testid: `live-${k}-notice` }, c.notice)))
-        parts.push(...talk(k, c, {
-          role: c.role || (k === 'freeform' ? 'implementer' : 'consult'),
-          busy: `live-${k}`,
-          own: k === 'freeform'
+      const c = l.freeform
+      if (c && (c.turns?.length || c.streaming || c.busy || c.sending || c.err)) {
+        parts.push(...talk('freeform', c, {
+          role: c.role || 'implementer',
+          busy: 'live-freeform',
+          own: true
         }))
       }
     } else if (r.status === 'running') {

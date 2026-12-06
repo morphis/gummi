@@ -234,13 +234,11 @@ export function sendOut (id, text) {
 // conversation's newest line from the person — the server's own drawing
 // of what the page was standing in for.
 export function shows (l, text) {
-  return ['consult', 'freeform'].some(k => {
-    const c = l?.[k]
-    if (!c) return false
-    if (c.sending === text) return true
-    const mine = (c.turns || []).filter(t => t.author === 'you')
-    return mine.length > 0 && String(mine[mine.length - 1].text || '').trim() === text
-  })
+  const c = l?.freeform
+  if (!c) return false
+  if (c.sending === text) return true
+  const mine = (c.turns || []).filter(t => t.author === 'you')
+  return mine.length > 0 && String(mine[mine.length - 1].text || '').trim() === text
 }
 
 export function sendTaken (keep) {
@@ -270,7 +268,7 @@ function setLive (l) {
 export function liveOrNull (l) {
   if (!l) return null
   const talk = (c) => c && (c.busy || c.sending || c.streaming || c.err || c.turns?.length)
-  const any = l.busy || talk(l.consult) || talk(l.freeform)
+  const any = l.busy || talk(l.freeform)
   return any ? l : null
 }
 

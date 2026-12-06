@@ -10,26 +10,19 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// TestTranscriptLabelsSeededTurnsWithTheirOwnRole: Engine.OpenConsult
-// seeds a consult session with the session's stage transcript, and those
-// turns keep the role that produced them (engine.Message.Role). The
-// renderer must use it.
-//
-// Labelling every assistant turn with the session's current role is what
-// made the plan stage's kickoff and the reviewer's own "VERDICT: pass"
-// render once under `reviewer` in the stage segment and again, fifteen
-// lines down the same session page, under `consult` — inside a block
-// captioned with the architect's model.
+// TestTranscriptLabelsSeededTurnsWithTheirOwnRole: turns that carry an
+// explicit Role (engine.Message.Role) keep the role that produced them
+// instead of being relabelled with the session's own role.
 func TestTranscriptLabelsSeededTurnsWithTheirOwnRole(t *testing.T) {
 	s := theme.New(theme.GummiDark())
 	snap := engine.Snapshot{
-		Role: agent.RoleConsult,
+		Role: agent.RoleImplementer,
 		Transcript: []engine.Message{
-			// seeded from the stage that produced them
+			// stamped with the role that produced them
 			{Author: engine.AuthorAssistant, Content: "plan-turn", Role: agent.RoleArchitect},
 			{Author: engine.AuthorAssistant, Content: "VERDICT: pass", Role: agent.RoleReviewer},
 			// this session's own turn: unstamped, the ordinary case
-			{Author: engine.AuthorAssistant, Content: "consult-turn"},
+			{Author: engine.AuthorAssistant, Content: "impl-turn"},
 		},
 	}
 	lines := stripANSI(strings.Join(transcriptLines(s, snap, 80, false), "\n"))
@@ -37,22 +30,22 @@ func TestTranscriptLabelsSeededTurnsWithTheirOwnRole(t *testing.T) {
 	for _, want := range []struct{ role, body string }{
 		{"architect", "plan-turn"},
 		{"reviewer", "VERDICT: pass"},
-		{"consult", "consult-turn"},
+		{"implementer", "impl-turn"},
 	} {
 		if !labelPrecedes(lines, want.role, want.body) {
 			t.Errorf("%q is not labelled %q:\n%s", want.body, want.role, lines)
 		}
 	}
-	// exactly one label line reads "consult": the session's role is a
-	// fallback for its own turn, never a relabelling of the seeded ones
+	// exactly one label line reads "implementer": the session's role is a
+	// fallback for its own turn, never a relabelling of the stamped ones
 	labels := 0
 	for _, l := range strings.Split(lines, "\n") {
-		if strings.TrimSpace(l) == "consult" {
+		if strings.TrimSpace(l) == "implementer" {
 			labels++
 		}
 	}
 	if labels != 1 {
-		t.Errorf("%d turns labelled consult, want 1:\n%s", labels, lines)
+		t.Errorf("%d turns labelled implementer, want 1:\n%s", labels, lines)
 	}
 }
 

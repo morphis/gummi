@@ -324,7 +324,7 @@ func (b *Bridge) Send(ctx context.Context, id string, req webapi.SendRequest, pe
 			route, _ = m.webLineRoute(r, text, m.classifyThreadLine(r, text, decide))
 			var images []engine.AttachmentRef
 			if len(req.Attachments) > 0 {
-				if route != webapi.RouteSteer && route != webapi.RouteConsult && route != webapi.RouteFreeform {
+				if route != webapi.RouteSteer && route != webapi.RouteFreeform {
 					return nil, refuse(WebBadRequest, "images go with a turn to a running agent, not a "+string(route)+" line")
 				}
 				if m.engine == nil {

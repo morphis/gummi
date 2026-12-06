@@ -4,23 +4,40 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/mcp"
 )
 
+// mcpNonce returns a short random hex string distinguishing one unix-socket
+// bind from another: every endpoint in this package names its socket after
+// the caller it serves, and a caller can rebind while the old socket is still
+// on disk. Falls back to a timestamp if the system random source is somehow
+// unavailable: any distinguishing value is enough here, this is not
+// security-sensitive, and a bind that still collides just fails loudly (Listen
+// returns an error) rather than corrupting anything.
+func mcpNonce() string {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("%x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b[:])
+}
+
 // startToolEndpoint serves a fixed tool set over a per-open unix socket for
 // an MCPTools backend, speaking the session-socket protocol the `gummi
-// __mcp --feature <id>` shim dials. It is the consult endpoint's shape with
-// the tool list and dispatch passed in, so the curator
+// __mcp --feature <id>` shim dials, so a caller like the curator
 // reaches exactly its own tools and nothing else.
 func (e *Engine) startToolEndpoint(ctx context.Context, id domain.SessionID, label string, tools func() []agent.ToolDef, dispatch func(context.Context, string, json.RawMessage) (string, error)) (string, func(), error) {
 	path := filepath.Join(e.cfg.Workspace.StateDir(), "mcp", fmt.Sprintf("%s-%s-%s.sock", label, id, mcpNonce()))

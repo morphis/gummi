@@ -125,7 +125,7 @@ func TestWebSendAttachmentsSteer(t *testing.T) {
 }
 
 // TestWebSendAttachmentsRefusedOnVerb asserts that a route other than
-// steer, consult or a freeform turn refuses a line carrying images with a
+// steer or a freeform turn refuses a line carrying images with a
 // 4xx, rather than silently dropping them or routing text-only — this
 // caught the RouteMenu early-return skipping the check entirely.
 func TestWebSendAttachmentsRefusedOnVerb(t *testing.T) {

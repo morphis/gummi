@@ -136,7 +136,6 @@ var sessionCommandNames = map[string]string{
 	"pause":  "park pause stop",
 	"close":  "close end done",
 	"newbug": "bug followup",
-	"ask":    "ask",
 }
 
 func (m *Shell) sessionCommands(existing []command) []command {
@@ -347,14 +346,6 @@ func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
 		if r, ok := m.selected(); ok {
 			return m.openHeartbeatForm(r.F)
 		}
-		return nil
-	case "ask":
-		// arms the same channel typing `ask` on the composer does
-		// (threadinput.go's routeVerb) — this is just the inventory's own
-		// route to it for someone who reaches for the list instead of the
-		// word.
-		m.threadAsk = true
-		m.focusThreadInput()
 		return nil
 	case allowSessionsID:
 		if r, ok := m.selected(); ok {

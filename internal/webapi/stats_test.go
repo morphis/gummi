@@ -11,20 +11,17 @@ import (
 func TestLiveShape(t *testing.T) {
 	golden.RequireEqual(t, marshal(t, Live{
 		Busy: true, Verb: "asking",
-		Consult: &Conversation{
-			Busy: true, Notice: "consult is not confined on copilot: it can write to the checkout",
-			Verb: "thinking", Turns: []Turn{{Author: "you", Text: "why two funcs?"}, {Author: "thinking", Text: "one per backend"}},
+		Freeform: &Conversation{
+			Busy: true, Role: "implementer", Verb: "thinking", Streaming: "Running the te", Omitted: 340,
+			Turns: []Turn{
+				{Author: "you", Text: "keep it small", Time: at},
+				{Author: "thinking", Text: "one per backend"},
+				{Author: "tool", Tool: &ToolCall{Tool: "Read", Label: "Read  main.go", Detail: "main.go", Status: "ok"}},
+			},
 			Tool:  &ToolCall{Tool: "Read", Label: "Read  main.go", Detail: "main.go", Status: "running"},
 			Spent: 0.5, Model: "claude-opus", Context: &AgentContext{Tokens: 41000, Limit: 200000},
 			Queued: []string{"also fix the docs"}, Watches: []string{"w1 · go test ./... | grep FAIL"},
 			Objective: &Objective{Text: "the parser is under 10ms", Check: "go test ./parser", State: "active", Turns: 3, Cap: 20, Note: "the lexer is still slow", Auditing: true},
-		},
-		Freeform: &Conversation{
-			Role: "implementer", Streaming: "Running the te", Omitted: 340,
-			Turns: []Turn{
-				{Author: "you", Text: "keep it small", Time: at},
-				{Author: "tool", Tool: &ToolCall{Tool: "Read", Label: "Read  main.go", Detail: "main.go", Status: "ok"}},
-			},
 		},
 	}))
 }

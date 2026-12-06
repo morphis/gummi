@@ -178,11 +178,7 @@ type Message struct {
 	// Role names the role that produced this message when it is NOT the
 	// role of the session now holding it. Empty — the normal case — means
 	// "whatever this session is", and a renderer falls back to the
-	// session's own role. It is stamped only where a transcript crosses
-	// sessions: OpenConsult seeds a consult session with the session's stage
-	// transcript, and without this every seeded turn was relabelled, so a
-	// stage reviewer's "VERDICT: pass" reappeared lower down the same session
-	// page attributed to `consult` under the architect's model.
+	// session's own role.
 	Role agent.Role
 
 	// AnsweredBy names who chose this user-authored turn's text when a
@@ -322,10 +318,7 @@ type Conversation struct {
 	// that row, so it stays the store's number without re-reading it.
 	// 0 means "never seeded" — a session restored from a snapshot that
 	// has not been dispatched again — and callers fall back to their own
-	// (possibly stale) copy of the row. Another session on the same session
-	// (a consult, which books its spend against the same feature) moves
-	// the row without moving this, so the figure can sit that much low
-	// until the next reload; it is never high.
+	// (possibly stale) copy of the row.
 	sessionSpent float64
 	exhausted    bool // hit the credit cap
 	clientTools  bool // resolved backend's ClientTools capability (spawn-time cache)
@@ -408,9 +401,7 @@ func (s *Conversation) State() ConversationState {
 }
 
 // Live reports whether this session has a backend genuinely attached and
-// answering — the single predicate the thread composer uses to decide
-// whether a plain line steers this session or is instead answered by the
-// session's consult session. State alone is not enough: a session restored
+// answering. State alone is not enough: a session restored
 // after a restart reports StateInteractive with no agent handle yet. A
 // stale agent handle alone is not enough either: Pause leaves agentSess
 // non-nil after closing the backend (stop closes the agent but never nils

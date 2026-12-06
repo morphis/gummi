@@ -162,10 +162,6 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 		add("agent", statusOK, "sessions start on "+def+" with "+model, "")
 	}
 
-	// consult — whether a session's consult runs read-only on the backend
-	// that answers it, or can write to the checkout.
-	checks = append(checks, consultChecks(def)...)
-
 	// skills — the workspace skill pack, its curator, and whether the
 	// default backend's sessions run without it (DESIGN §23.2). Read-only:
 	// doctor never makes the pack.
@@ -297,29 +293,6 @@ func modelIDRefused(bi backendInfo, model string) (string, bool) {
 		return "", false
 	}
 	return agent.ClaudeModelIDHint(model)
-}
-
-// consultChecks emits the consult:<backend> check for the backend that
-// answers a session's consult. A consult runs in the main checkout, so it is
-// read-only only where the backend can strip its own write tools
-// (engine.ConsultConfined); on any other it still runs and can write
-// there, which is worth a warning. A backend gummi has no capabilities for
-// is not reported either way.
-func consultChecks(def string) []doctorCheck {
-	caps, ok := agent.CapabilitiesFor(def)
-	if !ok {
-		return nil
-	}
-	if engine.ConsultConfined(caps) {
-		return []doctorCheck{{
-			Name: "consult:" + def, Status: statusOK,
-			Detail: "consult runs read-only on " + def + ": its write tools are stripped",
-		}}
-	}
-	return []doctorCheck{{
-		Name: "consult:" + def, Status: statusWarn, Detail: engine.ConsultNotice(def),
-		Remediation: "run sessions on claude or opencode to confine a consult, or treat a consult there as able to write",
-	}}
 }
 
 // skillPackChecks reports the workspace skill pack (DESIGN §23): whether it

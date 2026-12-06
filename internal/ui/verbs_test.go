@@ -82,13 +82,13 @@ func TestParseInput(t *testing.T) {
 		},
 		{
 			name: "extra internal whitespace before the remainder is trimmed",
-			in:   "/ask    the csv path",
-			want: parsedInput{Kind: verbCommand, Verb: "ask", Remainder: "the csv path", Text: "/ask    the csv path"},
+			in:   "/park    the csv path",
+			want: parsedInput{Kind: verbCommand, Verb: "park", Remainder: "the csv path", Text: "/park    the csv path"},
 		},
 		{
 			name: "a space between the slash and the verb still resolves it",
-			in:   "/ ask the csv path",
-			want: parsedInput{Kind: verbCommand, Verb: "ask", Remainder: "the csv path", Text: "/ ask the csv path"},
+			in:   "/ park the csv path",
+			want: parsedInput{Kind: verbCommand, Verb: "park", Remainder: "the csv path", Text: "/ park the csv path"},
 		},
 
 		// "/" plus anything else opens the menu, pre-filtered.

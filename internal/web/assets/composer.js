@@ -447,7 +447,7 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
     if (attachments.length) body.attachments = attachments.map((a) => a.id)
     if (confirm) body.confirm = confirm
     const r = await post(sessionPath(id, 'send'), body)
-    sendTaken(['freeform', 'steer', 'consult'].includes(r?.route))
+    sendTaken(['freeform', 'steer'].includes(r?.route))
     if (r?.route === 'menu') {
       // the line names something in the session's menu: hand it over — the
       // menu opens on the entries the line names, the composer lets the
@@ -468,7 +468,7 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
     if (r?.session && state.sel === id) set({ session: r.session })
     // a message, a steer or an answer shows in the thread at once, so it
     // needs no toast saying it went; a line that leaves nothing there does
-    const where = { consult: 'Asked a consult session', verb: 'Ran the command', read: 'Sent — the workspace reads it to place it' }[r?.route]
+    const where = { verb: 'Ran the command', read: 'Sent — the workspace reads it to place it' }[r?.route]
     if (where) toast(where)
     ctxRef.refresh?.(id)
   } catch (err) {

@@ -1,13 +1,11 @@
 package ui
 
 import (
-	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
@@ -18,7 +16,7 @@ import (
 // The session thread: a single scrollable surface a session's page opens onto.
 // Top to bottom it renders the session's identity and type, a retired
 // session's old conversation (historyBlock), the session's own
-// conversation (freeformBlock) or a retired one's consult, a pinned open
+// conversation (freeformBlock), a pinned open
 // decision when the session needs one, and the input.
 //
 // The thread never blocks a frame on IO: a retired session's history comes
@@ -196,24 +194,9 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
-	// A freeform session's whole conversation. It is drawn in the same slot
-	// the consult exchange uses, and exactly one of the two ever returns
-	// anything: a freeform session has no consult session, and no other kind
-	// has a freeform one.
+	// A freeform session's whole conversation.
 	if fl := m.freeformBlock(s, r, inner); len(fl) > 0 {
 		for _, l := range fl {
-			add(l)
-		}
-		blank()
-	}
-
-	// The session's consult exchange, if any — appended after the
-	// history block, not interleaved with it: the two are logically
-	// separate conversations a line addresses one at a time (arming
-	// decides which), so this always renders last regardless of which
-	// side started more recently (History, Chosen approach).
-	if cl := m.consultBlock(s, r, inner); len(cl) > 0 {
-		for _, l := range cl {
 			add(l)
 		}
 		blank()
@@ -631,16 +614,12 @@ func threadEmptyLine(s *theme.Styles, f domain.Session) string {
 
 // historyBlock is a retired session's old conversation: a rule, then
 // every item threadfold.Items folds its log to — messages, tool calls and
-// one plain line per ask, park or pause — but its consult turns, which
-// consultBlock draws. at tags each returned line with the item (and, in a
+// one plain line per ask, park or pause. at tags each returned line with the item (and, in a
 // tool group, the call) that rendered it, or -1 for the rule and its blank. A resize
 // (BG-057) uses it to find whichever item was at the top of the scrolled
 // window before the reflow, so it can ask for that same item again after.
 func (m *Shell) historyBlock(s *theme.Styles, events []state.SessionEvent, w int) (lines []string, at []int) {
 	for i, it := range threadfold.Items(events) {
-		if it.Via == threadfold.ViaConsult {
-			continue
-		}
 		if len(lines) == 0 {
 			lines = append(lines, boundaryRule(s, "history", "", "", it.At, w), "")
 			at = append(at, -1, -1)
@@ -711,101 +690,9 @@ func historyItemLines(s *theme.Styles, it threadfold.Item, w int, showOutput boo
 	}
 }
 
-// consultBlock renders the session's consult exchange, if any, as its own
-// visually distinct, captioned segment — keeping a consult exchange
-// recognizably not the stage's. It never spawns a session by being
-// drawn: m.consultFor is a lookup only, so a session nobody has asked
-// anything renders nothing here at all.
-func (m *Shell) consultBlock(s *theme.Styles, r sessionRow, w int) []string {
-	// A freeform session's conversation is its freeform session, drawn by
-	// freeformBlock. It never has a consult session — the composer routes
-	// its lines to the session that can actually act on the session — and
-	// both blocks read the same in-flight marker, so without this the line
-	// on its way would be drawn twice.
-	if r.F.IsFreeform() {
-		return nil
-	}
-	c := m.consultFor(r.F.ID)
-	asking := m.consultSending[r.F.ID]
-	if c == nil {
-		if asking == "" {
-			// No session in this process — a restart, or a consult asked
-			// from another workspace — but the session's log keeps what was asked
-			// and answered (EventConsult), so the exchange is still drawn,
-			// in the same slot, from there.
-			return m.recordedConsultLines(s, r, w)
-		}
-		// A line on its way to a session that does not exist yet. It is
-		// drawn without the caption because there is no snapshot to write
-		// one from — and it is drawn at all because the alternative is a
-		// composer that has just emptied itself into nothing visible.
-		return m.askingLines(s, asking, w)
-	}
-	snap := c.Snapshot()
-	if len(snap.Transcript) == 0 && asking == "" {
-		return nil
-	}
-	lines := consultHead(s, snap, c.Notice(), w)
-	lines = append(lines, transcriptLines(s, snap, w, m.threadOutputs)...)
-	if snap.Err != nil {
-		for _, l := range strings.Split(wrapError(snap.Err.Error(), max(w-2, 4)), "\n") {
-			lines = append(lines, "  "+s.Error.Render(l))
-		}
-	}
-	if asking != "" && !delivered(snap, asking) {
-		// delivered, not settled: the session records the turn before its
-		// send returns, so for the moment between the two the transcript
-		// and the marker would show the same sentence twice.
-		lines = append(lines, m.askingLines(s, asking, w)...)
-	}
-	if snap.Busy {
-		lines = append(lines, "  "+s.Info.Render(m.spinner()+" thinking…"))
-	}
-	return lines
-}
-
-// consultHead is a live consult's caption, followed by the engine's
-// notice when the backend it runs on cannot confine it — said where the
-// consult opens, in place of a read-only claim it could not keep.
-func consultHead(s *theme.Styles, snap engine.Snapshot, notice string, w int) []string {
-	if notice == "" {
-		return []string{consultCaption(s, snap, "read-only", w), ""}
-	}
-	lines := []string{consultCaption(s, snap, "not confined", w)}
-	for _, l := range strings.Split(wrapText(notice, max(w-4, 8)), "\n") {
-		lines = append(lines, "  "+s.Warning.Render(l))
-	}
-	return append(lines, "")
-}
-
-// recordedConsultLines is the consult exchange as the session's log recorded
-// it, for a session with no consult session in this process: the same
-// caption and the same transcript rendering, over the recorded turns.
-func (m *Shell) recordedConsultLines(s *theme.Styles, r sessionRow, w int) []string {
-	var tr []engine.Message
-	for _, ev := range r.Events {
-		if ev.Kind != state.EventConsult {
-			continue
-		}
-		var p threadfold.MessagePayload
-		if json.Unmarshal([]byte(ev.Payload), &p) != nil || p.Content == "" {
-			continue
-		}
-		tr = append(tr, engine.Message{Author: engine.Author(p.Author), Content: p.Content, By: p.By, At: ev.At})
-	}
-	if len(tr) == 0 {
-		return nil
-	}
-	snap := engine.Snapshot{Role: agent.RoleConsult, Transcript: tr}
-	lines := []string{consultCaption(s, snap, "", w), ""}
-	return append(lines, transcriptLines(s, snap, w, m.threadOutputs)...)
-}
-
 // freeformBlock renders a freeform session's conversation — the whole of its
 // thread, since such a session has no stages to fold into receipts and no
-// event log of crossings to draw. consultBlock's shape, for the same
-// reason: both are non-stage conversations that render from a session
-// snapshot rather than from the session's history.
+// event log of crossings to draw.
 //
 // It never spawns a session by being drawn. Engine.Freeform is a lookup,
 // so a session whose page is merely open costs nothing, and the session is
@@ -823,7 +710,7 @@ func (m *Shell) freeformBlock(s *theme.Styles, r sessionRow, w int) []string {
 	if m.engine != nil {
 		ff = m.engine.Freeform(r.F.ID)
 	}
-	sending := m.consultSending[r.F.ID]
+	sending := m.turnSending[r.F.ID]
 	if ff == nil {
 		if sending != "" {
 			// A line on its way to a session that does not exist yet, drawn
@@ -881,7 +768,7 @@ func (m *Shell) freeformAbsentLines(s *theme.Styles, r sessionRow, w int) []stri
 	return out
 }
 
-// delivered reports whether the consult session's transcript already
+// delivered reports whether the session's transcript already
 // holds text as the reader's own newest turn.
 func delivered(snap engine.Snapshot, text string) bool {
 	for i := len(snap.Transcript) - 1; i >= 0; i-- {
@@ -892,7 +779,7 @@ func delivered(snap engine.Snapshot, text string) bool {
 	return false
 }
 
-// askingLines is the marker for a line handed to the consult session and
+// askingLines is the marker for a line handed to the session and
 // not yet delivered: the spinner every busy marker in the package shares,
 // and the line itself, so a reader can see WHICH line is in flight rather
 // than only that something is. It comes down the moment the session has
@@ -904,29 +791,6 @@ func (m *Shell) askingLines(s *theme.Styles, text string, w int) []string {
 		out = append(out, "    "+s.Subtle.Render(l))
 	}
 	return out
-}
-
-// consultCaption is the consult block's own boundary line: dash-dot
-// filled (┄, never boundaryRule's solid ──) so it reads as a different
-// KIND of divider on sight, not just a differently-worded one — a stage
-// boundary marks a fresh context in the same conversation; this marks a
-// second, entirely separate one. mode is what the consult may do —
-// "read-only" or "not confined" for a live session, which knows; empty
-// for one drawn from the session's log, which does not record it.
-func consultCaption(s *theme.Styles, snap engine.Snapshot, mode string, w int) string {
-	label := "asked"
-	if mode != "" {
-		label += " · " + mode
-	}
-	if mdl := runModel(snap); mdl != "" {
-		label += " · " + mdl
-	}
-	if sp := spendSummary(snap); sp != "" {
-		label += " · " + sp
-	}
-	head := "┄┄ " + label + " "
-	fill := max(w-ansi.StringWidth(head)-2, 0)
-	return s.Warning.Render(head) + s.Separator.Render(strings.Repeat("┄", fill))
 }
 
 // boundaryRule is a block's head rule: its label (and the role and model

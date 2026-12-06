@@ -171,7 +171,6 @@ type Route string
 // The composer routes, in the TUI's own terms.
 const (
 	RouteSteer    Route = "steer"
-	RouteConsult  Route = "consult"
 	RouteFreeform Route = "freeform"
 	RouteAnswer   Route = "answer"
 	RouteVerb     Route = "verb"
@@ -305,8 +304,8 @@ type SendRequest struct {
 	// the session pins a decision.
 	Against string `json:"against,omitempty"`
 	// Attachments are the ids of images (already uploaded via POST
-	// /api/attachments) to send with this line. Only the steer, consult
-	// and freeform-turn routes accept them; every other route refuses a
+	// /api/attachments) to send with this line. Only the steer and
+	// freeform-turn routes accept them; every other route refuses a
 	// line that carries any with a 4xx, and nothing is recorded.
 	Attachments []string `json:"attachments,omitempty"`
 	// Confirm is the token a "confirm" refusal of this same line handed

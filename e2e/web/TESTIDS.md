@@ -93,10 +93,10 @@ on a closed session, `session-retired` on a row of a retired kind),
 | `thread-relay`, `thread-relay-open` | the one line an agent gets about a session it started, and the way to it |
 | `thread-none`, `thread-new-session`, `thread-gone` | nothing open; the open session was deleted |
 | `thread-item` | an item without a more specific id (a `note`: one plain line of a retired row's history); `data-key`, `data-type` on every item |
-| `reply`, `bubble`, `activity` (a run of tool calls, open while it is being added to and folded after; `activity-last` the step its folded line ends on), `thread-consult` (a consult question or answer, where it was asked) | item kinds |
+| `reply`, `bubble`, `activity` (a run of tool calls, open while it is being added to and folded after; `activity-last` the step its folded line ends on) | item kinds |
 | `thread-loading`, `thread-empty`, `thread-unavailable`, `thread-error` | empty states |
 | `thread-live` | the live block's container |
-| `live`, `live-streaming`, `live-interrupted`, `live-consult`, `live-consult-head`, `live-consult-notice`, `live-freeform`, `live-freeform-head`, `live-freeform-earlier` | live block parts |
+| `live`, `live-streaming`, `live-interrupted`, `live-freeform`, `live-freeform-head`, `live-freeform-earlier` | live block parts |
 | `thinking` | the agent's reasoning, folded |
 
 ## Decision and composer

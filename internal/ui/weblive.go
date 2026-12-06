@@ -11,7 +11,7 @@ import (
 
 // WebLive is the session's live block (GET /api/sessions/{id}/live): what the
 // TUI thread draws from session snapshots rather than from the session's
-// log — the consult beside it and a freeform session's conversation. It
+// log — a freeform session's conversation. It
 // reads snapshots only, so it runs inside Update like every projection.
 // ok is false for a session the workspace does not have.
 func (m *Shell) WebLive(id string) (webapi.Live, bool) {
@@ -30,7 +30,6 @@ func (m *Shell) WebLive(id string) (webapi.Live, bool) {
 		live.Busy = true
 		live.Verb = m.sessionBusyWord(r)
 	}
-	live.Consult = m.webConsult(r)
 	live.Freeform = m.webFreeform(r)
 	return live, true
 }
@@ -57,48 +56,12 @@ func (m *Shell) WebLiveEarlier(id, conv string, before int) (webapi.Earlier, boo
 	return webapi.Earlier{}, false
 }
 
-// webConsult is the session's consult exchange, where the TUI thread draws
-// one (consultBlock): never on a freeform session, whose lines go to its
-// own session.
-func (m *Shell) webConsult(r sessionRow) *webapi.Conversation {
-	if r.F.IsFreeform() {
-		return nil
-	}
-	c := m.consultFor(r.F.ID)
-	asking := m.consultSending[r.F.ID]
-	if c == nil {
-		if asking == "" {
-			return nil
-		}
-		return &webapi.Conversation{Busy: true, Verb: "asking", Sending: asking}
-	}
-	snap := c.Snapshot()
-	if len(snap.Transcript) == 0 && asking == "" {
-		return nil
-	}
-	conv := webConversation(snap, asking, "thinking")
-	conv.Notice = c.Notice()
-	if m.store != nil {
-		// Every question and answer is in the session's log (EventConsult),
-		// and the thread draws them from there, where they were asked; the
-		// live block keeps only what the log does not hold yet — the
-		// answer being written, the call in flight, the line on its way.
-		// Drawn from the snapshot too, a consult asked at todo sat below
-		// every later stage, and was gone after a restart.
-		conv.Turns, conv.Omitted = nil, 0
-		if !conv.Busy && conv.Streaming == "" && conv.Sending == "" && conv.Err == "" {
-			return nil
-		}
-	}
-	return conv
-}
-
 // webFreeform is a freeform session's conversation (freeformBlock).
 func (m *Shell) webFreeform(r sessionRow) *webapi.Conversation {
 	if !r.F.IsFreeform() || m.engine == nil {
 		return nil
 	}
-	sending := m.consultSending[r.F.ID]
+	sending := m.turnSending[r.F.ID]
 	ff := m.engine.Freeform(r.F.ID)
 	if ff == nil {
 		// a session that has ended still shows what was said on it

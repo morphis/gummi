@@ -23,13 +23,6 @@ const (
 	// title/summary call the CLI makes on its own model) in the per-stage
 	// breakdown, keeping it out of the working role's row.
 	RoleHelper Role = "helper"
-	// RoleConsult is a session-scoped, read-only conversation held alongside
-	// (never instead of) a session's stage sessions — engine.ConsultSession.
-	// It is not a stage role: no workflow stage resolves to it, but the
-	// transcript renderer still needs a name to label a consult reply
-	// with instead of borrowing whatever role the session's last stage
-	// session happened to run under.
-	RoleConsult Role = "consult"
 	// RolePlanner is a workflow's planner step (DESIGN §25.4), which may
 	// revise the run's remaining steps. It is
 	// not a stage role, and a profile need not declare it: an undeclared
@@ -155,8 +148,8 @@ type SessionOpts struct {
 	// revision materialized for the session's life. Adapters without
 	// Capabilities().SkillDirs ignore it.
 	SkillDirs []string
-	// ReadOnly marks a session that must never mutate the workspace: a
-	// consult, triage, the objective auditor, the curator.
+	// ReadOnly marks a session that must never mutate the workspace:
+	// triage, the objective auditor, the curator.
 	// The adapter enforces it structurally — stripping every mutating
 	// tool — so no setting can re-arm write access. Backends without ReadOnlyEnforce in
 	// their Capabilities must refuse a ReadOnly session rather than run

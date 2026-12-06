@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/morphis/gummi/internal/agent"
-	"github.com/morphis/gummi/internal/state"
 )
 
 // turner is the test-visible slice of *agent.Fake's session: the Turns it
@@ -134,49 +133,5 @@ func TestSendTurnImagesSurviveRestore(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("restored transcript missing the image ref: %+v", snaps[0].Transcript)
-	}
-}
-
-// TestConsultSendTurnRefusedImagesNotRecorded asserts that a consult
-// turn's images, refused only once the send actually reaches the backend
-// (a live per-model check checkImageCapable's structural gate cannot see
-// — simulated via Fake.RefuseImages), are never durably recorded: not in
-// the session's event log, and not as an echo in the consult session's own
-// transcript.
-func TestConsultSendTurnRefusedImagesNotRecorded(t *testing.T) {
-	ctx := context.Background()
-	ws, store := newRepo(t)
-	f := freeformSession(1, "dark mode")
-	createSession(t, store, f)
-	ag := agent.NewFake("ack")
-	ag.Caps.Images = true
-	ag.RefuseImages = true
-	unregister := agent.RegisterCapabilities("fake", ag.Caps)
-	defer unregister()
-	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m", Persist: true})
-	t.Cleanup(func() { e.Close() })
-
-	c, err := e.OpenConsult(ctx, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref := putTestImage(t, e)
-	before := len(c.Snapshot().Transcript)
-	err = c.SendTurn(ctx, "look at this", []AttachmentRef{ref})
-	if !errors.Is(err, agent.ErrImagesUnsupported) {
-		t.Fatalf("err = %v, want ErrImagesUnsupported", err)
-	}
-	if after := len(c.Snapshot().Transcript); after != before {
-		t.Fatalf("refused turn changed the consult transcript: %d -> %d entries", before, after)
-	}
-
-	evs, err := store.Events(ctx, f.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, ev := range evs {
-		if ev.Kind == state.EventConsult {
-			t.Errorf("refused turn was recorded on the session's log: %+v", ev)
-		}
 	}
 }

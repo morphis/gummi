@@ -143,13 +143,6 @@ type Shell struct {
 	// line verbatim as the answer. Disarmed by blur, by an answer, or by
 	// the decision changing.
 	threadFreeForm bool
-	// threadAsk arms the composer against the session's consult session
-	// instead of whatever stage session is (or isn't) live — the `ask`
-	// verb's doing (verbs.go, threadinput.go's routeVerb). Sticky, like
-	// threadFreeForm: it stays armed across multiple turns until esc, so
-	// a follow-up question doesn't need retyping `ask`. Reset by blur,
-	// the same as threadFreeForm.
-	threadAsk bool
 	// nestedRows are the sessions the last workspace frame drew under their
 	// agent (workspacenest.go).
 	nestedRows map[domain.SessionID]bool
@@ -231,11 +224,10 @@ type Shell struct {
 	// merges it in.
 	pendingSeen map[domain.SessionID]int64
 
-	// consultSending holds, per session, a line handed to the consult session
-	// and not yet delivered — opening a session is a model call, and the
-	// thread says so for as long as it runs (consultBlock). Cleared by
-	// consultSentMsg on both outcomes.
-	consultSending map[domain.SessionID]string
+	// turnSending holds, per session, a line handed to the session and not
+	// yet delivered — opening a session is a model call, and the thread says
+	// so for as long as it runs. Cleared by turnSentMsg on both outcomes.
+	turnSending map[domain.SessionID]string
 	// rewound is the line alt+z last put back in a freeform session's composer:
 	// pressed again over it, rewind goes one message further back.
 	rewound  map[domain.SessionID]string
@@ -303,7 +295,7 @@ func NewShell(t theme.Theme, version string) *Shell {
 		styles:         styles,
 		version:        version,
 		now:            time.Now,
-		consultSending: map[domain.SessionID]string{},
+		turnSending: map[domain.SessionID]string{},
 		sessionEvents:  map[domain.SessionID][]state.SessionEvent{},
 		threadDrafts:   map[domain.SessionID]string{},
 		copilotHint:    true,
@@ -1108,8 +1100,8 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.handleSessionModelsMsg(msg)
 		return m, nil
 
-	case consultSentMsg:
-		delete(m.consultSending, msg.id)
+	case turnSentMsg:
+		delete(m.turnSending, msg.id)
 		if msg.err != nil {
 			m.notice = noticeMsg{text: sanitize(msg.err.Error()), isErr: true, id: msg.id}
 		}
@@ -1898,17 +1890,6 @@ func (m *Shell) parkVerb() tea.Cmd {
 	}
 	m.notice = noticeMsg{text: r.F.Name() + ": nothing running to park"}
 	return nil
-}
-
-// consultFor returns the feature's consult session if one has ever been
-// opened, or nil — a lookup, never a spawn (engine.Engine.Consult's own
-// contract), so rendering a session's thread never opens a consult backend
-// just by being drawn.
-func (m *Shell) consultFor(id domain.SessionID) *engine.ConsultSession {
-	if m.engine == nil {
-		return nil
-	}
-	return m.engine.Consult(id)
 }
 
 // cardEventsMsg delivers one session's event log (state.SessionEvent), loaded

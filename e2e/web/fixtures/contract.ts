@@ -182,7 +182,7 @@ export async function mockRetired(page: Page): Promise<void> {
   });
   const base = `**/api/sessions/${retired.id}`;
   await page.route(`${base}/**`, (r) => json(r, { error: 'not found' }, 404));
-  await page.route(base, (r) => json(r, { ...retired, decisionsMore: 0, actions: [], composer: { says: 'asks a read-only question beside it', route: 'consult' } }));
+  await page.route(base, (r) => json(r, { ...retired, decisionsMore: 0, actions: [], composer: { says: 'retired session — read-only', route: 'freeform' } }));
   await page.route(`${base}/thread*`, (r) => json(r, retiredThread()));
   await page.route(`${base}/live`, (r) => json(r, { busy: false }));
 }

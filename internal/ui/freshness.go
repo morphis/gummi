@@ -3,7 +3,6 @@ package ui
 import (
 	"context"
 	"reflect"
-	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -150,20 +149,12 @@ func (m *Shell) liveKey(r sessionRow) string {
 			b = append(b, '0')
 		}
 	}
-	flag(m.consultSending[id] != "")
+	flag(m.turnSending[id] != "")
 	if m.engine != nil {
 		if ff := m.engine.Freeform(id); ff != nil {
 			b = append(b, 'f')
 			flag(ff.Busy())
 		}
-	}
-	if c := m.consultFor(id); c != nil {
-		// a consult answer lands in the log as it settles: the thread
-		// has a new turn to draw, and the live block one fewer
-		snap := c.Snapshot()
-		b = append(b, 'c')
-		flag(snap.Busy)
-		b = strconv.AppendInt(b, int64(len(snap.Transcript)), 10)
 	}
 	return string(b)
 }

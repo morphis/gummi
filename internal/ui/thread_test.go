@@ -400,20 +400,16 @@ func TestSlashMenuOmitsSessionActionsOffTheSessionPage(t *testing.T) {
 	}
 }
 
-// TestPlainMessageRoutesToConsultWithNoLiveSession: prose with no
-// matching verb (verbNone) routes to sendThreadMessage exactly like a
-// chat send — with nothing live to send to (a detached shell in this
-// test), FD-024 routes it to the session's consult channel instead of
-// refusing outright; with no engine wired in this test harness, that
-// channel has nowhere to go either, so the notice names that instead,
-// and — F8's reasoning, carried over — the line the user typed is still
-// there afterwards rather than vanishing along with the notice.
-func TestPlainMessageRoutesToConsultWithNoLiveSession(t *testing.T) {
+// TestPlainMessageWithNoEngineKeepsDraft: prose with no matching verb
+// (verbNone) routes to sendThreadMessage — with no engine wired in this
+// test harness, sendFreeformTurn reports "no agent configured", and the
+// line the user typed stays in the input rather than vanishing.
+func TestPlainMessageWithNoEngineKeepsDraft(t *testing.T) {
 	m := populatedShell(120, 34)
 	m.threadInput.SetValue("looks good, but verify the padding")
 	m.submitThreadInput(m.rows[m.sel])
 	if !strings.Contains(m.notice.text, "no agent configured") {
-		t.Fatalf("notice = %q, want the no-agent-configured notice from sendConsultMessage", m.notice.text)
+		t.Fatalf("notice = %q, want the no-agent-configured notice from sendFreeformTurn", m.notice.text)
 	}
 	if m.threadInput.Value() != "looks good, but verify the padding" {
 		t.Fatalf("a failed send should not have cleared the input: %q", m.threadInput.Value())

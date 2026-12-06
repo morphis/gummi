@@ -121,8 +121,8 @@ type webIntent struct {
 	// so a headless workspace's composer never holds a page's leftovers.
 	resetComposer bool
 	// images are the attachments a POST /api/sessions/{id}/send request
-	// resolved, for the turn its route ends up delivering (steer, consult
-	// or a freeform session's turn) to pick up via intentImages — nil for
+	// resolved, for the turn its route ends up delivering (steer or a
+	// freeform session's turn) to pick up via intentImages — nil for
 	// every TUI-driven intent, which never carries any.
 	images []engine.AttachmentRef
 
@@ -474,7 +474,7 @@ func (m *Shell) finishIntent(t *webIntent) webOutcome {
 
 // intentImages returns and clears the current web intent's pending
 // attachments (set by Bridge.Send before routing the line), so the turn
-// its route ends up delivering — steer, consult or a freeform session's
+// its route ends up delivering — steer or a freeform session's
 // turn — picks them up exactly once. nil outside a web request, which is
 // what every TUI-driven send sees.
 func (m *Shell) intentImages() []engine.AttachmentRef {

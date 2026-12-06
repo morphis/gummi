@@ -47,8 +47,8 @@ func (m *Shell) spinnerActive() bool {
 	if !m.motionEnabled {
 		return false
 	}
-	// a line on its way to a consult session that has not opened yet: no
+	// a line on its way to a session that has not opened yet: no
 	// session exists to report itself busy, so the only thing that knows
 	// the UI is waiting on a model is the send that is still out
-	return len(m.consultSending) > 0
+	return len(m.turnSending) > 0
 }

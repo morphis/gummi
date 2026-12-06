@@ -288,25 +288,13 @@ func TestNewAgentSessionAlwaysBindsMCPAndSessionID(t *testing.T) {
 	}
 }
 
-// TestConsultAndFreeformSessionsCarryTheCardScratchDir: every long-lived
+// TestFreeformSessionsCarryTheSessionScratchDir: every long-lived
 // session kind stamps the session's scratch-files dir on SessionOpts — the
-// anchor a backend that derives a per-session config home needs — matching
-// what the stage sessions have always stamped. The one-shot kinds
-// deliberately carry none (they never resume; their fallback is a temp
+// anchor a backend that derives a per-session config home needs. The one-shot
+// kinds deliberately carry none (they never resume; their fallback is a temp
 // home).
-func TestConsultAndFreeformSessionsCarryTheSessionScratchDir(t *testing.T) {
+func TestFreeformSessionsCarryTheSessionScratchDir(t *testing.T) {
 	ctx := context.Background()
-
-	r := recordingAgent()
-	e := newEngine(t, r)
-	f := freeformSession(3, "scratch anchor")
-	createSession(t, e.cfg.Store, f)
-	if _, err := e.OpenConsult(ctx, f); err != nil {
-		t.Fatal(err)
-	}
-	if want := e.cfg.Workspace.ScratchFilesDir(f.ID); r.opts().ScratchDir != want {
-		t.Fatalf("consult ScratchDir = %q, want the session's scratch dir %q", r.opts().ScratchDir, want)
-	}
 
 	r2 := recordingAgent()
 	e2 := newEngine(t, r2)

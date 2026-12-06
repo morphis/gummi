@@ -8,9 +8,8 @@ import "time"
 // calls — and its Seq moves forward when it does, so the page upserts by
 // Key and never appends blindly.
 //
-// Only a session's consult and the history of a retired workflow session
-// left in an old database fold to items: a session's own conversation is
-// its Live block.
+// Only the history of a retired workflow session left in an old database
+// folds to items: a session's own conversation is its Live block.
 type Thread struct {
 	Items []Item `json:"items"`
 	// Live is the session's running session, when one is.
@@ -26,7 +25,7 @@ type ItemType string
 const (
 	// ItemMessage is the agent's message.
 	ItemMessage ItemType = "message"
-	// ItemYou is a person's line: a steer, a consult, a note.
+	// ItemYou is a person's line: a steer or a note.
 	ItemYou ItemType = "you"
 	// ItemTools is a run of tool calls folded into one block.
 	ItemTools ItemType = "tools"
@@ -48,7 +47,7 @@ type Item struct {
 	T    ItemType  `json:"t"`
 	Time time.Time `json:"time"`
 	// Author labels a message or you item the way the TUI's thread does:
-	// "you", "gummi", "agent" or "consult".
+	// "you", "gummi" or "agent".
 	Author string `json:"author,omitempty"`
 	// Text is markdown. The page renders it with its own small, safe
 	// renderer; the server never sends HTML.
@@ -58,8 +57,7 @@ type Item struct {
 	// Attachments are the images a you item's turn carried, in order; the
 	// page renders them as thumbnails linking to GET /api/attachments/{id}.
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
-	// Via says how a person's line reached the agent: "steered",
-	// "answer" or "consult".
+	// Via says how a person's line reached the agent: "steered" or "answer".
 	Via   string     `json:"via,omitempty"`
 	Tools []ToolCall `json:"tools,omitempty"`
 	// Items is an activity item's run, oldest first: tools items and
@@ -93,15 +91,13 @@ type ToolCall struct {
 
 // Live is GET /api/sessions/{id}/live: what is happening on the session right
 // now that its log does not hold yet — the TUI thread's live block.
-// Consult and Freeform are the session's conversations, which are never in
-// its log.
+// Freeform is the session's conversation, which is never in its log.
 type Live struct {
-	// Busy is set while a line is on its way to a retired session's
-	// consult; a freeform session's busy-ness is Freeform's.
+	// Busy is set while a line is on its way; a freeform session's busy-ness
+	// is Freeform's.
 	Busy bool `json:"busy"`
 	// Verb is the busy word ("asking").
 	Verb     string        `json:"verb,omitempty"`
-	Consult  *Conversation `json:"consult,omitempty"`
 	Freeform *Conversation `json:"freeform,omitempty"`
 }
 
@@ -143,16 +139,11 @@ type Turn struct {
 	Attachments []AttachmentRef `json:"attachments,omitempty"`
 }
 
-// Conversation is a session that is not a stage run: the session's consult
-// (questions asked beside the stage, read-only where the backend can
-// enforce it) or a freeform session's working session.
+// Conversation is a freeform session's working session.
 type Conversation struct {
 	// LastTurn is what the last finished turn cost in credits.
 	LastTurn float64 `json:"lastTurn,omitempty"`
 	Busy     bool    `json:"busy"`
-	// Notice is a consult's warning that the backend it runs on cannot
-	// confine it, in the engine's words; empty when it runs read-only.
-	Notice string `json:"notice,omitempty"`
 	// Role is who speaks for the agent side, as the thread's finished
 	// turns name it ("implementer" on a freeform session), so the turn being
 	// written is headed the same way as the ones already written.

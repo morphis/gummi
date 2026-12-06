@@ -206,7 +206,6 @@ func (m *Shell) focusThreadInput() {
 func (m *Shell) blurThreadInput() {
 	m.threadInput.Blur()
 	m.threadFreeForm = false
-	m.threadAsk = false
 }
 
 // handleThreadInputKey routes a key while the thread input has the
@@ -276,13 +275,6 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.threadFreeForm = false
 			return nil
 		}
-		if m.threadAsk {
-			// armed by `ask` — esc drops the consult channel and restores
-			// steering, the draft kept (arming is not discarding, same as
-			// threadFreeForm's own esc).
-			m.threadAsk = false
-			return nil
-		}
 		// nothing pending: esc leaves the page. The composer keeps both
 		// its focus and its draft — the session page hides, it is never
 		// discarded (backlog.go's leaveSession), so coming back finds the
@@ -292,7 +284,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		text := strings.TrimSpace(m.threadInput.Value())
 		if text == "" {
-			if m.threadFreeForm || m.threadAsk {
+			if m.threadFreeForm {
 				// armed, an empty line sends nothing — the pane's own
 				// free-form contract, inherited
 				return nil
@@ -314,17 +306,10 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		m.threadScroll = 0 // jump to the latest on send, as the pane did
-		if m.threadAsk {
-			// armed: every key already types unmolested (the branch just
-			// below), so enter delivers straight to consult — never the
-			// decision/verb machinery submitThreadLine would otherwise run.
-			return m.sendConsultMessage(r.F, text, m.intentImages())
-		}
 		return m.submitThreadLine(r, text)
 	}
-	if m.threadFreeForm || m.threadAsk {
-		// armed: the line is the answer (or the next consult question),
-		// not a picker — everything else is text
+	if m.threadFreeForm {
+		// armed: the line is the answer, not a picker — everything else is text
 		return m.updateThreadInput(msg)
 	}
 	switch msg.String() {
@@ -470,13 +455,6 @@ func (m *Shell) handleThreadPaste(msg tea.PasteMsg) tea.Cmd {
 // classification is deterministic and context-free and the mitigation
 // belongs at the point of action. Prose nothing consumes, and the chip's
 // esc contract, send as a message — always safe prose (§6.3).
-//
-// A session driven by another process outranks all of it: it has no verb
-// vocabulary here at all (Chosen approach) — every submitted line is
-// consult prose, verbatim, so this never even reaches parseInput for
-// such a row. That is what keeps a foreign session's composer from ever
-// reaching fireVerb/engine.Send against a lock this process does not
-// hold.
 func (m *Shell) submitThreadLine(r sessionRow, text string) tea.Cmd {
 	return m.routeThreadLine(r, text, func() *threadDecision { return m.visibleDecision(r) })
 }
@@ -747,15 +725,7 @@ func (m *Shell) verbValid(r sessionRow, id string) bool {
 
 // verbOnScreen reports whether the verb names something the reader can
 // currently see: an option in the session's answer set.
-//
-// "ask" is deliberately absent from the table and answers true: asking
-// needs no live session, no lock and no stage (sessionactions.go's own
-// note), so it is valid on every session in every state and has nothing to
-// degrade to.
 func (m *Shell) verbOnScreen(r sessionRow, verb string) bool {
-	if verb == "ask" {
-		return true
-	}
 	id, ok := verbActionIDs[verb]
 	if !ok {
 		return false
@@ -773,19 +743,7 @@ func (m *Shell) verbOnScreen(r sessionRow, verb string) bool {
 // start with a verb word, so there is nothing left for a confirm to
 // protect against. This is the whole of what the inline confirm chip used
 // to do, minus the confirm.
-func (m *Shell) routeVerb(f domain.Session, verb, remainder string) tea.Cmd {
-	if verb == "ask" {
-		// ask spends its remainder rather than dropping it — arm the
-		// composer against the consult session and, when the line carried
-		// a question already, deliver it as the first consult turn in the
-		// same motion.
-		m.threadAsk = true
-		if remainder == "" {
-			m.threadInput.Reset()
-			return nil
-		}
-		return m.sendConsultMessage(f, remainder, m.intentImages())
-	}
+func (m *Shell) routeVerb(_ domain.Session, verb, remainder string) tea.Cmd {
 	m.threadInput.Reset()
 	return m.fireVerb(verb, remainder)
 }
@@ -837,112 +795,46 @@ func (m *Shell) notWiredVerb(verb, remainder string) tea.Cmd {
 	return nil
 }
 
-// sendThreadMessage delivers a line typed into the thread as a turn — to
-// the session's own live stage session when one is genuinely steerable
-// (Session.Live()), or to its consult session otherwise. This is the fix
-// for every non-live row in the Problem table at once: a session that is
-// merely absent, not-yet-attached, paused, restored, or done all read
-// Live()==false the same way, so all of them fall through to consult
-// instead of the old blanket "no live session to message" refusal.
-//
-// The composer is cleared here, not by the caller, and only once a live
-// session is confirmed for the steer path: with no session to hand the
-// text to, the line stays exactly where it was typed instead of
-// vanishing along with the notice explaining why it wasn't sent (F8) —
-// attach (enter) and resend, rather than retype from memory. The consult
-// path (sendConsultMessage) has no such precondition to fail against
-// synchronously, so it always clears.
-//
-// A turn the backend refuses is the other way this can fail after the
-// composer has cleared, and the line comes back (noticeMsg.restore)
-// rather than being lost. It used to be delivered anyway, echoed into
-// the transcript as a "you" message, and then refused by the adapter —
-// and the refusal was routed through failRun, so typing a second thought
-// while the spinner was up both lost the thought and killed the stage.
+// sendThreadMessage delivers a line typed into the thread as a turn to a
+// freeform session. Retired workflow sessions cannot take messages.
 func (m *Shell) sendThreadMessage(f domain.Session, text string) tea.Cmd {
 	images := m.intentImages()
-	// A freeform session has one session and every line is a turn to it: no
-	// stage to steer, and no read-only consult fallback either, since the
-	// session this session has is the one that can actually act on it.
 	if f.IsFreeform() {
 		return m.sendFreeformTurn(f, text, images)
 	}
-	// a retired workflow session runs no agent: a line on it is a question
-	// to its read-only consult session
-	return m.sendConsultMessage(f, text, images)
-}
-
-// sendConsultMessage delivers a line to the session's consult session,
-// opening one first if this is the first question asked about this session
-// (engine.Engine.OpenConsult is idempotent, so every later call just
-// reuses it). Unlike sendThreadMessage's steer path, there is no
-// live-session precondition to fail against synchronously — a consult
-// session takes no lock and competes with nothing — so the
-// composer always clears here.
-func (m *Shell) sendConsultMessage(f domain.Session, text string, images []engine.AttachmentRef) tea.Cmd {
-	if m.engine == nil {
-		m.notice = noticeMsg{text: m.noAgent(" (set a model/provider to enable agents)")}
-		return nil
-	}
-	m.threadInput.Reset()
-	// The line is held until the session has it, and the thread shows it
-	// there (consultBlock's asking marker). Opening a consult session is
-	// itself a model call: without this the composer clears, whatever was
-	// on screen stays exactly as it was, and for those seconds the line
-	// exists nowhere the reader can see — which is indistinguishable from
-	// having been thrown away, and is what an esc out of the re-entry
-	// chip used to look like.
-	if m.consultSending == nil {
-		m.consultSending = map[domain.SessionID]string{}
-	}
-	m.consultSending[f.ID] = text
-	eng := m.engine
-	id := f.ID
-	who := engine.WithActor(context.Background(), m.lineActor())
-	return func() tea.Msg {
-		c, err := eng.OpenConsult(context.Background(), f)
-		if err != nil {
-			return consultSentMsg{id: id, err: err}
-		}
-		if err := c.SendTurn(who, text, images); err != nil {
-			return consultSentMsg{id: id, err: err}
-		}
-		return consultSentMsg{id: id}
-	}
+	m.notice = noticeMsg{text: f.Name() + " is a retired session and cannot take messages", isErr: true, id: f.ID}
+	return nil
 }
 
 // sendFreeformTurn delivers a line to a session's conversation, opening
 // one first if this is the first thing said to this session
 // (Engine.OpenFreeform is idempotent, so every later line reuses it).
 //
-// It is sendConsultMessage's shape and shares its in-flight marker, for
-// the same reason: opening the session is itself a model call, and without
-// the marker the composer clears and the line exists nowhere the reader
-// can see for those seconds. What differs is what the session may do —
-// this one writes, holds the session's worktree and commits every turn — so
-// the two can never be the same call.
+// Opening the session is itself a model call, so turnSending holds the line
+// in flight until the session takes it, so the composer does not empty into
+// nothing visible.
 func (m *Shell) sendFreeformTurn(f domain.Session, text string, images []engine.AttachmentRef) tea.Cmd {
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" (set a model/provider to enable agents)")}
 		return nil
 	}
 	m.threadInput.Reset()
-	if m.consultSending == nil {
-		m.consultSending = map[domain.SessionID]string{}
+	if m.turnSending == nil {
+		m.turnSending = map[domain.SessionID]string{}
 	}
-	m.consultSending[f.ID] = text
+	m.turnSending[f.ID] = text
 	eng := m.engine
 	id := f.ID
 	who := engine.WithActor(context.Background(), m.lineActor())
 	return func() tea.Msg {
 		ff, err := eng.OpenFreeform(context.Background(), f)
 		if err != nil {
-			return consultSentMsg{id: id, err: err}
+			return turnSentMsg{id: id, err: err}
 		}
 		if err := ff.SendTurn(who, text, images); err != nil {
-			return consultSentMsg{id: id, err: err}
+			return turnSentMsg{id: id, err: err}
 		}
-		return consultSentMsg{id: id}
+		return turnSentMsg{id: id}
 	}
 }
 
@@ -1070,11 +962,11 @@ func (m *Shell) startFreeform(f domain.Session, opening string) tea.Cmd {
 	}
 }
 
-// consultSentMsg settles one consult delivery: the session has the line
+// turnSentMsg settles one turn delivery: the session has the line
 // (and renders it from its own transcript from here on), or it never
 // took it. Either way the asking marker comes down — a marker that
 // outlived its send would leave a session reading busy forever.
-type consultSentMsg struct {
+type turnSentMsg struct {
 	id  domain.SessionID
 	err error
 }
@@ -1106,19 +998,6 @@ func (m *Shell) inputBlock(_ *theme.Styles, r sessionRow, w int) string {
 // typed (wordAim), and plain "send" when nothing consumes the words —
 // the bar may not claim enter for a choice the line is not aimed at.
 func (m *Shell) threadInputBindings() []binding {
-	if m.threadAsk {
-		// armed by `ask`: the composer owns the keyboard the way the
-		// free-form answer channel does, but every line goes to the
-		// session's consult session instead of a decision — sticky, so it
-		// stays armed across a follow-up question without retyping `ask`.
-		return m.withSessionTabs([]binding{
-			{key: "enter", label: "ask", help: "your line is the next consult question — empty sends nothing", bar: true, sticky: true},
-			{key: "pgup/pgdn", label: "scroll", help: "scroll the thread without leaving the line", bar: true},
-			m.threadOutputsBinding(),
-			{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"},
-			{key: "esc", label: "steer", help: "drop the consult channel — a plain line steers again (the draft is kept)", bar: true},
-		})
-	}
 	if r, ok := m.selected(); ok {
 		if d := m.visibleDecision(r); d != nil {
 			aim := m.wordAim(d)
@@ -1251,15 +1130,7 @@ func threadEnterLabel(text string) (label, help string) {
 
 // verbEnterLabel names what routeVerb will do with a recognised verb, so
 // the bar's preview can never drift from routeVerb's own behaviour.
-func verbEnterLabel(verb, remainder string) (label, help string) {
-	if verb == "ask" {
-		// a remainder here is not dropped — it is delivered as the first
-		// consult turn in the same motion (routeVerb's own "ask" branch).
-		if remainder == "" {
-			return "ask", "arm the composer against the session's consult session"
-		}
-		return "ask", "arm and ask this question"
-	}
+func verbEnterLabel(verb, _ string) (label, help string) {
 	return verb, "run " + verb
 }
 

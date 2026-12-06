@@ -162,12 +162,12 @@ func TestNeedsAttention(t *testing.T) {
 
 // TestCardLineAttentionOutranksBusy is the precedence rule's own repro: a
 // session with a question waiting while it is still busy (a line on its
-// way to its consult) must show the needs-you icon, not the busy
+// way) must show the needs-you icon, not the busy
 // spinner/word — the user can act on the question, not on the turn.
 func TestSessionLineAttentionOutranksBusy(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
 	r := freeformRow(1, "question session", true)
-	m.consultSending = map[domain.SessionID]string{r.F.ID: "why?"}
+	m.turnSending = map[domain.SessionID]string{r.F.ID: "why?"}
 	m.inbox.add(r.F.ID, attnQuestion, "the agent asked a question")
 	if !m.sessionBusy(r) {
 		t.Fatal("setup: want sessionBusy true (a line on its way)")
@@ -249,12 +249,12 @@ func populatedShellView(m *Shell) string { return m.View().Content }
 // a plain assertion test (run_test.go's TestCardBusyStateSession) rather than here — an in-flight fake
 // agent turn is inherently async and would make a byte-diffed golden
 // flaky. This golden instead pins a deterministic busy source (a line on
-// its way to a session's consult) beside an idle session.
+// its way to a session) beside an idle session.
 func TestWorkspaceBusyMarkersGolden(t *testing.T) {
 	m := NewShell(theme.GummiDark(), "v0.1.0-test")
 	idle := freeformRow(1, "idle session", true)
 	asking := freeformRow(2, "asking session", true)
-	m.consultSending = map[domain.SessionID]string{asking.F.ID: "why?"}
+	m.turnSending = map[domain.SessionID]string{asking.F.ID: "why?"}
 
 	var b strings.Builder
 	b.WriteString("idle\n" + m.sessionLine(idle, 1, false, true, 80) + "\n\n")
