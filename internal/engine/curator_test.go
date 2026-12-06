@@ -455,8 +455,8 @@ func TestCuratorReadsSessionEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{
-		"implement critique pass (reviewer) said changes: The diff never runs the goldens. VERDICT: changes",
-		"verify stage pass (reviewer) said fail",
+		"implement pass (reviewer) said changes: The diff never runs the goldens. VERDICT: changes",
+		"verify pass (reviewer) said fail",
 		"check test failed 1 of 2 runs",
 		`asked "Which port?"; user answered "8080, always"`,
 		`asked "an old question"`, // the session's whole history, marked new or not

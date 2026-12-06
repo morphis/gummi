@@ -1161,12 +1161,12 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 		// the three false values are skip_triage/skip_diagnose/quick, and
 		// the empty gate_approval, are vestigial
 		string(kind), f.ExternalRef, false, false, false, "",
-		string(f.Severity), "", f.LandedSHA, "", "", "", "", // fork_point, the commit draft and repo are vestigial
+		"", "", f.LandedSHA, "", "", "", "", // severity, fork_point, the commit draft and repo are vestigial
 		// the pr_* columns are vestigial: gummi no longer links pull requests
 		"", 0, "", "",
 		// the goal_* columns are vestigial: goals are gone
 		string(f.FoundBy),
-		string(f.Mode),
+		"", // research_mode is vestigial
 		"", "", "", "", 0, // base, branch_scheme, branch, stack_id, stack_pos are vestigial
 		f.SessionBackend, f.SessionModel, false, false, // main_checkout, home are vestigial
 		// delegate_budget/delegate_all are vestigial: delegation is gone
@@ -1213,8 +1213,8 @@ type rowScanner interface{ Scan(dest ...any) error }
 
 func scanSession(r rowScanner) (domain.Session, error) {
 	var f domain.Session
-	var id, stage, created, updated, kind, verified, handedOff, severity string
-	var foundBy, mode string
+	var id, stage, created, updated, kind, verified, handedOff string
+	var foundBy string
 	var parentID, crewOf string
 	// The five skip_* columns are vestigial: SkipFlags went with the
 	// three-graph era (there is one graph and nothing left to skip), but
@@ -1224,11 +1224,11 @@ func scanSession(r rowScanner) (domain.Session, error) {
 	// gate_approval is vestigial too: it was a workflow session's autopilot
 	// mode.
 	var vestigialGate string
-	// profile, the commit draft, the linked pull request and the stack
-	// position are vestigial: profiles, landing, publishing and stacks are
-	// gone. fork_point, verified_rev and continued_as are not selected at
-	// all: nothing reads them.
-	var vestigialProfile, draftFail, draft, draftSHA, prRepo, prURL, prHead, stackID string
+	// profile, severity, research_mode, the commit draft, the linked pull
+	// request and the stack position are vestigial: profiles, bug severity,
+	// research modes, landing, publishing and stacks are gone. fork_point,
+	// verified_rev and continued_as are not selected at all: nothing reads them.
+	var vestigialProfile, severity, mode, draftFail, draft, draftSHA, prRepo, prURL, prHead, stackID string
 	var repo, base, branchScheme, branch string
 	var mainCheckout, home bool
 	var prNumber, stackPos int
@@ -1251,9 +1251,7 @@ func scanSession(r rowScanner) (domain.Session, error) {
 	}
 	f.ParentID = domain.SessionID(parentID)
 	f.Child.Of = domain.SessionID(crewOf)
-	f.Mode = domain.ResearchMode(mode)
 	f.FoundBy = domain.SessionID(foundBy)
-	f.Severity = domain.Severity(severity)
 	f.ID = domain.SessionID(id)
 	f.Kind = domain.Kind(kind)
 	f.Stage = domain.Stage(stage)

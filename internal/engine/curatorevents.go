@@ -70,7 +70,7 @@ func curatorNotes(evs []state.SessionEvent, since time.Time) []sessionNote {
 		default:
 			continue
 		}
-		who := strings.TrimSpace(string(s.Stage) + " " + s.Flavor)
+		who := string(s.Stage)
 		line := fmt.Sprintf("%s pass said %s", who, s.Verdict)
 		if s.Role != "" {
 			line = fmt.Sprintf("%s pass (%s) said %s", who, s.Role, s.Verdict)

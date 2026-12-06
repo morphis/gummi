@@ -78,15 +78,9 @@ func decodeImages(s string) ([]AttachmentRef, error) {
 // written by the engine and reloaded on restart. It uses primitive
 // fields so the state layer needn't depend on engine/agent types.
 type ConversationSnapshot struct {
-	Session domain.SessionID
-	Stage   domain.Stage
-	Role    string
-	// Flavor is the session's pass: "stage" (the stage's own work),
-	// "critique" (the plan-critique pass), or "rebase" (the rebase-resolve
-	// pass). Persisted so Restore can recover a session's identity without
-	// re-deriving it from role/stage. Empty for legacy rows predating the
-	// column.
-	Flavor       string
+	Session      domain.SessionID
+	Stage        domain.Stage
+	Role         string
 	State        string
 	AgentSession string // backend session id (its on-disk log), "" if none
 	SpendCredits float64
@@ -98,34 +92,11 @@ type ConversationSnapshot struct {
 	// reconstructed into the needs-attention queue after a restart. Empty
 	// for clean sessions.
 	Error string
-	// Verdict is the structured review/critique verdict submitted via
-	// submit_verdict, persisted so a resumed process judges a finished
-	// session the way the live one did instead of re-deriving Unclear.
-	Verdict string
 	// Exhausted is true when this session stopped because the session's
 	// envelope ran out rather than because it was finished. A resume reads
 	// it to tell a stage that still owes work from one that is done — see
 	// the migration note in store.go.
 	Exhausted bool
-	// VerdictFloor is gummi's own deterministic ceiling on that verdict,
-	// stamped when a live gummi-check fails, a plan promise is unmet on
-	// the branch, or an environment gate blocks (engine.setVerdictFloor),
-	// and VerdictFloorReason is the sentence saying which. Persisted for
-	// the same reason Verdict is: without them a restarted process knows
-	// a verify was blocked — the durable escalation flag says so — but
-	// not what to fix, which is the half a reader actually acts on.
-	// Empty for legacy rows and for any session gummi never overruled.
-	VerdictFloor       string
-	VerdictFloorReason string
-	// VerdictFloorKind names which floor stamped it (the promise floor,
-	// the env-omission gate, a failed check, diff hygiene, the research
-	// document floor). It is what makes a stamped verdict re-checkable:
-	// a floor whose condition is mechanically re-derivable — the promise
-	// floor, a pure read of artifact and branch — is re-run against the
-	// artifact on read, so correcting the artifact it cited clears the
-	// overrule at the next read instead of holding the session for a full
-	// verify re-run. Empty for legacy rows and floors predating the kind.
-	VerdictFloorKind string
 	// StartedAt is when this session generation began (RFC3339Nano),
 	// stamped once when the session is first created and carried
 	// unchanged across saves within the same generation. It doubles as
@@ -150,24 +121,21 @@ func (s *Store) SaveConversation(ctx context.Context, snap ConversationSnapshot)
 	defer tx.Rollback() //nolint:errcheck // no-op after commit
 
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO conversations (session_id, stage, role, flavor, state, agent_session,
-			spend_credits, spend_in, spend_out, spend_model, activity, error, verdict,
-			verdict_floor, verdict_floor_kind, verdict_floor_reason, exhausted, updated_at, started_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		INSERT INTO conversations (session_id, stage, role, state, agent_session,
+			spend_credits, spend_in, spend_out, spend_model, activity, error,
+			exhausted, updated_at, started_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(session_id) DO UPDATE SET
-			stage=excluded.stage, role=excluded.role, flavor=excluded.flavor,
+			stage=excluded.stage, role=excluded.role,
 			state=excluded.state, agent_session=excluded.agent_session,
 			spend_credits=excluded.spend_credits, spend_in=excluded.spend_in,
 			spend_out=excluded.spend_out, spend_model=excluded.spend_model,
-			activity=excluded.activity, error=excluded.error, verdict=excluded.verdict,
-			verdict_floor=excluded.verdict_floor, verdict_floor_kind=excluded.verdict_floor_kind,
-			verdict_floor_reason=excluded.verdict_floor_reason,
+			activity=excluded.activity, error=excluded.error,
 			exhausted=excluded.exhausted,
 			updated_at=excluded.updated_at, started_at=excluded.started_at`,
-		string(snap.Session), string(snap.Stage), snap.Role, snap.Flavor, snap.State, snap.AgentSession,
+		string(snap.Session), string(snap.Stage), snap.Role, snap.State, snap.AgentSession,
 		snap.SpendCredits, snap.SpendIn, snap.SpendOut, snap.SpendModel,
-		strings.Join(snap.Activity, activitySep), snap.Error, snap.Verdict,
-		snap.VerdictFloor, snap.VerdictFloorKind, snap.VerdictFloorReason, snap.Exhausted,
+		strings.Join(snap.Activity, activitySep), snap.Error, snap.Exhausted,
 		time.Now().UTC().Format(timeFmt), snap.StartedAt); err != nil {
 		return fmt.Errorf("saving session %s: %w", snap.Session, err)
 	}
@@ -201,9 +169,9 @@ func (s *Store) DeleteConversation(ctx context.Context, id domain.SessionID) err
 // ordered by feature number.
 func (s *Store) LoadConversations(ctx context.Context) ([]ConversationSnapshot, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT s.session_id, s.stage, s.role, s.flavor, s.state, s.agent_session,
-			s.spend_credits, s.spend_in, s.spend_out, s.spend_model, s.activity, s.error, s.verdict,
-			s.verdict_floor, s.verdict_floor_kind, s.verdict_floor_reason, s.exhausted, s.started_at
+		SELECT s.session_id, s.stage, s.role, s.state, s.agent_session,
+			s.spend_credits, s.spend_in, s.spend_out, s.spend_model, s.activity, s.error,
+			s.exhausted, s.started_at
 		FROM conversations s JOIN sessions f ON f.id = s.session_id
 		ORDER BY f.num`)
 	if err != nil {
@@ -215,9 +183,9 @@ func (s *Store) LoadConversations(ctx context.Context) ([]ConversationSnapshot, 
 	for rows.Next() {
 		var snap ConversationSnapshot
 		var fid, stage, activity string
-		if err := rows.Scan(&fid, &stage, &snap.Role, &snap.Flavor, &snap.State, &snap.AgentSession,
-			&snap.SpendCredits, &snap.SpendIn, &snap.SpendOut, &snap.SpendModel, &activity, &snap.Error, &snap.Verdict,
-			&snap.VerdictFloor, &snap.VerdictFloorKind, &snap.VerdictFloorReason, &snap.Exhausted, &snap.StartedAt); err != nil {
+		if err := rows.Scan(&fid, &stage, &snap.Role, &snap.State, &snap.AgentSession,
+			&snap.SpendCredits, &snap.SpendIn, &snap.SpendOut, &snap.SpendModel, &activity, &snap.Error,
+			&snap.Exhausted, &snap.StartedAt); err != nil {
 			return nil, err
 		}
 		snap.Session = domain.SessionID(fid)

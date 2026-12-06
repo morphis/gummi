@@ -73,7 +73,6 @@ func TestDuplicateCarriesNoneOfWhatHappened(t *testing.T) {
 		Title: "Crash on empty diff", OneLiner: "An empty diff panics the renderer.",
 		Slug: "crash-on-empty-diff", Stage: domain.StageOpen,
 		Budget:      domain.Budget{Envelope: 500},
-		Severity:    domain.SeverityHigh,
 		ExternalRef: "https://github.com/o/r/issues/7",
 		CreatedAt:   now, UpdatedAt: now,
 	}

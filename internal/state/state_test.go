@@ -334,10 +334,9 @@ func TestStorePersistsAcrossReopen(t *testing.T) {
 	}
 }
 
-// TestMigrations verifies the additive severity column exists, survives
-// a reopen (severity persisted through a round trip), and that opening
-// the store twice is idempotent (the ALTER TABLE duplicate-column error
-// is swallowed).
+// TestMigrations verifies the additive schema columns exist, sessions and
+// conversations survive a reopen, and opening the store twice is idempotent
+// (the ALTER TABLE duplicate-column error is swallowed).
 func TestMigrations(t *testing.T) {
 	w, err := Init(t.TempDir())
 	if err != nil {
@@ -377,12 +376,11 @@ func TestMigrations(t *testing.T) {
 	f := feat(1, "Severe bug")
 	f.ID = id
 	f.Kind = domain.KindBug
-	f.Severity = domain.SeverityCritical
 	if err := s1.CreateSession(ctx, f); err != nil {
 		t.Fatal(err)
 	}
 
-	// Severity survives a fresh open.
+	// Session survives a fresh open.
 	s3, err := OpenStore(w.DBFile())
 	if err != nil {
 		t.Fatal(err)
@@ -392,12 +390,12 @@ func TestMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Severity != domain.SeverityCritical {
-		t.Errorf("severity = %q, want %q after reopen", got.Severity, domain.SeverityCritical)
+	if got.ID != f.ID || got.Kind != domain.KindBug {
+		t.Errorf("got = %+v, want %s (%s) after reopen", got, f.ID, domain.KindBug)
 	}
 
-	// The sessions flavor column exists after migration and round-trips a
-	// session's pass identity through a fresh open.
+	// The conversations flavor column still exists in the schema after
+	// migration and conversations round-trip through a fresh open.
 	var fn int
 	if err := db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM pragma_table_info('conversations') WHERE name='flavor'`,
@@ -409,7 +407,7 @@ func TestMigrations(t *testing.T) {
 	}
 	if err := s3.SaveConversation(ctx, ConversationSnapshot{
 		Session: f.ID, Stage: f.Stage, Role: "implementer",
-		Flavor: "rebase", State: "done",
+		State: "done",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -417,8 +415,8 @@ func TestMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(snaps) != 1 || snaps[0].Flavor != "rebase" {
-		t.Errorf("restored sessions = %+v, want one rebase-flavored session", snaps)
+	if len(snaps) != 1 || snaps[0].State != "done" {
+		t.Errorf("restored sessions = %+v, want one done session", snaps)
 	}
 }
 
@@ -683,7 +681,7 @@ func equalStringSets(a, b []string) bool {
 }
 
 // TestSessionStartedAtRoundTrip: a session's started_at survives a
-// SaveConversation/LoadConversations round trip, the same way Flavor and Verdict do.
+// SaveConversation/LoadConversations round trip.
 func TestSessionStartedAtRoundTrip(t *testing.T) {
 	s := openStore(t)
 	ctx := context.Background()

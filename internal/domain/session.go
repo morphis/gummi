@@ -239,12 +239,7 @@ func (s Spend) Zero() bool {
 type Session struct {
 	ID   SessionID
 	Num  int  // numeric part of ID, unique
-	Kind Kind // freeform for every session gummi makes; feature (the empty default), bug, research or goal on an old row
-	// Mode refines KindResearch into the survey (empty) or the diagnosis
-	// contract — see ResearchMode. Always empty for every other kind:
-	// nothing else has a second contract to choose between, and a mode
-	// stored on a feature would be a value readers have to ignore.
-	Mode     ResearchMode
+	Kind     Kind   // freeform for every session gummi makes; feature (the empty default), bug, research or goal on an old row
 	Title    string // human title, free text
 	OneLiner string // short description from the creation form
 	Slug     string // allowlist-sanitized Slugify(Title); a retired kind's artifact path reads it
@@ -269,13 +264,8 @@ type Session struct {
 	// so re-ingesting the same source skips items already imported. Empty
 	// for manually created features and bugs.
 	ExternalRef string
-	// Severity is the bug's impact level; empty for features and
-	// unclassified bugs. It is a bug-only field (features created through
-	// normal channels never carry one) but lives on the session so the workspace
-	// can badge and sort by it without a join.
-	Severity  Severity
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 	// VerifiedAt is stamped when the item's verify gate passes and its
 	// branch becomes ready to land — the headless driver's stop-at-verified
 	// terminal state (DESIGN §12). Zero until then. Distinct from reaching
@@ -505,15 +495,6 @@ func (f *Session) Validate() error {
 	}
 	if f.Budget.Envelope < 0 {
 		return fmt.Errorf("feature %s: negative budget", f.ID)
-	}
-	if !f.Mode.Valid() {
-		return fmt.Errorf("feature %s: unknown research mode %q", f.ID, f.Mode)
-	}
-	// A mode on anything but a research session is a mint that lost track of
-	// what it was making. Refuse it here rather than storing a field the
-	// reader of a feature or a bug has to know to ignore.
-	if f.Mode != ModeSurvey && f.kind() != KindResearch {
-		return fmt.Errorf("feature %s: research mode %q on a %s session", f.ID, f.Mode, f.kind())
 	}
 	if err := f.validateParent(); err != nil {
 		return err

@@ -526,6 +526,8 @@ refused, because the pack is not user-configured forwarding.
 
 ### 4.4 Permissions & sandboxing
 
+*Note: `permissions: guarded`, per-profile tool deny-lists, and `sandbox:` profile modes have since been removed (see §32). gummi runs in allow-all mode and relies on the surrounding sandbox/container boundary.*
+
 **Default: allow everything.** gummi assumes it runs inside a sandbox
 (container, devcontainer, VM) — that boundary is the safety mechanism, not
 per-tool-call approval prompts. Copilot sessions launch with the equivalent
@@ -815,6 +817,8 @@ gummi-side (orchestrator interrupts at the token cap) since
 `--max-ai-credits` won't fire for free-credit sessions.
 
 ## 6. TUI design
+
+*Note: the multi-tab TUI (kanban board, feature dashboard, spec/diff/annotation views, stats/week tabs) has since been slimmed down to a minimal TUI (workspace, session thread, inbox, dialogs) plus `ui.Bridge` for the web face (see §32).*
 
 **The visual bar is [Crush](https://github.com/charmbracelet/crush).** Not
 "nice for a TUI" — Crush-grade. We adopt Crush's exact stack and its
@@ -8784,10 +8788,8 @@ things carry what they learned forward:
 The objective auditor no longer reads git: it runs read-only in the
 workspace and looks for the evidence itself. `gummi doctor` reports the
 workspace instead of repositories and their git identity; the identity
-setting is gone. The co-author `commit-msg` hook stays
-(`internal/coauthor`): gummi names it to git in its own environment, so
-every commit an agent makes anywhere under the workspace carries the
-trailers.
+setting is gone. (The co-author `commit-msg` hook was later removed as
+well; see §32.)
 
 ## 31. Sessions and the workspace — the words
 
@@ -8830,4 +8832,30 @@ workspace. They are gone everywhere:
 
 The retired kinds keep their names: a *feature* card in an old database
 is still a Feature, read-only.
+
+## 32. Slimming down after one-workspace
+
+Several subsystems left over from the workflow and multi-tab era have
+been removed:
+
+- **Co-authors** (`internal/coauthor`): removed (supersedes §22.2 and
+  §30.5). gummi does not install or configure a `commit-msg` hook;
+  commits belong entirely to the session's own harness.
+- **Consult sessions** (`ConsultSession` / `consultsession.go`):
+  removed. Every session is a freeform conversation driven directly in
+  its thread, with no separate read-only consult sidecar.
+- **Guarded permissions** (`permissions: guarded` and interactive
+  tool-approval queue): removed (supersedes §4.4). gummi runs sessions
+  in allow-all mode and relies on the outer container/VM sandbox.
+- **Environment probes** (`envprobe`): removed. gummi does not run
+  workspace environment probes or gate sessions on probe results.
+- **Multi-tab TUI**: slimmed down to a minimal TUI (workspace, session
+  thread, inbox, dialogs) and `ui.Bridge` backing the web face
+  (supersedes §6's kanban, dashboard, spec, diff, annotation and stats
+  tabs).
+- **Retired domain/conversation fields**: `domain.Severity` (`bug.go`),
+  `domain.ResearchMode` (`research.go`), and `ConversationSnapshot`'s
+  `Flavor`/`Verdict`/`VerdictFloor*` fields are removed from Go types;
+  the underlying SQLite columns stay with `DEFAULT ''` so existing
+  databases open cleanly.
 

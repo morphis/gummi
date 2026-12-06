@@ -68,7 +68,7 @@ domain → state → engine → ui, with agent as a leaf service.
 |---|---|
 | `domain` | Core types: sessions (plus the read-only rows of the retired workflow kinds), stages, schedules, objectives. No I/O. |
 | `state` | SQLite store: sessions, their conversations, session events and the search over them (`pastsearch.go`), decisions, sequences, schedules, the sessions an agent started (`dispatch.go`, the parent link) and whether an agent may start them (`allowance.go`), the workspace's layout (`workspace.go`). |
-| `engine` | The orchestrator. Runs sessions on agent backends, routes turns, streams activity. Start here to trace behavior. `freeformsession.go` is a session's whole working life — its per-session lock and its envelope; read it with `consultsession.go`. `orchestrate.go` is an agent's tools (`session_start`, `session_list`, `session_status`, `session_send`, `session_stop`, `session_close`, `session_answer`, `session_escalate`, `schedule_propose`), the allowance, the envelope carving and the wakes. `sessionmodel.go` is the agent and model a session picks, starting a backend the workspace did not launch and switching mid-conversation; `triage.go` names a session from its first request, `objective.go` audits a session's objective, `pastsearch.go` is `past_search`. |
+| `engine` | The orchestrator. Runs sessions on agent backends, routes turns, streams activity. Start here to trace behavior. `freeformsession.go` is a session's whole working life — its per-session lock and its envelope. `orchestrate.go` is an agent's tools (`session_start`, `session_list`, `session_status`, `session_send`, `session_stop`, `session_close`, `session_answer`, `session_escalate`, `schedule_propose`), the allowance, the envelope carving and the wakes. `sessionmodel.go` is the agent and model a session picks, starting a backend the workspace did not launch and switching mid-conversation; `triage.go` names a session from its first request, `objective.go` audits a session's objective, `pastsearch.go` is `past_search`. |
 | `agentcli` | Detects which coding-agent CLIs are installed on this machine; shared by the first-run setup and `cmd/gummi`'s default-backend fallback. |
 | `agent` | Adapter layer over concrete agents. Interfaces hide the backend: `copilot` (default), `claude`, `opencode`, `antigravity` (agy over ACP) — the four supported agents — plus `headless` (the line protocol the TUI and web e2e scripts drive) and `fake.go` for tests. |
 | `sessionmint` | The one recipe for minting a session. Refuses the retired kinds. |
@@ -84,10 +84,10 @@ domain → state → engine → ui, with agent as a leaf service.
 | `attachment` | The content-addressed store for images a person attaches through the web page, under `.gummi/attachments`, keyed by the sha256 of their bytes. |
 | `gummidir` | Where a workspace keeps its gummi directory: `<root>/.gummi`, or the directory `$GUMMI_DIR` names. A leaf every other package asks. |
 | `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache in a session's scratch directory) without following links. Use it for any per-session directory an agent may have built in. |
-| `childproc` | How gummi starts a process it supervises: `Group` (own process group, killed whole on cancel) and `Start` (on Linux, dies with gummi even when gummi is killed outright). Use both for any agent backend, probe or watch you spawn. |
+| `childproc` | How gummi starts a process it supervises: `Group` (own process group, killed whole on cancel) and `Start` (on Linux, dies with gummi even when gummi is killed outright). Use both for any agent backend or watch you spawn. |
 | `term` | A person's own shell on a pty in the workspace, for the web face's Terminal tab (`gummi web --terminal`). Not an agent surface and not sandboxed; `web/routes_term.go` decides who may open one (DESIGN §20.5). |
 | `gittest` | Blank-imported by every test package that builds a git repository in a `t.TempDir`: switches off git's detached auto-maintenance, which otherwise outlives the command a test ran and fails the TempDir cleanup. |
-| `ui` | The Bubbletea TUI: workspace, session thread, inbox, dialogs; `web*.go` is what the web page is told, `bridge.go` how its writes reach the workspace, `allowance.go` the agent's start-sessions switch. |
+| `ui` | The minimal Bubbletea TUI (workspace, session thread, inbox, dialogs) and `ui.Bridge`, which runs the model headlessly for `internal/web`; `web*.go` is what the web page is told, `bridge.go` routes its writes, and `allowance.go` is the agent's start-sessions switch. |
 | `web` | `gummi web`: serves the workspace to a browser as a page of its own (DESIGN §20). Holds no workspace: it asks the TUI's model, run headless behind `ui.Bridge`, for every read and write. Pairing and device tokens (`pair.go`), same-origin and auth (`auth.go`), the SSE hub (`hub.go`), one `routes_*.go` per area, and the page itself under `assets/` (plain ES modules, no build step, strict CSP — no inline script or style). |
 | `web/push` | Web Push from the host with the standard library alone. |
 | `webapi` | The JSON contract between `internal/web` and its page: types only, golden-tested shapes. Change a shape here first. |
@@ -233,7 +233,7 @@ still works — the workspace just stays static. Key env vars are tabled in
   Playwright tour of the page's journeys, photographed and probed into
   `e2e/web/ux-out/` (not a test, not in CI).
 - "what did this session cost / how did it run" → `internal/sessionrun`, then its
-  readers (`internal/ui/statsview.go`, `internal/ui/week.go`). The derivation lives in one place on purpose: two
+  readers (`internal/fleetrun`, `internal/ui/wsstats.go`). The derivation lives in one place on purpose: two
   surfaces that disagree about what a session cost are worse than one.
 - "how is the whole workspace running / the timeline" → `internal/fleetrun`,
   then its one reader (`internal/ui/wsstats.go`).
