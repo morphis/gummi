@@ -1,6 +1,6 @@
 // rail.js — the session rail: the workspace's rows grouped by status (in the
 // server's order within a group), a filter box and one menu for the rest
-// (kind, status, what a row shows), a compact form below 1280px or on `[`, and the foot that opens
+// (kind, status, what a row shows), a compact form below 900px or on `[`, and the foot that opens
 // the workspace's other surfaces (new session, fleet stats, More).
 
 import { $, h, icon, clear, kindTag, typeName, needsWord, cr, isMobile, storage, ref, ago, until } from './dom.js?v=__ASSET_V__'
@@ -10,6 +10,7 @@ import { isRecommended, plainLabel, splitQuestion, answerBody } from './question
 import { on, set, state, rows } from './store.js?v=__ASSET_V__'
 import { openView, openMenu, retickMenu } from './views.js?v=__ASSET_V__'
 import { openPush } from './push.js?v=__ASSET_V__'
+import { isDark, toggle as toggleTheme } from './theme.js?v=__ASSET_V__'
 
 // GROUPS are the rail's, each with the statuses it holds: everything at
 // rest that is not closed is Open.
@@ -102,6 +103,8 @@ export function openMore (anchor, unpair, up = false) {
     'sep',
     item('doctor', 'Doctor', 'doctor'),
     item('settings', 'Settings', 'settings'),
+    // a phone's top bar has no toggle of its own
+    { label: isDark() ? 'Light theme' : 'Dark theme', icon: isDark() ? 'sun' : 'moon', testid: 'menu-theme', onClick: toggleTheme },
     { label: 'Notifications on this device', icon: 'bell', testid: 'menu-push', onClick: openPush }
   ]
   if (unpair && !state.identity?.openAccess) items.push('sep', { label: 'Unpair this browser', icon: 'unpair', danger: true, testid: 'menu-unpair', onClick: unpair })
@@ -117,7 +120,7 @@ export function toggleRail () {
 }
 
 function applyRail () {
-  const compact = isMobile() ? false : (state.railManual ?? window.innerWidth < 1100)
+  const compact = isMobile() ? false : (state.railManual ?? window.innerWidth < 900)
   const app = document.getElementById('app')
   app.classList.toggle('rail-compact', compact)
   const t = $('#rail-toggle')
@@ -321,7 +324,12 @@ function rowEl (r, tid = 'rail-row', spare = '') {
   h('span', { class: ['dot', `q-${q}`], 'aria-hidden': 'true' }, r.status === 'done' ? '✓' : ''),
   h('span', { class: 't' }, r.title),
   h('span', { class: 'when' }, ago(r.activeAt)),
-  line ? h('span', { class: 's', testid: `rail-row-word-${r.id}` }, line) : null)
+  line || r.objective
+    ? h('span', { class: 's', testid: `rail-row-word-${r.id}` },
+      // an objective that is stuck, capped or failed is the thing to see first
+      r.objective ? h('span', { class: ['obj', r.objective], testid: `rail-row-objective-${r.id}`, title: `Objective: ${r.objective}` }, `◎ ${r.objective}`) : null,
+      r.objective && line ? ' · ' : null, line)
+    : null)
 }
 
 // ---- a phone's needs-you card: the question, answered from the list ----

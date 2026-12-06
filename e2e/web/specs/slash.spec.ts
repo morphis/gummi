@@ -12,7 +12,6 @@ test('a slash command completes and runs', async ({ pairedPage: page, server, ap
   test.setTimeout(120_000);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
 
   const input = page.getByTestId('composer-input');
   const offer = page.getByTestId('composer-complete');
@@ -68,7 +67,6 @@ test('a slash word naming nothing hands the line to the menu', async ({ pairedPa
   test.setTimeout(120_000);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
 
   const input = page.getByTestId('composer-input');
   await input.click();
@@ -89,7 +87,6 @@ test('typing a slash command under a pinned decision raises no error', async ({ 
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) });
   await page.goto(`${server.url}/#${asking}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', asking);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('decision')).toBeVisible();
   const input = page.getByTestId('composer-input');
   await input.click();

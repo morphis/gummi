@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { expect, showTab, test, type BoundApi } from '../fixtures/test';
+import { expect, showTerminal, test, type BoundApi } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 
 // `gummi web --terminal` gives a session a Terminal tab: a shell in its
@@ -24,7 +24,7 @@ const rows = (page: Page) => page.locator('.xterm-rows');
 test.describe('a workspace served with --terminal', () => {
   test.use({ serverArgs: ['--terminal'], workspaceEnv: { SHELL: '/bin/sh' } });
 
-  test('the Terminal tab is a shell in the workspace', async ({ pairedPage: page, server, api }) => {
+  test('the Terminal button opens a shell in the workspace', async ({ pairedPage: page, server, api }) => {
     desktopOnly();
     test.setTimeout(90_000);
     const refused: string[] = [];
@@ -35,7 +35,7 @@ test.describe('a workspace served with --terminal', () => {
 
     await page.goto(`${server.url}/#${id}`);
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-    await showTab(page, 'terminal');
+    await showTerminal(page);
     const term = page.getByTestId('terminal');
     await expect(term).toHaveAttribute('data-state', 'open');
     // the key bar is a touch screen's
@@ -59,10 +59,10 @@ test.describe('a workspace served with --terminal', () => {
     await page.keyboard.type('echo kept-$((1+1))\n');
     await expect(rows(page)).toContainText('kept-2');
 
-    // the shell is the session's: leaving the tab and coming back finds it
-    await showTab(page, 'stats');
+    // the shell is the session's: putting the pane away and opening it again finds it
+    await page.getByTestId('panel-close').click();
     await expect(term).toHaveCount(0);
-    await showTab(page, 'terminal');
+    await showTerminal(page);
     await expect(term).toHaveAttribute('data-state', 'open');
     await expect(rows(page)).toContainText('sum-42');
 
@@ -134,7 +134,7 @@ test.describe('a phone at a workspace served with --terminal', () => {
     fs.writeFileSync(path.join(dir, 'marker-quokka.txt'), 'here\n');
 
     await page.goto(`${server.url}/#${id}`);
-    await showTab(page, 'terminal');
+    await showTerminal(page);
     const term = page.getByTestId('terminal');
     await expect(term).toHaveAttribute('data-state', 'open');
     const key = (name: string) => page.getByTestId(`terminal-key-${name}`);
@@ -217,11 +217,11 @@ test.describe('a phone at a workspace served with --terminal', () => {
   });
 });
 
-test('a workspace served without --terminal has no Terminal tab', async ({ pairedPage: page, server, api }) => {
+test('a workspace served without --terminal has no Terminal button', async ({ pairedPage: page, server, api }) => {
   desktopOnly();
   const { id } = await mintSession(api);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  await expect(page.getByTestId('tab-stats')).toBeVisible();
-  await expect(page.getByTestId('tab-terminal')).toHaveCount(0);
+  await expect(page.getByTestId('session-head')).toBeVisible();
+  await expect(page.getByTestId('session-terminal')).toHaveCount(0);
 });

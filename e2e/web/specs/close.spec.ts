@@ -9,7 +9,6 @@ test('/close from the composer hands the session off after a yes', async ({ pair
   test.setTimeout(120_000);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
 
   const input = page.getByTestId('composer-input');
   await input.click();
@@ -18,7 +17,7 @@ test('/close from the composer hands the session off after a yes', async ({ pair
 
   const confirm = page.getByTestId('decision-confirm');
   await expect(confirm).toBeVisible();
-  await expect(confirm).toContainText(/Hand off “.+”/);
+  await expect(confirm).toContainText(/Close “.+”/);
   expect((await api('GET', `/api/sessions/${id}`)).json.status).not.toBe('done');
 
   await page.getByTestId('decision-confirm-yes').click();

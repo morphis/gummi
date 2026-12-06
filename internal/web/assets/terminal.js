@@ -178,7 +178,10 @@ function start (id) {
     t.sizes.observe(t.screen)
     try { t.fit.fit() } catch {}
     connect(t)
-    if (t.root.isConnected) { t.term.focus(); t.focus = true }
+    // a terminal just opened takes the keyboard, wherever it was before; the
+    // panel may still be sliding in, and a field in a hidden box cannot take it
+    t.focus = true
+    for (const ms of [0, 60, 250, 600]) setTimeout(() => { if (t.focus && !t.gone && t.root.isConnected && !t.root.contains(document.activeElement)) t.term.focus() }, ms)
   }).catch((err) => {
     if (t.gone) return
     console.error(err)

@@ -29,7 +29,6 @@ test('a new session attaches an image and its opening turn shows it', async ({ p
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
 
-  if (phone(info)) await page.getByTestId('tab-thread').click();
   const img = page.getByTestId('thread').locator('.thumb img').first();
   await expect(img).toHaveAttribute('alt', 'pixel.png');
   await expect(img).toHaveAttribute('src', /\/api\/attachments\/[0-9a-f]{64}$/);
@@ -39,7 +38,7 @@ test('a new session attaches an image and its opening turn shows it', async ({ p
 
 test('a session draft hides its attach control on the headless backend', async ({ pairedPage: page }) => {
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
-  await page.getByTestId('rail-new-session').click();
+  await page.getByTestId((page.viewportSize()?.width ?? 1440) <= 760 ? 'mobile-new' : 'rail-new-session').click();
   await expect(page.getByTestId('draft-hero')).toBeVisible();
 
   // the draft has no session yet, so its paperclip answers for the agent the
@@ -53,7 +52,6 @@ test('the composer hides its attach control on the headless backend, and a threa
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (phone(info)) await page.getByTestId('tab-thread').click();
 
   // this harness's default agent is the headless backend, which never
   // reports the image capability, so the control stays hidden

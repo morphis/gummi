@@ -94,8 +94,9 @@ test('a rejected browser is back at the pairing form, and told why', async ({ pa
 test('a request is answerable while a dialog is open, and announced', async ({ pairedPage: page, server, browser }, info) => {
   test.skip(info.project.name !== 'desktop', 'one viewport is enough');
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
-  await page.getByTestId('rail-fleet').click();
-  await expect(page.getByTestId('view-fleet')).toBeVisible();
+  await page.getByTestId('rail-more').click();
+  await page.getByTestId('menu-doctor').click();
+  await expect(page.getByTestId('view-doctor')).toBeVisible();
   const other = await secondBrowser(browser, info);
   const page2 = await other.newPage();
   try {
@@ -105,7 +106,7 @@ test('a request is answerable while a dialog is open, and announced', async ({ p
     await expect(page.getByTestId('approvals-slot')).toBeHidden();
     await expect(page2.getByTestId('app')).toBeVisible();
     // the dialog is still the one open, and still holds the page
-    await expect(page.getByTestId('view-fleet')).toBeVisible();
+    await expect(page.getByTestId('view-doctor')).toBeVisible();
   } finally {
     await other.close();
   }

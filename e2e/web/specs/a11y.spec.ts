@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, showTab, test } from '../fixtures/test';
+import { expect, test } from '../fixtures/test';
 import { seedWorkspace, seedLive, type SeededWorkspace } from '../fixtures/seeded';
 
 // Accessibility: axe on the page's main surfaces — the workspace with a session
@@ -52,12 +52,10 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
 
     await open(page, b.commented);
     await audit(page, at('workspace, a committed session'), found);
-    for (const tab of ['memory', 'stats']) {
-      await showTab(page, tab);
-      await expect(page.getByTestId('panel-pane')).toHaveAttribute('data-tab', tab);
-      await expect(page.getByTestId('panel-loading')).toHaveCount(0);
-      await audit(page, at(`tab ${tab}`), found);
-    }
+    await page.getByTestId('session-spend').click();
+    await expect(page.getByTestId('budget-pop')).toBeVisible();
+    await audit(page, at('budget popover'), found);
+    await page.keyboard.press('Escape');
     for (const id of [b.ready, b.ask, b.running!, b.freeform!, b.closed]) {
       await open(page, id);
       await audit(page, at(`session ${id}`), found);
@@ -66,17 +64,22 @@ test('the main surfaces pass axe in both themes', async ({ pairedPage: page, ser
     await page.getByTestId('btn-palette').click();
     await audit(page, at('palette'), found);
     await page.keyboard.press('Escape');
-    await page.getByTestId('btn-keys').click();
+    await page.keyboard.press('?');
     await audit(page, at('keys'), found);
     await page.keyboard.press('Escape');
     await page.getByTestId('session-actions').click();
     await audit(page, at('session menu'), found);
     await page.keyboard.press('Escape');
 
-    const views: Array<[string, () => Promise<void>]> = [
-      ['fleet', () => page.getByTestId('rail-fleet').click()],
-    ];
-    for (const name of ['schedules', 'skills', 'doctor', 'settings']) {
+    // the Spend page is a page, not a view
+    await page.getByTestId('rail-fleet').click();
+    await expect(page.getByTestId('spend')).toBeVisible();
+    await expect(page.getByTestId('spend-loading')).toHaveCount(0);
+    await audit(page, at('spend page'), found);
+    await open(page, b.commented);
+
+    const views: Array<[string, () => Promise<void>]> = [];
+    for (const name of ['schedules', 'skills', 'memory', 'doctor', 'settings']) {
       views.push([name, async () => { await page.getByTestId('rail-more').click(); await page.getByTestId(`menu-${name}`).click(); }]);
     }
     for (const [name, go] of views) {

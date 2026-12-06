@@ -10,11 +10,10 @@ test('a session thread has bubbles, reply footers, step rows and changed files',
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
   const input = page.getByTestId('composer-input');
-  await expect(input).toHaveAttribute('placeholder', /@ for files/);
+  await expect(input).toHaveAttribute('placeholder', /Message the agent|Steer the agent/);
   await input.click();
   await input.fill('first line\nsecond line');
   await page.keyboard.press('Enter');

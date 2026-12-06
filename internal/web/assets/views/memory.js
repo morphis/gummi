@@ -8,7 +8,7 @@ import { errorBox } from './kit.js?v=__ASSET_V__'
 
 registerView('memory', {
   title: 'Global memory',
-  render (body, ctx) {
+  mount (body, ctx) {
     body.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     ctx.api.get('/api/memory').then(
       m => { clear(body).append(globalMemory(m)) },

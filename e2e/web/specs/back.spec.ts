@@ -1,4 +1,4 @@
-import { expect, showTab, test } from '../fixtures/test';
+import { expect, test } from '../fixtures/test';
 
 // The browser's back button — a phone's back gesture — steps back inside
 // the workspace before it leaves it: a menu, a dialog or the palette closes
@@ -17,17 +17,15 @@ test.describe('back', () => {
     const page = await pairedPage.context().newPage();
     await page.goto(`${server.url}/#${a}`);
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
-    await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('session-back')).toBeVisible();
 
-    // the documents are not a step of their own: back from them is the sessions
-    await showTab(page, 'stats');
+    // back from the session is the sessions
     await page.goBack();
     await expect(page.getByTestId('rail')).toBeVisible();
     expect(page.url()).toContain(server.url);
 
     // a session opened from the sessions: back returns to them
     await page.getByTestId(`rail-row-${b}`).click();
-    await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     await page.goBack();
     await expect(page.getByTestId('rail')).toBeVisible();
@@ -94,29 +92,29 @@ test.describe('back', () => {
   test('after a reload back still closes what opened since', async ({ pairedPage: page, server }, info) => {
     test.skip(info.project.name === 'phone', 'the desktop’s overlays');
     await page.goto(`${server.url}/#${a}`);
-    await page.getByTestId('rail-fleet').click();
-    await expect(page.getByTestId('view-fleet')).toBeVisible();
+    await page.getByTestId('rail-more').click();
+    await page.getByTestId('menu-doctor').click();
+    await expect(page.getByTestId('view-doctor')).toBeVisible();
     await page.reload();
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
-    await page.getByTestId('rail-fleet').click();
-    await expect(page.getByTestId('view-fleet')).toBeVisible();
+    await page.getByTestId('rail-more').click();
+    await page.getByTestId('menu-doctor').click();
+    await expect(page.getByTestId('view-doctor')).toBeVisible();
     await page.goBack();
-    await expect(page.getByTestId('view-fleet')).toHaveCount(0);
+    await expect(page.getByTestId('view-doctor')).toHaveCount(0);
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
   });
 
-  test('a session picked in the palette does not keep the old session’s tab in the address', async ({ pairedPage: page, server }, info) => {
+  test('a session picked in the palette does not keep the old session’s address', async ({ pairedPage: page, server }, info) => {
     test.skip(info.project.name === 'phone', 'the desktop’s palette');
-    await page.goto(`${server.url}/#${a}/memory`);
+    await page.goto(`${server.url}/#${a}`);
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
     await page.getByTestId('btn-palette').click();
     await page.getByTestId(`palette-row-${b}`).click();
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     await page.waitForTimeout(800);
-    // the address names the session picked and the tab its panel shows, never
-    // the old session's address left standing
-    const shown = await page.getByTestId('panel-pane').getAttribute('data-tab');
-    expect(page.url()).toContain(shown ? `#${b}/${shown}` : `#${b}`);
+    // the address names the session picked, never the old session's address left standing
+    expect(page.url()).toContain(`#${b}`);
     expect(page.url()).not.toContain(`#${a}`);
   });
 
@@ -134,12 +132,8 @@ test.describe('back', () => {
     await page.waitForTimeout(500);
     await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'sessions');
 
-    // a session's thread follows its tab into the address, so a reload opens
-    // what was showing
+    // a session's thread is the address, so a reload opens what was showing
     await page.getByTestId(`rail-row-${a}`).click();
-    await showTab(page, 'stats');
-    await expect(page).toHaveURL(new RegExp(`#${a}/stats$`));
-    await page.getByTestId('tab-thread').click();
     await expect(page).toHaveURL(new RegExp(`#${a}$`));
     await page.reload();
     await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');

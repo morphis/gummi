@@ -6,16 +6,15 @@ import { expect, test } from '../fixtures/test';
 // out and drawn again loses the reader's selection in it, the scroll of its
 // output and whatever they had unclamped.
 
-test('a change elsewhere in the workspace leaves the open session’s thread and panel standing', async ({ pairedPage: page, server, api }, info) => {
+test('a change elsewhere in the workspace leaves the open session’s thread standing', async ({ pairedPage: page, server, api }, info) => {
   test.skip(info.project.name !== 'desktop', 'node identity is page state; one viewport is enough');
   test.setTimeout(90_000);
   const made = await api('POST', '/api/sessions', { kind: 'freeform', title: 'Hold still' });
   const id = String(made.json?.id);
-  await page.goto(`${server.url}/#${id}/memory`);
+  await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
-  await expect(page.getByTestId('live-freeform-head')).toBeVisible();
-  await expect(page.locator('#pane > *').first()).toBeVisible();
+  await expect(page.locator('#head > *').first()).toBeVisible();
   // once the head says its turn is over it has settled, and the page has
   // drawn it once it falls quiet
   await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json?.status, { timeout: 30_000 }).not.toBe('running');
@@ -23,23 +22,23 @@ test('a change elsewhere in the workspace leaves the open session’s thread and
     let t = setTimeout(fin, 800);
     const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(fin, 800); });
     function fin () { mo.disconnect(); done(); }
-    for (const sel of ['#pane', '#thread-live']) mo.observe(document.querySelector(sel)!, { childList: true });
+    for (const sel of ['#thread-items', '#thread-live']) mo.observe(document.querySelector(sel)!, { childList: true });
   }));
 
   // tag what is drawn now: a node drawn again comes back without the tag
   const tag = () => page.evaluate(() => {
     const els = [
-      document.querySelector('[data-testid="live-freeform-head"]'),
+      document.querySelector('[data-testid="session-head"]'),
       document.querySelector('#thread-live [data-testid="bubble"]'),
-      document.querySelector('#pane > *')
+      document.querySelector('#head > *')
     ];
     els.forEach(el => { if (el) (el as any).__kept = true; });
     return els.map(el => !!el);
   });
   const kept = () => page.evaluate(() => [
-    document.querySelector('[data-testid="live-freeform-head"]'),
+    document.querySelector('[data-testid="session-head"]'),
     document.querySelector('#thread-live [data-testid="bubble"]'),
-    document.querySelector('#pane > *')
+    document.querySelector('#head > *')
   ].map(el => !!(el as any)?.__kept));
   const present = await tag();
   expect(present).toEqual([true, true, true]);

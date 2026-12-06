@@ -1,4 +1,4 @@
-import { expect, ref, pair, showTab, test, type GummiServer } from '../fixtures/test';
+import { expect, ref, pair, test, type GummiServer } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,22 +17,14 @@ async function open(page: Page, server: GummiServer, id: string) {
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 }
 
-// answerOption answers the pinned decision with one option: on a phone
-// from the docked bar (the documents view shows it), elsewhere from the
-// pinned block. One press gives it: what asks first (a yes) is the
+// answerOption answers the question card with one option (on a phone the card
+// is docked above the composer). One press gives it: what asks first (a yes) is the
 // server's to ask.
 async function answerOption(page: Page, phone: boolean, option: string) {
-  if (phone) {
-    await showTab(page, 'stats');
-    await page.getByTestId('mdec-toggle').click();
-    await page.getByTestId(`mdec-option-${option}`).click();
-    return;
-  }
   await page.getByTestId(`decision-option-${option}`).click();
 }
 
 async function thread(page: Page, phone: boolean) {
-  if (phone) await page.getByTestId('tab-thread').click();
   // a session's turns are drawn in its live conversation, under the items
   return page.getByTestId('thread');
 }
@@ -47,8 +39,6 @@ test.describe('two sessions waiting on their questions', () => {
     const [a, b] = ids;
     await open(page, server, a);
     // the question outlived the run that asked it: its words answer it
-    if (isPhone(info)) await page.getByTestId('tab-thread').click();
-    await page.getByTestId('decision-option-chat').click();
     await page.getByTestId('composer-input').fill('Left, beside Greet');
     await page.keyboard.press('Enter');
     const chip = page.locator('[data-testid="nextup"]:visible').first();
@@ -75,7 +65,9 @@ test.describe('an agent’s question', () => {
     const id = await ask(api);
     await open(page, server, id);
     await expect(page.getByTestId('decision-question')).toContainText('Where should');
-    await expect(page.getByTestId('decision-option-chat')).toBeVisible();
+    // your own words are not a numbered option: the card says so, and the composer takes them
+    await expect(page.getByTestId('decision-option-chat')).toBeHidden();
+    await expect(page.getByTestId('decision')).toContainText('Or type your own answer below');
     await shot(page, info, 'ask');
     await answerOption(page, isPhone(info), '1');
     const items = await thread(page, isPhone(info));
@@ -90,7 +82,6 @@ test.describe('an agent’s question', () => {
   test('a long question keeps its answers in reach', async ({ pairedPage: page, server, api }, info) => {
     const id = await ask(api, '[ask-long] Add a wordy helper');
     await open(page, server, id);
-    if (isPhone(info)) await page.getByTestId('tab-thread').click();
     const decision = page.getByTestId('decision');
     await expect(decision).toHaveAttribute('data-kind', 'ask');
     const q = page.getByTestId('decision-question');
@@ -137,9 +128,8 @@ test.describe('an agent’s question', () => {
     // highlight move), as the answers list's already does
     await q.evaluate((el) => { el.scrollTop = 10 });
     if (isPhone(info)) {
-      // tapping the chat answer only highlights it: it needs words before
-      // it answers, so this is a redraw with no answer given
-      await page.getByTestId('decision-option-chat').click();
+      // typing a word moves the highlight to your own words: a redraw with no answer given
+      await page.getByTestId('composer-input').fill('x');
     } else {
       // a digit only moves the highlight; enter is what answers
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
@@ -156,10 +146,7 @@ test.describe('an agent’s question', () => {
   test('chat about this answers in your words', async ({ pairedPage: page, server, api }, info) => {
     const id = await ask(api);
     await open(page, server, id);
-    if (isPhone(info)) await page.getByTestId('tab-thread').click();
-    // the chat row with nothing typed asks for the words
-    await page.getByTestId('decision-option-chat').click();
-    await expect(page.getByTestId('decision-needs')).toContainText('Type your answer');
+    // your own words answer it, with nothing to press first
     await page.getByTestId('composer-input').fill('Put it beside Greet, in greet.go');
     await expect(page.getByTestId('composer-says')).toHaveText('answers “Chat about this”');
     await page.keyboard.press('Enter');
@@ -207,7 +194,6 @@ test.describe('a question the agent stopped waiting on', () => {
     // is still looking at the question
     // (a running session's turns are drawn under the settled items, so
     // this reads the whole thread)
-    if (isPhone(info)) await page.getByTestId('tab-thread').click();
     await expect(page.getByTestId('thread')).toContainText('The ask timed out');
     // long enough for the session to have moved on, had the question
     // been taken for finished
@@ -256,7 +242,6 @@ test.describe('a question whose backend went away', () => {
     await answerOption(page, isPhone(info), '1');
     // the answer opens the new backend's session, a running one: its turns
     // are drawn under the settled items, so this reads the whole thread
-    if (isPhone(info)) await page.getByTestId('tab-thread').click();
     await expect(page.getByTestId('thread')).toContainText('Extend the existing file');
     await expect.poll(async () => JSON.stringify((await api('GET', `/api/sessions/${id}/thread`)).json), { timeout: 30_000 }).toContain('Decided with the user: Extend the existing file');
     expect(JSON.stringify((await api('GET', `/api/sessions/${id}/thread`)).json)).not.toContain('A new file (recommended)');
@@ -270,7 +255,6 @@ test.describe('a question whose backend went away', () => {
     await expect(page.getByTestId('decision-question')).toContainText('Where should');
     await expect(page.getByTestId('decision-option-chat')).toBeVisible();
     await shot(page, info, 'ask-restored');
-    if (isPhone(info)) await page.getByTestId('tab-thread').click();
     await page.getByTestId('decision-option-chat').click();
     await page.getByTestId('composer-input').fill('Put it beside Greet, in greet.go');
     await page.keyboard.press('Enter');
@@ -279,21 +263,19 @@ test.describe('a question whose backend went away', () => {
   });
 });
 
-// A question that takes several answers, on a phone: tapping answers in
-// the docked bar only ticks them, and a phone has no enter, so the bar
-// must carry its own way to send them.
-test('a phone sends a multi-pick answer from the docked bar', async ({ pairedPage: page, server, api }, info) => {
-  test.skip(!isPhone(info), 'the docked bar is the phone’s');
+// A question that takes several answers, on a phone: tapping answers on the
+// docked card only ticks them, and a phone has no enter, so the composer's
+// send button carries them.
+test('a phone sends a multi-pick answer from the docked card', async ({ pairedPage: page, server, api }, info) => {
+  test.skip(!isPhone(info), 'the docked card is the phone’s');
   const c = (await api('POST', '/api/sessions', { kind: 'freeform', title: '[ask-multi] Add a plural helper' })).json;
   await expect.poll(async () => (await api('GET', `/api/sessions/${c.id}`)).json.decision?.multi).toBe(true);
   await open(page, server, c.id);
-  await showTab(page, 'stats');
-  await page.getByTestId('mdec-toggle').click();
-  await expect(page.getByTestId('mdec-send')).toBeDisabled();
-  await page.getByTestId('mdec-option-0').click();
-  await page.getByTestId('mdec-option-1').click();
-  await expect(page.getByTestId('mdec-send')).toContainText('2 choices');
-  await shot(page, info, 'mdec-multi');
-  await page.getByTestId('mdec-send').click();
+  await page.getByTestId('decision-option-0').click();
+  await page.getByTestId('decision-option-1').click();
+  await expect(page.getByTestId('decision-option-0')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('decision-option-1')).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, info, 'decision-multi');
+  await page.getByTestId('composer-send').click();
   await expect.poll(async () => (await api('GET', `/api/sessions/${c.id}`)).json.decision?.kind, { timeout: 30_000 }).not.toBe('ask');
 });

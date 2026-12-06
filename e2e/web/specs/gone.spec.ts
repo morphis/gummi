@@ -16,7 +16,6 @@ test.use({ seed: { run: async (ws) => {
 test('a session deleted elsewhere stays gone where it was open', async ({ pairedPage: page, server, api }, info) => {
   await page.goto(`${server.url}/#${doomed}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', doomed);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await page.getByTestId('composer-input').fill('half a thought about the helper');
 
   // another device deletes it
@@ -46,7 +45,6 @@ test('a session deleted elsewhere stays gone where it was open', async ({ paired
 test('deleting the open session from its own screen goes back to the sessions', async ({ pairedPage: page, server, api }, info) => {
   await page.goto(`${server.url}/#${doomed}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', doomed);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await page.getByTestId('session-actions').click();
   await page.getByTestId('action-delete').click();
   await expect(page.getByTestId('action-question')).toContainText(/Delete “.+”\?/);

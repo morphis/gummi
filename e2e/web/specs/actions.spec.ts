@@ -10,7 +10,6 @@ async function open(page: Page, server: GummiServer, id: string, phone: boolean)
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
-  if (phone) await page.getByTestId('tab-thread').click();
 }
 
 async function menu(page: Page, action: string) {
@@ -34,7 +33,7 @@ test.describe('a session', () => {
     await shot(page, info, 'action-budget');
     await page.getByTestId('action-confirm').click();
     await expect(page.getByTestId('action-dialog')).toHaveCount(0);
-    await expect(page.getByTestId('session-spend')).toContainText('/ $25.00');
+    await expect(page.getByTestId('session-spend')).toContainText('/ $25');
     expect((await api('GET', `/api/sessions/${ids[0]}`)).json.envelope).toBe(2500);
   });
 
@@ -92,8 +91,9 @@ test.describe('a running session', () => {
     const c = (await api('POST', '/api/sessions', { kind: 'freeform', title: '[slow] Add a lazy helper' })).json;
     await expect.poll(async () => (await api('GET', `/api/sessions/${c.id}`)).json.status).toBe('running');
     await open(page, server, c.id, phone(info));
-    const pause = page.getByTestId('action-btn-pause');
-    await expect(pause).toBeVisible();
+    // the round send button is the stop button while a turn runs and the line is empty
+    const pause = page.getByTestId('composer-send');
+    await expect(pause).toHaveAttribute('title', 'Stop this turn');
     await shot(page, info, 'running');
     await pause.click();
     await expect.poll(async () => (await api('GET', `/api/sessions/${c.id}`)).json.status).not.toBe('running');

@@ -10,7 +10,6 @@ test('a session runs an objective set from the composer, and the strip clears it
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   const says = page.getByTestId('composer-says');
   await expect(says).not.toContainText('stop this turn', { timeout: 30_000 });
 

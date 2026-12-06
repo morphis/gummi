@@ -507,3 +507,8 @@ svg.i{display:block;flex:none}
   .rail .group .rows .row{margin:0}
 }
 .rail .fam .kids{margin-top:0}
+.rail .row .s .obj{font-weight:600;color:var(--needs)}
+.rail .row .s .obj.running,.rail .row .s .obj.active{color:var(--run)}
+#decision{flex:none}
+#decision .decision{flex:none}
+.tbl tr.clickrow{cursor:pointer}

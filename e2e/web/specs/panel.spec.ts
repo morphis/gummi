@@ -1,72 +1,58 @@
-import { expect, showTab, test } from '../fixtures/test';
+import { expect, showTerminal, test } from '../fixtures/test';
 
-// The right-hand panel's own behaviour against a real `gummi web`: the tab
-// a person chose, one width for every surface, and the panel under a new
-// session's draft.
+// The terminal beside the thread against a real `gummi web --terminal`: the
+// only surface there is, its width, and the draft that has none.
 
 let id: string;
 let other: string;
-test.use({ seed: { run: async (ws) => { id = await ws.seedReady('Add a wave helper'); [other] = await ws.seedSessions(['Add a shrug helper']); } } });
+test.use({ serverArgs: ['--terminal'], seed: { run: async (ws) => { id = await ws.seedReady('Add a wave helper'); [other] = await ws.seedSessions(['Add a shrug helper']); } } });
 
 test.beforeEach(({}, info) => {
-  test.skip(info.project.name === 'phone', 'the panel sits beside the thread here; the phone moves the same tabs into the session screen');
+  test.skip(info.project.name === 'phone', 'the terminal sits beside the thread here; the phone opens it over the session');
 });
 
-test('the tab a person picked on a session is where its next visit opens', async ({ pairedPage: page }) => {
+test('the terminal is the only surface beside the thread, named in the address while it is open', async ({ pairedPage: page }) => {
   await page.goto(page.url().replace(/#.*$/, '') + `#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  await showTab(page, 'memory');
-  await expect(page.getByTestId('tab-memory')).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL(new RegExp(`#${id}/memory$`));
-  await page.getByTestId(`rail-row-${other}`).click();
-  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', other);
-  await page.getByTestId(`rail-row-${id}`).click();
-  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  await expect(page.getByTestId('tab-memory')).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL(new RegExp(`#${id}/memory$`));
+  // no tabs: nothing stands beside the thread until the Terminal button is pressed
+  await expect(page.getByTestId('panel')).toBeHidden();
+  for (const t of ['tab-memory', 'tab-stats', 'tab-thread']) await expect(page.getByTestId(t)).toHaveCount(0);
+  await showTerminal(page);
+  await expect(page).toHaveURL(new RegExp(`#${id}/terminal$`));
+  await expect(page.getByTestId('panel')).toBeVisible();
+  // its own close button puts it away, and the address stops naming it
+  await page.getByTestId('panel-close').click();
+  await expect(page.getByTestId('panel')).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`#${id}$`));
 });
 
-test('every surface beside the thread opens at one width', async ({ pairedPage: page }) => {
+test('the terminal opens at one width a person can drag and reset', async ({ pairedPage: page }) => {
   await page.goto(page.url().replace(/#.*$/, '') + `#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
+  await showTerminal(page);
   const surface = page.getByTestId('surface');
-  const tabs = ['memory', 'stats'];
-  const widthsOf = async () => {
-    const ws: number[] = [];
-    for (const tab of tabs) {
-      await showTab(page, tab);
-      ws.push(Math.round((await surface.boundingBox())!.width));
-    }
-    return ws;
-  };
-
-  const before = await widthsOf();
-  expect(new Set(before).size).toBe(1);
-
-  // dragging one surface's edge moves every surface's width, not just the open one's
+  const width = async () => Math.round((await surface.boundingBox())!.width);
+  const before = await width();
+  // dragging the edge moves the width
   const resizer = page.getByTestId('resizer');
   await resizer.focus();
+  // at the narrowest the edge only widens; elsewhere either key moves it
   await resizer.press('ArrowRight');
-  await expect.poll(async () => Math.round((await surface.boundingBox())!.width)).toBe(before[0] - 24);
-  const dragged = await widthsOf();
-  expect(new Set(dragged).size).toBe(1);
-  expect(dragged[0]).toBe(before[0] - 24);
-
-  // a double-click on the resizer goes back to the shared default
+  if ((await width()) === before) await resizer.press('ArrowLeft');
+  await expect.poll(width).not.toBe(before);
+  // a double-click on the resizer goes back to the default
   await resizer.dblclick();
-  await expect.poll(async () => Math.round((await surface.boundingBox())!.width)).toBe(before[0]);
-  const reset = await widthsOf();
-  expect(new Set(reset).size).toBe(1);
-  expect(reset[0]).toBe(before[0]);
+  await expect.poll(width).toBe(before);
 });
 
-test('a new session’s draft has no documents, and Cancel goes back', async ({ pairedPage: page }) => {
+test('a new session’s draft has no terminal, and Cancel goes back', async ({ pairedPage: page }) => {
   await page.goto(page.url().replace(/#.*$/, '') + `#${other}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', other);
-  await page.getByTestId('rail-new-session').click();
+  await showTerminal(page);
+  await page.getByTestId((page.viewportSize()?.width ?? 1440) <= 760 ? 'mobile-new' : 'rail-new-session').click();
   await expect(page.getByTestId('draft-hero')).toBeVisible();
-  await expect(page.getByTestId('tab-stats')).toHaveCount(0);
-  // a draft has no documents, so no surface stands open beside it, even
+  await expect(page.getByTestId('session-terminal')).toHaveCount(0);
+  // a draft has nothing to open a shell in, so no surface stands open beside it, even
   // one that was open on the session before
   await expect(page.getByTestId('surface')).toBeHidden();
   expect(new URL(page.url()).hash).toBe('');

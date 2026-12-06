@@ -110,6 +110,7 @@ export const sessionStats = {
   money: {
     credits: 3.2, estimated: 0, elsewhere: 0,
     byModel: [{ name: 'e2e-implementer', credits: 3.2 }],
+    tokens: { input: 182_000, cached: 0, output: 9_000 },
   },
   clock: { agentMs: 90_000, onYouMs: 0, idleMs: 0, elapsedMs: 120_000 },
   envelope: { credits: 500, left: 496.8 },

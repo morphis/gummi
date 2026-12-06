@@ -11,7 +11,6 @@ test('a freeform turn is sent by one enter and ends on the page when it ends', a
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   // the session's opening turn runs and ends
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
@@ -33,7 +32,7 @@ test('a freeform turn is sent by one enter and ends on the page when it ends', a
   // to one row per step: the thought previewed on its row, and the call
   // it made settled with an outcome rather than hanging unresolved
   const activity = page.getByTestId('activity').last();
-  await expect(activity).toContainText('thought');
+  await expect(activity).toContainText('Worked');
   await expect(activity).not.toHaveAttribute('open', '');
   await activity.locator(':scope > summary').click();
   await expect(activity.getByTestId('thought-row')).toContainText('The ask belongs in NOTES.md');
@@ -62,10 +61,10 @@ test('a closed session says closed and claims no stages', async ({ pairedPage: p
   await expect.poll(async () => (await api('GET', `/api/sessions/${id}`)).json.status, { timeout: 30_000 }).toBe('done');
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  await expect(page.getByTestId('session-closed')).toHaveText('closed');
+  await expect(page.getByTestId('session-closed')).toHaveText('Done');
   await expect(page.locator('[data-testid="session-stages"], [data-testid^="stage-"]')).toHaveCount(0);
   if (info.project.name === 'phone') await page.getByTestId('session-back').click();
-  await expect(page.getByTestId(`rail-row-${id}`)).toContainText('closed');
+  await expect(page.getByTestId('rail-group-done')).toBeVisible();
 });
 
 // A line sent while the agent is mid-turn waits under the conversation
@@ -77,7 +76,6 @@ test('a line sent mid-turn is queued and can be taken back', async ({ pairedPage
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('live-freeform')).toBeVisible({ timeout: 30_000 });
 
   const input = page.getByTestId('composer-input');
@@ -141,7 +139,6 @@ test('a freeform conversation can be rewound to before a message', async ({ pair
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
   const input = page.getByTestId('composer-input');
@@ -156,6 +153,7 @@ test('a freeform conversation can be rewound to before a message', async ({ pair
     return !f?.busy && mine >= 0 && turns.slice(mine + 1).some((t: { author: string }) => t.author !== 'you' && t.author !== 'tool');
   }, { timeout: 30_000 }).toBe(true);
 
+  await page.locator('.msg.mine').last().hover();
   await page.getByTestId('turn-rewind').last().click();
   await expect(input).toHaveValue('round the totals instead');
   await expect(page.getByTestId('thread')).toContainText('The workspace was not rewound');
@@ -171,7 +169,6 @@ test('a project command is offered while its name is typed', async ({ pairedPage
   const id = String((await api('POST', '/api/sessions', { kind: 'freeform', title: 'Offer the commands' })).json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
   const dir = path.join(workspace.repo, '.claude', 'commands');
   fs.mkdirSync(dir, { recursive: true });
@@ -233,7 +230,6 @@ test('a question asked in a session is answered in your words', async ({ pairedP
   const id = String(made.json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
 
   const input = page.getByTestId('composer-input');
@@ -244,9 +240,6 @@ test('a question asked in a session is answered in your words', async ({ pairedP
 
   const posts: string[] = [];
   page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/sessions\/[^/]+\/(send|answer)$/.test(r.url())) posts.push(r.url().split('/').pop()!) });
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
-  await page.getByTestId('decision-option-chat').click();
-  await expect(page.getByTestId('decision-needs')).toContainText('Type your answer');
   await input.fill('Go up the middle');
   await expect(page.getByTestId('composer-says')).toHaveText('answers “Chat about this”');
   await page.keyboard.press('Enter');

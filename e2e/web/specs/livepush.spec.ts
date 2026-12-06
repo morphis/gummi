@@ -10,7 +10,6 @@ test('the open session’s live block comes with its event, not a read later', a
   const id = String((await api('POST', '/api/sessions', { kind: 'freeform', title: 'Push the live block' })).json?.id);
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
-  if (info.project.name === 'phone') await page.getByTestId('tab-thread').click();
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
   const replies = page.getByTestId('reply').filter({ hasText: 'Done: noted it in NOTES.md.' });
   await expect(replies).toHaveCount(1, { timeout: 30_000 });

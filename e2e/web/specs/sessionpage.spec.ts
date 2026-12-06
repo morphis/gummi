@@ -1,5 +1,5 @@
-import { expect, showSession, showTab, test } from '../fixtures/test';
-import { mockRetired, mockSession, retired, stats } from '../fixtures/contract';
+import { expect, showSession, test } from '../fixtures/test';
+import { mockRetired, mockSession, retired } from '../fixtures/contract';
 import { shot } from '../fixtures/shots';
 
 // The session page's drawing against contract-shaped answers (fixtures/
@@ -42,12 +42,12 @@ test('a retired row reads plainly, read-only', async ({ pairedPage: page, server
   await page.reload();
   await expect(page.getByTestId(`rail-row-${retired.id}`)).toHaveAttribute('data-status', 'retired');
   await expect(page.locator('#sessions section.group').last()).toHaveAttribute('data-testid', 'rail-group-retired');
-  await expect(page.getByTestId(`rail-row-type-${retired.id}`)).toHaveText('Feature');
-  await expect(page.getByTestId(`rail-row-word-${retired.id}`)).toHaveText('retired');
+  // no type is worded on a row: the rail says what it is doing, not what kind it is
+  await expect(page.getByTestId(`rail-row-type-${retired.id}`)).toHaveCount(0);
   await page.goto(`${server.url}/#${retired.id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', retired.id);
-  await expect(page.getByTestId('session-kind')).toHaveText('Feature');
-  await expect(page.getByTestId('session-retired')).toHaveText('retired');
+  await expect(page.getByTestId('session-kind')).toHaveCount(0);
+  await expect(page.getByTestId('session-retired')).toHaveText('Retired');
   await expect(page.locator('[data-testid="session-stages"], [data-testid^="stage-"]')).toHaveCount(0);
   const items = page.getByTestId('thread-items');
   await expect(items.locator('[data-type="note"]').first()).toContainText('Answered');
@@ -56,64 +56,19 @@ test('a retired row reads plainly, read-only', async ({ pairedPage: page, server
   await shot(page, info, 'retired');
 });
 
-test('the stats tab draws its reads', async ({ pairedPage: page }, info) => {
+// The cost reads of a session live in its head: a ring and a figure, and a
+// popover over contract-shaped stats. The pass tables, the clock and the
+// tool counts of the old stats tab are not drawn anywhere on a session's page.
+test('the budget popover reads the session’s stats, and no stats tab is drawn', async ({ pairedPage: page }, info) => {
   await mockSession(page, id);
   await page.reload();
   await showSession(page, id);
-  await showTab(page, 'stats');
-  await expect(page.getByTestId('stats-spent')).toContainText('$0.11');
-  await expect(page.getByTestId('stats-table').locator('tbody tr')).toHaveCount(4);
-  // where it went: the model bars, the estimated mark among them
-  await expect(page.getByTestId('stats-bars-model')).toContainText('e2e-implementer');
-  await expect(page.getByTestId('stats-bars')).toContainText('$0.07');
-  await expect(page.getByTestId('stats-bars')).toContainText('estimated');
-  // the clock: a bar over the segments the session has, no idle one
-  await expect(page.getByTestId('stats-clock')).toContainText('agent working');
-  await expect(page.getByTestId('stats-clock')).toContainText('waiting on you');
-  await expect(page.getByTestId('stats-clock')).toContainText('elapsed');
-  await expect(page.getByTestId('stats-clock')).not.toContainText('nothing running');
-  // its hands: the tool table, what was handed to a skill and a subagent,
-  // and gummi's checks with the excused marking
-  await expect(page.getByTestId('stats-hands')).toContainText('turns 9');
-  await expect(page.getByTestId('stats-hands')).toContainText('12 calls, 1 failed');
-  await expect(page.getByTestId('stats-tools')).toContainText('run');
-  await expect(page.getByTestId('stats-hands')).toContainText('gummi-go-verify');
-  await expect(page.getByTestId('stats-hands')).toContainText('1 spawned');
-  await expect(page.getByTestId('stats-hands')).toContainText('find the fold');
-  await expect(page.getByTestId('stats-checks')).toContainText('clean');
-  await expect(page.getByTestId('stats-checks')).toContainText('pre-existing, excused');
-  // its judgment: asks split by who answered, and the park
-  await expect(page.getByTestId('stats-judgment')).not.toContainText('gate');
-  await expect(page.getByTestId('stats-judgment')).toContainText('1 ask —');
-  await expect(page.getByTestId('stats-judgment')).toContainText('1 of 3 checks failed');
-  // the envelope line carries the utilization
-  await expect(page.getByTestId('stats-envelope')).toContainText('granted $0.40 · spent $0.11 · 28% used');
-  // the passes table's honesty marks: per-pass tokens with the components
-  // beside the total, and the context occupancy where the pass reported one
-  await expect(page.getByTestId('stats-table')).toContainText('81k');
-  await expect(page.getByTestId('stats-table')).toContainText('31k cached');
-  await expect(page.getByTestId('stats-table')).toContainText('2.1k out');
-  await expect(page.getByTestId('stats-table').locator('.ctxm')).toHaveCount(1);
-  await shot(page, info, 'stats');
-});
-
-// The honesty sentence on an absent tools array: a backend that reports no
-// tool calls reads as words — never as a zeroed tools line.
-test('the stats tab says none recorded where a backend reports no tool calls', async ({ pairedPage: page }, info) => {
-  await mockSession(page, id);
-  // JSON.stringify drops undefined keys, so tools gone from the spread
-  // answers the wire's absent array, not an empty one the session made none of
-  await page.route(`**/api/sessions/${id}/stats`, (r) => r.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ ...stats, hands: { ...stats.hands, tools: undefined } }),
-  }));
-  await page.reload();
-  await showSession(page, id);
-  await showTab(page, 'stats');
-  await expect(page.getByTestId('stats-hands')).toContainText('turns 9');
-  await expect(page.getByTestId('stats-no-tools')).toContainText('none recorded');
-  await expect(page.getByTestId('stats-hands')).not.toContainText('0 calls');
-  await expect(page.getByTestId('stats-tools')).toHaveCount(0);
-  await shot(page, info, 'stats-no-tools');
+  for (const t of ['tab-stats', 'tab-memory', 'stats', 'stats-hands', 'stats-clock', 'stats-table']) await expect(page.getByTestId(t)).toHaveCount(0);
+  await expect(page.getByTestId('panel')).toBeHidden();
+  await page.getByTestId('session-spend').click();
+  const pop = page.getByTestId('budget-pop');
+  await expect(pop).toContainText('This session');
+  await expect(page.getByTestId('budget-left')).toContainText('$');
+  await expect(page.getByTestId('budget-tokens')).toContainText('in ·');
+  await shot(page, info, 'budget');
 });

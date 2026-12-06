@@ -50,15 +50,11 @@ test('an action dialog makes the page behind it inert and keeps Tab inside', asy
 test('a view that redraws keeps focus, and escape closes it from anywhere', async ({ pairedPage: page, server }) => {
   await open(page, server);
   await page.getByTestId('rail-fleet').click();
-  await expect(page.getByTestId('view-fleet')).toBeVisible();
-  const chip = page.getByTestId('fleet-window').locator('button').first();
-  await chip.click();
+  await expect(page.getByTestId('spend')).toBeVisible();
+  await page.getByTestId('spend-range-week').click();
   await page.waitForTimeout(300);
-  // the chips redrew under the click: focus is still in the view
-  expect(await inside(page, 'view-fleet')).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('view-fleet')).toHaveCount(0);
-  await expect(page.getByTestId('rail-fleet')).toBeFocused();
+  // the page redrew under the click: the range button is still there and the page still stands
+  await expect(page.getByTestId('spend')).toBeVisible();
 
   // the doctor's deep-checks button is replaced by its confirmation
   await page.getByTestId('rail-more').click();

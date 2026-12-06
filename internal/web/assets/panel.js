@@ -66,7 +66,7 @@ export function initPanel (c) {
     // (without opening the panel the way a person's choice of a tab does).
     // No session yet is the next session's head still in flight, which says
     // nothing: a tab only a session has must survive the switch to one.
-    if (state.session && byName[state.tab]?.hidden?.(state.session)) { set({ rightHidden: true, view: state.view === 'panel' ? 'thread' : state.view }); applyHidden(); writeHash(state.sel, shownTab()) }
+    if (state.session && byName[state.tab]?.hidden?.(state.session)) { set({ rightHidden: true, view: state.view === 'panel' ? 'thread' : state.view }); applyHidden(); if (location.hash.includes('/')) writeHash(state.sel, shownTab()) }
     renderTabs()
     // the tab may have been drawn before the head arrived (its read can
     // answer first), or the head has moved what a tab draws from it (a

@@ -175,11 +175,10 @@ export async function showSession(page: Page, id: string): Promise<void> {
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
 }
 
-// showTab brings one of a session's documents on screen, whatever shows now.
-// Memory, Cost and Terminal each have an icon (a tab, on a phone). An icon
-// pressed while its surface is open closes it, so this presses only what is
-// not already showing.
-export async function showTab(page: Page, name: string): Promise<void> {
-  const icon = page.getByTestId(`tab-${name}`);
-  if ((await icon.getAttribute('aria-selected')) !== 'true') await icon.click();
+// showTerminal opens the terminal beside the thread from the session's head
+// (the page has no other tabs). The Terminal button opens it and the panel's
+// close button puts it away, so this presses only when it is not showing.
+export async function showTerminal(page: Page): Promise<void> {
+  if (!(await page.getByTestId('panel').isVisible())) await page.getByTestId('session-terminal').click();
+  await expect(page.getByTestId('panel')).toBeVisible();
 }

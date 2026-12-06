@@ -1,4 +1,4 @@
-import { expect, showTab, test } from '../fixtures/test';
+import { expect, showSession, test } from '../fixtures/test';
 import type { Page } from '@playwright/test';
 import { shot } from '../fixtures/shots';
 
@@ -64,98 +64,89 @@ test('the rail shows the seeded sessions and a session opens with its head', asy
   expect(errors).toEqual([]);
 });
 
-test('a deep link opens the session and the tab it names', async ({ pairedPage: page, server }) => {
-  await page.goto(`${server.url}/#${ids.session}/stats`);
+test('a deep link opens the session it names, and #spend the Spend page', async ({ pairedPage: page, server }, info) => {
+  await page.goto(`${server.url}/#${ids.session}`);
+  await showSession(page, ids.session);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', ids.session);
-  await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'true');
+  await page.goto(`${server.url}/#spend`);
+  await page.reload();
+  await expect(page.getByTestId('spend')).toBeVisible();
+  await expect(page.getByTestId('conversation')).toBeHidden();
+  if (info.project.name === 'phone') await page.getByTestId('tabbar-sessions').click();
+  await page.getByTestId(`rail-row-${ids.session}`).click();
+  await expect(page.getByTestId('spend')).toBeHidden();
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', ids.session);
 });
 
-test('the panel tabs switch', async ({ pairedPage: page }, info) => {
-  // the tabs sit on a session's screen on a phone: enter one first
-  if (info.project.name === 'phone') await page.getByTestId(`rail-row-${ids.session}`).click();
-  for (const tab of ['memory', 'stats']) {
-    await showTab(page, tab);
-    await expect(page.getByTestId(`tab-${tab}`)).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByTestId('panel-pane')).toHaveAttribute('data-tab', tab);
-    await expect(page.getByTestId('panel-pane')).not.toBeEmpty();
-  }
+test('the Spend page and Global memory open from the rail and More, and close again', async ({ pairedPage: page }, info) => {
+  const phone = info.project.name === 'phone';
+  if (phone) await page.getByTestId('tabbar-spend').click();
+  else await page.getByTestId('rail-fleet').click();
+  await expect(page.getByTestId('spend')).toBeVisible();
+  await expect(page.getByTestId('spend-kpi-period')).toBeVisible();
+  if (phone) await page.getByTestId('tabbar-sessions').click();
+  else await page.getByTestId(`rail-row-${ids.session}`).click();
+  await expect(page.getByTestId('spend')).toBeHidden();
+  if (phone) await page.getByTestId('tabbar-more').click();
+  else await page.getByTestId('rail-more').click();
+  await page.getByTestId('menu-memory').click();
+  await expect(page.getByTestId('view-memory')).toBeVisible();
+  await expect(page.getByTestId('memory-global')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('view-memory')).toBeHidden();
 });
 
-test('the rail, the conversation and one surface sit side by side and never overlap', async ({ pairedPage: page }, info) => {
+test('the page has no side panel: only the terminal opens beside the thread', async ({ pairedPage: page }, info) => {
   test.skip(info.project.name === 'phone', 'the phone shows one view at a time');
-  // no surface is open until one is asked for: only its icons stand there
-  await expect(page.getByTestId('surface')).toBeHidden();
-  const closed = await page.getByTestId('conversation').boundingBox();
-  expect((await page.getByTestId('panel').boundingBox())!.width).toBeLessThan(60);
-  for (const tab of ['memory', 'stats']) {
-    await showTab(page, tab);
-    await expect(page.getByTestId('surface')).toBeVisible();
-    // whichever surface is open, the conversation keeps its 400px
-    expect((await page.getByTestId('conversation').boundingBox())!.width).toBeGreaterThanOrEqual(399);
-  }
-  const rail = await page.getByTestId('rail').boundingBox();
-  const conv = await page.getByTestId('conversation').boundingBox();
-  const panel = await page.getByTestId('panel').boundingBox();
-  expect(rail && conv && panel).toBeTruthy();
-  expect(rail!.x + rail!.width).toBeLessThanOrEqual(conv!.x + 1);
-  expect(conv!.x + conv!.width).toBeLessThanOrEqual(panel!.x + 1);
-  expect(conv!.width).toBeLessThan(closed!.width);
-  expect(panel!.width).toBeGreaterThanOrEqual(319);
+  await expect(page.getByTestId('panel')).toBeHidden();
+  for (const id of ['tab-memory', 'tab-stats', 'tab-thread']) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.getByTestId('panel-tabs')).toBeHidden();
+  // the rail and the conversation sit side by side and never overlap
+  const rail = (await page.getByTestId('rail').boundingBox())!;
+  const conv = (await page.getByTestId('conversation').boundingBox())!;
+  expect(rail.x + rail.width).toBeLessThanOrEqual(conv.x + 1);
   const vw = page.viewportSize()!.width;
-  expect(panel!.x + panel!.width).toBeLessThanOrEqual(vw + 1);
-  // the rail is compact below 1280px, full above
-  if (vw < 1280) expect(rail!.width).toBeLessThan(100);
-  else expect(rail!.width).toBeGreaterThan(200);
-  // ] closes the surface and gives the room to the conversation, as its
-  // own icon and its close button do; [ folds the rail
-  await page.locator('body').press(']');
-  await expect(page.getByTestId('surface')).toBeHidden();
-  const wide = await page.getByTestId('conversation').boundingBox();
-  expect(wide!.width).toBeGreaterThan(conv!.width);
-  await page.locator('body').press(']');
-  await expect(page.getByTestId('surface')).toBeVisible();
-  await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'true');
-  await page.getByTestId('tab-stats').click();
-  await expect(page.getByTestId('surface')).toBeHidden();
-  await page.getByTestId('tab-stats').click();
-  await page.getByTestId('panel-close').click();
-  await expect(page.getByTestId('surface')).toBeHidden();
-  await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'false');
-  const before = (await page.getByTestId('rail').boundingBox())!.width;
+  expect(conv.x + conv.width).toBeLessThanOrEqual(vw + 1);
+  // [ folds the rail to a 64px strip of initials, and the conversation takes the room
   await page.locator('body').press('[');
-  await expect.poll(async () => (await page.getByTestId('rail').boundingBox())!.width).not.toBe(before);
+  await expect(page.getByTestId('rail')).toBeHidden();
+  await expect(page.getByTestId('strip-new')).toBeVisible();
+  expect((await page.getByTestId('rail-strip').boundingBox())!.width).toBeLessThanOrEqual(65);
+  expect((await page.getByTestId('conversation').boundingBox())!.width).toBeGreaterThan(conv.width);
+  await page.getByTestId('strip-expand').click();
+  await expect(page.getByTestId('rail')).toBeVisible();
 });
 
-test('the phone opens on the sessions, and a session opens from them with its screen naming it above its tabs', async ({ pairedPage: page }, info) => {
+test('the phone opens on the sessions, and a session opens from them with its own head', async ({ pairedPage: page }, info) => {
   test.skip(info.project.name !== 'phone', 'phone only');
   // the sessions are the root screen: a plain open lands there, sessionless
   await expect(page.getByTestId('rail')).toBeVisible();
   await expect(page.getByTestId('conversation')).toBeHidden();
-  await expect(page.getByTestId('mobile-session')).toBeHidden();
+  await expect(page.getByTestId('tabbar')).toBeVisible();
+  await expect(page.locator('#tabbar button span')).toHaveText(['Sessions', 'Schedules', 'Spend', 'Skills', 'More']);
+  await expect(page.getByTestId('tabbar-needs')).toHaveText('1');
   await shot(page, info, 'sessions');
   await page.getByTestId(`rail-row-${ids.session}`).click();
   await expect(page.getByTestId('conversation')).toBeVisible();
   await expect(page.getByTestId('rail')).toBeHidden();
+  await expect(page.getByTestId('tabbar')).toBeHidden();
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', ids.session);
-  await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
-  await showTab(page, 'stats');
-  await expect(page.getByTestId('panel')).toBeVisible();
-  await expect(page.getByTestId('rail')).toBeHidden();
-  // the documents say whose they are
-  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', ids.session);
-  await expect(page.getByTestId('tab-stats')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'false');
-  await shot(page, info, 'panel');
-  await page.getByTestId('tab-thread').click();
-  await expect(page.getByTestId('conversation')).toBeVisible();
-  await expect(page.getByTestId('tab-thread')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('session-back')).toBeVisible();
+  await expect(page.getByTestId('panel')).toBeHidden();
+  await page.getByTestId('session-back').click();
+  await expect(page.getByTestId('rail')).toBeVisible();
 });
 
 test('the theme toggles and is kept', async ({ pairedPage: page }, info) => {
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const before = await bg();
-  const theme = await page.getByTestId('btn-theme').getAttribute('data-theme');
-  await page.getByTestId('btn-theme').click();
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  if (info.project.name === 'phone') {
+    await page.getByTestId('tabbar-more').click();
+    await page.getByTestId('menu-theme').click();
+  } else {
+    await page.getByTestId('btn-theme').click();
+  }
   await expect.poll(bg).not.toBe(before);
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme === 'dark' ? 'light' : 'dark');
   await page.reload();
@@ -182,81 +173,63 @@ test('j and k walk the rail, ? lists the keys, ⌘K jumps', async ({ pairedPage:
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', ids.session);
 });
 
-test('a surface that is not built yet says so', async ({ pairedPage: page }) => {
+test('the Spend page opens from the rail and More opens the other surfaces', async ({ pairedPage: page }, info) => {
+  test.skip(info.project.name === 'phone', 'the phone uses its tab bar (above)');
   await page.getByTestId('rail-fleet').click();
-  await expect(page.getByTestId('view-fleet')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('spend')).toBeVisible();
   await page.getByTestId('rail-more').click();
   await page.getByTestId('menu-doctor').click();
   await expect(page.getByTestId('view-doctor')).toBeVisible();
 });
 
-// The compact rail (a laptop's default) keeps what the full one would
-// tell: the closed sessions past the fold, as "+N", a folded session that is
-// open, highlighted, and a filter still applying, with a way to change it.
-test.describe('the compact rail', () => {
-  let closed: string[];
-  test.use({ seed: { run: async (ws) => {
-    closed = [];
-    for (const t of ['Add a one helper', 'Add a two helper', 'Add a three helper', 'Add a four helper']) closed.push(await ws.seedClosed(t));
-  } } });
-
-  test('keeps the closed overflow, a folded open session and a filter in reach', async ({ pairedPage: page }, info) => {
-    test.skip(info.project.name !== 'laptop', 'the compact rail is the laptop’s default');
-    test.setTimeout(120_000);
-    await expect(page.getByTestId('app')).toHaveClass(/rail-compact/);
-    await expect(page.getByTestId('rail-more-done').locator('.cmp')).toBeVisible();
-    await expect(page.getByTestId('rail-more-done').locator('.cmp')).toHaveText('+1');
-    await expect(page.getByTestId('rail-more-done').locator('.lbl')).toBeHidden();
-    const shown = await page.getByTestId('rail-group-done').locator('.row').evaluateAll((rs) => rs.map((r) => (r as HTMLElement).dataset.id));
-    const folded = closed.find((id) => !shown.includes(id))!;
-    await page.keyboard.press('Control+k');
-    await page.keyboard.type(folded);
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId(`rail-row-${folded}`)).toHaveClass(/\bsel\b/);
-
-    await page.getByTestId('rail-toggle').click();
-    await page.getByTestId('rail-filter').fill('helper');
-    await page.getByTestId('rail-toggle').click();
-    await expect(page.getByTestId('app')).toHaveClass(/rail-compact/);
-    await expect(page.getByTestId('rail-filtered')).toBeVisible();
-    await page.getByTestId('rail-filtered').click();
-    await expect(page.getByTestId('app')).not.toHaveClass(/rail-compact/);
-    await expect(page.getByTestId('rail-filter')).toBeVisible();
-  });
+// The collapsed rail is a strip of initials: the open
+// sessions as tiles with their status dot, a tooltip saying what each is
+// doing, and the way back to the full rail.
+test('the collapsed rail is a strip of tiles with a tooltip, and expands again', async ({ pairedPage: page }, info) => {
+  test.skip(info.project.name === 'phone', 'the phone has no strip');
+  await expect(page.getByTestId('app')).not.toHaveClass(/rail-compact/);
+  await page.getByTestId('rail-toggle').click();
+  await expect(page.getByTestId('app')).toHaveClass(/rail-compact/);
+  await expect(page.getByTestId('rail')).toBeHidden();
+  const tile = page.getByTestId(`strip-row-${ids.gate}`);
+  await expect(tile).toBeVisible();
+  await tile.hover();
+  await expect(tile.getByRole('tooltip')).toContainText('Add a wave helper');
+  await page.getByTestId(`strip-row-${ids.session}`).click();
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', ids.session);
+  await page.getByTestId('strip-expand').click();
+  await expect(page.getByTestId('app')).not.toHaveClass(/rail-compact/);
+  await expect(page.getByTestId(`rail-row-${ids.session}`)).toHaveClass(/\bsel\b/);
 });
 
 test('the rail filters from one menu, names what applies, and matches a status in words', async ({ pairedPage: page }, info) => {
+  test.skip(info.project.name === 'phone', 'the phone searches from its search box and the palette');
   const errors = watchErrors(page);
-  // the compact rail has no filter box: open the full one
-  if (info.project.name === 'laptop') await page.getByTestId('rail-toggle').click();
   const row = (id: string) => page.getByTestId(`rail-row-${id}`);
   await expect(row(ids.gate)).toBeVisible();
   await page.getByTestId('rail-filters').click();
-  // a kind says how many sessions it has, and ticking it leaves the menu open
-  await expect(page.getByTestId('rail-kind-FF')).toContainText('4');
-  await page.getByTestId('rail-kind-FF').click();
-  await expect(page.getByTestId('rail-kind-FF')).toHaveAttribute('aria-checked', 'true');
-  await expect(row(ids.session)).toBeVisible();
-  await expect(row(ids.gate)).toBeVisible();
+  // a session needs no kind: only the retired kinds are offered, and there are none
+  await expect(page.getByTestId('rail-kind-FF')).toHaveCount(0);
+  await expect(page.getByTestId('rail-status-needs')).toContainText('1');
   await page.getByTestId('rail-status-needs').click();
+  await expect(page.getByTestId('rail-status-needs')).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('rail-filters')).toBeFocused();
   // sessions that need you: the one waiting on its question and nothing else
   await expect(row(ids.gate)).toBeVisible();
   await expect(row(ids.session)).toHaveCount(0);
   await expect(row(ids.others[0])).toHaveCount(0);
-  await expect(page.getByTestId('rail-filters')).toContainText('2');
-  // each filter is named under the box with its own way off
+  // the filter is named under the box with its own way off
   await page.getByTestId('rail-token-status-needs').getByRole('button').click();
   await expect(row(ids.session)).toBeVisible();
   await expect(row(ids.others[0])).toBeVisible();
-  await page.getByTestId('rail-token-kind-FF').getByRole('button').click();
   await expect(page.getByTestId('rail-tokens')).toBeHidden();
-  // the box matches what a row says, not only its title
+  // Find by title reveals the box, which matches what a row says, not only its title
+  await page.getByTestId('rail-filters').click();
+  await page.getByTestId('rail-find').click();
   const word = ((await page.getByTestId(`rail-row-word-${ids.gate}`).textContent()) ?? '').trim();
   expect(word).not.toBe('');
-  await page.getByTestId('rail-filter').fill(word);
+  await page.getByTestId('rail-filter').fill(word.slice(0, 12));
   await expect(row(ids.gate)).toBeVisible();
   await expect(row(ids.session)).toHaveCount(0);
   await page.getByTestId('rail-filter').fill('no such session');

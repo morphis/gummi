@@ -191,7 +191,7 @@ function deskBody () {
         shown.map(l => {
           const [cls, words] = stateOf(l)
           const n = near(l)
-          return h('tr', { testid: `spend-row-${l.id}` },
+          return h('tr', { testid: `spend-row-${l.id}`, class: 'clickrow', onclick: (e) => { if (!e.target.closest('button,a,input')) open(l.id) } },
             h('td', null, h('button', { class: 't', type: 'button', title: sessionName(l.id), onclick: () => open(l.id) }, l.title), n ? h('span', { class: 'near-tag' }, `${Math.round(n.spend / n.envelope * 100)}% of budget`) : null),
             h('td', null, h('span', { class: ['st2', cls] }, h('i'), words)),
             h('td', { class: 'm' }, modelName(l.model) || '—'),

@@ -1,4 +1,4 @@
-import { expect, showTab, test } from '../fixtures/test';
+import { expect, test } from '../fixtures/test';
 import { sessionStats } from '../fixtures/contract';
 import { shot } from '../fixtures/shots';
 
@@ -9,7 +9,7 @@ test('a session starts from its first message, on the model picked beside Send',
   test.setTimeout(90_000);
   const phone = info.project.name === 'phone';
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
-  await page.getByTestId('rail-new-session').click();
+  await page.getByTestId((page.viewportSize()?.width ?? 1440) <= 760 ? 'mobile-new' : 'rail-new-session').click();
 
   await expect(page.getByTestId('draft-hero')).toBeVisible();
   // the draft is named by nothing yet, then by the first line typed
@@ -30,7 +30,7 @@ test('a session starts from its first message, on the model picked beside Send',
 
   await page.getByTestId('draft-budget').click();
   await page.getByTestId('draft-budget-500').click();
-  await expect(page.getByTestId('draft-budget')).toContainText('$5.00');
+  await expect(page.getByTestId('draft-budget')).toContainText('$5');
 
   const input = page.getByTestId('composer-input');
   await input.fill('Tidy the readme.\n\nKeep it to one paragraph.');
@@ -53,16 +53,15 @@ test('a session starts from its first message, on the model picked beside Send',
   // a second draft shows nothing of the session it was opened from, before
   // its first message is sent
   if (phone) return;
-  // a session's panel holds its memory and its cost
-  await expect(page.getByTestId('tab-memory')).toBeVisible();
-  await expect(page.getByTestId('tab-stats')).toBeVisible();
-  await showTab(page, 'stats');
-  await expect(page.locator('#pane')).not.toBeEmpty();
-  await page.getByTestId('rail-new-session').click();
+  // a session's page has no side panel and no cost tab: its spend is the head's ring
+  await expect(page.getByTestId('session-spend')).toContainText('/ $5');
+  await expect(page.getByTestId('tab-memory')).toHaveCount(0);
+  await expect(page.getByTestId('tab-stats')).toHaveCount(0);
+  await expect(page.getByTestId('panel')).toBeHidden();
+  await page.getByTestId((page.viewportSize()?.width ?? 1440) <= 760 ? 'mobile-new' : 'rail-new-session').click();
   await expect(page.getByTestId('draft-hero')).toBeVisible();
-  // a draft has no documents: the surface that was open closes with the session
-  await expect(page.getByTestId('surface')).toBeHidden();
-  await expect(page.getByTestId('stats')).toHaveCount(0);
+  // a draft has no head figures
+  await expect(page.getByTestId('session-spend')).toHaveCount(0);
 });
 
 // The model picker's search input takes focus as it opens, which on a phone
@@ -73,7 +72,7 @@ test('a session starts from its first message, on the model picked beside Send',
 test('the model picker survives the keyboard it raises, on a phone', async ({ pairedPage: page }, info) => {
   test.skip(info.project.name !== 'phone', 'the keyboard is a phone’s');
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
-  await page.getByTestId('rail-new-session').click();
+  await page.getByTestId((page.viewportSize()?.width ?? 1440) <= 760 ? 'mobile-new' : 'rail-new-session').click();
   await expect(page.getByTestId('draft-hero')).toBeVisible();
 
   const full = page.viewportSize()!;
@@ -98,7 +97,7 @@ test('a session switches its model mid-conversation, and a retired workflow sess
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   // the opening turn runs and ends before the model can change under it
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
-  await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /Message headless/);
+  await expect(page.getByTestId('composer-input')).toHaveAttribute('placeholder', /Message the agent|Steer the agent/);
 
   await page.getByTestId('model-picker-btn').click();
   await page.getByTestId('model-search').fill('e2e-alt-implementer');
@@ -115,24 +114,29 @@ test('a session switches its model mid-conversation, and a retired workflow sess
   expect((await api('POST', '/api/sessions', { kind: 'feature', title: 'Configurable retries' })).status).toBe(400);
 });
 
-// The session's Stats tab answers what a session has: its spend against
-// the envelope, the model table, and the envelope utilization. A session has no passes, so hands, judgment,
-// the clock and a pass table never render there.
-test('the session stats tab draws its spend, models and envelope', async ({ pairedPage: page, server, api }, info) => {
+// The session's spend answers from its head: the ring and the figure against
+// the envelope, and a popover with what is left, the last turn and the tokens.
+// A session has no passes, so hands, judgment, the clock and a pass table are
+// not drawn anywhere on its page.
+test('the head’s budget popover draws the spend, what is left and the tokens', async ({ pairedPage: page, server, api }, info) => {
   test.setTimeout(90_000);
   const made = await api('POST', '/api/sessions', { kind: 'freeform', description: 'Poke at the rounding', backend: 'headless', model: 'e2e-implementer' });
   const id = String(made.json?.id);
   await page.route(`**/api/sessions/${id}/stats`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sessionStats) }));
-  await page.goto(`${server.url}/#${id}/stats`);
-  await showTab(page, 'stats');
-  await expect(page.getByTestId('stats-spent')).toContainText('$0.03');
-  await expect(page.getByTestId('stats-table')).toContainText('e2e-implementer');
-  await expect(page.getByTestId('stats-envelope')).toContainText('granted $5.00 · spent $0.03 · 1% used');
-  // pass-derived surfaces a session has nothing of: absent, not zero
-  await expect(page.getByTestId('stats-hands')).toHaveCount(0);
-  await expect(page.getByTestId('stats-judgment')).toHaveCount(0);
-  await expect(page.getByTestId('stats-clock')).toHaveCount(0);
-  await shot(page, info, 'session-stats');
+  await page.goto(`${server.url}/#${id}`);
+  await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
+  await page.getByTestId('session-spend').click();
+  const pop = page.getByTestId('budget-pop');
+  await expect(pop).toBeVisible();
+  await expect(pop).toContainText('This session');
+  await expect(pop).toContainText(/of \$\d+/);
+  await expect(page.getByTestId('budget-left')).toContainText('$');
+  await expect(page.getByTestId('budget-tokens')).toContainText('182k in · 9k out');
+  await expect(page.getByTestId('budget-raise')).toBeVisible();
+  await shot(page, info, 'session-budget');
+  // All spend leads to the Spend page
+  await page.getByTestId('budget-all').click();
+  await expect(page.getByTestId('spend')).toBeVisible();
 });
 
 // A draft's budget is never quietly uncapped: one sent before the workspace's
@@ -145,7 +149,7 @@ test('a draft keeps its budget honest, and its popovers keep working', async ({ 
   test.setTimeout(90_000);
   await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   await page.route('**/api/form*', async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
-  await page.getByTestId('rail-new-session').click();
+  await page.getByTestId((page.viewportSize()?.width ?? 1440) <= 760 ? 'mobile-new' : 'rail-new-session').click();
   await expect(page.getByTestId('draft-budget')).toContainText('the workspace default');
   const input = page.getByTestId('composer-input');
   await input.fill('Count the helpers.');
@@ -155,8 +159,8 @@ test('a draft keeps its budget honest, and its popovers keep working', async ({ 
   expect((await api('GET', `/api/sessions/${id}`)).json.envelope).toBe(2000);
   await page.unroute('**/api/form*');
 
-  await page.getByTestId('rail-new-session').click();
-  await expect(page.getByTestId('draft-budget')).toContainText('$20.00');
+  await page.getByTestId((page.viewportSize()?.width ?? 1440) <= 760 ? 'mobile-new' : 'rail-new-session').click();
+  await expect(page.getByTestId('draft-budget')).toContainText('$20');
   // the picker opened and closed within one task leaves no listener behind
   await page.evaluate(() => { const b = document.querySelector<HTMLElement>('[data-testid=model-picker-btn]')!; b.click(); b.click(); });
   await page.waitForTimeout(200);
@@ -168,7 +172,7 @@ test('a draft keeps its budget honest, and its popovers keep working', async ({ 
   await page.getByTestId('draft-budget-set').click();
   await expect(page.getByTestId('draft-budget-error')).toContainText('0 is uncapped');
   await page.getByTestId('draft-budget-500').click();
-  await expect(page.getByTestId('draft-budget')).toContainText('$5.00');
+  await expect(page.getByTestId('draft-budget')).toContainText('$5');
 
   // enter takes the id typed, not the first suggestion containing it
   await page.getByTestId('model-picker-btn').click();
