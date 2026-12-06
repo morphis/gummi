@@ -1,7 +1,7 @@
 // mobile.js — the phone layout (≤ 760px): the sessions are the root screen
 // over a bar of tabs (Sessions, Schedules, Spend, Skills, More); opening a
-// session moves to its own screen, and starting one raises a sheet over the
-// list.
+// session moves to its own screen, and starting one opens a screen of its
+// own the same way, its thread empty until the first message starts it.
 
 import { $, h, icon, isMobile } from './dom.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
@@ -21,8 +21,7 @@ export function initMobile ({ more }) {
     tab('spend', 'Spend', 'bars', openSpend),
     tab('skills', 'Skills', 'star', () => openView('skills')),
     tab('more', 'More', 'more', (b) => more(b, true)))
-  $('.center').addEventListener('click', (e) => { if (isMobile() && state.sessionDraft && e.target === e.currentTarget) cancelDraft() })
-  // escape leaves the draft's sheet, once nothing stands over it
+  // escape leaves the draft's screen, once nothing stands over it
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented || !isMobile() || !state.sessionDraft || overlayOpen() || document.querySelector('.mpick, .menu')) return
     e.preventDefault()
@@ -76,6 +75,8 @@ function address () {
 }
 
 function apply () {
+  // back from a new session's screen leaves it: the draft goes with it
+  if (isMobile() && state.view === 'sessions' && state.sessionDraft && !state.sel) { cancelDraft(); return }
   const app = $('#app')
   app.dataset.view = state.view
   app.classList.toggle('drafting', !!state.sessionDraft && !state.sel)

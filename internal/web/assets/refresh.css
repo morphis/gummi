@@ -314,7 +314,6 @@ svg.i{display:block;flex:none}
   .top .pills{margin-left:auto}
   .top .presence span{width:32px;height:32px;font-size:12px}
   .app:not([data-view="sessions"]) .top,.app.on-spend .top{display:none}
-  .app.drafting .top{display:flex}
   .phone-search{padding:2px 16px 4px}
   .psearch{display:flex;align-items:center;gap:10px;width:100%;height:42px;border-radius:12px;background:var(--sunk);border:1px solid var(--line);padding:0 14px;color:var(--fg4);font-size:15px}
   .psearch svg.i{width:16px;height:16px}
@@ -343,7 +342,6 @@ svg.i{display:block;flex:none}
   .fab svg.i{width:18px;height:18px;stroke-width:2.4}
   .tabbar{grid-row:4;display:none;border-top:1px solid var(--line);background:var(--panel);padding:8px 8px 14px}
   .app[data-view="sessions"] .tabbar,.app.on-spend .tabbar{display:flex !important}
-  .app.drafting .tabbar{display:none !important}
   .app:not([data-view="sessions"]):not(.on-spend) .tabbar{display:none !important}
   .tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:44px;font-size:11px;font-weight:550;color:var(--fg4);position:relative}
   .tabbar button.on{color:var(--accent)}
@@ -391,30 +389,14 @@ svg.i{display:block;flex:none}
   .dock-inner #decision .opt{border-radius:12px}
   .dock-inner #decision .tag{border:0;background:none;padding:0}
 
-  /* starting a session: a sheet over the list */
-  .app.drafting{grid-template-rows:56px 0 minmax(0,1fr)}
-  .app.drafting .msession{display:none}
-  .app.drafting[data-view="thread"] .rail{display:flex;grid-area:1/1}
-  .app.drafting[data-view="thread"] .center{display:flex;position:absolute;inset:0;z-index:20;background:var(--scrim);justify-content:flex-end}
-  .app.drafting .center .thread{flex:none;overflow:visible;background:var(--panel);border-radius:24px 24px 0 0;box-shadow:var(--shadow)}
-  .app.drafting .thread-inner{margin:0;padding:4px 18px 12px;gap:0}
-  .draft-hero{display:block;text-align:left;margin:0;padding:0}
-  .draft-hero .grab{display:block;width:36px;height:4px;border-radius:2px;background:var(--line2);margin:4px auto 8px}
-  .draft-hero b{display:block;font:600 24px var(--brand);margin:6px 0 2px}
+  /* starting a session: a session's own screen, its thread empty but for
+     what to ask, the composer the one a session has */
+  .draft-hero{display:flex;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;margin:0;padding:28px 4px 8px}
+  .draft-hero b{display:block;font:600 22px var(--brand)}
   .draft-hero p{margin:0;color:var(--fg3);font-size:14px}
   .draft-hero em{font-style:normal;font-weight:550;color:var(--fg2)}
-  .draft-hero .starters{display:none}
-  .app.drafting .center .dock{padding:0 18px 26px;background:var(--panel)}
-  .app.drafting .composer{border:0;box-shadow:none}
-  .app.drafting .composer textarea{border:1.5px solid var(--accent);border-radius:16px;padding:14px;min-height:150px;font-size:15.5px;box-shadow:0 0 0 4px var(--accent-soft)}
-  .app.drafting .composer .bar{flex-wrap:wrap;padding:12px 0 0;gap:8px}
-  .app.drafting .composer .mbtn,.app.drafting .composer .dbtn,.app.drafting .composer .attach{height:36px;min-height:36px;border-radius:10px;background:var(--sunk);border:1px solid var(--line);font-size:13.5px;font-weight:550}
-  .app.drafting .composer .attach{order:2;width:auto;padding:0 12px;display:flex;gap:7px}
-  .app.drafting .composer .attach::after{content:"Image"}
-  .app.drafting .composer .enter{display:none}
-  .app.drafting .composer .send{order:3;flex:1 0 100%;width:100%;height:52px;border-radius:14px;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:650;font-size:16px}
-  .app.drafting .composer .send::before{content:"Start session"}
-  .app.drafting .composer .send svg.i{transform:rotate(90deg);width:18px;height:18px}
+  .draft-hero .starters{display:flex;flex-direction:column;align-items:stretch;gap:8px;width:100%;margin-top:14px}
+  .draft-hero .starters .btn{justify-content:flex-start;min-height:44px;padding:0 14px;border-radius:12px;font-size:14.5px;text-align:left}
 
   /* Spend, as a tab */
   .spendv{grid-column:1;background:var(--bg)}
@@ -463,24 +445,23 @@ svg.i{display:block;flex:none}
   /* the composer on one line: attach, the box (its model chip sits inside
      the box's bottom-right corner, so the box is one field that grows as
      one), send */
-  .app:not(.drafting) .composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;border:0;box-shadow:none;border-radius:0;column-gap:0}
-  .app:not(.drafting) .composer:focus-within{border:0}
-  .app:not(.drafting) .composer > *{grid-column:1/-1}
-  .app:not(.drafting) .composer .bar{display:contents}
-  .app:not(.drafting) .composer .attach{grid-row:9;grid-column:1;border:1px solid var(--line2);border-radius:50%;margin-right:8px}
-  .app:not(.drafting) .composer .attach[hidden]{display:none}
-  .app:not(.drafting) .composer textarea{grid-row:9;grid-column:2;min-height:44px;max-height:min(160px,30vh);border:1px solid var(--line2);border-radius:22px;padding:11px 122px 9px 16px;background:var(--panel)}
-  .app:not(.drafting) .composer textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .app:not(.drafting) .composer textarea:focus{border-color:var(--accent)}
-  .app:not(.drafting) .composer:has(.mslot:empty) textarea{padding-right:16px}
-  .app:not(.drafting) .composer.wrapped:has(.mslot:not(:empty)) textarea{padding:11px 16px 44px}
-  .app:not(.drafting) .composer .mslot{grid-row:9;grid-column:2;justify-self:end;align-self:end;z-index:1;margin:0 6px 6px 0;max-width:110px}
-  .app:not(.drafting) .composer .mbtn{height:32px;min-height:32px;max-width:100%;border:0;border-radius:16px;background:var(--sunk);padding:0 8px}
-  .app:not(.drafting) .composer .mbtn .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
-  .app:not(.drafting) .composer .mbtn .lg{flex:none}
-  .app:not(.drafting) .composer .enter{display:none}
-  .app:not(.drafting) .composer .send{grid-row:9;grid-column:3;margin-left:8px}
-  .app.drafting .center .composer .bar .send{width:100%;max-width:none;flex:1 0 100%;margin:8px 0 0}
+  #app .composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;border:0;box-shadow:none;border-radius:0;column-gap:0}
+  #app .composer:focus-within{border:0}
+  #app .composer > *{grid-column:1/-1}
+  #app .composer .bar{display:contents}
+  #app .composer .attach{grid-row:9;grid-column:1;border:1px solid var(--line2);border-radius:50%;margin-right:8px}
+  #app .composer .attach[hidden]{display:none}
+  #app .composer textarea{grid-row:9;grid-column:2;min-height:44px;max-height:min(160px,30vh);border:1px solid var(--line2);border-radius:22px;padding:11px 122px 9px 16px;background:var(--panel)}
+  #app .composer textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #app .composer textarea:focus{border-color:var(--accent)}
+  #app .composer:has(.mslot:empty) textarea{padding-right:16px}
+  #app .composer.wrapped:has(.mslot:not(:empty)) textarea{padding:11px 16px 44px}
+  #app .composer .mslot{grid-row:9;grid-column:2;justify-self:end;align-self:end;z-index:1;margin:0 6px 6px 0;max-width:110px}
+  #app .composer .mbtn{height:32px;min-height:32px;max-width:100%;border:0;border-radius:16px;background:var(--sunk);padding:0 8px}
+  #app .composer .mbtn .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
+  #app .composer .mbtn .lg{flex:none}
+  #app .composer .enter{display:none}
+  #app .composer .send{grid-row:9;grid-column:3;margin-left:8px}
 }
 #decision .decision .opt .l .d,.mdec .opt .l .d{display:block;margin:0;text-align:left;justify-self:start;padding:0}
 .activity.livelist .tool.running .thead b{color:var(--fg)}

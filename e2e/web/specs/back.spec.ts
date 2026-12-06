@@ -11,6 +11,30 @@ test.describe('back', () => {
     b = await ws.seedReady('Add a nod helper');
   } } });
 
+  // A new session on a phone is a session's own screen, not a sheet over
+  // the sessions: back (the gesture or the arrow) leaves it, and what was
+  // typed goes with it.
+  test('on a phone a new session is a screen that back leaves', async ({ pairedPage: page }, info) => {
+    test.skip(info.project.name !== 'phone', 'the phone’s screens');
+    await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
+    for (const leave of ['gesture', 'arrow']) {
+      await page.getByTestId('mobile-new').click();
+      await expect(page.getByTestId('draft-hero')).toBeVisible();
+      await expect(page.getByTestId('draft-back')).toBeVisible();
+      await expect(page.getByTestId('draft-budget')).toBeVisible();
+      await expect(page.getByTestId('rail')).toBeHidden();
+      await expect(page.getByTestId('tabbar')).toBeHidden();
+      await page.getByTestId('composer-input').fill('Look into the flaky build');
+      if (leave === 'gesture') await page.goBack();
+      else await page.getByTestId('draft-back').click();
+      await expect(page.getByTestId('rail')).toBeVisible();
+      await expect(page.getByTestId('tabbar')).toBeVisible();
+      await expect(page.getByTestId('draft-hero')).toBeHidden();
+    }
+    await page.getByTestId('mobile-new').click();
+    await expect(page.getByTestId('composer-input')).toHaveValue('');
+  });
+
   test('on a phone it walks back to the sessions, closing what is open first', async ({ pairedPage, server }, info) => {
     test.skip(info.project.name !== 'phone', 'the phone’s views');
     // a fresh tab opened in the workspace, so its history starts at the workspace

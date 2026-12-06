@@ -13,7 +13,7 @@ test('a session starts from its first message, on the model picked beside Send',
 
   await expect(page.getByTestId('draft-hero')).toBeVisible();
   // the draft is named by nothing yet, then by the first line typed
-  await expect(page.getByTestId('session-title')).toHaveText('Your first message starts it');
+  await expect(page.getByTestId('session-title')).toHaveText(phone ? 'New session' : 'Your first message starts it');
   // nothing is minted until the first message is sent
   expect((await api('GET', '/api/workspace')).json.rows).toHaveLength(0);
   // the default is the workspace's default agent and model

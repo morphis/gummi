@@ -92,9 +92,11 @@ export async function newSession (seed = '') {
     thread: null,
     live: null,
     gone: null,
-    sessionDraft: draftOf(known)
+    sessionDraft: draftOf(known),
+    // a phone opens the draft as a session's screen, in the same change:
+    // a draft over the sessions is one being left (mobile.js)
+    ...(isMobile() ? { view: 'thread' } : {})
   })
-  if (isMobile()) set({ view: 'thread' })
   ctx.clearComposer?.()
   if (seed) ctx.restoreComposer?.(seed)
   $('#composer-input')?.focus()
@@ -164,6 +166,22 @@ function retitleDraft () {
 // draftHead is the conversation's head while a draft is open.
 export function draftHead () {
   const d = state.sessionDraft
+  // a phone opens a new session as a session's own screen: back leaves
+  // it, and the budget sits where a session's does, in its head, since
+  // the composer's field has room for the model alone
+  if (isMobile()) {
+    const bud = h('button', {
+      class: 'btn bbtn dbtn', type: 'button', testid: 'draft-budget', 'aria-haspopup': 'dialog',
+      onclick: () => (popKind() === 'budget' ? closePop() : openBudget(bud))
+    }, h('span', null, 'Budget '), h('b', null, d.envelope ? money(d.envelope) : budgetWord(d.envelope)))
+    return [
+      h('button', { class: 'iconbtn mback', type: 'button', testid: 'draft-back', title: 'Back to the sessions', 'aria-label': 'Back to the sessions', onclick: cancelDraft }, icon('back')),
+      h('div', { class: 'who' },
+        h('h1', { testid: 'session-title', class: ['draft-title', !draftTitle() && 'untitled'] }, draftTitle() || 'New session'),
+        h('div', { class: 'meta' }, h('span', null, `in ${state.workspace?.repo || 'the workspace'}`))),
+      h('div', { class: 'budget' }, bud)
+    ]
+  }
   return [
     h('div', { class: 'who' },
       h('h1', { testid: 'session-title', class: ['draft-title', !draftTitle() && 'untitled'] }, draftTitle() || DRAFT_TITLE_EMPTY),
@@ -180,7 +198,6 @@ export function draftHero () {
   const where = state.workspace?.repo || 'this workspace'
   const starters = ['Fix a failing test', 'Explain how this part of the code works', 'Look after the open pull requests']
   return h('div', { class: 'draft-hero', testid: 'draft-hero' },
-    h('span', { class: 'grab', 'aria-hidden': 'true' }),
     h('b', null, 'What should we work on?'),
     h('p', null, 'An agent starts in ', h('em', null, where), ' as soon as you send.'),
     h('div', { class: 'starters' }, starters.map(s => h('button', {
@@ -194,7 +211,7 @@ function cancelDraft () {
   closePop()
   set({ sessionDraft: null })
   ctx.clearComposer?.()
-  // a phone's draft is a sheet over the sessions: leaving it is the list
+  // a phone's draft is a screen over the sessions: leaving it is the list
   if (isMobile()) { set({ view: 'sessions' }); return }
   const back = state.workspace?.rows?.some(r => r.id === cameFrom) ? cameFrom : state.workspace?.rows?.[0]?.id
   if (back) ctx.select(back)
@@ -239,11 +256,11 @@ function render () {
       title: 'The agent and model this session runs on',
       'aria-haspopup': 'dialog', 'aria-expanded': 'false',
       onclick: () => (popKind() === 'model' ? closePop() : openPicker(btn))
-    }, h('i', { class: 'lg', 'aria-hidden': 'true' }), h('span', { class: 'm' }, (isMobile() && !state.sessionDraft ? modelName(p.model).split('/').pop().split(' ')[0] : modelName(p.model)) || p.backend || 'agent'), h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')), icon('chev'))
+    }, h('i', { class: 'lg', 'aria-hidden': 'true' }), h('span', { class: 'm' }, (isMobile() ? modelName(p.model).split('/').pop().split(' ')[0] : modelName(p.model)) || p.backend || 'agent'), h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')), icon('chev'))
     slot.append(btn)
   }
   const d = state.sessionDraft
-  if (!d) return
+  if (!d || isMobile()) return
   const bud = h('button', {
     class: 'dsel dbtn', type: 'button', testid: 'draft-budget', 'aria-haspopup': 'dialog',
     onclick: () => (popKind() === 'budget' ? closePop() : openBudget(bud))

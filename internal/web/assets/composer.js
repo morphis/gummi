@@ -365,7 +365,7 @@ function renderSays () {
 // placeholder names who a line goes to: a session's agent by name, since a
 // session is one agent and the person picked it.
 function placeholder () {
-  if (state.sessionDraft) return 'What should it do? The first message starts the session'
+  if (state.sessionDraft) return isMobile() ? 'What should it do?' : 'What should it do? The first message starts the session'
   if (openDecision()) return isMobile() ? 'Your own answer…' : 'Answer, or tell the agent something else…'
   if (state.session?.status === 'running') return 'Steer the agent…'
   const s = state.session?.model
