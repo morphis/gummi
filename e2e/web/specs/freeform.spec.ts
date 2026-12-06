@@ -13,6 +13,8 @@ test('a freeform turn is sent by one enter and ends on the page when it ends', a
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   // the session's opening turn runs and ends
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
+  // a line sent before the stream is up is held with a toast, not sent
+  await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 
   const posts: string[] = [];
   page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/sessions\/[^/]+\/(send|answer)$/.test(r.url())) posts.push(r.url().split('/').pop()!) });
@@ -107,6 +109,8 @@ test('a line sent while the last is still on its way is not lost', async ({ pair
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
+  // a line sent before the stream is up is held with a toast, not sent
+  await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 
   // hold the first send's answer until the second line has been typed
   let release!: () => void;
@@ -140,6 +144,8 @@ test('a freeform conversation can be rewound to before a message', async ({ pair
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
+  // a line sent before the stream is up is held with a toast, not sent
+  await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 
   const input = page.getByTestId('composer-input');
   await input.click();
@@ -170,6 +176,8 @@ test('a project command is offered while its name is typed', async ({ pairedPage
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
+  // a line sent before the stream is up is held with a toast, not sent
+  await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
   const dir = path.join(workspace.repo, '.claude', 'commands');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'review.md'), '---\ndescription: review the diff\n---\nReview $ARGUMENTS.\n');
@@ -231,6 +239,8 @@ test('a question asked in a session is answered in your words', async ({ pairedP
   await page.goto(`${server.url}/#${id}`);
   await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
   await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
+  // a line sent before the stream is up is held with a toast, not sent
+  await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
 
   const input = page.getByTestId('composer-input');
   await input.click();
