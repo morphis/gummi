@@ -51,8 +51,8 @@ for (const theme of ['light', 'dark'] as const) {
       await t.shot(`view-${name}`, `The ${name} view: what is it for, and is the first thing to do obvious?`);
       await page.keyboard.press('Escape');
     }
-    await t.maybe('open fleet stats', async () => { await toRail(t); await page.getByTestId('rail-fleet').click(); await expect(page.getByTestId('view-fleet')).toBeVisible(); });
-    await t.shot('view-fleet', 'Fleet stats: what does a person learn here?');
+    await t.maybe('open the spend page', async () => { await toRail(t); await page.getByTestId('rail-fleet').click(); await expect(page.getByTestId('spend')).toBeVisible(); });
+    await t.shot('view-spend', 'The spend page: what does a person learn here?');
     await page.keyboard.press('Escape');
 
     if (!t.phone) {

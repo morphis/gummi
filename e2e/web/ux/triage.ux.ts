@@ -31,7 +31,7 @@ test('triage a busy workspace', async ({ pairedPage: page, server }, info) => {
   await t.shot('needs-you', 'The session that needs you: is the question and how to answer it obvious? Is the primary action the right one?');
 
   // answer it in the person's own words when no option is offered
-  const option = page.getByTestId('decision-option-0');
+  const option = page.locator('[data-testid^="decision-option-"]').first();
   if (await option.isVisible()) {
     await t.click('pick the first answer', option);
   } else {
