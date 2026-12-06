@@ -45,6 +45,8 @@ type ocFake struct {
 	summaries []string      // summarized session ids
 	rejected  []string      // question request ids refused
 	spawns    []ocSpawn     // what serveOpencode was asked for
+	catReads  atomic.Int32  // catalog reads so far
+	loadReads int32         // the first this many reads answer a catalog still loading: empty, then partial
 	cur       string        // the session id parts are addressed with: the last created one, or a resumed one
 	sseTaken  int           // bus events the SSE handler has handed off (debug aid)
 }
@@ -210,6 +212,14 @@ func (f *ocFake) respond(w http.ResponseWriter, r *http.Request) {
 
 func (f *ocFake) providers(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	if n := f.catReads.Add(1); n <= f.loadReads {
+		if n <= f.loadReads/2 {
+			_, _ = w.Write([]byte(`{"providers":[]}`))
+		} else {
+			_, _ = w.Write([]byte(`{"providers":[{"id":"opencode","models":{"deepseek-v4-flash":{"id":"deepseek-v4-flash"}}}]}`))
+		}
+		return
+	}
 	_, _ = w.Write([]byte(`{"providers":[{"id":"opencode","models":{"deepseek-v4-flash":{"id":"deepseek-v4-flash"},"qwen3-coder":{"id":"qwen3-coder","limit":{"context":262144,"output":65536}}}},{"id":"openrouter","models":{"z-ai/glm-5.3-flash":{"id":"z-ai/glm-5.3-flash"}}}]}`))
 }
 
@@ -701,6 +711,33 @@ func TestOpencodeServerDeathMidTurnFails(t *testing.T) {
 	rf := waitTurnFailure(t, sess)
 	if rf.Backend != "opencode" {
 		t.Errorf("RunFailure.Backend = %q", rf.Backend)
+	}
+}
+
+// TestOpencodeModelCatalogWaitsForProviders: a server that is up but still
+// loading its catalog answers an empty list, then a partial one (opencode
+// 2.x does for about two seconds); the probe takes the list only once it
+// has stopped changing, so neither stage reaches a picker.
+func TestOpencodeModelCatalogWaitsForProviders(t *testing.T) {
+	f, _ := stubServeOpencode(t)
+	f.loadReads = 4
+	oldRetry, oldSettle := opencodeCatalogRetry, opencodeCatalogSettle
+	opencodeCatalogRetry, opencodeCatalogSettle = time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { opencodeCatalogRetry, opencodeCatalogSettle = oldRetry, oldSettle })
+	bindir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bindir, "opencode"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bindir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ids, err := OpencodeModelCatalog(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 3 {
+		t.Fatalf("ids = %v, want the three the loaded catalog lists", ids)
+	}
+	if n := f.catReads.Load(); n <= f.loadReads+1 {
+		t.Errorf("catalog reads = %d: the probe took the list before it had settled", n)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"time"
 )
 
@@ -31,6 +32,14 @@ type ModelCataloger interface {
 // not hang a picker open behind it. The server answers from opencode's
 // local catalog once it is up; this covers the boot, not the answer.
 const opencodeModelsTimeout = 30 * time.Second
+
+// opencodeCatalogRetry is how often a probe asks again while the server
+// is still loading its catalog; opencodeCatalogSettle is how long the
+// answer must stay the same before the probe takes it.
+var (
+	opencodeCatalogRetry  = 250 * time.Millisecond
+	opencodeCatalogSettle = time.Second
+)
 
 // OpencodeModelCatalog returns the model ids opencode itself offers — the
 // full provider/model pairs its own catalog ships — not a list gummi
@@ -88,12 +97,34 @@ func opencodeModelCatalog(ctx context.Context, bin string) ([]string, error) {
 	if err := srv.waitReady(ctx, opencodeModelsTimeout, proc.exited); err != nil {
 		return nil, fmt.Errorf("opencode catalog: %w", err)
 	}
-	ids, err := srv.providers(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("opencode catalog: %w", err)
+	// A server that is up has not necessarily loaded its catalog: opencode
+	// 2.x answers an empty list for about a second after it starts
+	// listening, then lists its built-in models, then the ones the user's
+	// config adds (custom providers) — the full list from ~2 s on. Taking
+	// the first answer hid opencode from every picker (empty) or left out
+	// the config's own models (partial), so the probe asks until the list
+	// has stopped changing for opencodeCatalogSettle.
+	var last []string
+	settled := time.Now()
+	for {
+		ids, err := srv.providers(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("opencode catalog: %w", err)
+		}
+		if !slices.Equal(ids, last) {
+			last, settled = ids, time.Now()
+		} else if len(ids) > 0 && time.Since(settled) >= opencodeCatalogSettle {
+			return ids, nil
+		}
+		select {
+		case <-ctx.Done():
+			if len(last) > 0 {
+				return last, nil
+			}
+			return nil, fmt.Errorf("opencode catalog: the server answered with no models")
+		case <-proc.exited:
+			return nil, fmt.Errorf("opencode catalog: the server exited before it listed its models")
+		case <-time.After(opencodeCatalogRetry):
+		}
 	}
-	if len(ids) == 0 {
-		return nil, fmt.Errorf("opencode catalog: the server answered with no models")
-	}
-	return ids, nil
 }
