@@ -7,7 +7,7 @@ import { $, h, icon, isMobile } from './dom.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { pushLayer } from './back.js?v=__ASSET_V__'
 import { write as writeHash } from './router.js?v=__ASSET_V__'
-import { openView, closeOverlay } from './views.js?v=__ASSET_V__'
+import { openView, closeOverlay, overlayOpen } from './views.js?v=__ASSET_V__'
 import { openSpend } from './spend.js?v=__ASSET_V__'
 import { cancelDraft } from './session.js?v=__ASSET_V__'
 
@@ -22,6 +22,12 @@ export function initMobile ({ more }) {
     tab('skills', 'Skills', 'star', () => openView('skills')),
     tab('more', 'More', 'more', (b) => more(b, true)))
   $('.center').addEventListener('click', (e) => { if (isMobile() && state.sessionDraft && e.target === e.currentTarget) cancelDraft() })
+  // escape leaves the draft's sheet, once nothing stands over it
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || !isMobile() || !state.sessionDraft || overlayOpen() || document.querySelector('.mpick, .menu')) return
+    e.preventDefault()
+    cancelDraft()
+  })
   on(['view', 'page', 'sessionDraft', 'sel'], apply)
   on(['view'], layer)
   on(['view'], address)

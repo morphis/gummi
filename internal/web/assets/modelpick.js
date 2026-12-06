@@ -24,7 +24,7 @@ export function closePop () {
 // anchor's (left, for one opened from the left of the composer) — below
 // it instead where there is no room above and more below, as for a form
 // field near the top of a view.
-export function openPop (kind, anchor, el, { alignLeft = false } = {}) {
+export function openPop (kind, anchor, el, { alignLeft } = {}) {
   closePop()
   // the composer redraws its buttons on every session and connection change:
   // one replaced while the form loaded is gone from the page, and a
@@ -37,7 +37,10 @@ export function openPop (kind, anchor, el, { alignLeft = false } = {}) {
   const place = () => {
     const r = anchor.getBoundingClientRect()
     const w = el.offsetWidth
-    const left = alignLeft ? r.left : r.right - w
+    // unless told, it hangs from whichever edge keeps it over the anchor's
+    // side of the window: a chip at the composer's left opens rightwards
+    const fromLeft = alignLeft ?? (r.left + r.width / 2 < window.innerWidth / 2)
+    const left = fromLeft ? r.left : r.right - w
     const below = r.top - 14 < el.offsetHeight && window.innerHeight - r.bottom > r.top
     setVars(el, {
       bottom: below ? null : Math.max(8, window.innerHeight - r.top + 6) + 'px',

@@ -230,7 +230,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .head-row{display:flex;align-items:center;gap:10px;min-width:0}
 .kind{font-family:var(--mono);font-size:11px;font-weight:500;padding:1px 6px;border-radius:4px;border:1px solid var(--line2);color:var(--fg2)}
 .head h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.head h1.draft-title.empty{color:var(--fg3);font-weight:500}
+.head h1.draft-title.untitled{color:var(--fg3);font-weight:500}
 .head .cid{font-family:var(--mono);color:var(--fg3);font-size:13px;white-space:nowrap}
 .head-actions{margin-left:auto;display:flex;gap:4px;flex-shrink:0;align-items:center;position:relative}
 /* a button the title needed the room of (head.js fit): it is in the ⋯ menu */
@@ -479,7 +479,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .spop{width:min(280px,calc(100vw - 16px));padding:12px;gap:10px}
 .spop .fl{font-size:12.5px;font-weight:600;color:var(--fg2)}
 .spop .presets{display:flex;flex-wrap:wrap;gap:6px}
-.spop .row{display:flex;gap:6px}
+.spop .row{display:flex;gap:6px;padding:0}
 .spop .fh{margin:0;font-size:12px;color:var(--fg3)}
 .spop .ferr{margin:0;font-size:12px;color:var(--err)}
 /* Send is the bar's one control that never gives way: as the composer
@@ -574,9 +574,9 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .memory .memdoc[open]{padding-bottom:18px}
 .memdoc > summary{list-style:none;cursor:pointer;margin:22px 0 10px;display:flex;align-items:baseline;gap:8px;font-size:14px;font-weight:600}
 .memdoc > summary::-webkit-details-marker{display:none}
-.memdoc > summary .mt{white-space:nowrap}
-.memdoc > summary .mh{flex:1;min-width:0;font-size:12px;font-weight:400;color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.memdoc > summary .src{margin:0;font-size:11px}
+.memdoc > summary .dtitle{white-space:nowrap}
+.memdoc > summary .dhint{flex:1;min-width:0;font-size:12px;font-weight:400;color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.memdoc > summary .dpath{margin:0;font-family:var(--mono);font-size:11px;font-weight:400;color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .memdoc > summary .chev{font-size:10px;color:var(--fg3);transition:transform .15s}
 .memdoc[open] > summary .chev{transform:rotate(90deg)}
 .doc h1{font-size:20px;margin:0 0 12px;letter-spacing:-.01em;text-wrap:balance}
@@ -735,7 +735,8 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .aform textarea{font-family:var(--mono);font-size:13px;line-height:1.5}
 .menu{position:fixed;z-index:55;min-width:220px;max-width:calc(100vw - 16px);overflow-y:auto;overscroll-behavior:contain;background:var(--panel);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);padding:4px;display:flex;flex-direction:column}
 .menu button{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:7px;font-size:13px;text-align:left;color:var(--fg2);white-space:nowrap}
-.menu button:hover,.menu button:focus-visible{background:var(--sunk);color:var(--fg)}
+.menu button:focus-visible{background:var(--sunk);color:var(--fg)}
+@media (hover:hover){.menu button:hover{background:var(--sunk);color:var(--fg)}}
 .menu button.danger{color:var(--err)}
 .menu button .kh{margin-left:auto}
 .menu .sep{height:1px;background:var(--line);margin:4px 2px}
@@ -975,9 +976,9 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
    empty state offers the first step */
 .app[data-nothing-open] .dock{display:none}
 /* a reply still being written ends in a caret */
-.live-msg.writing .body > :last-child::after{content:'';display:inline-block;width:.5em;height:1em;margin-left:2px;vertical-align:text-bottom;background:var(--accent);opacity:.7;animation:caret 1s steps(2) infinite}
+.live-msg.writing .body .md > :is(p,h1,h2,h3,h4,h5,h6,blockquote):last-child::after,.live-msg.writing .body .md > :is(ul,ol):last-child > li:last-child::after{content:'';display:inline-block;width:.5em;height:1em;margin-left:2px;vertical-align:text-bottom;background:var(--accent);opacity:.7;animation:caret 1s steps(2) infinite}
 @keyframes caret{50%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.live-msg.writing .body > :last-child::after{animation:none}}
+@media (prefers-reduced-motion:reduce){.live-msg.writing .body .md > :is(p,h1,h2,h3,h4,h5,h6,blockquote):last-child::after,.live-msg.writing .body .md > :is(ul,ol):last-child > li:last-child::after{animation:none}}
 .thread .empty.start .btn{margin-top:12px}
 /* the person's diff comments as their session got them: one line, what
    the agent was sent a click away */

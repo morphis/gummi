@@ -88,7 +88,7 @@ svg.i{display:block;flex:none}
 .mt .tip{display:none;position:fixed;left:58px;top:0;transform:translateY(-50%);white-space:nowrap;background:var(--fg);color:var(--panel);font-size:12.5px;font-weight:500;padding:6px 10px;border-radius:8px;box-shadow:var(--shadow);z-index:40;text-align:left;line-height:1.35;max-width:420px;overflow:hidden}
 .mt .tip small{display:block;opacity:.7;font-weight:400;font-size:12px}
 .mt:hover .tip,.mt:focus-visible .tip{display:block}
-.mfoot{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:4px}
+#mrail .mfoot{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:4px}
 .sb2{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:var(--fg3)}
 .sb2:hover{background:var(--hover)}
 .sb2 svg.i{width:18px;height:18px}
@@ -97,7 +97,7 @@ svg.i{display:block;flex:none}
 .center .head{display:flex;flex-direction:row;align-items:flex-start;gap:16px;padding:16px 28px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .head .who{min-width:0;flex:1}
 .head h1{margin:0;font-size:19px;line-height:1.5;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.head h1.empty{color:var(--fg4)}
+.head h1.untitled{color:var(--fg4)}
 .head .meta{display:flex;align-items:center;gap:8px;margin-top:5px;color:var(--fg3);font-size:13px;flex-wrap:wrap;min-height:20px}
 .head .meta .sep{color:var(--fg4)}
 .head .cid{font-size:12px}
@@ -559,3 +559,24 @@ svg.i{display:block;flex:none}
   .vphead .vback svg.i{width:22px;height:22px}
   .vpage .mbody{display:flex;flex-direction:column;gap:12px;font-size:14px;color:var(--fg2)}
 }
+
+/* a phone's notices span the screen above what is docked at its foot */
+@media (max-width:760px){
+  .toasts{left:12px;right:12px;transform:none;max-width:none;align-items:stretch}
+  .toast{border-radius:12px;padding:10px 14px}
+}
+
+/* a code block or a table right after another block keeps a line of air */
+.md pre + table,.md table + pre,.md pre + pre{margin-top:10px}
+
+@media (max-width:760px){
+  /* the list scrolls clear of the floating New session button */
+  #sessions{padding-bottom:84px}
+  /* a long question in its card says its start; the session holds the rest */
+  .ncard .q{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:0;margin-bottom:10px}
+  /* a long question in the sheet scrolls in its own room, so the answers stay in view */
+  .dock-inner #decision .decision > .q{max-height:24vh;overflow-y:auto;font-weight:600;font-size:15px;line-height:1.35}
+}
+#decision .decision > .q.long{font-weight:450;font-size:14px;line-height:1.5}
+#decision .decision > .q p{margin:0}
+#decision .decision > .q p + p{margin-top:8px}

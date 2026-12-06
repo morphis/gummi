@@ -41,7 +41,7 @@ export function hush (text, ms = 15000) {
 // composer or Send, nor the head and the tabs at the top.
 function place (box) {
   const vh = window.visualViewport?.height || window.innerHeight
-  const tops = ['.dock', '#mdec']
+  const tops = ['.dock', '#mdec', '#tabbar']
     .map(s => document.querySelector(s))
     .filter(el => el && el.getClientRects().length)
     .map(el => el.getBoundingClientRect().top)

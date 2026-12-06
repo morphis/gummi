@@ -1,5 +1,5 @@
 // keys.js — the workspace's keyboard: j/k walk the rail, n opens the next session
-// that needs you, g then m/r/t picks a panel tab, [ and ] fold the rail
+// that needs you, g then t opens the terminal and g then s the Spend page, [ and ] fold the rail
 // and the panel, / filters the rail, c writes, ? lists the keys, ⌘K/Ctrl-K jumps. The open
 // session's actions are . (its menu). Digits pick
 // an answer and enter gives it. Letter keys never fire while typing, and

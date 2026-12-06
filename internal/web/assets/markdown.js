@@ -275,7 +275,7 @@ function fileLink (p, kids) {
   const rel = p.slice(files.dir.length + 1).replace(/(?::\d+){1,2}$/, '')
   if (!rel || /\n/.test(rel)) return kids
   const href = files.url + rel.split('/').map(encodeURIComponent).join('/')
-  return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'file' }, kids)
+  return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'flink' }, kids)
 }
 
 const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|svg)$/i

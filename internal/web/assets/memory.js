@@ -32,9 +32,9 @@ function doc (tid, title, d, defOpen, ph) {
   const saved = storage.get(`memory-open:${tid}`, null)
   const el = h('details', { class: ['doc', 'memdoc'], testid: `memory-${tid}`, open: saved == null ? defOpen : saved },
     h('summary', null,
-      h('span', { class: 'mt' }, title),
-      d?.text ? h('span', { class: 'mh' }, hint(d.text)) : null,
-      h('span', { class: 'src' }, d?.path || ''),
+      h('span', { class: 'dtitle' }, title),
+      d?.text ? h('span', { class: 'dhint' }, hint(d.text)) : null,
+      h('span', { class: 'dpath' }, d?.path || ''),
       h('span', { class: 'chev', 'aria-hidden': 'true' }, '▸')),
     d?.text ? markdown(d.text) : h('div', { class: 'empty' }, ph))
   el.addEventListener('click', (e) => {

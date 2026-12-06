@@ -158,7 +158,7 @@ function retitleDraft () {
   if (!t) return
   const line = draftTitle()
   t.textContent = line || DRAFT_TITLE_EMPTY
-  t.classList.toggle('empty', !line)
+  t.classList.toggle('untitled', !line)
 }
 
 // draftHead is the conversation's head while a draft is open.
@@ -166,7 +166,7 @@ export function draftHead () {
   const d = state.sessionDraft
   return [
     h('div', { class: 'who' },
-      h('h1', { testid: 'session-title', class: ['draft-title', !draftTitle() && 'empty'] }, draftTitle() || DRAFT_TITLE_EMPTY),
+      h('h1', { testid: 'session-title', class: ['draft-title', !draftTitle() && 'untitled'] }, draftTitle() || DRAFT_TITLE_EMPTY),
       h('div', { class: 'meta' },
         h('span', null, `in ${state.workspace?.repo || 'the workspace'}`),
         h('span', null, `budget ${budgetWord(d.envelope)}`))),
@@ -194,6 +194,8 @@ function cancelDraft () {
   closePop()
   set({ sessionDraft: null })
   ctx.clearComposer?.()
+  // a phone's draft is a sheet over the sessions: leaving it is the list
+  if (isMobile()) { set({ view: 'sessions' }); return }
   const back = state.workspace?.rows?.some(r => r.id === cameFrom) ? cameFrom : state.workspace?.rows?.[0]?.id
   if (back) ctx.select(back)
 }

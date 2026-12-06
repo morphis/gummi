@@ -29,6 +29,10 @@ import { toast, hush } from './toast.js?v=__ASSET_V__'
 import { isRecommended, plainLabel, splitQuestion } from './question.js?v=__ASSET_V__'
 import { newSession } from './session.js?v=__ASSET_V__'
 
+// paras sets a question's lines as paragraphs, so a long one reads as
+// separate thoughts rather than one block.
+const paras = (t) => { const ps = t.split(/\n\s*\n|\n/).filter(x => x.trim()); return ps.length > 1 ? ps.map(x => h('p', null, x)) : t }
+
 let ctx = {}
 let answering = false
 // A decision that has just appeared is not a bare enter's to answer yet: a
@@ -322,7 +326,8 @@ function drawDecision (box) {
         ? h('span', { class: 'against off', testid: 'decision-against' }, 'Reconnecting. Answers wait until the workspace is back.')
         : h('span', { class: 'against', testid: 'decision-against', title: `You are answering against ${d.against?.label || d.against?.token || 'the session as shown'}. An answer to a session that has moved since is refused.` },
             d.multi ? 'pick any, then send' : d.at ? `asked ${ago(d.at) === 'now' ? 'just now' : ago(d.at) + ' ago'}` : ''))),
-  h('div', { class: 'q', testid: 'decision-question' }, splitQuestion(d.question)[0]),
+  // a question that runs to paragraphs reads as text, not one bold line
+  h('div', { class: ['q', splitQuestion(d.question)[0].length > 160 && 'long'], testid: 'decision-question' }, paras(splitQuestion(d.question)[0])),
   splitQuestion(d.question)[1] ? h('div', { class: 'ctx', testid: 'decision-context' }, splitQuestion(d.question)[1]) : null,
   optionButtons(d, false),
   h('div', { class: 'own' }, 'Or type your own answer below — it goes straight to the agent.'),
