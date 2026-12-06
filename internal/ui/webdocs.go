@@ -171,46 +171,6 @@ func (d *WebDocs) rel(path string) string {
 
 // ---------------------------------------------------------------- memory
 
-// Memory is a freeform session's project memory as it stands: the
-// workspace's global memory and the session's own session memory — the
-// documents its session reads at spawn (engine.memorySession) and fills as
-// it works, shown the way a workflow session's spec is. A workflow session
-// answers None with Why, the way Spec answers a freeform session: its
-// document is its spec, and memory belongs to no stage of it.
-//
-// A read, like Spec's: it reports what is on disk and says nothing about
-// the session — the files are plain markdown, editable by hand. The
-// session's memory is migrated off its former file name first, so a
-// session whose notes still sit in plan.md reads them under the current
-// one; the migration never replaces an existing file, so it needs no
-// lock.
-func (d *WebDocs) Memory() (webapi.Memory, error) {
-	if !d.f.IsFreeform() {
-		return webapi.Memory{None: true, Why: "memory is a freeform session's; this session's documents are its stages'"}, nil
-	}
-	global, err := d.memoryDoc(d.ws.GlobalMemoryFile())
-	if err != nil {
-		return webapi.Memory{}, err
-	}
-	if _, err := d.ws.LegacyPlanRename(d.f.ID); err != nil {
-		return webapi.Memory{}, err
-	}
-	mem, err := d.memoryDoc(d.ws.SessionMemoryFile(d.f.ID))
-	if err != nil {
-		return webapi.Memory{}, err
-	}
-	dead, err := d.memoryDoc(filepath.Join(d.ws.SessionMemoryDir(d.f.ID), "dead-ends.md"))
-	if err != nil {
-		return webapi.Memory{}, err
-	}
-	return webapi.Memory{
-		Dir:      d.rel(d.ws.MemoryDir()),
-		Global:   global,
-		Memory:   mem,
-		DeadEnds: dead,
-	}, nil
-}
-
 // memoryDoc reads one memory file for the wire. A file nothing has
 // written yet reads as empty text — the page's placeholder — not an
 // error; any other read failure propagates.

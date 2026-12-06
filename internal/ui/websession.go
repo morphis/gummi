@@ -326,7 +326,7 @@ func (m *Shell) webActionInput(r sessionRow, a *webapi.Action) {
 		if s := m.webSessionOf(r.F); s != nil {
 			a.Default = s.Backend + " " + s.Model
 		}
-	case "delete", "clean", "duplicate", "close":
+	case "delete", "duplicate", "close":
 		a.Needs = webapi.ActionNeedsConfirm
 	}
 }

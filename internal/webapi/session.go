@@ -352,5 +352,5 @@ type ActionRequest struct {
 // without one. An action that is also one of the pinned decision's
 // options is never independent.
 var DecisionIndependentActions = []string{
-	"envelope", "duplicate", "delete", "clean", "model", "rename", "allow-sessions",
+	"envelope", "duplicate", "delete", "model", "rename", "allow-sessions",
 }

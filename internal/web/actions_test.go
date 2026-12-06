@@ -61,7 +61,7 @@ func TestActionBudgetAndDelete(t *testing.T) {
 	}
 	// an action the session does not offer is refused, not guessed at
 	c = h.create(webapi.CreateSessionRequest{Kind: "freeform", Title: "Later"})
-	if st, _ := h.actionRaw(c.ID, "clean", webapi.ActionRequest{Confirm: e.Confirm}); st != http.StatusConflict {
-		t.Errorf("clean on an unlanded session = %d, want 409", st)
+	if st, _ := h.actionRaw(c.ID, "bogus", webapi.ActionRequest{Confirm: e.Confirm}); st != http.StatusConflict {
+		t.Errorf("unoffered action = %d, want 409", st)
 	}
 }

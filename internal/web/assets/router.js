@@ -1,5 +1,5 @@
-// router.js — the address bar. `#FD-012` opens a session, `#FD-012/stats` opens
-// it with a panel tab showing; a push notification links to `/#<id>`. The
+// router.js — the address bar. `#FF-012` opens a session, `#FF-012/terminal` opens
+// it with the terminal showing; a push notification links to `/#<id>`. The
 // hash is written with replaceState, so walking the rail does not fill the
 // back button with every session passed on the way.
 

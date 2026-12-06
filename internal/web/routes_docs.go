@@ -13,7 +13,7 @@ import (
 	"github.com/morphis/gummi/internal/webapi"
 )
 
-// A session's documents — its thread and live block, memory and stats — and
+// A session's documents — its thread, live block and stats — and
 // the fleet's run. The model hands over what the
 // reads need (ui.WebDocs, captured through the bridge) and the reads run
 // here, on the request's goroutine, since they touch the disk
@@ -23,7 +23,6 @@ func (s *Server) docsRoutes() {
 	s.api("GET /api/sessions/{id}/thread", s.handleThread)
 	s.api("GET /api/sessions/{id}/live", s.handleLive)
 	s.api("GET /api/sessions/{id}/live/earlier", s.handleLiveEarlier)
-	s.api("GET /api/sessions/{id}/memory", s.handleMemory)
 	s.api("GET /api/memory", s.handleGlobalMemory)
 	s.api("GET /api/sessions/{id}/stats", s.handleStats)
 	s.api("GET /api/fleet", s.handleFleet)
@@ -143,22 +142,6 @@ func (s *Server) handleLiveEarlier(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, earlier)
-}
-
-// handleMemory is GET /api/sessions/{id}/memory: a freeform session's project
-// memory — the workspace's global memory and the session's own session
-// memory — read the way the spec tab reads a workflow session's document.
-func (s *Server) handleMemory(w http.ResponseWriter, r *http.Request) {
-	d, ok := s.docs(w, r)
-	if !ok {
-		return
-	}
-	mem, err := d.Memory()
-	if err != nil {
-		writeDocsError(w, err, r.PathValue("id"))
-		return
-	}
-	writeJSON(w, http.StatusOK, mem)
 }
 
 // handleGlobalMemory is GET /api/memory: the workspace's global memory
