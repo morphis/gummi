@@ -65,6 +65,7 @@ func fillWithOpen(line string, w int, open string) string {
 		}
 	}
 	line = strings.ReplaceAll(line, "\x1b[0m", ansi.ResetStyle)
+	line = strings.ReplaceAll(line, "\x1b[49m", open)
 	line = strings.ReplaceAll(line, ansi.ResetStyle, ansi.ResetStyle+open)
 	return open + line + ansi.ResetStyle
 }
@@ -76,4 +77,35 @@ func (s *Styles) BandMarker(focused bool) string {
 		return s.SelMarker.Render("▸ ")
 	}
 	return s.SelMarkerDim.Render("▸ ")
+}
+
+// RenderDialog frames multi-line content in a rounded AccentLine border with
+// (1, 2) padding on BgPanel. Every interior row passes through FillPanel so
+// inner SGR resets never drop the dialog surface back to BgBase.
+func (s *Styles) RenderDialog(body string, minOuterW int) string {
+	lines := strings.Split(body, "\n")
+	contentW := 0
+	for _, l := range lines {
+		if w := ansi.StringWidth(l); w > contentW {
+			contentW = w
+		}
+	}
+	if target := minOuterW - 6; target > contentW {
+		contentW = target
+	}
+	innerW := contentW + 4
+	accentLine := s.Theme.AccentLine
+	if accentLine == nil {
+		accentLine = s.Theme.Accent
+	}
+	bdr := s.Base.Foreground(accentLine)
+	out := make([]string, 0, len(lines)+4)
+	out = append(out, bdr.Render("╭"+strings.Repeat("─", innerW)+"╮"))
+	out = append(out, bdr.Render("│")+s.FillPanel("", innerW)+bdr.Render("│"))
+	for _, l := range lines {
+		out = append(out, bdr.Render("│")+s.FillPanel("  "+l, innerW)+bdr.Render("│"))
+	}
+	out = append(out, bdr.Render("│")+s.FillPanel("", innerW)+bdr.Render("│"))
+	out = append(out, bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"))
+	return strings.Join(out, "\n")
 }

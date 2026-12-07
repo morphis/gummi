@@ -153,7 +153,7 @@ func (d *sessionForm) View(s *theme.Styles, w, h int) string {
 		b.WriteString("\n" + s.Error.Render(d.errText) + "\n")
 	}
 	b.WriteString("\n" + s.Faint.Render("enter start · shift+enter newline · esc cancel"))
-	return s.DialogFrame.Render(b.String())
+	return s.RenderDialog(b.String(), 0)
 }
 
 // openSessionForm builds the new-session form. It does not push it.

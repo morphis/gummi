@@ -39,7 +39,7 @@ func GummiLight() Theme {
 		Border:    lipgloss.Color("#C4C4D2"),
 
 		Error:       lipgloss.Color("#B02C3F"),
-		ErrorSoft:   lipgloss.Color("#FCEBEE"),
+		ErrorSoft:   lipgloss.Color("#FADDE4"),
 		Warning:     lipgloss.Color("#9E5B00"),
 		WarningSoft: lipgloss.Color("#FFF5E2"),
 		WarningLine: lipgloss.Color("#E6C27A"),
@@ -66,7 +66,7 @@ func GummiNeon() Theme {
 		Brand2: charmtone.Turtle,
 		Brand3: charmtone.Julep,
 
-		AccentSoft: lipgloss.Color("#1C223B"),
+		AccentSoft: lipgloss.Color("#32303E"),
 		AccentLine: lipgloss.Color("#3F5599"),
 
 		FgBase:   charmtone.Salt,
@@ -75,8 +75,8 @@ func GummiNeon() Theme {
 		FgFaint:  charmtone.Oyster,
 
 		BgBase:    charmtone.Pepper,
-		BgPanel:   charmtone.BBQ,
-		BgSubtle:  charmtone.BBQ,
+		BgPanel:   lipgloss.Color("#28282E"),
+		BgSubtle:  lipgloss.Color("#28282E"),
 		BgSurface: charmtone.Char,
 		BgRaised:  charmtone.Iron,
 
@@ -87,12 +87,12 @@ func GummiNeon() Theme {
 		Error:       charmtone.Cherry,
 		ErrorSoft:   lipgloss.Color("#2D151E"),
 		Warning:     charmtone.Mustard,
-		WarningSoft: lipgloss.Color("#2A2212"),
+		WarningSoft: lipgloss.Color("#2F2516"),
 		WarningLine: lipgloss.Color("#6B551A"),
 		Success:     charmtone.Julep,
 		SuccessSoft: lipgloss.Color("#14291E"),
 		Info:        charmtone.Sardine,
-		InfoSoft:    lipgloss.Color("#122436"),
+		InfoSoft:    lipgloss.Color("#203038"),
 		Destructive: charmtone.Coral,
 	}
 }

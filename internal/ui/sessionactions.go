@@ -607,5 +607,5 @@ func (d *sessionActionsDialog) View(s *theme.Styles, w, h int) string {
 	body := s.DialogTitle.Render("actions · "+d.session) + "\n\n" +
 		d.list.View(s, innerW, listRows, true) + "\n\n" +
 		s.Faint.Render(footer)
-	return s.DialogFrame.Width(frameW).Render(body)
+	return s.RenderDialog(body, frameW)
 }

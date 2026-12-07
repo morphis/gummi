@@ -101,7 +101,7 @@ func transcriptLinesOpt(s *theme.Styles, snap engine.Snapshot, w int, showOutput
 // and right-aligned timestamp, making human prompts immediately scannable.
 func renderUserMessage(s *theme.Styles, author, content string, at time.Time, w int) []string {
 	bar := s.AccentBold.Render("▎") + " "
-	innerW := max(w-3, 8)
+	innerW := max(w-2, 8)
 	var out []string
 	// Always show the author header line so you/crew/workflow attribution never disappears.
 	lbl := s.UserLabel.Render(author)
@@ -147,30 +147,19 @@ func renderAgentMessage(s *theme.Styles, author, model, content string, at time.
 
 // renderProseWithCode formats assistant markdown prose cleanly in a single fast
 // pass: fenced code blocks get a BgSunk surface + thin left bar + lightweight
-// keyword/string tinting; inline `code` gets subtle BgSunk highlight.
+// keyword/string tinting; inline `code`, **bold**, headings, and list indents
+// are parsed before wrapping so styled spans never corrupt across line breaks
+// and overlong unbroken tokens wrap instead of overflowing.
 func renderProseWithCode(s *theme.Styles, text string, w int) []string {
 	rawLines := strings.Split(text, "\n")
 	var out []string
 	inCode := false
 	codeW := max(w-4, 8)
-	proseW := max(w-3, 8)
-
-	var para []string
-	flushPara := func() {
-		if len(para) == 0 {
-			return
-		}
-		joined := strings.Join(para, "\n")
-		para = para[:0]
-		for _, wl := range strings.Split(wrapText(joined, proseW), "\n") {
-			out = append(out, "  "+styleInlineCode(s, wl))
-		}
-	}
+	proseW := max(w-2, 8)
 
 	for _, line := range rawLines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") {
-			flushPara()
 			inCode = !inCode
 			continue
 		}
@@ -180,36 +169,273 @@ func renderProseWithCode(s *theme.Styles, text string, w int) []string {
 			continue
 		}
 		if trimmed == "" {
-			flushPara()
 			if len(out) > 0 && out[len(out)-1] != "" {
 				out = append(out, "")
 			}
 			continue
 		}
-		para = append(para, line)
+		out = append(out, renderProseLine(s, line, proseW)...)
 	}
-	flushPara()
 	return out
 }
 
-// styleInlineCode highlights backtick-delimited inline code spans cleanly.
-func styleInlineCode(s *theme.Styles, line string) string {
-	if !strings.ContainsRune(line, '`') {
-		return s.Subtle.Render(line)
+type inlineKind int
+
+const (
+	spanPlain inlineKind = iota
+	spanBold
+	spanCode
+)
+
+type inlineSpan struct {
+	kind inlineKind
+	text string
+}
+
+// renderProseLine parses markdown headings, list indentation, **bold**, and
+// inline `code` on a raw line and wraps the resulting styled spans to proseW.
+func renderProseLine(s *theme.Styles, line string, proseW int) []string {
+	// Markdown headings (# .. ####).
+	if hText, ok := stripMarkdownHeading(line); ok {
+		var out []string
+		for _, wl := range strings.Split(wrapText(hText, proseW), "\n") {
+			out = append(out, "  "+s.Title.Render(wl))
+		}
+		return out
 	}
-	var b strings.Builder
-	parts := strings.Split(line, "`")
-	for i, p := range parts {
-		if p == "" {
+
+	// Preserve leading indentation and bullet/numbered list hanging indent.
+	indent, marker, body := splitListPrefix(line, max(proseW/3, 0))
+	firstPrefix := indent + marker
+	contPrefix := strings.Repeat(" ", ansi.StringWidth(firstPrefix))
+	firstW := max(proseW-ansi.StringWidth(firstPrefix), 8)
+	contW := max(proseW-ansi.StringWidth(contPrefix), 8)
+
+	spans := parseInlineSpans(body)
+	wrapped := wrapInlineSpans(spans, firstW, contW)
+	out := make([]string, 0, len(wrapped))
+	for i, row := range wrapped {
+		pre := firstPrefix
+		if i > 0 {
+			pre = contPrefix
+		}
+		var b strings.Builder
+		b.WriteString("  ")
+		if pre != "" {
+			b.WriteString(s.Subtle.Render(pre))
+		}
+		for _, sp := range row {
+			switch sp.kind {
+			case spanCode:
+				b.WriteString(s.CodeInline.Render(sp.text))
+			case spanBold:
+				b.WriteString(s.Base.Bold(true).Render(sp.text))
+			default:
+				b.WriteString(s.Subtle.Render(sp.text))
+			}
+		}
+		out = append(out, b.String())
+	}
+	return out
+}
+
+func stripMarkdownHeading(line string) (string, bool) {
+	if !strings.HasPrefix(line, "#") {
+		return "", false
+	}
+	i := 0
+	for i < len(line) && i < 6 && line[i] == '#' {
+		i++
+	}
+	if i == 0 || i >= len(line) || line[i] != ' ' {
+		return "", false
+	}
+	rest := strings.TrimSpace(line[i+1:])
+	if rest == "" {
+		return "", false
+	}
+	return rest, true
+}
+
+func splitListPrefix(line string, maxIndent int) (indent, marker, body string) {
+	trimmedLeft := strings.TrimLeft(line, " \t")
+	rawIndent := len(line) - len(trimmedLeft)
+	if rawIndent > maxIndent {
+		rawIndent = maxIndent
+	}
+	indent = strings.Repeat(" ", rawIndent)
+	// Unordered list markers: "- ", "* ", "• ".
+	for _, m := range []string{"- ", "* ", "• "} {
+		if strings.HasPrefix(trimmedLeft, m) {
+			return indent, m, trimmedLeft[len(m):]
+		}
+	}
+	// Ordered list markers: "1. ", "12) ".
+	j := 0
+	for j < len(trimmedLeft) && j < 4 && trimmedLeft[j] >= '0' && trimmedLeft[j] <= '9' {
+		j++
+	}
+	if j > 0 && j+1 < len(trimmedLeft) && (trimmedLeft[j] == '.' || trimmedLeft[j] == ')') && trimmedLeft[j+1] == ' ' {
+		return indent, trimmedLeft[:j+2], trimmedLeft[j+2:]
+	}
+	return indent, "", trimmedLeft
+}
+
+// parseInlineSpans tokenizes inline `code` and **bold** spans across a whole
+// line before wrapping so line breaks never invert backtick or bold parity.
+func parseInlineSpans(line string) []inlineSpan {
+	var spans []inlineSpan
+	appendSpan := func(k inlineKind, txt string) {
+		if txt == "" {
+			return
+		}
+		if len(spans) > 0 && spans[len(spans)-1].kind == k {
+			spans[len(spans)-1].text += txt
+			return
+		}
+		spans = append(spans, inlineSpan{kind: k, text: txt})
+	}
+	i := 0
+	n := len(line)
+	for i < n {
+		if line[i] == '`' {
+			end := strings.IndexByte(line[i+1:], '`')
+			if end > 0 {
+				appendSpan(spanCode, line[i+1:i+1+end])
+				i = i + 1 + end + 1
+				continue
+			}
+		}
+		if i+1 < n && line[i] == '*' && line[i+1] == '*' {
+			end := strings.Index(line[i+2:], "**")
+			// Don't cross backticks inside a bold span; keep inner code intact.
+			if end > 0 && !strings.ContainsRune(line[i+2:i+2+end], '`') {
+				appendSpan(spanBold, line[i+2:i+2+end])
+				i = i + 2 + end + 2
+				continue
+			}
+		}
+		// Consume plain text until next special marker.
+		j := i + 1
+		for j < n && line[j] != '`' && (j+1 >= n || line[j] != '*' || line[j+1] != '*') {
+			j++
+		}
+		appendSpan(spanPlain, line[i:j])
+		i = j
+	}
+	return spans
+}
+
+// wrapInlineSpans wraps styled inline spans into display rows of width at most
+// firstW (first line) and contW (continuation lines), keeping short inline code
+// spans intact on one line when possible and hard-breaking overlong tokens.
+func wrapInlineSpans(spans []inlineSpan, firstW, contW int) [][]inlineSpan {
+	type atom struct {
+		kind  inlineKind
+		text  string
+		space bool
+	}
+	var atoms []atom
+	for _, sp := range spans {
+		if sp.kind == spanCode {
+			// Keep an entire inline code span atomic if it fits on a line;
+			// otherwise split on whitespace so multi-word long code wraps cleanly.
+			if ansi.StringWidth(sp.text) <= contW {
+				atoms = append(atoms, atom{kind: spanCode, text: sp.text})
+				continue
+			}
+		}
+		// Split into alternating space / non-space runs so spacing is preserved.
+		i := 0
+		for i < len(sp.text) {
+			isSp := sp.text[i] == ' ' || sp.text[i] == '\t'
+			j := i + 1
+			for j < len(sp.text) && (sp.text[j] == ' ' || sp.text[j] == '\t') == isSp {
+				j++
+			}
+			txt := sp.text[i:j]
+			if isSp {
+				txt = " "
+			}
+			atoms = append(atoms, atom{kind: sp.kind, text: txt, space: isSp})
+			i = j
+		}
+	}
+
+	var rows [][]inlineSpan
+	var cur []inlineSpan
+	curW := 0
+	limit := func() int {
+		if len(rows) == 0 {
+			return firstW
+		}
+		return contW
+	}
+	pushSpan := func(k inlineKind, txt string) {
+		if txt == "" {
+			return
+		}
+		if len(cur) > 0 && cur[len(cur)-1].kind == k {
+			cur[len(cur)-1].text += txt
+		} else {
+			cur = append(cur, inlineSpan{kind: k, text: txt})
+		}
+		curW += ansi.StringWidth(txt)
+	}
+	flush := func() {
+		// Trim trailing space on wrapped lines.
+		for len(cur) > 0 {
+			last := &cur[len(cur)-1]
+			if last.kind != spanCode {
+				trimmed := strings.TrimRight(last.text, " ")
+				if trimmed == "" {
+					cur = cur[:len(cur)-1]
+					continue
+				}
+				last.text = trimmed
+			}
+			break
+		}
+		rows = append(rows, cur)
+		cur = nil
+		curW = 0
+	}
+
+	for _, a := range atoms {
+		if a.space {
+			if curW == 0 {
+				continue
+			}
+			if curW+1 <= limit() {
+				pushSpan(a.kind, " ")
+			} else {
+				flush()
+			}
 			continue
 		}
-		if i%2 == 1 && i < len(parts)-1 {
-			b.WriteString(s.CodeInline.Render(" " + p + " "))
-		} else {
-			b.WriteString(s.Subtle.Render(p))
+		aw := ansi.StringWidth(a.text)
+		lim := limit()
+		if curW > 0 && curW+aw > lim {
+			flush()
+			lim = limit()
+		}
+		if aw <= lim {
+			pushSpan(a.kind, a.text)
+			continue
+		}
+		// Hard-break an overlong unbroken token (e.g. URL, file path, hash).
+		chunks := breakLongWord(a.text, lim)
+		for idx, ch := range chunks {
+			if idx > 0 {
+				flush()
+			}
+			pushSpan(a.kind, ch)
 		}
 	}
-	return b.String()
+	if len(cur) > 0 || len(rows) == 0 {
+		flush()
+	}
+	return rows
 }
 
 var goKeywords = map[string]bool{
@@ -353,14 +579,18 @@ func activityBoxLine(s *theme.Styles, run []engine.Message, w int) string {
 	left := " ▸ " + strings.Join(parts, s.Faint.Render(" · "))
 	right := s.Faint.Render("alt+o expand") + " "
 	boxW := max(w-2, 12)
-	if ansi.StringWidth(left)+ansi.StringWidth(right)+2 > boxW {
+	innerW := max(boxW-1, 4)
+	if ansi.StringWidth(left)+ansi.StringWidth(right)+1 > innerW {
 		right = s.Faint.Render("alt+o") + " "
 	}
-	avail := max(boxW-ansi.StringWidth(right)-3, 6)
+	if ansi.StringWidth(left)+ansi.StringWidth(right)+1 > innerW {
+		right = ""
+	}
+	avail := max(innerW-ansi.StringWidth(right)-1, 6)
 	left = ansi.Truncate(left, avail, "…")
-	gap := max(boxW-2-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
-	bdr := s.Separator
-	return "  " + bdr.Render("│") + s.FillBase(left+strings.Repeat(" ", gap)+right, max(boxW-2, 4)) + bdr.Render("│")
+	gap := max(innerW-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+	bar := s.Border.Render("▎")
+	return "  " + s.FillBase(bar+left+strings.Repeat(" ", gap)+right, boxW)
 }
 
 // expandedActivityBox renders an expanded run of tool calls & thoughts inside
@@ -374,7 +604,7 @@ func expandedActivityBox(s *theme.Styles, run []engine.Message, live bool, w int
 	}
 	boxW := max(w-2, 16)
 	innerW := max(boxW-2, 10)
-	bdr := s.Separator
+	bdr := s.Border
 	wrapRow := func(str string) string {
 		return "  " + bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
 	}
@@ -388,9 +618,16 @@ func expandedActivityBox(s *theme.Styles, run []engine.Message, live bool, w int
 		hLeft += s.Faint.Render(" · ") + s.Muted.Render(fmt.Sprintf("%d tool call%s", calls, plural(calls)))
 	}
 	hRight := s.Faint.Render("alt+o collapse") + " "
+	if ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+1 > innerW {
+		hRight = s.Faint.Render("alt+o") + " "
+	}
+	if ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+1 > innerW {
+		hRight = ""
+	}
+	hLeft = ansi.Truncate(hLeft, max(innerW-ansi.StringWidth(hRight)-1, 6), "…")
 	hGap := max(innerW-ansi.StringWidth(hLeft)-ansi.StringWidth(hRight), 1)
 	out := []string{
-		"  " + bdr.Render("┌"+strings.Repeat("─", innerW)+"┐"),
+		"  " + bdr.Render("╭"+strings.Repeat("─", innerW)+"╮"),
 		wrapRow(hLeft + strings.Repeat(" ", hGap) + hRight),
 	}
 
@@ -410,7 +647,7 @@ func expandedActivityBox(s *theme.Styles, run []engine.Message, live bool, w int
 			out = append(out, wrapRow(ol))
 		}
 	}
-	out = append(out, "  "+bdr.Render("└"+strings.Repeat("─", innerW)+"┘"))
+	out = append(out, "  "+bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"))
 	return out
 }
 
@@ -490,6 +727,7 @@ func isActivityMsg(msg engine.Message) bool {
 const failTailLines = 8
 
 func toolOutputLines(s *theme.Styles, status engine.ToolStatus, output string, w int, showOutput bool) []string {
+	output = strings.TrimRight(output, "\r\n")
 	if output == "" {
 		return nil
 	}
@@ -566,7 +804,8 @@ func wrapError(msg string, w int) string {
 	return strings.Join(lines, "\n")
 }
 
-// wrapText hard-wraps text to width on word boundaries (ANSI-safe).
+// wrapText wraps text to width on word boundaries (ANSI-safe), hard-breaking
+// any single unbroken token wider than width so callers never overflow.
 func wrapText(text string, width int) string {
 	if width < 1 {
 		width = 1
@@ -575,10 +814,20 @@ func wrapText(text string, width int) string {
 	for _, para := range strings.Split(text, "\n") {
 		line := ""
 		for _, word := range strings.Fields(para) {
+			ww := ansi.StringWidth(word)
+			if ww > width {
+				if line != "" {
+					out = append(out, line)
+				}
+				chunks := breakLongWord(word, width)
+				out = append(out, chunks[:len(chunks)-1]...)
+				line = chunks[len(chunks)-1]
+				continue
+			}
 			switch {
 			case line == "":
 				line = word
-			case ansi.StringWidth(line)+1+ansi.StringWidth(word) <= width:
+			case ansi.StringWidth(line)+1+ww <= width:
 				line += " " + word
 			default:
 				out = append(out, line)
@@ -588,4 +837,30 @@ func wrapText(text string, width int) string {
 		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
+}
+
+func breakLongWord(word string, width int) []string {
+	if width < 1 {
+		width = 1
+	}
+	if ansi.StringWidth(word) <= width {
+		return []string{word}
+	}
+	var out []string
+	var cur strings.Builder
+	curW := 0
+	for _, r := range word {
+		rw := ansi.StringWidth(string(r))
+		if curW > 0 && curW+rw > width {
+			out = append(out, cur.String())
+			cur.Reset()
+			curW = 0
+		}
+		cur.WriteRune(r)
+		curW += rw
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
 }

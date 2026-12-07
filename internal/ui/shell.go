@@ -1615,7 +1615,10 @@ func (m *Shell) workspacePaneFocused() bool {
 func (m *Shell) View() tea.View {
 	var v tea.View
 	v.AltScreen = true
-	v.BackgroundColor = m.styles.Theme.BgBase
+	v.BackgroundColor = m.styles.Theme.BgPanel
+	if v.BackgroundColor == nil {
+		v.BackgroundColor = m.styles.Theme.BgBase
+	}
 	v.WindowTitle = "gummi"
 	// Mouse reporting is never requested: asking for it would suppress
 	// the terminal's own click-drag selection across the whole program,

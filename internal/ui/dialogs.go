@@ -94,7 +94,7 @@ func (d *helpDialog) View(s *theme.Styles, w, h int) string {
 			d.scroll+1, min(d.scroll+budget, len(lines)), len(lines))
 	}
 	b.WriteString("\n" + s.Faint.Render(hint))
-	return s.DialogFrame.Render(b.String())
+	return s.RenderDialog(b.String(), 0)
 }
 
 func padRight(str string, n int) string {
@@ -212,5 +212,5 @@ func (d *confirmDialog) View(s *theme.Styles, w, h int) string {
 	// a word the reader will not know and this is the last dialog carrying
 	// it — on the confirm boxes, which is where a first-time user meets it.
 	b.WriteString("\n" + s.Faint.Render(hint))
-	return s.DialogFrame.Render(b.String())
+	return s.RenderDialog(b.String(), 0)
 }

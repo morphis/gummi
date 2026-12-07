@@ -402,6 +402,7 @@ func (m *Shell) draftView(w, h int) string {
 	}
 
 	// Build starter block.
+	bodyBudget := max(h-len(head)-len(foot), 0)
 	cardW := min(inner, 66)
 	cardPad := sidePad
 	if emptyWS && inner > cardW {
@@ -419,17 +420,24 @@ func (m *Shell) draftView(w, h int) string {
 		s.FillPanel(cardPad+s.Muted.Render("An agent starts in ")+s.Subtle.Bold(true).Render(repo)+s.Muted.Render(" as soon as you send."), w),
 		s.FillPanel("", w),
 	)
+	cardInnerW := max(cardW-2, 10)
+	frameCard := bodyBudget >= len(draftStarters)+2
+	if frameCard {
+		starters = append(starters, s.FillPanel(cardPad+s.Border.Render("╭"+strings.Repeat("─", cardInnerW)+"╮"), w))
+	}
 	for i, st := range draftStarters {
 		key := fmt.Sprintf("%d", i+1)
 		hint := ""
 		if !compact && cardW >= 48 {
 			hint = fmt.Sprintf("alt+%d", i+1)
 		}
-		starters = append(starters, renderStarterRow(s, key, st, hint, cardW, cardPad, w))
+		starters = append(starters, renderStarterRow(s, key, st, hint, cardW, cardPad, w, frameCard))
+	}
+	if frameCard {
+		starters = append(starters, s.FillPanel(cardPad+s.Border.Render("╰"+strings.Repeat("─", cardInnerW)+"╯"), w))
 	}
 
 	// Assemble vertical layout into exactly h rows.
-	bodyBudget := max(h-len(head)-len(foot), 0)
 	var body []string
 	if len(starters) > bodyBudget {
 		starters = starters[len(starters)-bodyBudget:]
@@ -474,12 +482,20 @@ func (m *Shell) draftView(w, h int) string {
 
 // renderStarterRow renders one compact starter prompt row on BgBase inside the
 // BgPanel draft canvas.
-func renderStarterRow(s *theme.Styles, num, text, hint string, cardW int, cardPad string, totalW int) string {
-	bdr := s.Separator
+func renderStarterRow(s *theme.Styles, num, text, hint string, cardW int, cardPad string, totalW int, framed bool) string {
+	bdr := s.Border
 	left := " " + s.AccentBold.Render(num) + "  " + s.Subtle.Render(text)
 	right := ""
 	if hint != "" {
 		right = s.Faint.Render(hint) + " "
+	}
+	if !framed {
+		innerW := max(cardW-1, 10)
+		avail := max(innerW-ansi.StringWidth(right)-1, 4)
+		left = ansi.Truncate(left, avail, "…")
+		gap := max(innerW-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
+		row := s.FillBase(bdr.Render("▎")+left+strings.Repeat(" ", gap)+right, cardW)
+		return s.FillPanel(cardPad+row, totalW)
 	}
 	innerW := max(cardW-2, 10)
 	avail := max(innerW-ansi.StringWidth(right)-1, 4)

@@ -19,7 +19,7 @@ func GummiDark() Theme {
 		Brand2: lipgloss.Color("#F2D24B"),
 		Brand3: lipgloss.Color("#79E06A"),
 
-		AccentSoft: lipgloss.Color("#231F3D"),
+		AccentSoft: lipgloss.Color("#32303E"),
 		AccentLine: lipgloss.Color("#4F4491"),
 
 		FgBase:   lipgloss.Color("#EDECF3"),
@@ -34,18 +34,18 @@ func GummiDark() Theme {
 		BgRaised:  lipgloss.Color("#23222B"),
 
 		OnAccent:  lipgloss.Color("#14121C"),
-		Separator: lipgloss.Color("#2E2D34"),
+		Separator: lipgloss.Color("#303036"),
 		Border:    lipgloss.Color("#3F3E47"),
 
 		Error:       lipgloss.Color("#FF6B7F"),
 		ErrorSoft:   lipgloss.Color("#2D151B"),
 		Warning:     lipgloss.Color("#F2B03B"),
-		WarningSoft: lipgloss.Color("#261D10"),
+		WarningSoft: lipgloss.Color("#2F2516"),
 		WarningLine: lipgloss.Color("#6B4D18"),
 		Success:     lipgloss.Color("#79E06A"),
 		SuccessSoft: lipgloss.Color("#16281A"),
 		Info:        lipgloss.Color("#4FB4FF"),
-		InfoSoft:    lipgloss.Color("#142332"),
+		InfoSoft:    lipgloss.Color("#203038"),
 		Destructive: lipgloss.Color("#FF6B7F"),
 	}
 }
