@@ -88,15 +88,15 @@ func TestFormValidationBlocksEmptyTitle(t *testing.T) {
 	m = pump(t, m, m.Init())
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !m.Overlay.Contains("new-session") {
-		t.Fatal("the new-session dialog closed despite an empty message")
+	if !m.draftActive {
+		t.Fatal("the new-session draft closed despite an empty message")
 	}
 	if len(m.rows) != 0 {
 		t.Fatal("a session was created from an empty message")
 	}
-	// esc leaves
+	// esc blurs on an empty workspace without leaving any dialog open
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.Overlay.HasDialogs() {
-		t.Fatal("esc did not close the new-session dialog")
+		t.Fatal("unexpected modal dialog open")
 	}
 }

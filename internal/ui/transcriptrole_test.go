@@ -10,70 +10,30 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// TestTranscriptLabelsSeededTurnsWithTheirOwnRole: turns that carry an
-// explicit Role (engine.Message.Role) keep the role that produced them
-// instead of being relabelled with the session's own role.
-func TestTranscriptLabelsSeededTurnsWithTheirOwnRole(t *testing.T) {
+// TestTranscriptLabelsAgentTurns checks that assistant turns render under the
+// unified "◆ Agent" label instead of retired workflow role names.
+func TestTranscriptLabelsAgentTurns(t *testing.T) {
 	s := theme.New(theme.GummiDark())
 	snap := engine.Snapshot{
 		Role: agent.RoleImplementer,
 		Transcript: []engine.Message{
-			// stamped with the role that produced them
-			{Author: engine.AuthorAssistant, Content: "plan-turn", Role: agent.RoleArchitect},
-			{Author: engine.AuthorAssistant, Content: "VERDICT: pass", Role: agent.RoleReviewer},
-			// this session's own turn: unstamped, the ordinary case
-			{Author: engine.AuthorAssistant, Content: "impl-turn"},
+			{Author: engine.AuthorAssistant, Content: "first reply"},
+			{Author: engine.AuthorAssistant, Content: "second reply"},
 		},
 	}
 	lines := stripANSI(strings.Join(transcriptLines(s, snap, 80, false), "\n"))
-
-	for _, want := range []struct{ role, body string }{
-		{"architect", "plan-turn"},
-		{"reviewer", "VERDICT: pass"},
-		{"implementer", "impl-turn"},
-	} {
-		if !labelPrecedes(lines, want.role, want.body) {
-			t.Errorf("%q is not labelled %q:\n%s", want.body, want.role, lines)
-		}
+	if strings.Count(lines, "◆ Agent") != 2 {
+		t.Errorf("expected 2 Agent labels:\n%s", lines)
 	}
-	// exactly one label line reads "implementer": the session's role is a
-	// fallback for its own turn, never a relabelling of the stamped ones
-	labels := 0
-	for _, l := range strings.Split(lines, "\n") {
-		if strings.TrimSpace(l) == "implementer" {
-			labels++
-		}
-	}
-	if labels != 1 {
-		t.Errorf("%d turns labelled implementer, want 1:\n%s", labels, lines)
+	if strings.Contains(lines, "implementer") {
+		t.Errorf("stale workflow role name appeared in transcript:\n%s", lines)
 	}
 }
 
-// TestTranscriptFallsBackToTheSessionRole: an unstamped message is the
-// normal case and means "whatever this session is", so a transcript with
-// no roles at all renders exactly as it always did.
-func TestTranscriptFallsBackToTheSessionRole(t *testing.T) {
-	s := theme.New(theme.GummiDark())
-	snap := engine.Snapshot{
-		Role: agent.RoleArchitect,
-		Transcript: []engine.Message{
-			{Author: engine.AuthorAssistant, Content: "first"},
-			{Author: engine.AuthorAssistant, Content: "second"},
-		},
-	}
-	lines := stripANSI(strings.Join(transcriptLines(s, snap, 80, false), "\n"))
-	if strings.Count(lines, "architect") != 2 {
-		t.Errorf("unstamped turns lost the session's own role:\n%s", lines)
-	}
-}
-
-// labelPrecedes reports whether body appears on a line after a line that
-// is exactly the label — transcriptLines writes the author label on its
-// own line with the wrapped body indented beneath it.
 func labelPrecedes(rendered, label, body string) bool {
 	lines := strings.Split(rendered, "\n")
 	for i, l := range lines {
-		if strings.TrimSpace(l) != label {
+		if !strings.Contains(strings.TrimSpace(l), label) {
 			continue
 		}
 		for _, next := range lines[i+1:] {
@@ -88,9 +48,6 @@ func labelPrecedes(rendered, label, body string) bool {
 	return false
 }
 
-// TestTranscriptShowsThinkingCollapsed: the agent's reasoning renders under
-// its own faint label, showing only its newest lines until alt+o expands
-// it, and is never labelled as the role's reply.
 func TestTranscriptShowsThinkingCollapsed(t *testing.T) {
 	s := theme.New(theme.GummiDark())
 	snap := engine.Snapshot{
@@ -104,8 +61,8 @@ func TestTranscriptShowsThinkingCollapsed(t *testing.T) {
 	if !strings.Contains(collapsed, "1 thought") || strings.Contains(collapsed, "alpha") || strings.Contains(collapsed, "epsilon") {
 		t.Errorf("collapsed thinking:\n%s", collapsed)
 	}
-	if !labelPrecedes(collapsed, "implementer", "done") {
-		t.Errorf("the reply lost its role label:\n%s", collapsed)
+	if !labelPrecedes(collapsed, "◆ Agent", "done") {
+		t.Errorf("the reply lost its Agent label:\n%s", collapsed)
 	}
 	expanded := stripANSI(strings.Join(transcriptLines(s, snap, 80, true), "\n"))
 	if !strings.Contains(expanded, "alpha") || strings.Contains(expanded, "more lines") {
@@ -113,19 +70,15 @@ func TestTranscriptShowsThinkingCollapsed(t *testing.T) {
 	}
 }
 
-// TestTranscriptShowsQueuedLines: lines waiting for the turn in flight
-// show after the conversation, with the key that takes one back.
 func TestTranscriptShowsQueuedLines(t *testing.T) {
 	s := theme.New(theme.GummiDark())
 	snap := engine.Snapshot{Role: agent.RoleImplementer, Queued: []string{"also fix\nthe docs"}}
 	got := stripANSI(strings.Join(transcriptLines(s, snap, 80, false), "\n"))
-	if !strings.Contains(got, "queued · alt+u") || !strings.Contains(got, "also fix the docs") {
+	if !strings.Contains(got, "Queued:") || !strings.Contains(got, "alt+u undo") || !strings.Contains(got, "also fix the docs") {
 		t.Errorf("queued lines:\n%s", got)
 	}
 }
 
-// TestTranscriptShowsRunningWatches: a gummi watch will speak up as a turn
-// of its own, so the reader is shown it is there.
 func TestTranscriptShowsRunningWatches(t *testing.T) {
 	s := theme.New(theme.GummiDark())
 	snap := engine.Snapshot{Role: agent.RoleImplementer, Watches: []string{"w1 · tail -f build.log | grep FAIL"}}
@@ -135,10 +88,6 @@ func TestTranscriptShowsRunningWatches(t *testing.T) {
 	}
 }
 
-// TestTranscriptLabelsARunsReportAsTheWorkflows: a workflow run's report
-// reaches its session as a user turn sent by the workflow
-// (state.ActorWorkflow), and an old crew's by the crew (state.ActorCrew).
-// Neither is the person's words, so neither may read "you".
 func TestTranscriptLabelsARunsReportAsTheWorkflows(t *testing.T) {
 	s := theme.New(theme.GummiDark())
 	snap := engine.Snapshot{

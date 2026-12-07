@@ -1,51 +1,73 @@
 package theme
 
 import (
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/exp/charmtone"
 )
 
-// GummiLight is the light theme: charmtone's near-white neutrals with
-// darkened, saturated accents so every token stays legible on a bright
-// background. Same semantic slots as GummiDark — only the values differ.
+// GummiLight is the light theme: clean near-white surfaces with deepened,
+// high-contrast indigo accent and status hues — aligned 1:1 with gummi web's
+// light tokens.
 func GummiLight() Theme {
 	return Theme{
 		Name: "gummi-light",
 
-		Primary:   charmtone.Grape,  // deep purple reads on white
-		Secondary: charmtone.Damson, // deep blue
-		Accent:    charmtone.Charple,
+		Primary:   lipgloss.Color("#D2317A"),
+		Secondary: lipgloss.Color("#B88600"),
+		Accent:    lipgloss.Color("#5B44D9"),
 
-		FgBase:   charmtone.Pepper, // darkest ink
-		FgSubtle: charmtone.Char,
-		FgMuted:  charmtone.Iron,
-		FgFaint:  charmtone.Squid,
+		Brand1: lipgloss.Color("#D2317A"),
+		Brand2: lipgloss.Color("#B88600"),
+		Brand3: lipgloss.Color("#1E7A3F"),
 
-		BgBase:    charmtone.Salt, // near white
-		BgSubtle:  charmtone.Sash,
-		BgSurface: charmtone.Sash,
-		BgRaised:  charmtone.Smoke,
+		AccentSoft: lipgloss.Color("#EAE5FC"),
+		AccentLine: lipgloss.Color("#B8AAF2"),
 
-		OnAccent:  charmtone.Salt, // light text on accent pills
-		Separator: charmtone.Smoke,
+		FgBase:   lipgloss.Color("#17161C"),
+		FgSubtle: lipgloss.Color("#3E3C48"),
+		FgMuted:  lipgloss.Color("#63606F"),
+		FgFaint:  lipgloss.Color("#918E9E"),
 
-		Error:       charmtone.Chili,  // dark pink-red
-		Warning:     charmtone.Cumin,  // dark mustard (Zest would vanish on white)
-		Success:     charmtone.Pickle, // dark green
-		Info:        charmtone.Damson, // dark blue
-		Destructive: charmtone.Chili,
+		BgBase:    lipgloss.Color("#F5F5F8"),
+		BgPanel:   lipgloss.Color("#FFFFFF"),
+		BgSubtle:  lipgloss.Color("#F5F5F8"),
+		BgSurface: lipgloss.Color("#EFEFF4"),
+		BgRaised:  lipgloss.Color("#E8E8F0"),
+
+		OnAccent:  lipgloss.Color("#FFFFFF"),
+		Separator: lipgloss.Color("#DDDDE6"),
+		Border:    lipgloss.Color("#C4C4D2"),
+
+		Error:       lipgloss.Color("#B02C3F"),
+		ErrorSoft:   lipgloss.Color("#FCEBEE"),
+		Warning:     lipgloss.Color("#9E5B00"),
+		WarningSoft: lipgloss.Color("#FFF5E2"),
+		WarningLine: lipgloss.Color("#E6C27A"),
+		Success:     lipgloss.Color("#1E7A3F"),
+		SuccessSoft: lipgloss.Color("#E4F4E9"),
+		Info:        lipgloss.Color("#166AA3"),
+		InfoSoft:    lipgloss.Color("#E6F2FB"),
+		Destructive: lipgloss.Color("#B02C3F"),
 	}
 }
 
 // GummiNeon is an alternate dark theme: the same quiet neutrals as
 // GummiDark, punched up with cool, high-chroma accents for users who want
-// more pop than the default's berry/lemon set.
+// more pop than the default.
 func GummiNeon() Theme {
 	return Theme{
 		Name: "gummi-neon",
 
-		Primary:   charmtone.Malibu, // electric blue
-		Secondary: charmtone.Turtle, // cyan
-		Accent:    charmtone.Guppy,  // bright indigo
+		Primary:   charmtone.Malibu,
+		Secondary: charmtone.Turtle,
+		Accent:    charmtone.Guppy,
+
+		Brand1: charmtone.Malibu,
+		Brand2: charmtone.Turtle,
+		Brand3: charmtone.Julep,
+
+		AccentSoft: lipgloss.Color("#1C223B"),
+		AccentLine: lipgloss.Color("#3F5599"),
 
 		FgBase:   charmtone.Salt,
 		FgSubtle: charmtone.Smoke,
@@ -53,17 +75,24 @@ func GummiNeon() Theme {
 		FgFaint:  charmtone.Oyster,
 
 		BgBase:    charmtone.Pepper,
+		BgPanel:   charmtone.BBQ,
 		BgSubtle:  charmtone.BBQ,
 		BgSurface: charmtone.Char,
 		BgRaised:  charmtone.Iron,
 
 		OnAccent:  charmtone.Pepper,
 		Separator: charmtone.Char,
+		Border:    charmtone.Iron,
 
 		Error:       charmtone.Cherry,
+		ErrorSoft:   lipgloss.Color("#2D151E"),
 		Warning:     charmtone.Mustard,
+		WarningSoft: lipgloss.Color("#2A2212"),
+		WarningLine: lipgloss.Color("#6B551A"),
 		Success:     charmtone.Julep,
+		SuccessSoft: lipgloss.Color("#14291E"),
 		Info:        charmtone.Sardine,
+		InfoSoft:    lipgloss.Color("#122436"),
 		Destructive: charmtone.Coral,
 	}
 }

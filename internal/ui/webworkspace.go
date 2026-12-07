@@ -206,12 +206,11 @@ type todaySpentMsg struct {
 // else inside the window is taken once the window ends.
 const todayEvery = 3 * time.Second
 
-// measureToday is the header's spend figure, read the way the stats tab
-// reads a window (fleetrun's attribution: a pass is charged to the window
-// it started in) over [local midnight, now]. Only a headless workspace asks:
-// the TUI has no header that shows it.
+// measureToday measures today's and this week's spend off the loop (throttled
+// by todayEvery), feeding both the web header and the TUI rail footer & Spend
+// overlay without blocking View().
 func (m *Shell) measureToday() tea.Cmd {
-	if !m.headless || m.store == nil {
+	if m.store == nil {
 		return nil
 	}
 	if m.today.running {

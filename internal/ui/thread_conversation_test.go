@@ -204,10 +204,10 @@ func TestThreadSendsToTheSession(t *testing.T) {
 		t.Errorf("assistant turn wrong: %+v", snap.Transcript[3])
 	}
 
-	// esc leaves the page; the session stays alive and the draft with it
+	// esc blurs the composer and focuses the rail on wide terminals; the session stays alive
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.sessionOpen {
-		t.Fatal("esc did not leave the session page")
+	if m.threadInput.Focused() {
+		t.Fatal("esc did not leave the session composer")
 	}
 	if eng.Freeform(sessionID) == nil {
 		t.Fatal("leaving the page killed the engine session")
@@ -694,8 +694,8 @@ func TestThreadEscDisarmsFreeFormBeforeLeaving(t *testing.T) {
 	}
 
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.sessionOpen {
-		t.Fatal("esc with nothing pending should leave the session page")
+	if m.threadInput.Focused() {
+		t.Fatal("esc with nothing pending should leave the session composer")
 	}
 }
 

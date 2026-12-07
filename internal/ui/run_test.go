@@ -51,8 +51,8 @@ func TestWatchingASessionMidTurn(t *testing.T) {
 	}
 
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.sessionOpen {
-		t.Fatal("esc did not leave the session page")
+	if m.threadInput.Focused() {
+		t.Fatal("esc did not blur the composer / move focus to the rail")
 	}
 	if s := eng.Freeform(sessionID); s == nil || !s.Busy() {
 		t.Error("leaving the page stopped the turn")

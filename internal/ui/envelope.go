@@ -6,50 +6,47 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// envelope dialog fields, in tab order: the input submits on enter (a
-// single-line field, so that's the natural gesture), the button row after
-// it is the dialog's other tab stop and its own enter activates whichever
-// button is focused.
 const (
 	envelopeFieldInput = iota
 	envelopeFieldButtons
 )
 
-// envelopeDialog is the inline popover setting a feature's budget
-// envelope to an explicit credit figure — the proactive counterpart of
-// the inbox's one-keystroke top-up, usable before a stage runs dry.
+// envelopeDialog is the modernized inline Budget dialog (alt+b / u): shows a
+// visual progress meter, Remaining / Tokens breakdown, quick-raise presets
+// (+$20, +$10), and a custom dollar input.
 type envelopeDialog struct {
-	session  domain.Session // snapshot for the envelope/spent readout
+	session  domain.Session
 	input    textinput.Model
 	buttons  *buttonRow
 	focus    int
 	onSubmit func(to int) tea.Cmd
-	problem  string // parse error shown under the input, cleared on edit
+	onSpend  func() tea.Cmd
+	problem  string
 }
 
 func newEnvelopeDialog(f domain.Session, onSubmit func(int) tea.Cmd) *envelopeDialog {
 	in := textinput.New()
+	in.Prompt = "$ "
 	in.Placeholder = "dollars (0 = uncapped)"
 	in.CharLimit = 8
-	in.SetWidth(28)
+	in.SetWidth(24)
 	in.Focus()
 	return &envelopeDialog{
-		session: f, input: in, onSubmit: onSubmit,
-		buttons: newButtonRow(button{label: "Cancel"}, button{label: "Set"}),
+		session:  f,
+		input:    in,
+		onSubmit: onSubmit,
+		buttons:  newButtonRow(button{label: "Cancel"}, button{label: "Set"}),
 	}
 }
 
-// ID implements overlay.Dialog.
 func (d *envelopeDialog) ID() string { return "envelope" }
 
-// submit validates and fires onSubmit, matching the input's own enter
-// handling exactly — the button row's Set button is just another way to
-// reach the same action. Raising a budget never restarts anything.
 func (d *envelopeDialog) submit() (bool, tea.Cmd) {
 	raw := strings.TrimSpace(d.input.Value())
 	if raw == "" {
@@ -63,13 +60,27 @@ func (d *envelopeDialog) submit() (bool, tea.Cmd) {
 	return true, d.onSubmit(to)
 }
 
-// HandleKey implements overlay.Dialog.
+func (d *envelopeDialog) quickRaise(deltaCredits int) (bool, tea.Cmd) {
+	base := d.session.Budget.Envelope
+	if base < 0 {
+		base = 0
+	}
+	return true, d.onSubmit(base + deltaCredits)
+}
+
 func (d *envelopeDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	switch key.String() {
 	case "esc":
 		return true, nil
+	case "S":
+		if d.onSpend != nil {
+			return true, d.onSpend()
+		}
+	case "alt+1":
+		return d.quickRaise(2000) // +$20
+	case "alt+2":
+		return d.quickRaise(1000) // +$10
 	case "tab", "shift+tab":
-		// only two stops, so tab and shift+tab are the same toggle
 		d.setFocus((d.focus + 1) % 2)
 		return false, nil
 	}
@@ -97,8 +108,6 @@ func (d *envelopeDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	return false, nil
 }
 
-// setFocus moves focus between the input and the button row, keeping the
-// textinput's own focus/blur in sync with which one is drawn active.
 func (d *envelopeDialog) setFocus(f int) {
 	d.focus = f
 	if f == envelopeFieldInput {
@@ -108,7 +117,6 @@ func (d *envelopeDialog) setFocus(f int) {
 	}
 }
 
-// HandlePaste implements overlay.Paster.
 func (d *envelopeDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	if d.focus == envelopeFieldInput {
 		d.input, _ = d.input.Update(msg)
@@ -116,21 +124,101 @@ func (d *envelopeDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	return nil
 }
 
-// View implements overlay.Dialog.
-func (d *envelopeDialog) View(s *theme.Styles, w, h int) string {
-	var b strings.Builder
-	b.WriteString(s.DialogTitle.Render("budget · "+d.session.Name()) + "\n\n")
+func (d *envelopeDialog) View(s *theme.Styles, w, _ int) string {
+	boxW := min(max(w-6, 44), 60)
+	innerW := max(boxW-2, 24)
+	bdr := s.Base.Foreground(s.Theme.AccentLine)
+	sep := s.Separator
+	wrapPanel := func(str string) string {
+		return bdr.Render("│") + s.FillPanel(str, innerW) + bdr.Render("│")
+	}
+	wrapBase := func(str string) string {
+		return bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	}
+
 	spent := d.session.Spend.CreditEquivalent()
+	env := float64(d.session.Budget.Envelope)
+	pct := 0
+	near := false
 	now := "uncapped"
 	if d.session.Budget.Envelope > 0 {
-		now = domain.FormatDollars(float64(d.session.Budget.Envelope))
+		now = domain.FormatDollars(env)
+		pct = int((spent / env) * 100)
+		near = pct >= 90
 	}
-	b.WriteString(s.Faint.Render(fmt.Sprintf("now %s · spent %s%s", now, estMark(d.session.Spend), domain.FormatDollars(spent))) + "\n\n")
-	b.WriteString(d.input.View() + "\n")
+
+	// Header row.
+	hLeft := " " + s.DialogTitle.Render("Budget · "+ansi.Truncate(d.session.Name(), max(innerW-22, 10), "…"))
+	hRight := ""
+	if d.session.Budget.Envelope > 0 {
+		pctStr := fmt.Sprintf("%d%% used", min(pct, 999))
+		if near {
+			hRight = s.Warning.Bold(true).Render(pctStr) + " "
+		} else {
+			hRight = s.Faint.Render(pctStr) + " "
+		}
+	}
+	hGap := max(innerW-ansi.StringWidth(hLeft)-ansi.StringWidth(hRight), 1)
+
+	// Big figure + Unicode progress bar.
+	spentStr := estMark(d.session.Spend) + domain.FormatDollars(spent)
+	fig := " " + s.Base.Bold(true).Render(spentStr) + " " + s.Muted.Render("of "+now+" budget")
+	barW := max(innerW-9, 12)
+	barRow := " " + renderProgressBar(s, pct, barW, near) + " "
+	if near {
+		barRow += s.Warning.Bold(true).Render(fmt.Sprintf("%d%%", min(pct, 999)))
+	} else {
+		barRow += s.Muted.Render(fmt.Sprintf("%d%%", min(pct, 999)))
+	}
+
+	// Stats row (Remaining + Tokens).
+	remStr := "uncapped"
+	if d.session.Budget.Envelope > 0 {
+		rem := max(env-spent, 0)
+		remStr = domain.FormatDollars(rem)
+	}
+	remStyled := s.Base.Bold(true).Render(remStr)
+	if near {
+		remStyled = s.Warning.Bold(true).Render(remStr)
+	}
+	toks := fmt.Sprintf("%s in · %s out", humanTokens(d.session.Spend.InputTokens), humanTokens(d.session.Spend.OutputTokens))
+	stat1 := " " + s.Muted.Render("Remaining ") + remStyled + "   " + s.Muted.Render("Tokens ") + s.Subtle.Render(toks)
+
+	// Quick raise chips.
+	next20 := compactDollars(env + 2000)
+	next10 := compactDollars(env + 1000)
+	presets := " " + s.TagRec.Render("+$20 ("+next20+") alt+1") + "  " + s.TopMuted.Render("+$10 ("+next10+") alt+2")
+
+	// Input styling.
+	d.input.SetWidth(max(innerW-14, 10))
+	st := d.input.Styles()
+	st.Focused.Text = s.Base
+	st.Focused.Placeholder = s.Faint
+	st.Focused.Prompt = s.AccentBold
+	st.Cursor.Color = s.Theme.Accent
+	d.input.SetStyles(st)
+
+	inLine := " " + s.Muted.Render("Custom: ") + d.input.View()
+
+	out := []string{
+		bdr.Render("╭" + strings.Repeat("─", innerW) + "╮"),
+		wrapPanel(hLeft + strings.Repeat(" ", hGap) + hRight),
+		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
+		wrapBase(fig),
+		wrapBase(barRow),
+		wrapBase(ansi.Truncate(stat1, innerW, "…")),
+		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
+		wrapBase(presets),
+		wrapBase(inLine),
+	}
 	if d.problem != "" {
-		b.WriteString(s.Error.Render(d.problem) + "\n")
+		out = append(out, wrapBase(" "+s.Error.Render(d.problem)))
 	}
-	b.WriteString("\n" + d.buttons.View(s, d.focus == envelopeFieldButtons) + "\n")
-	b.WriteString("\n" + s.Faint.Render("enter set · tab buttons · esc cancel"))
-	return s.DialogFrame.Render(b.String())
+	out = append(out,
+		wrapBase(" "+d.buttons.View(s, d.focus == envelopeFieldButtons)),
+		bdr.Render("├")+sep.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
+		wrapBase(" "+s.KeyHint.Render("↵")+" "+s.Faint.Render("set · ")+s.KeyHint.Render("alt+1/2")+" "+s.Faint.Render("quick raise · ")+s.KeyHint.Render("S")+" "+s.Faint.Render("spend · ")+s.KeyHint.Render("esc")+" "+s.Faint.Render("cancel")),
+		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
+	)
+	return strings.Join(out, "\n")
 }

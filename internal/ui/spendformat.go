@@ -6,7 +6,6 @@ package ui
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
@@ -161,32 +160,11 @@ func budgetSummary(f domain.Session, live float64) string {
 	return out
 }
 
-// featureSpend formats the full metered cost for the dashboard. A credit
-// figure with a token-derived component is prefixed "~" and labelled
-// "est." — it is a tokens×rate estimate, not a provider-metered cost.
-func sessionSpend(sp domain.Spend) string {
-	parts := []string{}
-	if sp.Credits > 0 {
-		parts = append(parts, fmt.Sprintf("%s%s%s", estMark(sp), estLabel(sp), domain.FormatDollars(sp.Credits)))
-	}
-	if sp.InputTokens+sp.OutputTokens > 0 {
-		parts = append(parts, fmt.Sprintf("%d in / %d out tokens", sp.InputTokens, sp.OutputTokens))
-	}
-	return strings.Join(parts, " · ")
-}
-
 // estMark returns the "~" prefix for a spend whose credits are (partly)
-// token-derived estimates, and estLabel the matching "est. " tag.
+// token-derived estimates.
 func estMark(sp domain.Spend) string {
 	if sp.Estimated() {
 		return "~"
-	}
-	return ""
-}
-
-func estLabel(sp domain.Spend) string {
-	if sp.Estimated() {
-		return "est. "
 	}
 	return ""
 }

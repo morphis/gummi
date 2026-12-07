@@ -21,6 +21,12 @@ const (
 	KindNeutral
 	// KindAlert is the needs-your-attention pill.
 	KindAlert
+	// KindLabel is a clean accent mode text segment (no filled box).
+	KindLabel
+	// KindQuiet is muted plain status text (e.g. "7 open · 23 done").
+	KindQuiet
+	// KindError is coral error text for transient error notices.
+	KindError
 )
 
 // Pill is one segment of the status bar.
@@ -59,11 +65,20 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 			left = append(left, s.PillMode.Render(p.Text))
 		case KindAlert:
 			left = append(left, s.PillAlert.Render(p.Text))
+		case KindLabel:
+			left = append(left, s.StatusMode.Render(p.Text))
+		case KindQuiet:
+			left = append(left, s.Muted.Render(p.Text))
+		case KindError:
+			left = append(left, s.Error.Render(p.Text))
 		default:
 			left = append(left, s.Pill.Render(p.Text))
 		}
 	}
-	leftStr := strings.Join(left, " ")
+	leftStr := " " + strings.Join(left, " "+s.Faint.Render("·")+" ")
+	if len(left) == 0 {
+		leftStr = ""
+	}
 
 	lw := ansi.StringWidth(leftStr)
 	hs := append([]Hint(nil), hints...)
@@ -89,7 +104,7 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 			break
 		}
 		left = append(left[:i], left[i+1:]...)
-		leftStr = strings.Join(left, " ")
+		leftStr = " " + strings.Join(left, " "+s.Faint.Render("·")+" ")
 		lw = ansi.StringWidth(leftStr)
 	}
 	// With the ambient counts gone and the row still over, hints go next
@@ -129,15 +144,24 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 			// the pills alone don't fit and nothing sheddable survived to
 			// need room anyway: unchanged from before Sticky existed, show
 			// as much of the pills as fits and drop hints entirely.
-			return s.StatusBase.Render(ansi.Truncate(leftStr, width, "…"))
+			return s.FillPanel(ansi.Truncate(leftStr, width, "…"), width)
 		} else {
 			// unchanged from before Sticky existed: a plain hint row that
 			// still doesn't fit with nothing left to drop just goes blank.
 			rightStr = ""
 		}
 	}
-	gap := max(width-lw-ansi.StringWidth(rightStr), 1)
-	return s.StatusBase.Render(leftStr + strings.Repeat(" ", gap) + rightStr)
+	rightPad := ""
+	if rightStr != "" {
+		rightPad = rightStr + " "
+	}
+	rw := ansi.StringWidth(rightPad)
+	if lw+rw+1 > width && rightPad != "" {
+		rightPad = rightStr
+		rw = ansi.StringWidth(rightPad)
+	}
+	gap := max(width-lw-rw, 1)
+	return s.FillPanel(leftStr+strings.Repeat(" ", gap)+rightPad, width)
 }
 
 // joinHints renders a hint list exactly as Render always has: "key label"

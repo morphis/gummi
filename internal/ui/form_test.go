@@ -177,18 +177,18 @@ func TestCreateSessionEnvelope(t *testing.T) {
 	}
 }
 
-// TestBoardNOpensTheDoor: n opens a new session's
-// draft, and its first message creates the session.
+// TestWorkspaceNOpensTheDoor: n opens an inline new-session draft thread
+// (no modal), and its first message creates the session.
 func TestWorkspaceNOpensTheDoor(t *testing.T) {
 	m, _ := newWorkspace(t)
 	m = pump(t, m, m.Init())
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
-	if !m.Overlay.Contains("new-session") {
-		t.Fatal("n did not open the new-session dialog")
+	if !m.draftActive || m.Overlay.HasDialogs() {
+		t.Fatalf("n should open inline draft thread (no modal): draft=%v dialogs=%v", m.draftActive, m.Overlay.HasDialogs())
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.Overlay.HasDialogs() {
-		t.Fatal("esc did not close the new-session dialog")
+	if m.threadInput.Focused() {
+		t.Fatal("esc did not blur the empty draft composer")
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = typeString(t, m, "Dark mode")

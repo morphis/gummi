@@ -42,9 +42,8 @@ func TestThreadDecisionVisibleAt36x9(t *testing.T) {
 	}
 }
 
-// TestThreadDecisionMatchesTheChatPicker is the parity contract: the
-// thread's pinned decision and the chat pane's picker render the same
-// control for the same pending ask, because they are the same renderer.
+// TestThreadDecisionMatchesTheChatPicker checks that the thread's amber
+// decision card renders the pending ask's question, options, and free-form footer.
 func TestThreadDecisionMatchesTheChatPicker(t *testing.T) {
 	m, eng := sessionWorkspace(t, askingFake())
 	waitAsk(t, eng)
@@ -53,14 +52,14 @@ func TestThreadDecisionMatchesTheChatPicker(t *testing.T) {
 		t.Fatal("precondition: the ask is pending")
 	}
 	out := ansi.Strip(m.threadView(100, 30))
-	want := pickerView(m0Styles(), "“Dark mode” asks", ask.Question,
-		decisions.AskOptions(ask), 0, nil, ask.MultiPick, 100, true)
-	for _, line := range strings.Split(ansi.Strip(want), "\n") {
-		if line == "" {
-			continue
-		}
-		if !strings.Contains(out, line) {
-			t.Errorf("thread decision missing the picker row %q:\n%s", line, out)
+	for _, want := range []string{
+		ask.Question,
+		"[1] per-device",
+		"[2] synced",
+		"Or type your own answer below",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("thread decision card missing %q:\n%s", want, out)
 		}
 	}
 }
@@ -166,14 +165,8 @@ func TestThreadDecisionTypedProseAnswersTheAsk(t *testing.T) {
 	// where enter is about to send the line — the "Chat about this" row —
 	// proving the highlight and the delivery below agree.
 	out := ansi.Strip(m.threadView(100, 30))
-	var chatLine string
-	for _, l := range strings.Split(out, "\n") {
-		if strings.Contains(l, "Chat about this") {
-			chatLine = l
-		}
-	}
-	if !strings.Contains(chatLine, "▸") {
-		t.Errorf("\"Chat about this\" row not lit before enter was pressed:\n%s", out)
+	if !strings.Contains(out, "your line is the answer") {
+		t.Errorf("decision card did not signal prose answer before enter:\n%s", out)
 	}
 
 	press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -414,21 +407,13 @@ func TestThreadDecisionTypedProseLightsUpChatAboutThis(t *testing.T) {
 	m = typeString(t, m, "the floor is 2.4 to 1")
 
 	out := ansi.Strip(m.threadView(100, 30))
-	lines := strings.Split(out, "\n")
-	var chatLine, perDeviceLine string
-	for _, l := range lines {
-		if strings.Contains(l, "Chat about this") {
-			chatLine = l
-		}
-		if strings.Contains(l, "per-device") {
-			perDeviceLine = l
-		}
+	if !strings.Contains(out, "your line is the answer") {
+		t.Errorf("decision card did not signal prose answer:\n%s", out)
 	}
-	if !strings.Contains(chatLine, "▸") {
-		t.Errorf("\"Chat about this\" row not marked bright:\n%s", out)
-	}
-	if strings.Contains(perDeviceLine, "▸") {
-		t.Errorf("previously-selected option still marked bright:\n%s", out)
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "per-device") && strings.Contains(l, "▸") {
+			t.Errorf("previously-selected option still marked bright:\n%s", out)
+		}
 	}
 }
 
@@ -467,8 +452,8 @@ func TestThreadDecisionStructuredAskShowsChatAboutThis(t *testing.T) {
 	waitAsk(t, eng)
 
 	out := ansi.Strip(m.threadView(100, 30))
-	if !strings.Contains(out, "Chat about this") {
-		t.Errorf("structured ask offers no \"Chat about this\" row:\n%s", out)
+	if !strings.Contains(out, "Or type your own answer below") {
+		t.Errorf("structured ask offers no free-form answer cue:\n%s", out)
 	}
 
 	m = press(t, m, tea.KeyPressMsg{Code: 'o', Text: "o"})

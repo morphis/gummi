@@ -11,18 +11,18 @@ import (
 // and not on a terminal too narrow to spare the column.
 func TestTheRailStandsBesideAnOpenPage(t *testing.T) {
 	m := populatedShell(120, 34)
-	if strings.Contains(m.View().Content, "SESSIONS") {
+	if strings.Contains(m.View().Content, "Spend this week") {
 		t.Error("the workspace list should not have a rail beside it")
 	}
 	m.openSession()
-	if !strings.Contains(m.View().Content, "SESSIONS") {
+	if !strings.Contains(m.View().Content, "Spend this week") {
 		t.Error("an open session page should have the rail beside it")
 	}
 
-	narrow := populatedShell(100, 34)
+	narrow := populatedShell(80, 24)
 	narrow.openSession()
-	if strings.Contains(narrow.View().Content, "SESSIONS") {
-		t.Error("a 100-column terminal has no room for the rail")
+	if strings.Contains(narrow.View().Content, "Spend this week") {
+		t.Error("an 80-column terminal has no room for the rail")
 	}
 }
 

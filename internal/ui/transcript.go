@@ -1,16 +1,15 @@
 package ui
 
-// The thread's conversation rendering: the full transcript of a session —
-// messages with their author labels, tool calls with their captured
-// output — as a plain list of lines. This is what the chat pane used to
-// render in its own viewport; the thread renders the same lines into its
-// scrollable body, which is what retires the pane: reading a run is a
-// requirement of the session, not of the pane that happened to hold it.
+// The thread's conversation rendering: scannable user bubbles with left accent
+// bar on BgSunk, clean "◆ Agent" turns with inline code & fenced code blocks,
+// compact activity summary bars (no file/diff counts), and expandable live
+// step lists.
 
 import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -20,111 +19,401 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
-// transcriptLines renders a session's whole conversation — every turn,
-// every tool call, every captured output — as the body lines the thread
-// scrolls through. It is the chat pane's transcript, freed of the
-// viewport: the thread's own window (composeThread) takes whatever fits,
-// and threadScroll pages back through the rest.
-//
-// Tool calls render as compact ticker lines, in order with the messages
-// around them; consecutive ones group without blanks. A failure always
-// shows its output tail (the error is the point) and showOutput expands
-// every entry's full output.
+// transcriptLines renders a session's whole conversation as body lines.
 func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bool) []string {
+	return transcriptLinesOpt(s, snap, w, showOutput, time.Time{}, true)
+}
+
+func transcriptLinesOpt(s *theme.Styles, snap engine.Snapshot, w int, showOutput bool, now time.Time, includeQueued bool) []string {
+	msgTime := func(at time.Time) time.Time {
+		if !now.IsZero() && at.After(now) {
+			return now
+		}
+		return at
+	}
+	shortModel := ""
+	if rm := runModel(snap); rm != "" {
+		_, _, shortModel = formatModelDisplay("", rm)
+	}
 	var lines []string
 	for i := 0; i < len(snap.Transcript); i++ {
 		msg := snap.Transcript[i]
-		// everything the agent did between two messages is one summary row
-		// until alt+o expands it; expanded, each entry renders as below.
-		if isActivityMsg(msg) && !showOutput {
+		// Group consecutive tool calls & thoughts into one clean activity block.
+		if isActivityMsg(msg) {
 			j := i
 			for j < len(snap.Transcript) && isActivityMsg(snap.Transcript[j]) {
 				j++
 			}
-			if line := activityLine(s, snap.Transcript[i:j], w); line != "" {
-				lines = append(lines, line, "")
+			run := snap.Transcript[i:j]
+			if !showOutput {
+				if line := activityBoxLine(s, run, w); line != "" {
+					lines = append(lines, line, "")
+				}
+			} else {
+				lines = append(lines, expandedActivityBox(s, run, snap.Busy && j == len(snap.Transcript), w)...)
+				lines = append(lines, "")
 			}
 			i = j - 1
 			continue
 		}
-		// tool calls render as compact ticker lines, in order with the
-		// messages around them; consecutive ones group without blanks.
-		if msg.Author == engine.AuthorTool {
-			lines = append(lines, "  "+subagentIndent(s, msg.Parent)+toolMarker(s, msg.Tool, msg.ToolStatus)+
-				toolLineView(s, sanitize(msg.Content), max(w-6-subagentIndentW(msg.Parent), 8)))
-			lines = append(lines, toolOutputLines(s, msg.ToolStatus, msg.ToolOutput, w, showOutput)...)
-			if i+1 == len(snap.Transcript) || snap.Transcript[i+1].Author != engine.AuthorTool {
-				lines = append(lines, "")
-			}
-			continue
-		}
-		if msg.Author == engine.AuthorThinking {
-			lines = append(lines, thinkingLines(s, msg.Content, w, showOutput)...)
-			continue
-		}
-		var label string
-		style := s.Base
-		content := msg.Content
 		switch msg.Author {
 		case engine.AuthorUser:
-			label = s.KeyHint.Render("you")
+			author := "you"
+			content := msg.Content
 			switch threadfold.TurnBy(msg.By) {
 			case "gummi":
-				// a turn gummi sent for the session's objective, never the person's
-				label = s.Faint.Render("gummi · objective")
+				author = "gummi · objective"
 			case "workflow":
-				// a workflow run's turn — the report a session gets, a
-				// step's brief — never the person's
-				label = s.Faint.Render("workflow")
+				author = "workflow"
 			case "crew":
-				// an old crew reporting back, never the person's
-				label = s.Faint.Render("crew · report")
+				author = "crew · report"
 			case "review":
-				// the person's diff comments, as gummi worded them for the agent
-				label = s.KeyHint.Render("you") + s.Faint.Render(" · diff comments")
+				author = "you · diff comments"
 			}
 			if _, ok := threadfold.RelayFrom(msg.By); ok {
-				// the wake about a session this one started, never the person's
-				label, content = s.Faint.Render("gummi · its session"), threadfold.RelayLine(content)
+				author, content = "gummi · its session", threadfold.RelayLine(content)
 			}
+			lines = append(lines, renderUserMessage(s, author, content, msgTime(msg.At), w)...)
+			for _, img := range msg.Images {
+				lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
+			}
+			lines = append(lines, "")
 		case engine.AuthorSystem:
-			// the label is what marks a turn as gummi's own; the body is
-			// still something you are meant to read, and rendering it at
-			// the faintest weight on the palette made the one message that
-			// opens every stage the hardest to read on the page
-			label = s.Faint.Render("gummi")
-			style = s.Subtle
+			lines = append(lines, renderAgentMessage(s, "gummi", "", msg.Content, msgTime(msg.At), w)...)
+			lines = append(lines, "")
 		default:
-			// The message's OWN role wins when it carries one; the session's
-			// role is the fallback for the ordinary case, where every turn was
-			// produced by the session holding it (engine.Message.Role).
-			role := snap.Role
-			if msg.Role != "" {
-				role = msg.Role
+			lines = append(lines, renderAgentMessage(s, "Agent", shortModel, msg.Content, msgTime(msg.At), w)...)
+			for _, img := range msg.Images {
+				lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
 			}
-			label = s.Title.Render(string(role))
-			style = s.Subtle
+			lines = append(lines, "")
 		}
-		// assistant text is untrusted model output; strip escapes before render
-		wrapped := wrapText(sanitize(content), max(w-4, 8))
-		block := strings.Split(wrapped, "\n")
-		lines = append(lines, label)
-		for _, l := range block {
-			lines = append(lines, "  "+style.Render(l))
-		}
-		for _, img := range msg.Images {
-			lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
-		}
-		lines = append(lines, "")
 	}
 	lines = append(lines, watchLines(s, snap.Watches, w)...)
 	lines = append(lines, objectiveLines(s, snap.Objective, w)...)
-	return append(lines, queuedLines(s, snap.Queued, w)...)
+	if includeQueued {
+		lines = append(lines, queuedLines(s, snap.Queued, w)...)
+	}
+	return lines
 }
 
-// objectiveLines is the strip a session's objective draws above the
-// composer (DESIGN §19.11): where it stands, what it is, the auditor's
-// last note, and the verbs that act on it.
+// renderUserMessage renders a user turn with a crisp left accent bar on BgSunk
+// and right-aligned timestamp, making human prompts immediately scannable.
+func renderUserMessage(s *theme.Styles, author, content string, at time.Time, w int) []string {
+	bar := s.AccentBold.Render("▎") + " "
+	innerW := max(w-3, 8)
+	var out []string
+	// Always show the author header line so you/crew/workflow attribution never disappears.
+	lbl := s.UserLabel.Render(author)
+	if author != "you" && !strings.HasPrefix(author, "you ") {
+		lbl = s.Muted.Render(author)
+	}
+	ts := ""
+	if !at.IsZero() && w >= 36 {
+		ts = s.Faint.Render(at.Format("15:04")) + " "
+	}
+	gap := max(innerW-ansi.StringWidth(lbl)-ansi.StringWidth(ts), 1)
+	out = append(out, s.FillSunk(bar+lbl+strings.Repeat(" ", gap)+ts, w))
+	wrapped := wrapText(sanitize(content), max(innerW-1, 8))
+	for _, l := range strings.Split(wrapped, "\n") {
+		out = append(out, s.FillSunk(bar+s.Base.Render(l), w))
+	}
+	return out
+}
+
+// renderAgentMessage renders an Agent turn ("◆ Agent  Sonnet 5.5 · 18:14") with
+// styled inline code and fenced code blocks.
+func renderAgentMessage(s *theme.Styles, author, model, content string, at time.Time, w int) []string {
+	var head string
+	if author == "Agent" {
+		head = s.AgentLabel.Render("◆ Agent")
+	} else {
+		head = s.Muted.Render("· " + author)
+	}
+	var meta []string
+	if model != "" {
+		meta = append(meta, model)
+	}
+	if !at.IsZero() {
+		meta = append(meta, at.Format("15:04"))
+	}
+	if len(meta) > 0 {
+		head += "  " + s.Faint.Render(strings.Join(meta, " · "))
+	}
+	out := []string{head}
+	out = append(out, renderProseWithCode(s, sanitize(content), w)...)
+	return out
+}
+
+// renderProseWithCode formats assistant markdown prose cleanly in a single fast
+// pass: fenced code blocks get a BgSunk surface + thin left bar + lightweight
+// keyword/string tinting; inline `code` gets subtle BgSunk highlight.
+func renderProseWithCode(s *theme.Styles, text string, w int) []string {
+	rawLines := strings.Split(text, "\n")
+	var out []string
+	inCode := false
+	codeW := max(w-4, 8)
+	proseW := max(w-3, 8)
+
+	var para []string
+	flushPara := func() {
+		if len(para) == 0 {
+			return
+		}
+		joined := strings.Join(para, "\n")
+		para = para[:0]
+		for _, wl := range strings.Split(wrapText(joined, proseW), "\n") {
+			out = append(out, "  "+styleInlineCode(s, wl))
+		}
+	}
+
+	for _, line := range rawLines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") {
+			flushPara()
+			inCode = !inCode
+			continue
+		}
+		if inCode {
+			codeLine := "  " + s.Border.Render("│") + " " + tintCodeLine(s, ansi.Truncate(line, max(codeW-2, 8), "…"))
+			out = append(out, s.FillSunk(codeLine, w))
+			continue
+		}
+		if trimmed == "" {
+			flushPara()
+			if len(out) > 0 && out[len(out)-1] != "" {
+				out = append(out, "")
+			}
+			continue
+		}
+		para = append(para, line)
+	}
+	flushPara()
+	return out
+}
+
+// styleInlineCode highlights backtick-delimited inline code spans cleanly.
+func styleInlineCode(s *theme.Styles, line string) string {
+	if !strings.ContainsRune(line, '`') {
+		return s.Subtle.Render(line)
+	}
+	var b strings.Builder
+	parts := strings.Split(line, "`")
+	for i, p := range parts {
+		if p == "" {
+			continue
+		}
+		if i%2 == 1 && i < len(parts)-1 {
+			b.WriteString(s.CodeInline.Render(" " + p + " "))
+		} else {
+			b.WriteString(s.Subtle.Render(p))
+		}
+	}
+	return b.String()
+}
+
+var goKeywords = map[string]bool{
+	"func": true, "return": true, "if": true, "else": true, "for": true,
+	"range": true, "var": true, "const": true, "type": true, "struct": true,
+	"interface": true, "package": true, "import": true, "defer": true,
+	"go": true, "select": true, "case": true, "switch": true, "default": true,
+	"string": true, "int": true, "bool": true, "error": true, "nil": true,
+	"true": true, "false": true, "def": true, "class": true, "let": true,
+	"async": true, "await": true, "function": true,
+}
+
+// tintCodeLine applies ultra-fast, lightweight syntax tinting for comments,
+// double-quoted strings, and common keywords.
+func tintCodeLine(s *theme.Styles, line string) string {
+	trimmed := strings.TrimSpace(line)
+	if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "#") {
+		return s.Faint.Render(line)
+	}
+	var b strings.Builder
+	i := 0
+	n := len(line)
+	for i < n {
+		ch := line[i]
+		if ch == '"' {
+			j := i + 1
+			for j < n {
+				if line[j] == '\\' && j+1 < n {
+					j += 2
+					continue
+				}
+				if line[j] == '"' {
+					j++
+					break
+				}
+				j++
+			}
+			b.WriteString(s.CodeStr.Render(line[i:j]))
+			i = j
+			continue
+		}
+		if isIdentStart(ch) {
+			j := i + 1
+			for j < n && isIdentCont(line[j]) {
+				j++
+			}
+			tok := line[i:j]
+			switch {
+			case goKeywords[tok]:
+				b.WriteString(s.CodeKw.Render(tok))
+			case j < n && line[j] == '(':
+				b.WriteString(s.CodeFn.Render(tok))
+			default:
+				b.WriteString(s.Subtle.Render(tok))
+			}
+			i = j
+			continue
+		}
+		j := i + 1
+		for j < n && line[j] != '"' && !isIdentStart(line[j]) {
+			j++
+		}
+		b.WriteString(s.Subtle.Render(line[i:j]))
+		i = j
+	}
+	return b.String()
+}
+
+func isIdentStart(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
+}
+
+func isIdentCont(b byte) bool {
+	return isIdentStart(b) || (b >= '0' && b <= '9')
+}
+
+// activityLine renders a collapsed run of tool calls/thoughts as a clean
+// 1-line summary bar.
+func activityLine(s *theme.Styles, run []engine.Message, w int) string {
+	return activityBoxLine(s, run, w)
+}
+
+// activityBoxLine renders a collapsed run of tool calls/thoughts as a clean
+// 1-line box ("▸ Worked for 12s · 3 tool calls     alt+o expand"), with no
+// file/diff counts.
+func activityBoxLine(s *theme.Styles, run []engine.Message, w int) string {
+	var calls, fails, thoughts int
+	var inFlight string
+	var watching bool
+	var firstAt, lastAt time.Time
+	for _, msg := range run {
+		if !msg.At.IsZero() {
+			if firstAt.IsZero() || msg.At.Before(firstAt) {
+				firstAt = msg.At
+			}
+			if msg.At.After(lastAt) {
+				lastAt = msg.At
+			}
+		}
+		if msg.Author == engine.AuthorThinking {
+			thoughts++
+		} else {
+			calls++
+			switch msg.ToolStatus {
+			case engine.ToolFail:
+				fails++
+			case engine.ToolOK:
+			default:
+				if threadfold.WatchTool(msg.Tool) {
+					watching = true
+				} else {
+					inFlight = msg.Content
+				}
+			}
+		}
+	}
+	if calls+thoughts == 0 {
+		return ""
+	}
+	var parts []string
+	if !firstAt.IsZero() && !lastAt.IsZero() {
+		if sec := int(lastAt.Sub(firstAt).Seconds()); sec >= 1 {
+			parts = append(parts, s.Subtle.Bold(true).Render("Worked for "+formatDurationCompact(sec)))
+		}
+	}
+	if calls > 0 {
+		parts = append(parts, s.Muted.Render(fmt.Sprintf("%d tool call%s", calls, plural(calls))))
+	}
+	if fails > 0 {
+		parts = append(parts, s.Error.Render(fmt.Sprintf("%d failed", fails)))
+	}
+	if thoughts > 0 && calls == 0 {
+		parts = append(parts, s.Muted.Render(fmt.Sprintf("%d thought%s", thoughts, plural(thoughts))))
+	}
+	if watching {
+		parts = append(parts, s.Info.Render("watching"))
+	} else if inFlight != "" {
+		parts = append(parts, toolLineView(s, sanitize(inFlight), max(w-32, 12)))
+	}
+
+	left := " ▸ " + strings.Join(parts, s.Faint.Render(" · "))
+	right := s.Faint.Render("alt+o expand") + " "
+	boxW := max(w-2, 12)
+	if ansi.StringWidth(left)+ansi.StringWidth(right)+2 > boxW {
+		right = s.Faint.Render("alt+o") + " "
+	}
+	avail := max(boxW-ansi.StringWidth(right)-3, 6)
+	left = ansi.Truncate(left, avail, "…")
+	gap := max(boxW-2-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+	bdr := s.Separator
+	return "  " + bdr.Render("│") + s.FillBase(left+strings.Repeat(" ", gap)+right, max(boxW-2, 4)) + bdr.Render("│")
+}
+
+// expandedActivityBox renders an expanded run of tool calls & thoughts inside
+// a clean framed surface ("▾ Live activity · 4 tool calls   alt+o collapse").
+func expandedActivityBox(s *theme.Styles, run []engine.Message, live bool, w int) []string {
+	var calls int
+	for _, msg := range run {
+		if msg.Author == engine.AuthorTool {
+			calls++
+		}
+	}
+	boxW := max(w-2, 16)
+	innerW := max(boxW-2, 10)
+	bdr := s.Separator
+	wrapRow := func(str string) string {
+		return "  " + bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	}
+
+	title := "Activity"
+	if live {
+		title = "Live activity"
+	}
+	hLeft := " ▾ " + s.Subtle.Bold(true).Render(title)
+	if calls > 0 {
+		hLeft += s.Faint.Render(" · ") + s.Muted.Render(fmt.Sprintf("%d tool call%s", calls, plural(calls)))
+	}
+	hRight := s.Faint.Render("alt+o collapse") + " "
+	hGap := max(innerW-ansi.StringWidth(hLeft)-ansi.StringWidth(hRight), 1)
+	out := []string{
+		"  " + bdr.Render("┌"+strings.Repeat("─", innerW)+"┐"),
+		wrapRow(hLeft + strings.Repeat(" ", hGap) + hRight),
+	}
+
+	for _, msg := range run {
+		if msg.Author == engine.AuthorThinking {
+			for _, l := range thinkingLines(s, msg.Content, max(innerW-2, 8), true) {
+				if l != "" {
+					out = append(out, wrapRow(" "+l))
+				}
+			}
+			continue
+		}
+		row := " " + subagentIndent(s, msg.Parent) + toolMarker(s, msg.Tool, msg.ToolStatus) +
+			toolLineView(s, sanitize(msg.Content), max(innerW-5-subagentIndentW(msg.Parent), 8))
+		out = append(out, wrapRow(row))
+		for _, ol := range toolOutputLines(s, msg.ToolStatus, msg.ToolOutput, innerW, true) {
+			out = append(out, wrapRow(ol))
+		}
+	}
+	out = append(out, "  "+bdr.Render("└"+strings.Repeat("─", innerW)+"┘"))
+	return out
+}
+
 func objectiveLines(s *theme.Styles, o *domain.Objective, w int) []string {
 	if o == nil {
 		return nil
@@ -150,39 +439,36 @@ func objectiveLines(s *theme.Styles, o *domain.Objective, w int) []string {
 	return append(lines, "")
 }
 
-// queuedLines renders what was said while the agent was mid-turn, waiting
-// to go to it as its next turn; alt+u takes the newest back.
 func queuedLines(s *theme.Styles, queued []string, w int) []string {
 	if len(queued) == 0 {
 		return nil
 	}
-	lines := []string{s.Faint.Render("queued · alt+u takes the last back")}
+	var out []string
+	right := s.Faint.Render("alt+u undo") + " "
 	for _, q := range queued {
-		lines = append(lines, "  "+s.Subtle.Render(ansi.Truncate(sanitize(strings.Join(strings.Fields(q), " ")), max(w-4, 8), "…")))
+		text := sanitize(strings.Join(strings.Fields(q), " "))
+		left := "  " + s.Faint.Render("│") + " " + s.Subtle.Bold(true).Render("Queued: ") + s.Muted.Render(text)
+		avail := max(w-ansi.StringWidth(right)-2, 10)
+		left = ansi.Truncate(left, avail, "…")
+		gap := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+		out = append(out, s.FillSunk(left+strings.Repeat(" ", gap)+right, w))
 	}
-	return append(lines, "")
+	return append(out, "")
 }
 
-// watchLines lists the gummi watches a freeform session has running:
-// each will speak up as a turn of its own, so the reader should know they
-// are there.
 func watchLines(s *theme.Styles, watches []string, w int) []string {
 	if len(watches) == 0 {
 		return nil
 	}
-	lines := []string{s.Faint.Render("watching")}
+	lines := []string{"  " + s.Info.Render("◎ watching")}
 	for _, x := range watches {
-		lines = append(lines, "  "+s.Subtle.Render(ansi.Truncate(sanitize(x), max(w-4, 8), "…")))
+		lines = append(lines, "    "+s.Muted.Render(ansi.Truncate(sanitize(x), max(w-6, 8), "…")))
 	}
 	return append(lines, "")
 }
 
-// thinkingTailLines is how much of the agent's reasoning shows without
-// expanding: the newest of it, which is what it is thinking now.
 const thinkingTailLines = 3
 
-// thinkingLines renders a thinking entry faint, behind the reply it led
-// to: its tail only, and the whole of it while alt+o expands output.
 func thinkingLines(s *theme.Styles, content string, w int, showOutput bool) []string {
 	block := strings.Split(wrapText(sanitize(strings.TrimSpace(content)), max(w-4, 8)), "\n")
 	label := "thinking"
@@ -201,61 +487,8 @@ func isActivityMsg(msg engine.Message) bool {
 	return msg.Author == engine.AuthorTool || msg.Author == engine.AuthorThinking
 }
 
-// activityLine is a run of tool calls and thoughts as one summary row: the
-// call in flight, if any, is named on it. Empty for an empty run.
-func activityLine(s *theme.Styles, run []engine.Message, w int) string {
-	var calls, fails, thoughts int
-	var inFlight string
-	var watching bool
-	for _, msg := range run {
-		if msg.Author == engine.AuthorThinking {
-			thoughts++
-		} else {
-			calls++
-			switch msg.ToolStatus {
-			case engine.ToolFail:
-				fails++
-			case engine.ToolOK:
-			default:
-				// a watch never settles while it runs, so it reads as
-				// watching, not as a call in flight (as on the web)
-				if threadfold.WatchTool(msg.Tool) {
-					watching = true
-				} else {
-					inFlight = msg.Content
-				}
-			}
-		}
-	}
-	if calls+thoughts == 0 {
-		return ""
-	}
-	var parts []string
-	if calls > 0 {
-		parts = append(parts, s.Faint.Render(fmt.Sprintf("%d tool call%s", calls, plural(calls))))
-	}
-	if fails > 0 {
-		parts = append(parts, s.Error.Render(fmt.Sprintf("%d failed", fails)))
-	}
-	if thoughts > 0 {
-		parts = append(parts, s.Faint.Render(fmt.Sprintf("%d thought%s", thoughts, plural(thoughts))))
-	}
-	if watching {
-		parts = append(parts, s.Info.Render("watching"))
-	} else if inFlight != "" {
-		parts = append(parts, toolLineView(s, sanitize(inFlight), max(w-6, 8)))
-	}
-	return "  " + s.Faint.Render("▸ ") + strings.Join(parts, s.Faint.Render(" · ")) + s.Faint.Render("  (alt+o)")
-}
-
-// failTailLines is how much of a failed tool's output shows inline
-// without expanding — enough to read the error, not flood the pane.
 const failTailLines = 8
 
-// toolOutputLines renders one tool entry's captured output: a failure
-// always shows its tail (the error is the point), and alt+o expands
-// every entry's full output. Indented and faint so it reads as detail
-// behind the tool line above it.
 func toolOutputLines(s *theme.Styles, status engine.ToolStatus, output string, w int, showOutput bool) []string {
 	if output == "" {
 		return nil
@@ -274,14 +507,6 @@ func toolOutputLines(s *theme.Styles, status engine.ToolStatus, output string, w
 	return out
 }
 
-// toolMarker is the outcome glyph before a tool line: confirmed success,
-// confirmed failure, a backend's own background watch still outstanding
-// (threadfold.WatchTool — Claude Code's Monitor tool, which never gets a
-// reported outcome while it runs), or a neutral dot when the outcome is
-// genuinely unknown (notes and backends that don't report results) —
-// never a dishonest ✓.
-// subagentIndent sets a subagent's call in under the agent's own: the
-// call was made by an agent the session spawned, not by the session.
 func subagentIndent(s *theme.Styles, parent string) string {
 	if parent == "" {
 		return ""
@@ -289,7 +514,6 @@ func subagentIndent(s *theme.Styles, parent string) string {
 	return s.Faint.Render("↳ ")
 }
 
-// subagentIndentW is subagentIndent's width.
 func subagentIndentW(parent string) int {
 	if parent == "" {
 		return 0
@@ -311,12 +535,6 @@ func toolMarker(s *theme.Styles, tool string, st engine.ToolStatus) string {
 	}
 }
 
-// toolLineView styles one activity-ticker line, truncated ANSI-aware to
-// width. A tool call arrives composed as "name  detail" (the engine's
-// toolLine, double-space separator): the name renders Muted and the
-// detail Faint, so a run of calls scans as a column of verbs with the
-// arguments receding behind them. Lines without that shape — check
-// results, budget nudges, notes — stay single-style Faint as before.
 func toolLineView(s *theme.Styles, content string, width int) string {
 	content = plainToolNames(content)
 	name, detail, ok := strings.Cut(content, "  ")
@@ -326,41 +544,20 @@ func toolLineView(s *theme.Styles, content string, width int) string {
 	return ansi.Truncate(s.Muted.Render(name)+"  "+s.Faint.Render(detail), width, "…")
 }
 
-// mcpToolPrefix matches the wire spelling of an MCP tool name —
-// mcp__<server>__<tool> — anywhere in an activity line.
-//
-// The prefix is a transport detail of how a tool reaches the backend, and
-// it is the backend's own naming, not gummi's. On screen it turned every
-// one of gummi's own tools into line noise:
-//
-//	· ToolSearch  select:mcp__gummi__spec_view,mcp__gummi__ask_user,mcp__gummi__spec_rep…
-//	· mcp__gummi__spec_replace_section
-//
-// — where the reader wants "spec_view", "ask_user", "spec_replace_section".
-// Worse, the prefix is 12 characters of nothing repeated per name, so the
-// truncation that keeps the line inside the pane spends most of its budget
-// on it and elides the part that says what happened.
 var mcpToolPrefix = regexp.MustCompile(`\bmcp__[A-Za-z0-9_.-]+?__`)
 
-// plainToolNames strips MCP transport prefixes from an activity line.
-//
-// It rewrites the DISPLAY only — nothing downstream reads these lines back
-// — and it touches nothing else, so a genuinely foreign tool (Bash, Read,
-// Glob, Edit) still renders under the name the backend actually ran, which
-// is the name a reader would grep for.
-func plainToolNames(content string) string {
-	if !strings.Contains(content, "mcp__") {
-		return content
+func plainToolNames(line string) string {
+	if !strings.Contains(line, "mcp__") {
+		return line
 	}
-	return mcpToolPrefix.ReplaceAllString(content, "")
+	return mcpToolPrefix.ReplaceAllString(line, "")
 }
 
 // errLines caps a wrapped error so it can't crowd out the transcript.
 const errLines = 6
 
 // wrapError wraps an error's full text to width instead of truncating it
-// to one line — session-start failures (backend refusals, provider
-// errors) carry their diagnosis in the tail.
+// to one line.
 func wrapError(msg string, w int) string {
 	lines := strings.Split(wrapText("✗ "+sanitize(msg), w), "\n")
 	if len(lines) > errLines {

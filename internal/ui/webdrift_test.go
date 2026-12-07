@@ -26,12 +26,12 @@ func requirePickerRows(t *testing.T, session, rendered string, d webapi.Decision
 		t.Errorf("%s: the picker does not ask %q:\n%s", session, d.Question, rendered)
 	}
 	for i, o := range d.Options {
-		row := regexp.MustCompile(fmt.Sprintf(`(?m)^\s*(?:▸\s*)?(?:[○●]\s*)?%d\. %s(?: — |\s*$)`, i+1, regexp.QuoteMeta(o.Label)))
+		row := regexp.MustCompile(fmt.Sprintf(`(?m)^(?:\s*│)?\s*(?:▸\s*)?(?:(?:\[[ ✓]\]|[○●])\s*)?(?:\[%d\]|%d\.) %s(?:\s+—|\s+│|\s*$)`, i+1, i+1, regexp.QuoteMeta(o.Label)))
 		if !row.MatchString(rendered) {
 			t.Errorf("%s: option %d %q is not the picker's row %d:\n%s", session, i, o.Label, i+1, rendered)
 		}
 	}
-	if extra := regexp.MustCompile(fmt.Sprintf(`(?m)^\s*(?:▸\s*)?(?:[○●]\s*)?%d\. \S`, len(d.Options)+1)); extra.MatchString(pickerRegion(rendered, d.Question)) {
+	if extra := regexp.MustCompile(fmt.Sprintf(`(?m)^(?:\s*│)?\s*(?:▸\s*)?(?:(?:\[[ ✓]\]|[○●])\s*)?(?:\[%d\]|%d\.) \S`, len(d.Options)+1, len(d.Options)+1)); extra.MatchString(pickerRegion(rendered, d.Question)) {
 		t.Errorf("%s: the picker draws a row %d the web does not serve:\n%s", session, len(d.Options)+1, rendered)
 	}
 	if n := wordRows(d); n > 1 {

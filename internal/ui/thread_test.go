@@ -155,20 +155,16 @@ func TestThreadInputOwnsTheKeyboardOnOpen(t *testing.T) {
 		t.Fatalf("stepping back lost the draft: %q", got)
 	}
 
-	// esc leaves the page in one press, without eating the draft — the
-	// page hides, it is never discarded
+	// esc moves focus to the rail on wide terminals without eating the draft
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.sessionOpen {
-		t.Fatal("esc did not leave the session page")
+	if !m.railFocused || m.threadInput.Focused() {
+		t.Fatalf("esc did not shift focus to the rail: railFocused=%v inputFocused=%v", m.railFocused, m.threadInput.Focused())
 	}
 	if got := m.threadInput.Value(); got != "g and v are just letters here" {
 		t.Fatalf("esc discarded the draft: %q", got)
 	}
-	// BACKLOG was renamed to WORKSPACE: the tab that opens this screen says
-	// "workspace" and its own help overlay reads "keys · workspace" already, so
-	// the header used to be the odd one out (round 2 UX drive, §6).
-	if !strings.Contains(ansi.Strip(m.View().Content), "WORKSPACE") {
-		t.Error("esc did not land back on the workspace list")
+	if !strings.Contains(ansi.Strip(m.View().Content), "RAIL") {
+		t.Error("esc did not reflect RAIL focus in the status bar")
 	}
 }
 
@@ -325,8 +321,8 @@ func TestThreadPinsTheInputToTheBottom(t *testing.T) {
 			t.Errorf("%dx%d rendered %d lines, want at most %d", size.w, size.h, len(lines), size.h)
 		}
 		last := lines[len(lines)-1]
-		if !strings.Contains(last, "┃") {
-			t.Errorf("%dx%d: last row is %q, want the input", size.w, size.h, last)
+		if !strings.Contains(last, "╰") && !strings.Contains(last, "┃") {
+			t.Errorf("%dx%d: last row is %q, want the composer", size.w, size.h, last)
 		}
 	}
 }

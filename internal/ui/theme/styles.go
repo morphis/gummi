@@ -4,6 +4,7 @@ import (
 	"image/color"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // Styles holds every derived component style. Built exactly once per
@@ -24,54 +25,78 @@ type Styles struct {
 
 	// Chrome.
 	Separator       lipgloss.Style
-	PaneTitle       lipgloss.Style // section headers in panes (TODO, IN PROGRESS…)
-	PaneTitleActive lipgloss.Style // the same header in the pane that holds focus
-	KeyHint         lipgloss.Style // "enter" in key hints
-	KeyLabel        lipgloss.Style // "attach" in key hints
-	Cursor          lipgloss.Style // the ▸ selection/focus marker
+	Border          lipgloss.Style
+	PaneTitle       lipgloss.Style
+	PaneTitleActive lipgloss.Style
+	KeyHint         lipgloss.Style
+	KeyLabel        lipgloss.Style
+	Cursor          lipgloss.Style
+	Accent          lipgloss.Style
+	AccentBold      lipgloss.Style
 
-	// Selection bands. A selected row wears a full-width background band
-	// (Band, band.go) so the eye finds it without hunting for a one-glyph
-	// marker; the accent-tinted band marks the pane that owns the arrow
-	// keys, the quiet grey one a pane whose selection is only remembered.
-	Selection    lipgloss.Style // selected row, focused pane
-	SelectionDim lipgloss.Style // selected row, unfocused pane
-	SelMarker    lipgloss.Style // the ▸ on a focused band
-	SelMarkerDim lipgloss.Style // the ▸ on an unfocused band
+	// Selection bands.
+	Selection    lipgloss.Style
+	SelectionDim lipgloss.Style
+	SelMarker    lipgloss.Style
+	SelMarkerDim lipgloss.Style
+	BandText     lipgloss.Style
+	BandTextDim  lipgloss.Style
 
-	// A band costs contrast: against it FgMuted lands near 2:1 and
-	// FgFaint near 1.2:1, so the four-tier text ramp collapses to two on
-	// a highlighted row. Rows swap their Base/Faint pair for these, which
-	// is why a selected session's cost tick and profile tag don't disappear
-	// on exactly the row the eye was sent to.
-	BandText    lipgloss.Style // primary text on a band
-	BandTextDim lipgloss.Style // secondary text on a band
+	// Precomputed ANSI SGR background open codes for zero-alloc Fill/Band.
+	band        color.Color
+	bandDim     color.Color
+	needsBg     color.Color
+	needsSelBg  color.Color
+	bandOpen    string
+	bandDimOpen string
+	needsOpen   string
+	needsSelOp  string
+	baseOpen    string
+	panelOpen   string
+	sunkOpen    string
 
-	// band/bandDim are the two band backgrounds Band paints with; they
-	// are the backgrounds inside Selection/SelectionDim, kept as raw
-	// slots because Band assembles its own SGR (a nested lipgloss
-	// background cannot survive the row's own resets).
-	band    color.Color
-	bandDim color.Color
-
-	// Buttons (a dialog's focusable row, buttons.go). Focus reads as a
-	// fill, not a hue: two reds cannot say "selected" to each other, and
-	// on the light theme Error and Destructive are the same color.
+	// Buttons.
 	Button            lipgloss.Style
 	ButtonFocus       lipgloss.Style
 	ButtonDanger      lipgloss.Style
 	ButtonDangerFocus lipgloss.Style
 
-	SessionID         lipgloss.Style // FD-042
-	SessionIDResearch lipgloss.Style // RS-### cool/info tint, distinct from CardID and Warning
+	SessionID         lipgloss.Style
+	SessionIDResearch lipgloss.Style
 	SessionTitle      lipgloss.Style
-	ProfileTag        lipgloss.Style // [thrifty]
+	ProfileTag        lipgloss.Style
+
+	// Top bar & status pills.
+	Brand1    lipgloss.Style
+	Brand2    lipgloss.Style
+	Brand3    lipgloss.Style
+	TopBrand  lipgloss.Style
+	TopNeeds  lipgloss.Style
+	TopRun    lipgloss.Style
+	TopMuted  lipgloss.Style
+	TagNeeds  lipgloss.Style
+	TagRun    lipgloss.Style
+	TagOpen   lipgloss.Style
+	TagDone   lipgloss.Style
+	TagRec    lipgloss.Style
+	TagDanger lipgloss.Style
+
+	// Thread & composer accents.
+	UserLabel   lipgloss.Style
+	AgentLabel  lipgloss.Style
+	CodeInline  lipgloss.Style
+	CodeKw      lipgloss.Style
+	CodeStr     lipgloss.Style
+	CodeFn      lipgloss.Style
+	ModelDot    lipgloss.Style
+	ComposerCTA lipgloss.Style
 
 	// Status bar.
-	StatusBase lipgloss.Style // the bar's base text (quiet, no fill)
-	PillMode   lipgloss.Style // leading mode pill
-	Pill       lipgloss.Style // neutral pill
-	PillAlert  lipgloss.Style // needs-you pill
+	StatusBase lipgloss.Style
+	StatusMode lipgloss.Style
+	PillMode   lipgloss.Style
+	Pill       lipgloss.Style
+	PillAlert  lipgloss.Style
 
 	// Dialogs.
 	DialogFrame lipgloss.Style
@@ -90,11 +115,35 @@ type Styles struct {
 // New derives all component styles from the theme's semantic slots.
 func New(t Theme) *Styles {
 	base := lipgloss.NewStyle().Foreground(t.FgBase)
-	// the focused band is the raised surface pulled a quarter of the way
-	// toward the accent: it separates from the unfocused band by hue as
-	// well as by lightness, which is what makes "which pane am I in?"
-	// answerable at a glance rather than by comparing two greys.
-	band := lipgloss.Blend1D(5, t.BgRaised, t.Accent)[1]
+	band := t.AccentSoft
+	if band == nil {
+		band = lipgloss.Blend1D(5, t.BgRaised, t.Accent)[1]
+	}
+	bandDim := t.BgRaised
+	if bandDim == nil {
+		bandDim = t.BgSurface
+	}
+	needsBg := t.WarningSoft
+	needsSelBg := band
+	if needsBg != nil && band != nil {
+		needsSelBg = lipgloss.Blend1D(4, needsBg, band)[1]
+	}
+	bgPanel := t.BgPanel
+	if bgPanel == nil {
+		bgPanel = t.BgBase
+	}
+	bgSunk := t.BgSurface
+	if bgSunk == nil {
+		bgSunk = t.BgSubtle
+	}
+	borderCol := t.Border
+	if borderCol == nil {
+		borderCol = t.Separator
+	}
+	accentLine := t.AccentLine
+	if accentLine == nil {
+		accentLine = t.Accent
+	}
 	s := &Styles{
 		Theme: t,
 
@@ -103,31 +152,39 @@ func New(t Theme) *Styles {
 		Muted:  base.Foreground(t.FgMuted),
 		Faint:  base.Foreground(t.FgFaint),
 
-		Title:    base.Foreground(t.Primary).Bold(true),
+		Title:    base.Foreground(t.FgBase).Bold(true),
 		Subtitle: base.Foreground(t.FgSubtle).Bold(true),
 
 		Separator:       base.Foreground(t.Separator),
+		Border:          base.Foreground(borderCol),
 		PaneTitle:       base.Foreground(t.FgFaint).Bold(true),
 		PaneTitleActive: base.Foreground(t.Accent).Bold(true),
-		// key hints stay quiet greys (the crush help pattern); the
-		// accent is reserved for the cursor and interactive pills.
-		KeyHint:  base.Foreground(t.FgSubtle),
-		KeyLabel: base.Foreground(t.FgMuted),
-		Cursor:   base.Foreground(t.Accent),
+		KeyHint:         base.Foreground(t.FgSubtle).Bold(true),
+		KeyLabel:        base.Foreground(t.FgMuted),
+		Cursor:          base.Foreground(t.Accent),
+		Accent:          base.Foreground(t.Accent),
+		AccentBold:      base.Foreground(t.Accent).Bold(true),
 
 		Selection:    base.Foreground(t.FgBase).Background(band),
-		SelectionDim: base.Foreground(t.FgSubtle).Background(t.BgSurface),
-		// on a band the accent cursor loses most of its contrast, and the
-		// band already carries the accent — so the marker goes bright and
-		// bold instead, and dim-but-legible on the quiet band.
-		SelMarker:    base.Foreground(t.FgBase).Bold(true),
+		SelectionDim: base.Foreground(t.FgSubtle).Background(bandDim),
+		SelMarker:    base.Foreground(t.Accent).Bold(true),
 		SelMarkerDim: base.Foreground(t.FgMuted),
 		BandText:     base.Foreground(t.FgBase),
 		BandTextDim:  base.Foreground(t.FgSubtle),
-		band:         band,
-		bandDim:      t.BgSurface,
 
-		Button:            base.Foreground(t.FgFaint),
+		band:        band,
+		bandDim:     bandDim,
+		needsBg:     needsBg,
+		needsSelBg:  needsSelBg,
+		bandOpen:    bgOpen(band),
+		bandDimOpen: bgOpen(bandDim),
+		needsOpen:   bgOpen(needsBg),
+		needsSelOp:  bgOpen(needsSelBg),
+		baseOpen:    bgOpen(t.BgBase),
+		panelOpen:   bgOpen(bgPanel),
+		sunkOpen:    bgOpen(bgSunk),
+
+		Button:            base.Foreground(t.FgSubtle),
 		ButtonFocus:       lipgloss.NewStyle().Foreground(t.OnAccent).Background(t.Accent).Bold(true),
 		ButtonDanger:      base.Foreground(t.Destructive),
 		ButtonDangerFocus: lipgloss.NewStyle().Foreground(t.OnFill(t.Destructive)).Background(t.Destructive).Bold(true),
@@ -137,18 +194,41 @@ func New(t Theme) *Styles {
 		SessionTitle:      base,
 		ProfileTag:        base.Foreground(t.FgFaint),
 
-		StatusBase: base,
+		Brand1:    base.Foreground(t.Brand1),
+		Brand2:    base.Foreground(t.Brand2),
+		Brand3:    base.Foreground(t.Brand3),
+		TopBrand:  base.Foreground(t.FgBase).Bold(true),
+		TopNeeds:  lipgloss.NewStyle().Foreground(t.Warning).Background(t.WarningSoft).Bold(true).Padding(0, 1),
+		TopRun:    lipgloss.NewStyle().Foreground(t.Info).Background(t.InfoSoft).Bold(true).Padding(0, 1),
+		TopMuted:  lipgloss.NewStyle().Foreground(t.FgMuted).Background(bgSunk).Padding(0, 1),
+		TagNeeds:  lipgloss.NewStyle().Foreground(t.Warning).Background(t.WarningSoft).Bold(true).Padding(0, 1),
+		TagRun:    lipgloss.NewStyle().Foreground(t.Info).Background(t.InfoSoft).Bold(true).Padding(0, 1),
+		TagOpen:   lipgloss.NewStyle().Foreground(t.FgSubtle).Background(bgSunk).Bold(true).Padding(0, 1),
+		TagDone:   lipgloss.NewStyle().Foreground(t.Success).Background(t.SuccessSoft).Bold(true).Padding(0, 1),
+		TagRec:    lipgloss.NewStyle().Foreground(t.Accent).Background(band).Bold(true).Padding(0, 1),
+		TagDanger: lipgloss.NewStyle().Foreground(t.Error).Background(t.ErrorSoft).Bold(true).Padding(0, 1),
+
+		UserLabel:   base.Foreground(t.Accent).Bold(true),
+		AgentLabel:  base.Foreground(t.Accent).Bold(true),
+		CodeInline:  lipgloss.NewStyle().Foreground(t.FgBase).Background(bgSunk),
+		CodeKw:      base.Foreground(t.Accent),
+		CodeStr:     base.Foreground(t.Success),
+		CodeFn:      base.Foreground(t.Info),
+		ModelDot:    base.Foreground(lipgloss.Color("#D97757")),
+		ComposerCTA: base.Foreground(t.Accent).Bold(true),
+
+		StatusBase: base.Background(bgPanel),
+		StatusMode: base.Foreground(t.Accent).Bold(true),
 		PillMode:   lipgloss.NewStyle().Foreground(t.OnAccent).Background(t.Accent).Bold(true).Padding(0, 1),
-		Pill:       lipgloss.NewStyle().Foreground(t.FgSubtle).Background(t.BgRaised).Padding(0, 1),
+		Pill:       lipgloss.NewStyle().Foreground(t.FgSubtle).Background(bgSunk).Padding(0, 1),
 		PillAlert:  lipgloss.NewStyle().Foreground(t.OnFill(t.Warning)).Background(t.Warning).Bold(true).Padding(0, 1),
 
-		// no fill: a dialog is its border on the base background, so
-		// the panel reads as part of the canvas rather than a slab.
 		DialogFrame: lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(t.Accent).
+			BorderForeground(accentLine).
+			Background(bgPanel).
 			Padding(1, 2),
-		DialogTitle: base.Foreground(t.Primary).Bold(true),
+		DialogTitle: base.Foreground(t.FgBase).Bold(true),
 
 		Error:       base.Foreground(t.Error),
 		Warning:     base.Foreground(t.Warning),
@@ -160,4 +240,11 @@ func New(t Theme) *Styles {
 		s.repo[i] = lipgloss.NewStyle().Foreground(t.OnFill(c)).Background(c).Padding(0, 1)
 	}
 	return s
+}
+
+func bgOpen(c color.Color) string {
+	if c == nil {
+		return ""
+	}
+	return ansi.Style{}.BackgroundColor(c).String()
 }

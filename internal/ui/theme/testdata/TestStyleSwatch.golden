@@ -1,18 +1,18 @@
-base: [38;2;247;246;251mThe quick brown fox[m
-subtle: [38;2;191;188;200mThe quick brown fox[m
-muted: [38;2;133;131;146mThe quick brown fox[m
-faint: [38;2;96;95;107mThe quick brown fox[m
-title: [1;38;2;255;96;255mFeature detail[m
-subtitle: [1;38;2;191;188;200mActivity[m
-panetitle: [1;38;2;96;95;107mIN PROGRESS[m
-keyhint: [38;2;191;188;200menter[m [38;2;133;131;146mattach[m
-selection: [38;2;247;246;251;48;2;90;78;127m FD-042 dark mode [m
-cardid: [1;38;2;191;188;200mFD-042[m [38;2;247;246;251mDark mode[m [38;2;96;95;107m[thrifty][m
-pill-mode: [48;2;107;80;255m [m[1;38;2;255;250;241;48;2;107;80;255mgummi[m[48;2;107;80;255m [m
-pill: [48;2;77;76;87m [m[38;2;191;188;200;48;2;77;76;87m2 paused[m[48;2;77;76;87m [m
-pill-alert: [48;2;232;254;150m [m[1;38;2;32;31;38;48;2;232;254;150m✉ 2 need you[m[48;2;232;254;150m [m
-destructive: [38;2;255;87;125m✗ delete feature[m
-error: [38;2;235;66;104m✗ build failed[m
-warning: [38;2;232;254;150m⚠ budget 80%[m
-success: [38;2;0;255;178m✓ tests green[m
-info: [38;2;0;164;255mℹ session resumed[m
+base: [38;2;237;236;243mThe quick brown fox[m
+subtle: [38;2;189;186;201mThe quick brown fox[m
+muted: [38;2;142;139;156mThe quick brown fox[m
+faint: [38;2;94;91;107mThe quick brown fox[m
+title: [1;38;2;237;236;243mFeature detail[m
+subtitle: [1;38;2;189;186;201mActivity[m
+panetitle: [1;38;2;94;91;107mIN PROGRESS[m
+keyhint: [1;38;2;189;186;201menter[m [38;2;142;139;156mattach[m
+selection: [38;2;237;236;243;48;2;35;31;61m FD-042 dark mode [m
+cardid: [1;38;2;189;186;201mFD-042[m [38;2;237;236;243mDark mode[m [38;2;94;91;107m[thrifty][m
+pill-mode: [48;2;152;134;255m [m[1;38;2;20;18;28;48;2;152;134;255mgummi[m[48;2;152;134;255m [m
+pill: [48;2;31;30;38m [m[38;2;189;186;201;48;2;31;30;38m2 paused[m[48;2;31;30;38m [m
+pill-alert: [48;2;242;176;59m [m[1;38;2;17;16;21;48;2;242;176;59m✉ 2 need you[m[48;2;242;176;59m [m
+destructive: [38;2;255;107;127m✗ delete feature[m
+error: [38;2;255;107;127m✗ build failed[m
+warning: [38;2;242;176;59m⚠ budget 80%[m
+success: [38;2;121;224;106m✓ tests green[m
+info: [38;2;79;180;255mℹ session resumed[m

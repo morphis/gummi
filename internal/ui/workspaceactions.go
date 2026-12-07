@@ -149,8 +149,7 @@ func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
 			return m.openBugFromSession(r)
 		}
 	case "model":
-		m.notice = noticeMsg{text: "change model in gummi web"}
-		return nil
+		return m.openModelPicker()
 	case "objective":
 		m.threadInput.SetValue("/objective ")
 		m.threadInput.CursorEnd()

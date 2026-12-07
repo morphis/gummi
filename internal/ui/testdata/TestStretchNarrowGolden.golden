@@ -1,34 +1,34 @@
-
-#44 · search
-
- retired feature  · read-only
-
-── history ────────────────────────────────── 23:42 ──
-
-  agent  23:42
-    spec written.
-  · autopilot answered “q?” — stream rows, don't buff…
-  agent  00:10
-    wired the theme layer through the pane.
-  · parked — implement finished, review it
-  you  00:20
-    hold on, I want to look at the diff first
-  agent  00:21
-    sure — nothing else is running.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-┃ ask about this retired session, or ↑ for actions  
+ search                                                 
+  ○ retired feature  #44 · started 12:00 · read-only    
+ ────────────────────────────────────────────────────── 
+ ── history ────────────────────────────────── 23:42 ── 
+                                                        
+ ◆ Agent  23:42                                         
+   spec written.                                        
+   · autopilot answered “q?” — stream rows, don't buff… 
+ ◆ Agent  00:10                                         
+   wired the theme layer through the pane.              
+   · parked — implement finished, review it             
+ ▎ you                                          00:20   
+ ▎ hold on, I want to look at the diff first            
+ ◆ Agent  00:21                                         
+   sure — nothing else is running.                      
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+                                                        
+ ╭────────────────────────────────────────────────────╮ 
+ │ ask about this retired session, or ↑ for actions   │ 
+ ├────────────────────────────────────────────────────┤ 
+ │ ■ Default alt+m                ↵ send · / commands │ 
+ ╰────────────────────────────────────────────────────╯ 

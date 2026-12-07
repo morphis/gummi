@@ -42,21 +42,21 @@ await() {
 
 tmux -L "$sock" new-session -d -x 120 -y 34 \
     "cd '$dir' && GUMMI_AGENT=headless GUMMI_AGENT_CMD='$root/scripts/web-e2e-agent.py' '$bin'"
-await "WORKSPACE"
-await "nothing on the workspace yet"
+await "What should we work on?"
 
-# create a session through the real form
-k n; k 'Demo session'; k Enter
+# create a session straight from the initial new-session draft thread (no modal)
+k 'Demo session'; k Enter
 await "“Demo session” created"
 [ -f "$dir/.gummi/state/gummi.db" ] || fail "state db missing"
 
-# delete from the workspace (creating opened the session's thread): confirm
+# delete from the rail (creating opened the session's thread): confirm
 # dialog -> record gone, the workspace itself left as it was
 k Escape
 k D; await "delete “Demo session”"
 k y
-await "nothing on the workspace yet"
+await "What should we work on?"
 [ -f "$dir/README.md" ] || fail "delete touched the workspace's files"
 
+k Escape
 k q
 echo "e2e PASS"

@@ -2,11 +2,13 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
@@ -106,7 +108,7 @@ func composerPlaceholder(k domain.Kind) string {
 // freeformPlaceholderText is the composer's placeholder on a session. It
 // advertises no verb vocabulary: what a session has is a turn and its
 // actions, so those are what it names.
-const freeformPlaceholderText = "say what to do next — ↑ for actions"
+const freeformPlaceholderText = "Answer, or tell the agent something else…"
 
 // threadInputMaxHeight caps how many rows the composer (newThreadInput's
 // DynamicHeight) can grow to before it scrolls internally instead of
@@ -156,6 +158,7 @@ func newThreadInput(s *theme.Styles) textarea.Model {
 	in := textarea.New()
 	in.Placeholder = placeholderText
 	in.CharLimit = threadInputCharLimit
+	in.Prompt = ""
 	in.ShowLineNumbers = false
 	// grows with the wrapped line count instead of forcing every
 	// multi-sentence note into a permanently scrolling one-row tail
@@ -254,11 +257,23 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.stepSession(-1)
 	case "alt+j":
 		return m.stepSession(1)
+	case "alt+m":
+		return m.openModelPicker()
+	case "alt+b":
+		return m.workspaceVerb("u")
+	case "alt+s":
+		return m.parkVerb()
+	case "alt+[":
+		m.focusMode = !m.focusMode
+		return nil
 	case "alt+u":
 		m.unqueueFreeform(r)
 		return nil
 	case "alt+z":
 		m.rewindFreeform(r)
+		return nil
+	case "shift+enter", "alt+enter":
+		m.threadInput.InsertString("\n")
 		return nil
 	case "pgup", "pgdown":
 		// scrolling the conversation is never text, so it works mid-draft
@@ -653,15 +668,11 @@ func (m *Shell) submitThreadInput(r sessionRow) tea.Cmd {
 	}
 }
 
-// openCommandMenu reports available slash commands when no command menu
-// overlay is present, and clears the composer line.
+// openCommandMenu opens the unified Command Palette pre-filtered by filter,
+// and clears the composer line.
 func (m *Shell) openCommandMenu(filter string) tea.Cmd {
-	if filter != "" {
-		m.notice = noticeMsg{text: "unknown command /" + filter + " — try /park, /close, /ask, /objective, /rename"}
-	} else {
-		m.notice = noticeMsg{text: "commands: /park, /close, /ask, /objective, /rename"}
-	}
 	m.threadInput.Reset()
+	m.openPalette(filter)
 	return nil
 }
 
@@ -970,23 +981,99 @@ type turnSentMsg struct {
 	err error
 }
 
-// inputBlock is the thread's bottom input slot (thread.go's threadView).
-func (m *Shell) inputBlock(_ *theme.Styles, r sessionRow, w int) string {
-	// up reaches the inventory whether or not a decision is pinned
-	// above the line (F11), so the placeholder no longer has to pick
-	// between two versions of that promise — only between the verb
-	// examples the session in front of the reader can actually run.
-	m.threadInput.Placeholder = composerPlaceholder(r.F.Kind)
-	// SetWidth reruns the widget's own recalculateHeight (DynamicHeight,
-	// newThreadInput), so a resize rewraps the content and reflows the
-	// composer's height along with it, not just its rows' width.
-	m.threadInput.SetWidth(max(w-2, 10))
-	// The chat pane gives the composer three rows because it is the whole
-	// surface there. Here it sits under the thread, which owns the
-	// height — but it takes one and grows only when someone is actually
-	// typing enough to wrap (F18): DynamicHeight does that on its own,
-	// up to threadInputMaxHeight, on every keystroke and above.
-	return m.threadInput.View()
+// inputBlock renders the framed composer box at the bottom of the session
+// thread, matching gummi web's composer with an integrated model chip and
+// contextual submit/pick/stop bar.
+func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
+	d := m.openDecision(r)
+	busy := m.sessionBusy(r)
+
+	switch {
+	case d != nil && d.ask != nil:
+		m.threadInput.Placeholder = "Answer, or tell the agent something else…"
+		if m.compactMode() {
+			m.threadInput.Placeholder = "Answer or reply…"
+		}
+	case busy:
+		m.threadInput.Placeholder = "Queue another message while the agent works…"
+		if m.compactMode() {
+			m.threadInput.Placeholder = "Queue a message…"
+		}
+	default:
+		m.threadInput.Placeholder = composerPlaceholder(r.F.Kind)
+	}
+
+	_, _, shortModel := m.sessionModelDisplay(r.F)
+	left := s.ModelDot.Render("■") + " " + s.Subtle.Render(shortModel)
+	if !m.compactMode() {
+		left += " " + s.Faint.Render("alt+m")
+	}
+
+	var right string
+	switch {
+	case d != nil && d.ask != nil:
+		n := len(d.ask.Options)
+		if n > 0 {
+			right = s.Muted.Bold(true).Render(fmt.Sprintf("1-%d", n)) + s.Faint.Render(" pick · ") + s.ComposerCTA.Render("↵ answer")
+		} else {
+			right = s.ComposerCTA.Render("↵ answer")
+		}
+	case busy:
+		right = s.Muted.Bold(true).Render("↵") + s.Faint.Render(" queue · ") + s.Error.Bold(true).Render("alt+s stop turn")
+	default:
+		right = s.ComposerCTA.Render("↵ send")
+	}
+	if !m.compactMode() {
+		right += s.Faint.Render(" · ") + s.Muted.Bold(true).Render("/") + s.Faint.Render(" commands")
+	}
+
+	focused := m.threadInput.Focused() && !m.railFocused
+	return strings.Join(m.framedComposerLines(s, w, h, focused, left, right), "\n")
+}
+
+// framedComposerLines draws the rounded composer frame (border brightens to
+// AccentLine when focused), wrapping the auto-growing textarea and a 1-row
+// integrated footer bar on BgBase.
+func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused bool, footLeft, footRight string) []string {
+	innerW := max(w-2, 10)
+	// Ultra-short terminals (<11 rows): drop box frame to save vertical rows.
+	effH := h
+	if effH <= 0 {
+		effH = m.height
+	}
+	if effH > 0 && effH < 11 {
+		m.threadInput.SetWidth(max(w-2, 8))
+		raw := strings.Split(m.threadInput.View(), "\n")
+		for i := range raw {
+			raw[i] = s.AccentBold.Render("┃") + " " + raw[i]
+		}
+		return raw
+	}
+	m.threadInput.SetWidth(max(innerW-2, 8))
+	bdrCol := s.Theme.Border
+	if focused {
+		bdrCol = s.Theme.AccentLine
+	}
+	bdr := s.Base.Foreground(bdrCol)
+
+	rawLines := strings.Split(m.threadInput.View(), "\n")
+	out := make([]string, 0, len(rawLines)+4)
+	out = append(out, bdr.Render("╭"+strings.Repeat("─", innerW)+"╮"))
+	for _, rl := range rawLines {
+		out = append(out, bdr.Render("│")+s.FillBase(" "+rl, innerW)+bdr.Render("│"))
+	}
+	// Integrated 1-row footer inside the box.
+	if ansi.StringWidth(footLeft)+ansi.StringWidth(footRight)+2 > innerW {
+		footLeft = ansi.Truncate(footLeft, max(innerW-ansi.StringWidth(footRight)-2, 4), "…")
+	}
+	gap := max(innerW-2-ansi.StringWidth(footLeft)-ansi.StringWidth(footRight), 1)
+	footLine := " " + footLeft + strings.Repeat(" ", gap) + footRight + " "
+	out = append(out,
+		bdr.Render("├")+s.Separator.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
+		bdr.Render("│")+s.FillBase(footLine, innerW)+bdr.Render("│"),
+		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
+	)
+	return out
 }
 
 // threadInputBindings is the session page's key table while the thread
@@ -1085,7 +1172,11 @@ func (m *Shell) threadInputBindings() []binding {
 			// esc stays last: the status bar drops hints from the
 			// second-to-last backwards precisely so the surface's escape
 			// hatch outlives every other row (statusbar.Render).
-			return append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true})
+			escLabel := "sessions"
+			if m.railVisible() {
+				escLabel = "rail"
+			}
+			return append(bs, binding{key: "esc", label: escLabel, help: "back to the session list (the draft is kept)", bar: true})
 		}
 	}
 	var unqueue []binding
@@ -1106,7 +1197,11 @@ func (m *Shell) threadInputBindings() []binding {
 	// esc last, for the reason the decision table gives above: the bar
 	// sheds the second-to-last hint first, so the way out is the last
 	// thing to go.
-	return append(bs, binding{key: "esc", label: "workspace", help: "back to the workspace (the draft is kept)", bar: true})
+	escLabel := "sessions"
+	if m.railVisible() {
+		escLabel = "rail"
+	}
+	return append(bs, binding{key: "esc", label: escLabel, help: "back to the session list (the draft is kept)", bar: true})
 }
 
 // threadEnterLabel names what enter will actually do with a verb-leading

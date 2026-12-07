@@ -229,10 +229,6 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 			"envelope", "u", "budget", "set the session's budget (dollars; 0 = uncapped)", false,
 			freeform && envelopeRefusal(r) == nil,
 		},
-		{
-			"inbox", "i", "inbox", "open the needs-you inbox", false,
-			in.attn != "",
-		},
 		// no accelerator: u is the budget DIALOG on the workspace, and this
 		// is the one-keystroke top-up the inbox reaches with its own u,
 		// offered at the stop instead of behind a pointer to another tab.
@@ -499,7 +495,7 @@ func (l *sessionActionList) View(s *theme.Styles, w, maxRows int, focused bool) 
 		}
 		row := marker + labelStyle.Render(label) + strings.Repeat(" ", pad) + " " + keyStr
 		if banded {
-			row = s.Band(row, width, focused)
+			row = s.Band(row, w, focused)
 		}
 		lines = append(lines, row)
 	}

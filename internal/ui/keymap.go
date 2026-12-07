@@ -40,12 +40,14 @@ func helpRows(bs []binding) [][2]string {
 
 func (m *Shell) activeSurface() (string, []binding) {
 	switch {
-	case len(m.rows) > 0 && m.sessionOpen:
+	case m.draftActive && !m.railFocused:
+		return "new session", m.draftBindings()
+	case len(m.rows) > 0 && m.sessionOpen && !m.railFocused:
 		return "session", m.sessionPageBindings()
 	case len(m.rows) > 0:
 		return "workspace", m.workspaceBindings()
 	default:
-		return "workspace", m.splashBindings()
+		return "new session", m.splashBindings()
 	}
 }
 
@@ -76,10 +78,38 @@ func (m *Shell) helpOverlay() *helpDialog {
 	return &helpDialog{title: "keys · " + name, rows: rows}
 }
 
+func (m *Shell) draftBindings() []binding {
+	if len(m.rows) == 0 {
+		return []binding{
+			{key: "alt+1..3", label: "starter", help: "start from a suggested prompt", bar: true},
+			{key: "alt+m", label: "model", help: "pick agent and model", bar: true},
+			{key: "alt+b", label: "budget", help: "set session budget", bar: true},
+			{key: "ctrl+k", label: "palette", help: "open command palette", bar: true},
+			{key: "alt+/", label: "help", help: "this table", bar: true},
+			{key: "ctrl+c", label: "quit", help: "quit gummi", bar: true},
+		}
+	}
+	escLabel := "rail"
+	if m.compactMode() {
+		escLabel = "sessions"
+	}
+	return []binding{
+		{key: "alt+j/k", label: "sessions", help: "jump into existing sessions", bar: true},
+		{key: "alt+m", label: "model", help: "pick agent and model", bar: true},
+		{key: "alt+b", label: "budget", help: "set session budget", bar: true},
+		{key: "alt+[", label: "focus", help: "toggle session rail (focus mode)", bar: true},
+		{key: "ctrl+k", label: "palette", help: "open command palette"},
+		{key: "alt+/", label: "help", help: "this table", bar: true},
+		{key: "esc", label: escLabel, help: "move focus to the session list", bar: true},
+	}
+}
+
 func (m *Shell) workspaceBindings() []binding {
 	bs := []binding{
 		{key: "enter", label: "open", help: "open the selected session", bar: true},
-		{key: "n", label: "new", help: "start a new session", bar: true},
+		{key: "n", label: "new", help: "open a new session thread", bar: true},
+		{key: "ctrl+k", label: "palette", help: "jump to any session or command", bar: true},
+		{key: "S", label: "spend", help: "workspace spend overview", bar: true},
 		{key: "j/k ↓↑", label: "select", help: "select session"},
 		{key: "pgup/pgdn", label: "ends", help: "jump to the first/last session"},
 		{key: "1..9", label: "jump", help: "jump to session"},
@@ -88,7 +118,8 @@ func (m *Shell) workspaceBindings() []binding {
 		{key: "h", label: "close", help: closeHelp},
 		{key: "u", label: "budget", help: "set its budget (dollars; 0 = uncapped)"},
 		{key: "a", label: "attach", help: "open a terminal agent in the workspace"},
-		{key: "f", label: "archive", help: "fold or unfold older closed sessions"},
+		{key: "f", label: "earlier", help: "fold or unfold older closed sessions"},
+		{key: "[", label: "focus", help: "toggle session rail"},
 		{key: "D", label: "delete", help: "delete session (destroys its record)"},
 		{key: "?", label: "help", bar: true},
 		{key: "q", label: "quit", bar: true},
@@ -117,6 +148,7 @@ func (m *Shell) sessionPageBindings() []binding {
 		{key: "pgup/pgdn", label: "scroll", help: "scroll the thread", bar: true},
 		{key: "/", label: "compose", help: "focus the composer", bar: true},
 		m.threadOutputsBinding(),
+		{key: "ctrl+k", label: "palette", help: "open command palette"},
 		{key: "j/k ↓↑", label: "move", help: "move the action cursor"},
 		{key: "enter", label: "run", help: "run the highlighted action"},
 		{key: "p", label: "stop", help: "stop the session's turn in flight"},
@@ -136,6 +168,7 @@ func (m *Shell) splashBindings() []binding {
 	}
 	return []binding{
 		{key: "n", label: "new", help: "start a new session", bar: true},
+		{key: "ctrl+k", label: "palette", help: "open command palette", bar: true},
 		{key: "?", label: "help", bar: true},
 		{key: "q", label: "quit", bar: true},
 	}

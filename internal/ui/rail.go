@@ -1,118 +1,321 @@
 package ui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/ui/theme"
+	"github.com/morphis/gummi/internal/webapi"
 )
 
-// The session rail: the workspace's rows in a narrow column left of an open
-// session page (or a draft), the way the web page keeps its rail beside the
-// session it shows. It is the workspace list drawn small — the same order and
-// groups (backlogEntries), the same marks — and the selection is the
-// workspace's own: J/K (alt+j/k from the composer) walks it, and the rail
-// follows.
+// The session rail: the workspace's sessions in a priority-grouped left column
+// beside the draft or active session thread — matching gummi web's desktop rail.
+// Appears automatically on terminals >= 100 columns unless Focus Mode (alt+[)
+// collapses it.
 const (
-	// railWidth is the rail's column, its right rule included.
-	railWidth = 30
-	// railMinMain is the narrowest main pane the rail may leave behind:
-	// below it the page is worth more than the list, and the rail goes.
-	railMinMain = 80
+	railWidth   = 32
+	railMinMain = 68
+	// maxReadWidth caps the centered conversation column when the rail is hidden.
+	maxReadWidth = 96
 )
 
-// railWanted reports whether the frame should carve a rail: the workspace
-// tab, something on it, and a session page or a draft open over it. The
-// list itself, full width, has no use for a second copy of itself.
+// railWanted reports whether the frame should carve a left session rail:
+// sessions exist, Focus Mode is off, and we are showing a session, draft, or
+// focused rail on a wide terminal.
 func (m *Shell) railWanted() bool {
-	return len(m.rows) > 0 && m.sessionOpen
+	if len(m.rows) == 0 || m.focusMode {
+		return false
+	}
+	return m.sessionOpen || m.draftActive || m.railFocused
 }
 
-// railView draws the rail w wide and h tall: a head naming the list,
-// then one row per session under its group's heading, scrolled to keep the
-// selection in sight, each line closed by the rule that parts it from
-// the page.
+// railVisible reports whether the rail actually fits at the current width.
+func (m *Shell) railVisible() bool {
+	return m.railWanted() && m.width >= railWidth+railMinMain
+}
+
+// compactMode reports whether the terminal is too narrow for the split rail.
+func (m *Shell) compactMode() bool {
+	return m.width > 0 && m.width < railWidth+railMinMain
+}
+
+// railView draws the left rail w wide and h tall: "+ New session" pinned at the
+// top, priority-grouped sessions (NEEDS YOU, RUNNING, OPEN, DONE, RETIRED) in
+// the scrollable middle, and "Spend this week" pinned at the bottom.
 func (m *Shell) railView(w, h int) string {
+	if w <= 0 || h <= 0 {
+		return ""
+	}
 	s := m.styles
-	inner := max(w-2, 1)
-	rule := s.Faint.Render("│")
-	var lines []string
-	add := func(str string) {
-		str = ansi.Truncate(str, inner, "…")
-		lines = append(lines, str+strings.Repeat(" ", max(inner-ansi.StringWidth(str), 0))+" "+rule)
+	inner := max(w-1, 1)
+	rule := s.Separator.Render("│")
+	paint := func(str string) string {
+		return s.FillBase(str, inner) + s.FillBase(rule, 1)
+	}
+	paintRaw := func(filledInner string) string {
+		return filledInner + s.FillBase(rule, 1)
 	}
 
-	n := len(m.rows)
-	add(" " + s.PaneTitleActive.Render("SESSIONS") + "  " + s.Faint.Render(strconv.Itoa(n)))
-	add("")
+	// Top: "+ New session" row + subtle divider.
+	var top []string
+	newLeft := " " + s.AccentBold.Render("+") + " " + s.Subtle.Render("New session")
+	if m.draftActive {
+		newLeft = " " + s.AccentBold.Render("+") + " " + s.Base.Bold(true).Render("New session")
+	}
+	newRight := s.Faint.Render("n") + " "
+	gap := max(inner-ansi.StringWidth(newLeft)-ansi.StringWidth(newRight), 1)
+	newLine := newLeft + strings.Repeat(" ", gap) + newRight
+	if m.draftActive {
+		top = append(top, paintRaw(s.Band(newLine, inner, true)))
+	} else {
+		top = append(top, paint(newLine))
+	}
+	if h >= 6 {
+		top = append(top, paint(s.Separator.Render(strings.Repeat("─", inner))))
+	}
 
+	// Bottom: "Spend this week" footer (pinned when terminal has room).
+	var foot []string
+	if h >= 8 {
+		spend := m.weekSpendDisplay()
+		fLeft := " " + s.Muted.Render("Spend this week")
+		fRight := s.Subtle.Bold(true).Render(spend) + " " + s.Faint.Render("S") + " "
+		fgap := max(inner-ansi.StringWidth(fLeft)-ansi.StringWidth(fRight), 1)
+		foot = append(foot,
+			paint(s.Separator.Render(strings.Repeat("─", inner))),
+			paint(fLeft+strings.Repeat(" ", fgap)+fRight),
+		)
+	}
+
+	// Middle: priority-grouped sessions.
 	entries := m.sessionListEntries()
 	var rows []string
 	sel := 0
 	for _, e := range entries {
 		switch {
 		case e.session:
-			selected := e.row == m.sel
+			selected := !m.draftActive && e.row == m.sel
 			if selected {
 				sel = len(rows)
 			}
 			rows = append(rows, m.railLines(e.row, selected, inner)...)
 		case e.note != "":
+		case e.fold:
+			rows = append(rows, paint(" "+s.Faint.Render(e.header)))
 		case e.header == "":
-			rows = append(rows, "")
+			rows = append(rows, paint(""))
 		default:
-			rows = append(rows, " "+s.Faint.Render(e.header))
+			rows = append(rows, paint(renderRailGroupHeader(s, e.group, e.header, e.count, inner)))
 		}
 	}
-	body := max(h-len(lines), 1)
-	start, end := listWindow(len(rows), sel, body)
-	for _, r := range rows[start:end] {
-		add(r)
+
+	bodyH := max(h-len(top)-len(foot), 0)
+	var mid []string
+	if bodyH > 0 {
+		start, end := listWindow(len(rows), sel, bodyH)
+		mid = append(mid, rows[start:end]...)
+		for len(mid) < bodyH {
+			mid = append(mid, paint(""))
+		}
 	}
-	for len(lines) < h {
-		add("")
+
+	out := make([]string, 0, h)
+	out = append(out, top...)
+	out = append(out, mid...)
+	out = append(out, foot...)
+	if len(out) > h {
+		out = out[:h]
 	}
-	return strings.Join(lines[:h], "\n")
+	for len(out) < h {
+		out = append(out, paint(""))
+	}
+	return strings.Join(out, "\n")
 }
 
-// railLines is one session on the rail in two lines, the web rail's shape:
-// its mark (needs you, busy, or its group's) and as much of its title as
-// the column allows, then what it is doing and what it has spent.
-func (m *Shell) railLines(idx int, selected bool, w int) []string {
+func renderRailGroupHeader(s *theme.Styles, g priorityGroup, label string, count, inner int) string {
+	style := s.PaneTitle
+	switch g {
+	case prioNeeds:
+		style = s.Warning.Bold(true)
+	case prioRunning:
+		style = s.Info.Bold(true)
+	}
+	left := " " + style.Render(label)
+	right := ""
+	if count > 0 {
+		right = s.Faint.Render(strconv.Itoa(count)) + " "
+	}
+	gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// railLines renders one session on the rail in 1–2 lines, matching the web
+// rail's shape: status glyph, truncated title, relative age, and a quiet second
+// line with question/live tool/last reply preview.
+func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 	s := m.styles
 	r := m.rows[idx]
-	faint := s.Faint
-	if selected {
-		faint = s.BandTextDim
+	wr := m.webRow(r)
+	rule := s.FillBase(s.Separator.Render("│"), 1)
+	nested := m.nestedRows[r.F.ID]
+
+	isNeeds := wr.Status == webapi.StatusNeeds
+	isRun := wr.Status == webapi.StatusRunning
+	isDone := wr.Status == webapi.StatusDone || wr.Status == webapi.StatusRetired
+
+	mark := s.Faint.Render("●")
+	switch {
+	case isNeeds:
+		mark = s.Warning.Render("●")
+	case isRun:
+		mark = s.Info.Render(m.spinnerGlyph(selected))
+	case wr.Status == webapi.StatusDone:
+		mark = s.Success.Render("✓")
+	case wr.Status == webapi.StatusRetired:
+		mark = s.Faint.Render("○")
 	}
-	mark := m.sessionGlyph(r.F)
-	word := ""
-	if icon, ok := m.needsAttention(r); ok {
-		mark, word = icon, "needs you"
-	} else if m.sessionBusy(r) {
-		mark, word = s.Info.Render(m.spinnerGlyph(selected)), m.sessionBusyWord(r)
-	} else if m.freeformWatching(r) {
-		word = "watching"
-	}
-	var meta []string
-	if word != "" {
-		meta = append(meta, word)
-	}
-	if sp, live := m.envelopeSpend(r.F); !sp.Zero() || live > 0 {
-		meta = append(meta, spendTick(sp, live))
-	}
+
 	lead := " " + mark + " "
-	one := lead + s.SessionTitle.Render(ansi.Truncate(sanitize(r.F.Title), max(w-ansi.StringWidth(lead), 4), "…"))
-	out := []string{one}
-	if len(meta) > 0 {
-		// a session with nothing doing and nothing spent has no second
-		// line rather than an empty one
-		out = append(out, "   "+faint.Render(strings.Join(meta, " · ")))
+	subIndent := "   "
+	if nested {
+		lead = "  " + s.Faint.Render("└") + " " + mark + " "
+		subIndent = "     "
 	}
-	if selected {
-		for i := range out {
-			out[i] = s.Band(out[i], w, false)
+
+	age := compactAge(m.now(), wr.ActiveAt)
+	right := ""
+	if age != "" {
+		right = " " + s.Faint.Render(age) + " "
+	}
+
+	titleStyle := s.SessionTitle
+	if isDone {
+		titleStyle = s.Muted
+	} else if selected {
+		titleStyle = s.Base.Bold(true)
+	}
+	titleW := max(inner-ansi.StringWidth(lead)-ansi.StringWidth(right), 4)
+	title := titleStyle.Render(ansi.Truncate(sanitize(r.F.Title), titleW, "…"))
+	gap := max(inner-ansi.StringWidth(lead)-ansi.StringWidth(title)-ansi.StringWidth(right), 0)
+	line1 := lead + title + strings.Repeat(" ", gap) + right
+
+	// Line 2: question preview, live tool, schedule, or last reply.
+	sub := ""
+	subStyle := s.Muted
+	switch {
+	case isNeeds && wr.Needs != nil:
+		sub = cleanNeedsLine(wr.Needs.Question)
+		subStyle = s.Warning
+	case isRun:
+		sub = wr.Line
+		if sub == "" {
+			sub = m.sessionBusyWord(r)
 		}
+	case wr.Status == webapi.StatusWatching:
+		sub = "◎ watching"
+	case wr.Schedule != nil && !isDone:
+		sub = "↻ " + wr.Schedule.Cadence
+		if !wr.Schedule.Next.IsZero() {
+			sub += " · " + compactUntil(m.now(), wr.Schedule.Next)
+		}
+	case !isDone && wr.Line != "":
+		sub = wr.Line
+	}
+
+	rawLines := []string{line1}
+	if sub != "" {
+		if selected && !isNeeds {
+			subStyle = s.BandTextDim
+		}
+		subW := max(inner-len(subIndent)-1, 4)
+		rawLines = append(rawLines, subIndent+subStyle.Render(ansi.Truncate(sanitize(oneLineText(sub)), subW, "…")))
+	}
+
+	out := make([]string, len(rawLines))
+	for i, l := range rawLines {
+		var painted string
+		switch {
+		case isNeeds:
+			painted = s.NeedsBand(l, inner, selected)
+		case selected:
+			painted = s.Band(l, inner, m.railFocused || !m.draftActive)
+		default:
+			painted = s.FillBase(l, inner)
+		}
+		out[i] = painted + rule
 	}
 	return out
+}
+
+// cleanNeedsLine formats an inbox text for compact rail display.
+func cleanNeedsLine(text string) string {
+	t := strings.TrimSpace(sanitize(oneLineText(text)))
+	if strings.HasPrefix(strings.ToLower(t), "asks: ") {
+		return "Asks: " + strings.TrimSpace(t[6:])
+	}
+	return t
+}
+
+// compactAge formats a timestamp relative to now ("2m", "4h", "Yest", "Mon").
+func compactAge(now, at time.Time) string {
+	if at.IsZero() {
+		return ""
+	}
+	d := now.Sub(at)
+	if d < 0 {
+		d = 0
+	}
+	switch {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	case d < 48*time.Hour:
+		return "Yest"
+	case d < 7*24*time.Hour:
+		return at.Format("Mon")
+	default:
+		return at.Format("Jan 2")
+	}
+}
+
+// compactUntil formats a future schedule time ("next in 14h").
+func compactUntil(now, next time.Time) string {
+	d := next.Sub(now)
+	if d <= 0 {
+		return "due"
+	}
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("in %dm", max(int(d.Minutes()), 1))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("in %dh", int(d.Hours()))
+	default:
+		return fmt.Sprintf("in %dd", int(d.Hours()/24))
+	}
+}
+
+// weekSpendDisplay returns the formatted 7-day workspace spend for the rail
+// footer (falling back to the visible rows' spend before measureToday lands).
+func (m *Shell) weekSpendDisplay() string {
+	if m.today.measured && m.today.week > 0 {
+		return domain.FormatDollars(m.today.week)
+	}
+	var sum float64
+	for _, r := range m.rows {
+		sp, live := m.envelopeSpend(r.F)
+		if live > 0 {
+			sum += live
+		} else {
+			sum += sp.CreditEquivalent()
+		}
+	}
+	return domain.FormatDollars(sum)
 }

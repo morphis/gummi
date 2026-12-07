@@ -123,6 +123,7 @@ func runWorkspace() error {
 	}
 	defer h.Close()
 	h.shell.SetRestartHook(requestRestart)
+	h.shell.OpenNewSession()
 	p := tea.NewProgram(h.shell)
 	defer quitOnHangup(p)()
 	defer restartOnSignal(p.Quit)()

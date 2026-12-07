@@ -12,14 +12,15 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/firstrun"
+	"github.com/morphis/gummi/internal/fleetrun"
 	"github.com/morphis/gummi/internal/notify"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/layout"
-	"github.com/morphis/gummi/internal/ui/logo"
 	"github.com/morphis/gummi/internal/ui/overlay"
 	"github.com/morphis/gummi/internal/ui/statusbar"
 	"github.com/morphis/gummi/internal/ui/theme"
@@ -59,6 +60,20 @@ type Shell struct {
 	children    map[domain.SessionID]domain.Session
 	sel         int
 	sessionOpen bool
+	// Inline new-session draft thread state (zero modal, matching web desktop & phone).
+	draftActive   bool
+	draftEnvelope int
+	draftEnvSet   bool
+	draftBackend  string
+	draftModel    string
+	draftText     string
+	// Split-pane focus & appearance state.
+	railFocused  bool
+	focusMode    bool
+	themeName    string
+	modelCatalog *webapi.SessionModels
+	spendReport  *fleetrun.Report
+	spendWindow  int
 	// threadInput is the session page's persistent message/verb box
 	// (thread.go, threadinput.go): a Shell field rather than one rebuilt
 	// per render so an unsent draft survives leaving and returning to the
@@ -980,7 +995,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.headless {
 				// a headless workspace has no page to land on: the web face's
 				// pages open their own sessions
-				jump, _ = m.jumpToSession(id)
+				jump = m.jumpToSession(id)
 			}
 		}
 		// the action cursor belongs to whichever session is selected, so it
@@ -1131,6 +1146,25 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case modelCatalogMsg:
+		sm := msg.models
+		m.modelCatalog = &sm
+		if mp, ok := m.Overlay.Top().(*modelPickerDialog); ok {
+			mp.models = sm
+		}
+		return m, nil
+
+	case spendReportMsg:
+		if msg.err == nil && msg.report != nil {
+			m.spendReport = msg.report
+			m.spendWindow = msg.preset
+			if sd, ok := m.Overlay.Top().(*spendOverlayDialog); ok && sd.preset == msg.preset {
+				sd.report = msg.report
+				sd.loading = false
+			}
+		}
+		return m, nil
+
 	case tea.KeyPressMsg:
 		// ctrl+c is hoisted above the overlay: it is the one key every
 		// terminal program is expected to answer, and routing it into an
@@ -1156,8 +1190,12 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // handlePaste routes bracketed-paste text to whichever pane input is
 // editing; a paste with no input focused is dropped.
 func (m *Shell) handlePaste(msg tea.PasteMsg) tea.Cmd {
-	if m.sessionOpen && m.threadInput.Focused() {
-		return m.handleThreadPaste(msg)
+	if (m.sessionOpen || m.draftActive) && m.threadInput.Focused() && !m.railFocused {
+		cmd := m.handleThreadPaste(msg)
+		if m.draftActive {
+			m.draftText = m.threadInput.Value()
+		}
+		return cmd
 	}
 	return nil
 }
@@ -1186,6 +1224,10 @@ func (m *Shell) quitCmd() tea.Cmd {
 //	tier 3  everything below — the active surface's own verbs.
 func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
+	if key == "ctrl+k" {
+		m.openPalette("")
+		return nil
+	}
 	if key == "alt+/" {
 		m.Overlay.Push(m.helpOverlay())
 		return nil
@@ -1194,11 +1236,25 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.Overlay.Push(m.helpOverlay())
 		return nil
 	}
-	if m.sessionOpen && m.threadInput.Focused() {
+	if m.draftActive && m.threadInput.Focused() && !m.railFocused {
+		return m.handleDraftKey(msg)
+	}
+	if m.sessionOpen && m.threadInput.Focused() && !m.railFocused {
 		return m.handleThreadInputKey(msg)
 	}
 	if key == "q" {
 		return m.quitCmd()
+	}
+	if key == "alt+[" || key == "[" {
+		m.focusMode = !m.focusMode
+		if m.focusMode && m.railFocused {
+			m.railFocused = false
+			m.focusThreadInput()
+		}
+		return nil
+	}
+	if key == "S" {
+		return m.openSpendOverlay()
 	}
 	if !m.attached() {
 		return nil
@@ -1207,7 +1263,7 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Shell) textEntry() bool {
-	return m.sessionOpen && m.threadInput.Focused()
+	return (m.sessionOpen || m.draftActive) && m.threadInput.Focused() && !m.railFocused
 }
 
 func (m *Shell) workspaceKey(key string) tea.Cmd {
@@ -1299,17 +1355,25 @@ func (m *Shell) workspaceVerb(key string) tea.Cmd {
 			m.syncActionFocus()
 		}
 	case "n":
-		m.Overlay.Push(m.openSessionForm())
+		m.OpenNewSession()
 		return nil
+	case "S":
+		return m.openSpendOverlay()
 	case "u":
+		if m.draftActive {
+			m.openDraftBudgetDialog()
+			return nil
+		}
 		if r, ok := m.selected(); ok {
 			if n := envelopeRefusal(r); n != nil {
 				m.notice = *n
 				return nil
 			}
-			m.Overlay.Push(newEnvelopeDialog(r.F, func(to int) tea.Cmd {
+			d := newEnvelopeDialog(r.F, func(to int) tea.Cmd {
 				return m.setEnvelope(r.F.ID, to)
-			}))
+			})
+			d.onSpend = func() tea.Cmd { return m.openSpendOverlay() }
+			m.Overlay.Push(d)
 		}
 	case "h":
 		if r, ok := m.selected(); ok {
@@ -1408,22 +1472,18 @@ func (m *Shell) displayOrder() []int {
 	return order
 }
 
-// displayOrderNested is displayOrder with the open sessions an agent
-// dispatched moved under it (nestDispatched), and which rows those are.
+// displayOrderNested orders visible rows by priority group
+// (NEEDS YOU -> RUNNING -> OPEN -> DONE -> RETIRED), nesting open dispatched
+// children directly under their parent session.
 func (m *Shell) displayOrderNested() ([]int, map[int]int) {
 	var order []int
-	for _, g := range rowGroups {
+	for _, g := range priorityGroups {
 		var idxs []int
 		for i, r := range m.rows {
-			// A folded archive row is not in the order at all, which is
-			// what keeps the jump numbers contiguous and stops alt+j/alt+k
-			// from walking through the graveyard — half of what made the
-			// unbounded DONE group cost something rather than merely look
-			// untidy.
 			if m.archived(m.rows[i]) {
 				continue
 			}
-			if groupOfRow(r.F) == g {
+			if m.priorityOfRow(r) == g {
 				idxs = append(idxs, i)
 			}
 		}
@@ -1578,19 +1638,23 @@ func (m *Shell) draw(scr uv.Screen) {
 	// one-line pill ("set permiss…"); it borrows the bottom rows of the
 	// main pane. Short notices stay pills.
 	// Every surface goes through mainView below.
-	band := m.noticeBand(max(l.Main.Dx()-3, 0))
+	band := m.noticeBand(max(l.Main.Dx()-4, 0))
 	mainH := l.Main.Dy()
 	if len(band) > 0 {
 		mainH = max(mainH-len(band)-1, 0)
 	}
-	main := m.mainView(max(l.Main.Dx()-3, 0), mainH)
-	mainArea := uv.Rect(l.Main.Min.X+2, l.Main.Min.Y, max(l.Main.Dx()-2, 0), mainH)
+	main := m.mainView(l.Main.Dx(), mainH)
+	mainArea := uv.Rect(l.Main.Min.X, l.Main.Min.Y, l.Main.Dx(), mainH)
 	uv.NewStyledString(main).Draw(scr, mainArea)
 
 	if len(band) > 0 {
 		y := l.Status.Min.Y - len(band)
-		uv.NewStyledString(strings.Join(band, "\n")).
-			Draw(scr, uv.Rect(l.Main.Min.X+2, y, max(l.Main.Dx()-2, 0), len(band)))
+		var filled []string
+		for _, bl := range band {
+			filled = append(filled, s.FillPanel("  "+bl, l.Main.Dx()))
+		}
+		uv.NewStyledString(strings.Join(filled, "\n")).
+			Draw(scr, uv.Rect(l.Main.Min.X, y, l.Main.Dx(), len(band)))
 	}
 
 	uv.NewStyledString(m.statusView(l.Status.Dx())).Draw(scr, l.Status)
@@ -1778,77 +1842,103 @@ func (m *Shell) headerBarView(w int) string {
 	if w <= 0 {
 		return ""
 	}
-	return " " + m.styles.PaneTitleActive.Render(m.brand())
-}
+	s := m.styles
 
-func (m *Shell) mainView(w, h int) string {
-	if len(m.rows) > 0 {
-		if m.sessionOpen {
-			return m.sessionPageView(w, h)
+	// Compact (<100 cols) inside a session or draft: back cue + title + budget.
+	if m.compactMode() && (m.draftActive || m.sessionOpen) {
+		var left, right string
+		if m.draftActive {
+			title, untitled := m.draftTitle()
+			tStyled := s.TopBrand.Render(title)
+			if untitled {
+				tStyled = s.Subtle.Bold(true).Render(title)
+			}
+			left = " " + s.Muted.Render("‹ esc ") + tStyled
+			var rParts []string
+			if n := m.inbox.len(); n > 0 {
+				rParts = append(rParts, s.TopNeeds.Render("● "+strconv.Itoa(n)))
+			}
+			rParts = append(rParts, s.Muted.Render("Budget ")+s.Base.Bold(true).Render(m.draftBudgetWords()))
+			right = strings.Join(rParts, " ") + " "
+		} else if r, ok := m.selected(); ok {
+			left = " " + s.Muted.Render("‹ esc ") + s.TopBrand.Render(sanitize(r.F.Title))
+			var rParts []string
+			if n := m.inbox.len(); n > 0 {
+				rParts = append(rParts, s.TopNeeds.Render("● "+strconv.Itoa(n)))
+			}
+			// Show compact budget in row 0 only when the subheader omits it (very narrow)
+			// or when near budget so the amber warning is unmissable.
+			if r.F.Budget.Envelope > 0 && (w < 46 || m.isNearBudget(r.F)) {
+				sp, live := m.envelopeSpend(r.F)
+				spent := sp.CreditEquivalent()
+				if live > 0 {
+					spent = live
+				}
+				bTxt := fmt.Sprintf("◔ %s/%s", domain.FormatDollars(spent), compactDollars(float64(r.F.Budget.Envelope)))
+				if m.isNearBudget(r.F) {
+					rParts = append(rParts, s.TopNeeds.Render(bTxt))
+				} else {
+					rParts = append(rParts, s.Muted.Render(bTxt))
+				}
+			}
+			if len(rParts) > 0 {
+				right = strings.Join(rParts, " ") + " "
+			}
 		}
-		return m.sessionListView(w, h)
+		avail := max(w-ansi.StringWidth(right)-1, 8)
+		left = ansi.Truncate(left, avail, "…")
+		gap := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+		return s.FillPanel(left+strings.Repeat(" ", gap)+right, w)
 	}
-	return logo.Splash(m.styles, m.version, w, h)
-}
 
-func (m *Shell) statusView(w int) string {
-	pills := []statusbar.Pill{
-		{Text: m.brand(), Kind: statusbar.KindMode},
-		{Text: m.workspaceCounts(), Kind: statusbar.KindNeutral},
+	// Standard 1-row top bar: tri-dot brand + workspace on left; live status pills + palette on right.
+	dots := s.Brand1.Render("●") + s.Brand2.Render("●") + s.Brand3.Render("●")
+	left := " " + dots + " " + s.TopBrand.Render("gummi")
+	if ws := m.workspaceName(); ws != "" {
+		left += s.Faint.Render(" · ") + s.Muted.Render(ws)
 	}
-	if run := m.runCounts(); run != "" {
-		pills = append(pills, statusbar.Pill{Text: run, Kind: statusbar.KindNeutral})
+	if m.focusMode && len(m.rows) > 0 {
+		left += "  " + s.TopMuted.Render("alt+[ rail hidden")
 	}
-	if m.copilot.ok {
-		kind := statusbar.KindNeutral
-		if m.copilot.low() {
-			kind = statusbar.KindAlert
-		}
-		pills = append(pills, statusbar.Pill{Text: m.copilot.pill(), Kind: kind})
-	}
+
+	var pills []string
 	if n := m.inbox.len(); n > 0 {
-		// agrees with its own count: "✉ 1 need you" was on the most-read
-		// line on screen (round 3 §5.5).
-		need := " need you"
-		if n == 1 {
-			need = " needs you"
+		need := " needs you"
+		if n > 1 {
+			need = " need you"
 		}
-		pills = append(pills, statusbar.Pill{Text: "✉ " + strconv.Itoa(n) + need, Kind: statusbar.KindAlert})
+		pills = append(pills, s.TopNeeds.Render("● "+strconv.Itoa(n)+need))
 	}
-	if m.notice.text != "" && !m.noticeInBand() {
-		kind := statusbar.KindNeutral
-		if m.notice.isErr {
-			kind = statusbar.KindAlert
+	if running := m.runningCount(); running > 0 {
+		pills = append(pills, s.TopRun.Render("● "+strconv.Itoa(running)+" running"))
+	}
+	if len(m.rows) == 0 && w >= 72 {
+		pills = append(pills, s.TopMuted.Render("Budget "+m.draftBudgetWords()+" (alt+b)"))
+	}
+	if w >= 66 {
+		pills = append(pills, s.TopMuted.Render("ctrl+k palette"))
+	}
+	right := ""
+	if len(pills) > 0 {
+		right = strings.Join(pills, " ") + " "
+	}
+	// Shed right pills gracefully if width is tight.
+	for len(pills) > 0 && ansi.StringWidth(left)+ansi.StringWidth(right)+1 > w {
+		pills = pills[:len(pills)-1]
+		if len(pills) > 0 {
+			right = strings.Join(pills, " ") + " "
+		} else {
+			right = ""
 		}
-		pills = append(pills, statusbar.Pill{Text: m.notice.text, Kind: kind})
 	}
-	// the hint row tracks whichever surface owns the main pane, from the
-	// same tables the ? overlay renders (keymap.go)
-	_, bindings := m.activeSurface()
-	hints := barHints(bindings)
-	// …except while a modal has the keyboard. Then the surface's keys are
-	// not what the next keystroke does — the bar would read "enter land on
-	// main" over a merge dialog where enter activates a button — and every
-	// dialog already draws its own hint row inside its frame (buttons.go's
-	// "enter activates the focused control" convention, and the same rule
-	// agentBindings follows when the completion popup is open). All that
-	// is left to say from out here is the one key every dialog answers to.
-	if m.Overlay.HasDialogs() {
-		hints = []statusbar.Hint{{Key: "esc", Label: "close"}}
-	}
-	return statusbar.Render(m.styles, w, pills, hints)
+	gap := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+	return s.FillPanel(ansi.Truncate(left, max(w-ansi.StringWidth(right), 1), "…")+strings.Repeat(" ", gap)+right, w)
 }
 
-// runCounts summarizes live agent sessions for the status bar
-// (⬤ running), empty when nothing is running.
-func (m *Shell) runCounts() string {
+func (m *Shell) runningCount() int {
 	if m.engine == nil {
-		return ""
+		return 0
 	}
-	// counted the way the workspace row and the web header count a running
-	// session (webRow): needs-you outranks busy, and anything else at work — a
-	// freeform turn, a check, a scribe pass — is running, so the status bar
-	// and the stats tab say one number
 	var running int
 	for _, r := range m.rows {
 		if _, needs := m.inbox.get(r.F.ID); needs {
@@ -1858,19 +1948,71 @@ func (m *Shell) runCounts() string {
 			running++
 		}
 	}
-	if running == 0 {
-		return ""
-	}
-	return "⬤ " + strconv.Itoa(running) + " running"
+	return running
 }
 
-// brand is the status bar's first pill: gummi, and the instance's name
-// when it has one.
-func (m *Shell) brand() string {
-	if m.name == "" {
-		return "gummi"
+func (m *Shell) mainView(w, h int) string {
+	if m.draftActive {
+		return m.draftView(w, h)
 	}
-	return "gummi · " + m.name
+	if len(m.rows) > 0 {
+		if m.sessionOpen {
+			return m.sessionPageView(w, h)
+		}
+		return m.sessionListView(w, h)
+	}
+	return m.draftView(w, h)
+}
+
+func (m *Shell) statusView(w int) string {
+	mode := "SESSIONS"
+	switch {
+	case m.Overlay.HasDialogs():
+		if m.Overlay.Contains("palette") {
+			mode = "PALETTE"
+		} else if m.Overlay.Contains("spend") {
+			mode = "SPEND"
+		} else {
+			mode = "DIALOG"
+		}
+	case m.draftActive && !m.railFocused:
+		mode = "NEW SESSION"
+	case m.railFocused:
+		mode = "RAIL"
+	case m.sessionOpen && m.threadInput.Focused():
+		mode = "COMPOSER"
+	case m.sessionOpen:
+		mode = "SESSION"
+	case len(m.rows) == 0:
+		mode = "NEW SESSION"
+	}
+
+	pills := []statusbar.Pill{{Text: mode, Kind: statusbar.KindLabel}}
+	if m.notice.text != "" && !m.noticeInBand() {
+		kind := statusbar.KindQuiet
+		if m.notice.isErr {
+			kind = statusbar.KindError
+		}
+		pills = append(pills, statusbar.Pill{Text: m.notice.text, Kind: kind})
+	} else if len(m.rows) > 0 {
+		pills = append(pills, statusbar.Pill{Text: m.workspaceCounts(), Kind: statusbar.KindQuiet})
+	} else if m.version != "" {
+		pills = append(pills, statusbar.Pill{Text: m.version, Kind: statusbar.KindQuiet})
+	}
+	if m.copilot.ok {
+		kind := statusbar.KindQuiet
+		if m.copilot.low() {
+			kind = statusbar.KindAlert
+		}
+		pills = append(pills, statusbar.Pill{Text: m.copilot.pill(), Kind: kind})
+	}
+
+	_, bindings := m.activeSurface()
+	hints := barHints(bindings)
+	if m.Overlay.HasDialogs() {
+		hints = []statusbar.Hint{{Key: "esc", Label: "close"}}
+	}
+	return statusbar.Render(m.styles, w, pills, hints)
 }
 
 // rowByID is the workspace's row for id as it is now, or false for a session

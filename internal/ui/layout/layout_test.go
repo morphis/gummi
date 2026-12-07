@@ -25,7 +25,7 @@ func TestComputeWide(t *testing.T) {
 	if l.Tabs.Dy() != 1 || l.Tabs.Dx() != 120 || l.Tabs.Min.Y != 0 {
 		t.Errorf("tabs rect wrong: %+v", l.Tabs)
 	}
-	if l.Main.Min.Y != 2 || l.Main.Dy() != 31 || l.Main.Dx() != 120 || l.Main.Min.X != 0 {
+	if l.Main.Min.Y != 1 || l.Main.Dy() != 32 || l.Main.Dx() != 120 || l.Main.Min.X != 0 {
 		t.Errorf("main rect wrong: %+v", l.Main)
 	}
 	if l.Status.Min.Y != 33 || l.Status.Dy() != 1 || l.Status.Dx() != 120 {
@@ -38,7 +38,7 @@ func TestComputeStandard(t *testing.T) {
 	if l.Tabs.Dx() != 80 || l.Tabs.Dy() != 1 {
 		t.Errorf("tabs rect wrong: %+v", l.Tabs)
 	}
-	if l.Main.Dx() != 80 || l.Main.Min.Y != 2 || l.Main.Dy() != 21 {
+	if l.Main.Dx() != 80 || l.Main.Min.Y != 1 || l.Main.Dy() != 22 {
 		t.Errorf("main rect wrong: %+v", l.Main)
 	}
 	if l.Status.Dy() != 1 {
@@ -67,15 +67,13 @@ func TestComputeDegenerate(t *testing.T) {
 	}
 }
 
-// TestComputeSpendsNoAirOnAShortTerminal: below gapMinHeight rows the
-// main pane starts right under the tab bar — a line you can read is
-// worth more than a blank one.
-func TestComputeSpendsNoAirOnAShortTerminal(t *testing.T) {
-	if l := Compute(64, gapMinHeight-1); l.Main.Min.Y != 1 {
-		t.Errorf("main starts at row %d on a %d-row terminal, want 1", l.Main.Min.Y, gapMinHeight-1)
-	}
-	if l := Compute(64, gapMinHeight); l.Main.Min.Y != 2 {
-		t.Errorf("main starts at row %d on a %d-row terminal, want 2", l.Main.Min.Y, gapMinHeight)
+// TestComputeStartsMainFlushUnderTopBar: main sits directly under the
+// 1-row top bar at every height so no vertical row is wasted on a blank gap.
+func TestComputeStartsMainFlushUnderTopBar(t *testing.T) {
+	for _, h := range []int{6, 12, 24, 38} {
+		if l := Compute(80, h); l.Main.Min.Y != 1 || l.Main.Dy() != h-2 {
+			t.Errorf("height %d: main=%+v, want Min.Y=1 Dy=%d", h, l.Main, h-2)
+		}
 	}
 }
 
@@ -83,10 +81,10 @@ func TestComputeSpendsNoAirOnAShortTerminal(t *testing.T) {
 // pane at the same rows, and the pane keeps the rest of the width.
 func TestWithRailCarvesTheLeftColumn(t *testing.T) {
 	l := WithRail(Compute(120, 34), 30, 80)
-	if l.Rail.Min.X != 0 || l.Rail.Dx() != 30 || l.Rail.Min.Y != 2 || l.Rail.Dy() != 31 {
+	if l.Rail.Min.X != 0 || l.Rail.Dx() != 30 || l.Rail.Min.Y != 1 || l.Rail.Dy() != 32 {
 		t.Errorf("rail rect wrong: %+v", l.Rail)
 	}
-	if l.Main.Min.X != 30 || l.Main.Dx() != 90 || l.Main.Min.Y != 2 || l.Main.Dy() != 31 {
+	if l.Main.Min.X != 30 || l.Main.Dx() != 90 || l.Main.Min.Y != 1 || l.Main.Dy() != 32 {
 		t.Errorf("main rect wrong: %+v", l.Main)
 	}
 }

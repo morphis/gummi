@@ -516,10 +516,6 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int)
 	if d.ask != nil {
 		title = r.F.Name() + " asks"
 		if m.threadFreeForm || m.proseAnswersAsk() {
-			// armed, or simply typed into: either way the composer below
-			// is the answer channel — say so on the pinned control, the
-			// way the pane's free-form mode put the textarea where the
-			// picker stood.
 			title += " · your line is the answer"
 		}
 		options = d.askOptions()
@@ -527,9 +523,6 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int)
 	} else {
 		aim := m.wordAim(d)
 		for i, action := range d.actions {
-			// the aimed row's label names what enter will do with the
-			// words before it does it (DESIGN §6.3) — the only render that
-			// follows the composer's text rather than the session's state
 			label := action.label
 			if i == aim {
 				label += " with your words"
@@ -540,21 +533,21 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int)
 		}
 	}
 	armed := m.decisionArmed(d)
+
+	// Normal terminals (including 80×24): render the amber-framed decision card
+	// matching gummi web's inline ask card. Ultra-short terminals (<7 rows)
+	// fall back to the compact borderless picker below so 36×9 stays usable.
+	if w >= 28 && (maxRows == 0 || maxRows >= 7) {
+		if card := m.framedDecisionCard(s, d, r, options, multi, w, maxRows, armed); len(card) > 0 {
+			return card
+		}
+	}
+
 	width := max(w-2, 10)
 	lines := strings.Split(pickerView(s, title, question, options,
 		m.decisionCursor, m.decisionPicked, multi, w, armed), "\n")
-	// the head is however many rows the question needed (pickerHead wraps
-	// it onto its own when it will not sit beside the title), so the
-	// window has to be told rather than assuming one.
 	head := len(pickerHead(s, title, question, width))
 
-	// The narration takes its rows out of the decision's own budget, and
-	// it is the first thing in the region to yield: the paragraph is what
-	// a reader wants when there is room for it, and the question plus the
-	// highlighted answer is what they cannot do without (DESIGN §6.3's
-	// yield order). Reserving here rather than after windowing is what
-	// makes that true — spent afterwards, the rows would already have
-	// gone to expandHighlighted's detail wrap.
 	narr := m.narrationBlock(s, d, r, width)
 	rows := maxRows
 	if maxRows > 0 {
@@ -565,12 +558,254 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int)
 	windowed := windowDecisionBlock(s, lines, head, len(options), m.decisionCursor, rows)
 	block := expandHighlighted(s, windowed, lines, head, options, m.decisionCursor, m.decisionPicked, multi, width, rows, armed)
 	if len(block) == 0 {
-		// F21: no room for an answer the reader can see. A paragraph
-		// explaining a stop, with no way to answer it, is the same
-		// unanswerable control with more words.
 		return nil
 	}
 	return append(narr, block...)
+}
+
+// framedDecisionCard renders the hero decision card with a rounded amber
+// (or red/neutral) border, tinted header bar, bold question, full-width banded
+// active option with optional "Recommended" badge, and quiet free-form footer.
+func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r sessionRow, options []decisions.Option, multi bool, w, maxRows int, armed bool) []string {
+	innerW := max(w-2, 16)
+
+	// Pick border + header tone by decision kind.
+	borderCol := s.Theme.WarningLine
+	headBg := s.Theme.WarningSoft
+	headFg := s.Warning.Bold(true)
+	headLabel := "? The agent is waiting on you"
+	if innerW < 54 {
+		headLabel = "? Waiting on you"
+	}
+	switch d.kind {
+	case decisionAsk:
+		if m.threadFreeForm || m.proseAnswersAsk() {
+			headLabel = "? Waiting on you · your line is the answer"
+		}
+	case decisionBudget:
+		headLabel = "$ Budget exhausted"
+	case decisionFailure:
+		borderCol = s.Theme.Error
+		headBg = s.Theme.ErrorSoft
+		headFg = s.Error.Bold(true)
+		headLabel = "✗ Turn failed"
+	case decisionClosed:
+		borderCol = s.Theme.Separator
+		headBg = s.Theme.BgSurface
+		headFg = s.Subtle.Bold(true)
+		headLabel = "✓ Session closed"
+	default:
+		borderCol = s.Theme.Separator
+		headBg = s.Theme.BgSurface
+		headFg = s.Subtle.Bold(true)
+		headLabel = "● Choose next step"
+	}
+	bdr := s.Base.Foreground(borderCol)
+	wrapBase := func(str string) string {
+		return bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	}
+
+	// Card header bar with timestamp ("asked 2m ago").
+	when := ""
+	if it, ok := m.inbox.get(r.F.ID); ok && !it.At.IsZero() {
+		age := compactAge(m.now(), it.At)
+		if age != "" && age != "now" {
+			if innerW >= 54 {
+				when = "asked " + age + " ago"
+			} else {
+				when = age + " ago"
+			}
+		} else if age == "now" {
+			when = "just now"
+		}
+	}
+	hLeft := " " + headFg.Render(headLabel)
+	hRight := ""
+	if when != "" {
+		switch d.kind {
+		case decisionFailure:
+			hRight = s.Error.Render(when) + " "
+		case decisionClosed, decisionIdle:
+			hRight = s.Faint.Render(when) + " "
+		default:
+			hRight = s.Warning.Render(when) + " "
+		}
+	}
+	hGap := max(innerW-ansi.StringWidth(hLeft)-ansi.StringWidth(hRight), 1)
+	headRow := bdr.Render("│") + s.Fill(hLeft+strings.Repeat(" ", hGap)+hRight, innerW, headBg) + bdr.Render("│")
+
+	// Filter synthetic Chat option out of the numbered rows in the card: the
+	// footer inside the card explicitly tells the user they can type directly.
+	visibleOpts := options
+	if d.ask != nil {
+		visibleOpts = make([]decisions.Option, 0, len(options))
+		for _, o := range options {
+			if o.Chat {
+				continue
+			}
+			visibleOpts = append(visibleOpts, o)
+		}
+		if len(visibleOpts) == 0 {
+			visibleOpts = options
+		}
+	}
+
+	// Build question lines (up to 3 lines on compact, 4 on wide).
+	qCap := pickerQuestionLines
+	if maxRows > 0 && maxRows <= 12 {
+		qCap = 2
+	}
+	qWrapped := strings.Split(wrapText(sanitize(d.question), max(innerW-2, 10)), "\n")
+	if len(qWrapped) > qCap {
+		qWrapped = qWrapped[:qCap]
+		qWrapped[qCap-1] = ansi.Truncate(qWrapped[qCap-1], max(innerW-3, 6), "") + "…"
+	}
+	var qRows []string
+	for _, ql := range qWrapped {
+		qRows = append(qRows, wrapBase(" "+s.Base.Bold(true).Render(ql)))
+	}
+
+	// Footer line inside the card (for asks).
+	var footRows []string
+	showFoot := d.ask != nil && (maxRows == 0 || maxRows >= 10)
+	if showFoot {
+		ft := " Or type your own answer below — goes straight to the agent."
+		if innerW < 62 {
+			ft = " Or type your own answer below."
+		}
+		footRows = append(footRows,
+			bdr.Render("├")+s.Separator.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
+			wrapBase(s.Faint.Render(ansi.Truncate(ft, innerW, "…"))),
+		)
+	}
+
+	// Reserve chrome rows: top border + header + header divider + qRows + footRows + bottom border.
+	chromeRows := 3 + len(qRows) + len(footRows) + 1
+	optBudget := 999
+	if maxRows > 0 {
+		optBudget = maxRows - chromeRows
+		if optBudget <= 0 {
+			return nil
+		}
+	}
+
+	// Decide whether we can afford detail lines for options.
+	showAllDetails := optBudget >= len(visibleOpts)*2
+	showSelDetail := optBudget >= len(visibleOpts)+1
+
+	renderOpt := func(i int, opt decisions.Option, withDetail bool) []string {
+		isSel := i == m.decisionCursor
+		marker := "  "
+		if isSel {
+			if armed {
+				marker = s.SelMarker.Render("▸ ")
+			} else {
+				marker = s.SelMarkerDim.Render("▸ ")
+			}
+		}
+		tick := ""
+		if multi && !opt.Chat {
+			if m.decisionPicked[i] {
+				tick = s.AccentBold.Render("[✓] ")
+			} else {
+				tick = s.Faint.Render("[ ] ")
+			}
+		}
+		cleanLabel, isRec := stripRecommendedTag(sanitize(opt.Label))
+		numStyle := s.Muted.Bold(true)
+		if isSel && armed {
+			numStyle = s.AccentBold
+		}
+		lblStyle := s.Base.Bold(true)
+		if opt.Danger && !isSel {
+			lblStyle = s.Error.Bold(true)
+		}
+		recBadge := ""
+		if isRec {
+			tag := "Recommended"
+			if innerW < 54 {
+				tag = "Rec"
+			}
+			recBadge = " " + s.TagRec.Render(tag) + " "
+		}
+		left := " " + marker + tick + numStyle.Render(fmt.Sprintf("[%d]", i+1)) + " " + lblStyle.Render(cleanLabel)
+		avail := max(innerW-ansi.StringWidth(recBadge)-1, 8)
+		left = ansi.Truncate(left, avail, "…")
+		gap := max(innerW-ansi.StringWidth(left)-ansi.StringWidth(recBadge), 0)
+		l1 := left + strings.Repeat(" ", gap) + recBadge
+
+		var rows []string
+		if isSel {
+			rows = append(rows, bdr.Render("│")+s.Band(l1, innerW, armed)+bdr.Render("│"))
+		} else {
+			rows = append(rows, wrapBase(l1))
+		}
+		if withDetail && strings.TrimSpace(opt.Detail) != "" {
+			indent := "       "
+			if multi {
+				indent = "           "
+			}
+			detStyle := s.Muted
+			if isSel {
+				detStyle = s.BandTextDim
+			}
+			det := indent + detStyle.Render(ansi.Truncate(sanitize(oneLineText(opt.Detail)), max(innerW-len(indent)-1, 8), "…"))
+			if isSel {
+				rows = append(rows, bdr.Render("│")+s.Band(det, innerW, armed)+bdr.Render("│"))
+			} else {
+				rows = append(rows, wrapBase(det))
+			}
+		}
+		return rows
+	}
+
+	var optRows []string
+	if len(visibleOpts) <= optBudget {
+		for i, o := range visibleOpts {
+			wantDet := showAllDetails || (showSelDetail && i == m.decisionCursor)
+			optRows = append(optRows, renderOpt(i, o, wantDet)...)
+		}
+	} else {
+		// Window options around cursor so the highlighted option is always visible.
+		slots := max(optBudget-1, 1)
+		start := clamp(m.decisionCursor-slots/2, 0, max(len(visibleOpts)-slots, 0))
+		end := min(start+slots, len(visibleOpts))
+		for i := start; i < end; i++ {
+			optRows = append(optRows, renderOpt(i, visibleOpts[i], false)...)
+		}
+		if hidden := len(visibleOpts) - (end - start); hidden > 0 {
+			optRows = append(optRows, wrapBase("   "+s.Faint.Render(fmt.Sprintf("…%d more — ↑↓ to reach them", hidden))))
+		}
+	}
+
+	out := make([]string, 0, chromeRows+len(optRows))
+	out = append(out,
+		bdr.Render("╭"+strings.Repeat("─", innerW)+"╮"),
+		headRow,
+		bdr.Render("├"+strings.Repeat("─", innerW)+"┤"),
+	)
+	out = append(out, qRows...)
+	out = append(out, optRows...)
+	out = append(out, footRows...)
+	out = append(out, bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"))
+	return out
+}
+
+// stripRecommendedTag extracts a "(Recommended)" / "(recommended)" marker from
+// an option label so it renders as a crisp right-aligned badge.
+func stripRecommendedTag(label string) (string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(label))
+	for _, suf := range []string{" (recommended)", " [recommended]"} {
+		if strings.HasSuffix(lower, suf) {
+			return strings.TrimSpace(label[:len(label)-len(suf)]), true
+		}
+	}
+	for _, pre := range []string{"(recommended) ", "[recommended] "} {
+		if strings.HasPrefix(lower, pre) {
+			return strings.TrimSpace(label[len(pre):]), true
+		}
+	}
+	return label, false
 }
 
 // narrationBlock renders the stop's paragraph — the rows that sit above
