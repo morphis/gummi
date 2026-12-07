@@ -64,8 +64,12 @@ func (m *Shell) draftBudgetWords() string {
 // draft session (falling back to the engine's configured default).
 func (m *Shell) draftModelDisplay() (backend, full, short string) {
 	b, mod := m.draftBackend, m.draftModel
-	if b == "" && mod == "" && m.engine != nil {
-		b, mod = m.engine.DefaultChoice()
+	if b == "" && mod == "" {
+		if m.remote != nil {
+			b, mod = m.remote.defaultAgent.Backend, m.remote.defaultAgent.Model
+		} else if m.engine != nil {
+			b, mod = m.engine.DefaultChoice()
+		}
 	}
 	return formatModelDisplay(b, mod)
 }
@@ -73,9 +77,17 @@ func (m *Shell) draftModelDisplay() (backend, full, short string) {
 // sessionModelDisplay returns the backend and display name for an existing session.
 func (m *Shell) sessionModelDisplay(f domain.Session) (backend, full, short string) {
 	b, mod := f.SessionBackend, f.SessionModel
-	if m.engine != nil && f.IsFreeform() {
-		if eb, em := m.engine.SessionModel(f); eb != "" || em != "" {
-			b, mod = eb, em
+	if f.IsFreeform() {
+		if m.remote != nil {
+			if sess, ok := m.remote.sessions[f.ID]; ok && sess.Model != nil {
+				b, mod = sess.Model.Backend, sess.Model.Model
+			} else if b == "" && mod == "" {
+				b, mod = m.remote.defaultAgent.Backend, m.remote.defaultAgent.Model
+			}
+		} else if m.engine != nil {
+			if eb, em := m.engine.SessionModel(f); eb != "" || em != "" {
+				b, mod = eb, em
+			}
 		}
 	}
 	return formatModelDisplay(b, mod)

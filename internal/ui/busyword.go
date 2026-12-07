@@ -16,9 +16,14 @@ func (m *Shell) sessionBusyWord(r sessionRow) string {
 		return "asking"
 	}
 	if m.freeformTurnBusy(r) {
-		if ff := m.engine.Freeform(r.F.ID); ff != nil {
-			if snap := ff.Snapshot(); snap.Auditing && !snap.Busy {
-				return engine.ObjectiveAuditing
+		if m.remote != nil {
+			return m.remoteRowBusyWord(r.F.ID)
+		}
+		if m.engine != nil {
+			if ff := m.engine.Freeform(r.F.ID); ff != nil {
+				if snap := ff.Snapshot(); snap.Auditing && !snap.Busy {
+					return engine.ObjectiveAuditing
+				}
 			}
 		}
 		return "working"

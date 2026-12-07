@@ -202,6 +202,12 @@ func deviceName(ua string) string {
 	case strings.Contains(ua, "Linux"):
 		platform = "Linux"
 	}
+	if strings.Contains(ua, "gummi-tui") {
+		if platform == "browser" {
+			return "TUI"
+		}
+		return platform + " · TUI"
+	}
 	browser := ""
 	switch {
 	case strings.Contains(ua, "Edg/"):

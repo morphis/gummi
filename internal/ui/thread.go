@@ -497,11 +497,21 @@ func (m *Shell) freeformBlock(s *theme.Styles, r sessionRow, w int) []string {
 	if !r.F.IsFreeform() {
 		return nil
 	}
+	sending := m.turnSending[r.F.ID]
+	if m.remote != nil {
+		snap, ok := m.remoteSessionSnap(r.F.ID)
+		if !ok || (len(snap.Transcript) == 0 && snap.Err == nil && !snap.Busy && !snap.Auditing && sending == "") {
+			if sending != "" {
+				return m.askingLines(s, sending, w)
+			}
+			return m.freeformAbsentLines(s, r, w)
+		}
+		return m.conversationLines(s, r, snap, w, sending)
+	}
 	var ff *engine.FreeformSession
 	if m.engine != nil {
 		ff = m.engine.Freeform(r.F.ID)
 	}
-	sending := m.turnSending[r.F.ID]
 	if ff == nil {
 		if sending != "" {
 			return m.askingLines(s, sending, w)

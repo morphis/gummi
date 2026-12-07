@@ -111,6 +111,9 @@ func (m *Shell) mintBugFromSession(parent domain.Session, line string, landed bo
 	desc := bugFromSessionDesc(parent, line, landed)
 	m.threadInput.Reset()
 	m.saveThreadDraft(parent.ID)
+	if m.remote != nil {
+		return m.remoteCreateSession(formResult{Desc: desc, Envelope: &env}, true)
+	}
 	return func() tea.Msg {
 		f, err := sessionmint.Mint(context.Background(), m.store, m.ws, sessionmint.Input{
 			Description: desc,

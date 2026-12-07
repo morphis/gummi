@@ -14,6 +14,7 @@ import (
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
+	"github.com/morphis/gummi/internal/webapi"
 )
 
 // The thread's input (thread.go's bottom slot) is a persistent textarea
@@ -267,11 +268,9 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.focusMode = !m.focusMode
 		return nil
 	case "alt+u":
-		m.unqueueFreeform(r)
-		return nil
+		return m.unqueueFreeform(r)
 	case "alt+z":
-		m.rewindFreeform(r)
-		return nil
+		return m.rewindFreeform(r)
 	case "shift+enter", "alt+enter":
 		m.threadInput.InsertString("\n")
 		return nil
@@ -824,6 +823,9 @@ func (m *Shell) sendThreadMessage(f domain.Session, text string) tea.Cmd {
 // in flight until the session takes it, so the composer does not empty into
 // nothing visible.
 func (m *Shell) sendFreeformTurn(f domain.Session, text string, images []engine.AttachmentRef) tea.Cmd {
+	if m.remote != nil {
+		return m.remoteSendLine(f, text)
+	}
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" (set a model/provider to enable agents)")}
 		return nil
@@ -853,14 +855,16 @@ func (m *Shell) sendFreeformTurn(f domain.Session, text string, images []engine.
 // which the session expands, rather than a word for the "/" menu. gummi's
 // own verbs are parsed first and so win a clash.
 func (m *Shell) isProjectCommand(r sessionRow, text string) bool {
-	if m.engine == nil || parseInput(text).Kind != verbMenu {
+	if (m.engine == nil && m.remote == nil) || parseInput(text).Kind != verbMenu {
 		return false
 	}
 	// a session not open yet still answers its own commands: sending
 	// opens it
 	cmds := engine.SessionCommands()
-	if ff := m.engine.Freeform(r.F.ID); ff != nil {
-		cmds = ff.Commands()
+	if m.engine != nil {
+		if ff := m.engine.Freeform(r.F.ID); ff != nil {
+			cmds = ff.Commands()
+		}
 	}
 	_, _, ok := engine.FindProjectCommand(cmds, text)
 	return ok
@@ -871,23 +875,29 @@ func (m *Shell) isProjectCommand(r sessionRow, text string) bool {
 // (engine.FreeformSession.Rewind — the conversation, never the branch).
 // Pressed again with that line still untouched in the composer, it goes
 // one message further back; any other draft is never overwritten.
-func (m *Shell) rewindFreeform(r sessionRow) {
-	if !r.F.IsFreeform() || m.engine == nil {
-		return
+func (m *Shell) rewindFreeform(r sessionRow) tea.Cmd {
+	if !r.F.IsFreeform() {
+		return nil
 	}
 	draft := strings.TrimSpace(m.threadInput.Value())
 	if draft != "" && draft != strings.TrimSpace(m.rewound[r.F.ID]) {
 		m.notice = noticeMsg{text: "clear the composer first — rewind puts your earlier message there", id: r.F.ID}
-		return
+		return nil
+	}
+	if m.remote != nil {
+		return m.remoteRewind(r.F.ID)
+	}
+	if m.engine == nil {
+		return nil
 	}
 	ff := m.engine.Freeform(r.F.ID)
 	if ff == nil {
-		return
+		return nil
 	}
 	text, err := ff.Rewind(1)
 	if err != nil {
 		m.notice = noticeMsg{text: sanitize(err.Error()), isErr: true, id: r.F.ID}
-		return
+		return nil
 	}
 	if m.rewound == nil {
 		m.rewound = map[domain.SessionID]string{}
@@ -896,27 +906,39 @@ func (m *Shell) rewindFreeform(r sessionRow) {
 	m.threadInput.SetValue(text)
 	m.threadInput.CursorEnd()
 	m.notice = noticeMsg{text: r.F.Name() + ": rewound to before your last message — edit and send it, or alt+z to go further back. What it changed in the workspace stays.", id: r.F.ID}
+	return nil
 }
 
 // unqueueFreeform takes the newest line still waiting for a freeform
 // session's turn in flight back into the composer, to be edited or dropped
 // before the agent hears it (engine.FreeformSession.Unqueue). Only into
 // an empty composer: a draft is never overwritten.
-func (m *Shell) unqueueFreeform(r sessionRow) {
-	if !r.F.IsFreeform() || m.engine == nil || strings.TrimSpace(m.threadInput.Value()) != "" {
-		return
+func (m *Shell) unqueueFreeform(r sessionRow) tea.Cmd {
+	if !r.F.IsFreeform() || strings.TrimSpace(m.threadInput.Value()) != "" {
+		return nil
+	}
+	if m.remote != nil {
+		snap, ok := m.remoteSessionSnap(r.F.ID)
+		if !ok || len(snap.Queued) == 0 {
+			return nil
+		}
+		return m.remoteUnqueue(r.F.ID, len(snap.Queued)-1)
+	}
+	if m.engine == nil {
+		return nil
 	}
 	ff := m.engine.Freeform(r.F.ID)
 	if ff == nil {
-		return
+		return nil
 	}
 	q := ff.Queued()
 	if len(q) == 0 {
-		return
+		return nil
 	}
 	if text, ok := ff.Unqueue(len(q) - 1); ok {
 		m.threadInput.SetValue(text)
 	}
+	return nil
 }
 
 // interruptFreeform stops a freeform session's turn in flight, reporting
@@ -928,7 +950,17 @@ func (m *Shell) unqueueFreeform(r sessionRow) {
 // Only a BUSY session is interrupted. Between turns there is nothing to
 // stop, so the key falls through to what it does on every other session.
 func (m *Shell) interruptFreeform(f domain.Session) (tea.Cmd, bool) {
-	if !f.IsFreeform() || m.engine == nil {
+	if !f.IsFreeform() {
+		return nil, false
+	}
+	if m.remote != nil {
+		if !m.remoteRowBusy(f.ID) {
+			return nil, false
+		}
+		name := m.sessionName(f.ID)
+		return m.remoteRunAction(f.ID, "pause", webapi.ActionRequest{}, name+": stopped mid-turn — whatever it had written is committed"), true
+	}
+	if m.engine == nil {
 		return nil, false
 	}
 	ff := m.engine.Freeform(f.ID)
@@ -1180,11 +1212,21 @@ func (m *Shell) threadInputBindings() []binding {
 		}
 	}
 	var unqueue []binding
-	if r, ok := m.selected(); ok && r.F.IsFreeform() && m.engine != nil {
-		if ff := m.engine.Freeform(r.F.ID); ff != nil && len(ff.Queued()) > 0 {
-			unqueue = []binding{{key: "alt+u", label: "unqueue", help: "take the newest queued line back into the empty composer, before the agent hears it", bar: true}}
-		} else if ff != nil && !ff.Busy() && len(ff.Snapshot().Transcript) > 0 {
-			unqueue = []binding{{key: "alt+z", label: "rewind", help: "take the conversation back to before your last message and put it in the composer to edit; again to go further back. What it changed in the workspace stays"}}
+	if r, ok := m.selected(); ok && r.F.IsFreeform() {
+		if m.remote != nil {
+			if snap, ok := m.remoteSessionSnap(r.F.ID); ok {
+				if len(snap.Queued) > 0 {
+					unqueue = []binding{{key: "alt+u", label: "unqueue", help: "take the newest queued line back into the empty composer, before the agent hears it", bar: true}}
+				} else if !snap.Busy && len(snap.Transcript) > 0 {
+					unqueue = []binding{{key: "alt+z", label: "rewind", help: "take the conversation back to before your last message and put it in the composer to edit; again to go further back. What it changed in the workspace stays"}}
+				}
+			}
+		} else if m.engine != nil {
+			if ff := m.engine.Freeform(r.F.ID); ff != nil && len(ff.Queued()) > 0 {
+				unqueue = []binding{{key: "alt+u", label: "unqueue", help: "take the newest queued line back into the empty composer, before the agent hears it", bar: true}}
+			} else if ff != nil && !ff.Busy() && len(ff.Snapshot().Transcript) > 0 {
+				unqueue = []binding{{key: "alt+z", label: "rewind", help: "take the conversation back to before your last message and put it in the composer to edit; again to go further back. What it changed in the workspace stays"}}
+			}
 		}
 	}
 	bs := append(unqueue, []binding{

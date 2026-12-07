@@ -99,7 +99,13 @@ func (m *Shell) sessionBusy(r sessionRow) bool {
 }
 
 func (m *Shell) freeformTurnBusy(r sessionRow) bool {
-	if !r.F.IsFreeform() || m.engine == nil {
+	if !r.F.IsFreeform() {
+		return false
+	}
+	if m.remote != nil {
+		return m.remoteRowBusy(r.F.ID)
+	}
+	if m.engine == nil {
 		return false
 	}
 	ff := m.engine.Freeform(r.F.ID)
@@ -111,7 +117,19 @@ func (m *Shell) freeformTurnBusy(r sessionRow) bool {
 }
 
 func (m *Shell) freeformObjective(r sessionRow) *domain.Objective {
-	if !r.F.IsFreeform() || m.engine == nil {
+	if !r.F.IsFreeform() {
+		return nil
+	}
+	if m.remote != nil {
+		if snap, ok := m.remoteSessionSnap(r.F.ID); ok && snap.Objective != nil {
+			return snap.Objective
+		}
+		if wr, ok := m.remote.rows[r.F.ID]; ok && wr.Objective != "" {
+			return &domain.Objective{State: domain.ObjectiveState(wr.Objective)}
+		}
+		return nil
+	}
+	if m.engine == nil {
 		return nil
 	}
 	if ff := m.engine.Freeform(r.F.ID); ff != nil {

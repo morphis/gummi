@@ -48,6 +48,16 @@ func runModel(snap engine.Snapshot) string {
 // this process makes (freshness.go), so between two reloads the fresher
 // of the two is the truer, and neither is ever added to the other.
 func (m *Shell) liveSessionSpent(id domain.SessionID) float64 {
+	if m.remote != nil {
+		live := 0.0
+		if snap, ok := m.remoteSessionSnap(id); ok {
+			live = snap.SpentCredits
+		}
+		if r, ok := m.rowByID(id); ok && r.F.Spend.CreditEquivalent() >= live {
+			return 0
+		}
+		return live
+	}
 	if m.engine == nil {
 		return 0
 	}
@@ -104,6 +114,15 @@ func addSpend(sp *domain.Spend, c domain.Spend) {
 // fallback: context occupancy is never persisted to a workspace row, only
 // ever a fact of the session currently holding it.
 func (m *Shell) liveSessionContext(id domain.SessionID) agent.Context {
+	if m.remote != nil {
+		if snap, ok := m.remoteSessionSnap(id); ok && snap.Context.Tokens > 0 {
+			return snap.Context
+		}
+		if wr, ok := m.remote.rows[id]; ok && wr.Context != nil {
+			return agent.Context{Tokens: wr.Context.Tokens, Limit: wr.Context.Limit}
+		}
+		return agent.Context{}
+	}
 	if m.engine == nil {
 		return agent.Context{}
 	}

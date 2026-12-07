@@ -122,11 +122,15 @@ func (m *Shell) nextInputFor(r sessionRow) nextInput {
 	}
 	// a session's model switch needs an agent to start, and a workspace with
 	// no engine has none to start (sessionactions.go's model row).
-	in.agentWired = m.engine != nil
+	in.agentWired = m.engine != nil || m.remote != nil
 	in.sessionOpen = m.sessionOpen
-	if r.F.IsFreeform() && m.engine != nil {
-		if ff := m.engine.Freeform(r.F.ID); ff != nil {
-			in.freeformBusy = ff.Snapshot().Busy
+	if r.F.IsFreeform() {
+		if m.remote != nil {
+			in.freeformBusy = m.remoteRowBusy(r.F.ID)
+		} else if m.engine != nil {
+			if ff := m.engine.Freeform(r.F.ID); ff != nil {
+				in.freeformBusy = ff.Snapshot().Busy
+			}
 		}
 	}
 	return in

@@ -46,9 +46,10 @@ type Shell struct {
 	// Dialogs (gate prompts, forms) live on this stack.
 	Overlay overlay.Stack
 
-	// workspace wiring (nil store means detached: splash only)
-	store *state.Store
-	ws    state.Workspace
+	// workspace wiring (nil store and nil remote means detached: splash only)
+	store  *state.Store
+	remote *remoteState
+	ws     state.Workspace
 	// name is what this instance is called (config.yaml's name), "" when
 	// unnamed.
 	name string
@@ -646,11 +647,22 @@ func (m *Shell) recordStage(id domain.SessionID) domain.Stage {
 // Styles exposes the derived style set to panes.
 
 // attached reports whether a workspace is wired in.
-func (m *Shell) attached() bool { return m.store != nil }
+func (m *Shell) attached() bool { return m.store != nil || m.remote != nil }
 
 // Init implements tea.Model.
 func (m *Shell) Init() tea.Cmd {
 	var cmds []tea.Cmd
+	if m.remote != nil {
+		cmds = append(cmds,
+			m.remoteLoadWorkspaceCmd(),
+			m.remoteLoadFormCmd(),
+			m.remoteStartStream(),
+		)
+		if m.copilotHint {
+			cmds = append(cmds, m.fetchCopilotQuota())
+		}
+		return tea.Batch(cmds...)
+	}
 	if m.attached() {
 		cmds = append(cmds, m.loadRows)
 		// Seed the needs-attention queue from the durable decision_open
@@ -718,7 +730,14 @@ type (
 // get a second, multi-row copy in the notice band (F9). A failure on a session
 // the thread is NOT showing still needs the notice.
 func (m *Shell) threadShowsFailure(id domain.SessionID) bool {
-	if m.engine == nil || !m.sessionOpen || m.sel < 0 || m.sel >= len(m.rows) || m.rows[m.sel].F.ID != id {
+	if !m.sessionOpen || m.sel < 0 || m.sel >= len(m.rows) || m.rows[m.sel].F.ID != id {
+		return false
+	}
+	if m.remote != nil {
+		snap, ok := m.remoteSessionSnap(id)
+		return ok && snap.Err != nil
+	}
+	if m.engine == nil {
 		return false
 	}
 	return m.engine.Freeform(id) != nil
@@ -947,6 +966,9 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cmd, ok := m.updateSchedule(msg); ok {
 		return m, cmd
 	}
+	if cmd, ok := m.updateRemote(msg); ok {
+		return m, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		// BG-057: a width change rewraps the thread body, so the row
@@ -1054,6 +1076,9 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A routine status notice ("queued", "paused", a non-mutating
 		// error) never triggers a workspace reload.
 		if msg.reload && m.attached() {
+			if m.remote != nil {
+				return m, tea.Batch(m.remoteLoadWorkspaceCmd(), m.reloadOpenSessionEvents(m.selectedID()))
+			}
 			// the same mutation that moved a row can have written to the
 			// open session's event log — crossing a gate records its
 			// transition there — and the thread's history is not composed
@@ -1761,6 +1786,9 @@ type sessionEventsMsg struct {
 // several UI tests) has nothing to read, so it returns nil rather than a
 // command that would panic on m.store.
 func (m *Shell) loadSessionEvents(id domain.SessionID) tea.Cmd {
+	if m.remote != nil {
+		return tea.Batch(m.remoteLoadSessionCmd(id), m.remoteSyncFocusCmd())
+	}
 	if m.store == nil {
 		return nil
 	}
@@ -1774,10 +1802,13 @@ func (m *Shell) loadSessionEvents(id domain.SessionID) tea.Cmd {
 // exhausted stage (the "top up" action of a budget gate).
 func (m *Shell) topUpBudget(id domain.SessionID) tea.Cmd {
 	m.inbox.remove(id)
+	name := m.sessionName(id)
+	if m.remote != nil {
+		return m.remoteRunAction(id, "topup", webapi.ActionRequest{}, name+" topped up — resuming")
+	}
 	if m.engine == nil {
 		return nil
 	}
-	name := m.sessionName(id)
 	return func() tea.Msg {
 		ctx := context.Background()
 		if err := m.engine.TopUp(ctx, id); err != nil {
@@ -1797,11 +1828,19 @@ func (m *Shell) topUpBudget(id domain.SessionID) tea.Cmd {
 // nothing: a budget-gated feature stays in the inbox, where enter or
 // its own u picks the work back up.
 func (m *Shell) setEnvelope(id domain.SessionID, to int) tea.Cmd {
+	name := m.sessionName(id)
+	if m.remote != nil {
+		n := to
+		okText := fmt.Sprintf("%s: budget set to %s (applies from the next agent session)", name, domain.FormatDollars(float64(to)))
+		if to == 0 {
+			okText = name + ": budget removed — spend is uncapped"
+		}
+		return m.remoteRunAction(id, "envelope", webapi.ActionRequest{Number: &n}, okText)
+	}
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" — budgets meter agent spend"), isErr: true}
 		return nil
 	}
-	name := m.sessionName(id)
 	return func() tea.Msg {
 		if err := m.engine.RaiseEnvelope(context.Background(), id, to); err != nil {
 			return noticeMsg{text: err.Error(), isErr: true}
@@ -1915,6 +1954,13 @@ func (m *Shell) headerBarView(w int) string {
 	if len(m.rows) == 0 && w >= 72 {
 		pills = append(pills, s.TopMuted.Render("Budget "+m.draftBudgetWords()+" (alt+b)"))
 	}
+	if m.remote != nil {
+		if m.remote.lost {
+			pills = append(pills, s.TopNeeds.Render("● reconnecting"))
+		} else {
+			pills = append(pills, s.TopMuted.Render("web"))
+		}
+	}
 	if w >= 66 {
 		pills = append(pills, s.TopMuted.Render("ctrl+k palette"))
 	}
@@ -1936,7 +1982,7 @@ func (m *Shell) headerBarView(w int) string {
 }
 
 func (m *Shell) runningCount() int {
-	if m.engine == nil {
+	if m.engine == nil && m.remote == nil {
 		return 0
 	}
 	var running int

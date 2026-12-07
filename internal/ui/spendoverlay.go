@@ -352,6 +352,9 @@ func (m *Shell) openSpendOverlay() tea.Cmd {
 }
 
 func (m *Shell) fetchSpendReportCmd(preset int) tea.Cmd {
+	if m.remote != nil {
+		return m.remoteFetchSpendReportCmd(preset)
+	}
 	if m.store == nil {
 		return nil
 	}

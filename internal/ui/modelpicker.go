@@ -292,9 +292,11 @@ func (m *Shell) openModelPicker() tea.Cmd {
 			curB, curM = models.Default.Backend, models.Default.Model
 		}
 		m.Overlay.Push(newModelPickerDialog(models, curB, curM, true, func(backend, model string) tea.Cmd {
-			if problem := m.checkSessionPick(backend, model); problem != "" {
-				m.notice = noticeMsg{text: problem, isErr: true}
-				return nil
+			if m.remote == nil {
+				if problem := m.checkSessionPick(backend, model); problem != "" {
+					m.notice = noticeMsg{text: problem, isErr: true}
+					return nil
+				}
 			}
 			m.draftBackend, m.draftModel = backend, strings.TrimSpace(model)
 			_, full, _ := formatModelDisplay(m.draftBackend, m.draftModel)
@@ -302,16 +304,26 @@ func (m *Shell) openModelPicker() tea.Cmd {
 			return nil
 		}))
 	} else if r, ok := m.selected(); ok {
-		if !r.F.IsFreeform() || m.engine == nil {
+		if !r.F.IsFreeform() || (m.engine == nil && m.remote == nil) {
 			m.notice = noticeMsg{text: m.noAgent(" — cannot switch model"), isErr: true}
 			return nil
 		}
-		curB, curM := m.engine.SessionModel(r.F)
+		var curB, curM string
+		if m.remote != nil {
+			curB, curM = r.F.SessionBackend, r.F.SessionModel
+			if sess, ok := m.remote.sessions[r.F.ID]; ok && sess.Model != nil {
+				curB, curM = sess.Model.Backend, sess.Model.Model
+			}
+		} else {
+			curB, curM = m.engine.SessionModel(r.F)
+		}
 		id := r.F.ID
 		m.Overlay.Push(newModelPickerDialog(models, curB, curM, false, func(backend, model string) tea.Cmd {
-			if problem := m.checkSessionPick(backend, model); problem != "" {
-				m.notice = noticeMsg{text: problem, isErr: true, id: id}
-				return nil
+			if m.remote == nil {
+				if problem := m.checkSessionPick(backend, model); problem != "" {
+					m.notice = noticeMsg{text: problem, isErr: true, id: id}
+					return nil
+				}
 			}
 			return m.switchSessionModel(id, backend, model)
 		}))
@@ -322,6 +334,9 @@ func (m *Shell) openModelPicker() tea.Cmd {
 }
 
 func (m *Shell) fetchModelCatalogCmd(base webapi.SessionModels) tea.Cmd {
+	if m.remote != nil {
+		return m.remoteLoadFormCmd()
+	}
 	if m.engine == nil {
 		return nil
 	}

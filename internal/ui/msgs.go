@@ -13,6 +13,7 @@ import (
 	"github.com/morphis/gummi/internal/sessionmint"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/threadfold"
+	"github.com/morphis/gummi/internal/webapi"
 )
 
 // featureRow is one workspace entry: the stored feature plus the bits of
@@ -115,6 +116,9 @@ func (n noticeMsg) webText() string {
 
 // loadRows reads all features and their histories.
 func (m *Shell) loadRows() tea.Msg {
+	if m.remote != nil {
+		return m.remoteLoadWorkspaceCmd()()
+	}
 	ctx := context.Background()
 	seq := m.nextRowsSeq()
 	changes, _ := m.store.Changes(ctx)
@@ -225,6 +229,9 @@ type sessionCreatedMsg struct {
 // createSession mints a session through sessionmint.Mint — the same recipe
 // `gummi run` uses.
 func (m *Shell) createSession(res formResult) tea.Cmd {
+	if m.remote != nil {
+		return m.remoteCreateSession(res, true)
+	}
 	return func() tea.Msg {
 		ctx := context.Background()
 		env := m.envelope
@@ -249,6 +256,9 @@ func (m *Shell) createSession(res formResult) tea.Cmd {
 // must stay unambiguous). The original stays untouched.
 func (m *Shell) duplicateSession(id domain.SessionID) tea.Cmd {
 	name := m.sessionName(id)
+	if m.remote != nil {
+		return m.remoteRunAction(id, "duplicate", webapi.ActionRequest{}, "fresh copy of "+name+" created")
+	}
 	return func() tea.Msg {
 		ctx := context.Background()
 		src, err := m.store.GetSession(ctx, id)
@@ -313,6 +323,9 @@ func (m *Shell) dropSession(id domain.SessionID) {
 
 // deleteFeature removes a session's record and the workspace files keyed to it.
 func (m *Shell) deleteSession(id domain.SessionID) tea.Cmd {
+	if m.remote != nil {
+		return m.remoteRunAction(id, "delete", webapi.ActionRequest{}, m.sessionName(id)+" deleted")
+	}
 	return m.sessionLocked(id, func() tea.Msg {
 		ctx := context.Background()
 		f, err := m.store.GetSession(ctx, id)
@@ -372,6 +385,9 @@ func (m *Shell) confirmClose(f domain.Session) tea.Cmd {
 
 // closeSession closes a session on the person's word.
 func (m *Shell) closeSession(id domain.SessionID) tea.Cmd {
+	if m.remote != nil {
+		return m.remoteRunAction(id, "close", webapi.ActionRequest{}, m.sessionName(id)+" closed")
+	}
 	if m.engine == nil {
 		m.notice = noticeMsg{text: "no agent backend is wired, so nothing can be closed", isErr: true}
 		return nil

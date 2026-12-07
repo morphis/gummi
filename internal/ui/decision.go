@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -56,6 +57,22 @@ func liveConversationFor(eng *engine.Engine, r sessionRow) *engine.Conversation 
 }
 
 func (m *Shell) openDecision(r sessionRow) *threadDecision {
+	if m.remote != nil {
+		if snap, ok := m.remoteSessionSnap(r.F.ID); ok {
+			if ask := snap.PendingAsk; ask != nil {
+				key := "ask|" + string(r.F.ID) + "|" + ask.CallID + "|" + ask.Question
+				return &threadDecision{session: r.F.ID, key: key, kind: decisionAsk, question: ask.Question, ask: ask}
+			}
+			if snap.Busy {
+				return nil
+			}
+		} else if d := m.remoteDecision(r.F.ID); d != nil {
+			if ask := webDecisionToAsk(d); ask != nil {
+				key := "ask|" + string(r.F.ID) + "|" + ask.CallID + "|" + ask.Question
+				return &threadDecision{session: r.F.ID, key: key, kind: decisionAsk, question: ask.Question, ask: ask}
+			}
+		}
+	}
 	// the session agent's own question first, as decisions.Rank ranks it:
 	// the agent waits inside ask_user, while a run's question keeps — and
 	// shown behind a run's, its answer would go to the run instead
@@ -982,6 +999,10 @@ func (m *Shell) proseAnswersAsk() bool {
 // is confirmed live — a line typed with nothing to answer stays put
 // rather than vanishing under the notice explaining why it wasn't sent.
 func (m *Shell) answerAskWith(r sessionRow, text string) tea.Cmd {
+	if m.remote != nil {
+		m.threadFreeForm = false
+		return m.remoteSendLine(r.F, text)
+	}
 	sess := liveConversationFor(m.engine, r)
 	if sess == nil {
 		m.notice = noticeMsg{text: r.F.Name() + ": no live session to answer — attach first (enter)"}
@@ -1033,6 +1054,21 @@ func (m *Shell) answerDecisionAt(r sessionRow, d *threadDecision, cursor int, pi
 			return func() tea.Msg {
 				return noticeMsg{text: "that option carries no answer text — the question cannot be answered as asked", isErr: true}
 			}
+		}
+		if m.remote != nil {
+			optID := strconv.Itoa(cursor)
+			if d.ask.MultiPick && len(picked) > 0 {
+				var ids []string
+				for i := range d.ask.Options {
+					if picked[i] {
+						ids = append(ids, strconv.Itoa(i))
+					}
+				}
+				if len(ids) > 0 {
+					optID = strings.Join(ids, ",")
+				}
+			}
+			return m.remoteAnswerAsk(r.F.ID, optID, "")
 		}
 		sess := liveConversationFor(m.engine, r)
 		eng, actor := m.engine, m.humanActor()

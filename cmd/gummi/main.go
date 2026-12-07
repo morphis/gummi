@@ -110,6 +110,8 @@ func wireHooks(st *state.Store, ws state.Workspace) *hooks.Dispatcher {
 }
 
 // runWorkspace is `gummi` with no arguments: the workspace in this terminal.
+// When `gummi web` already holds this workspace locally, it attaches the TUI
+// to the running web server instead of refusing with a lock error.
 func runWorkspace() error {
 	h, err := openWorkspace(workspaceOpts{
 		holder: state.InstanceHolder{Host: state.HostTUI},
@@ -119,6 +121,12 @@ func runWorkspace() error {
 		notifyOut:     os.Stderr,
 	})
 	if err != nil {
+		var held *state.InstanceHeldError
+		if errors.As(err, &held) && held.Holder != nil && held.Holder.Host == state.HostWeb {
+			if attachErr, ok := tryAttachWeb(held); ok {
+				return attachErr
+			}
+		}
 		return err
 	}
 	defer h.Close()

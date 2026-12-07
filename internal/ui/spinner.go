@@ -50,5 +50,8 @@ func (m *Shell) spinnerActive() bool {
 	// a line on its way to a session that has not opened yet: no
 	// session exists to report itself busy, so the only thing that knows
 	// the UI is waiting on a model is the send that is still out
+	if m.remote != nil && m.runningCount() > 0 {
+		return true
+	}
 	return len(m.turnSending) > 0
 }

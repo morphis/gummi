@@ -177,8 +177,12 @@ func (m *Shell) checkSessionPick(backend, model string) string {
 // switchSessionModel moves a session's conversation to another agent and model,
 // off the loop: a live backend is stopped first, its worktree left as it is.
 func (m *Shell) switchSessionModel(id domain.SessionID, backend, model string) tea.Cmd {
-	eng := m.engine
 	name := m.sessionName(id)
+	if m.remote != nil {
+		label := pairWords(backend, strings.TrimSpace(model))
+		return m.remoteRunAction(id, "model", webapi.ActionRequest{Backend: backend, Model: strings.TrimSpace(model)}, name+" now runs on "+label)
+	}
+	eng := m.engine
 	return func() tea.Msg {
 		if err := eng.SwitchSessionModel(context.Background(), id, backend, model); err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true, id: id}
@@ -191,8 +195,12 @@ func (m *Shell) switchSessionModel(id domain.SessionID, backend, model string) t
 // renameSession runs a session's /rename command from the web page's
 // menu: the same command the composer takes, its line on the thread.
 func (m *Shell) renameSession(id domain.SessionID, title string) tea.Cmd {
-	eng := m.engine
 	was := m.sessionName(id)
+	if m.remote != nil {
+		f := domain.Session{Title: domain.DeriveTitle(title)}
+		return m.remoteRunAction(id, "rename", webapi.ActionRequest{Message: title}, sanitize(was+" is now "+f.Name()))
+	}
+	eng := m.engine
 	return func() tea.Msg {
 		if err := eng.RenameCommand(context.Background(), id, title); err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true, id: id}
@@ -205,8 +213,11 @@ func (m *Shell) renameSession(id domain.SessionID, title string) tea.Cmd {
 // objectiveSession runs a session's /objective command from the web
 // page's menu and strip: the same command the composer takes.
 func (m *Shell) objectiveSession(id domain.SessionID, args string) tea.Cmd {
-	eng := m.engine
 	name := m.sessionName(id)
+	if m.remote != nil {
+		return m.remoteRunAction(id, "objective", webapi.ActionRequest{Message: args}, name+": objective "+objectiveVerbDone(args))
+	}
+	eng := m.engine
 	return func() tea.Msg {
 		if err := eng.ObjectiveCommand(context.Background(), id, args); err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true, id: id}
