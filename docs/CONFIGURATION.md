@@ -46,7 +46,7 @@ the model picker switches one mid-conversation.
   gummi's tools added for that session alone. A model is one of the ids
   `agy models` lists (e.g. `gemini-4-neon-high`); empty is agy's default.
   Conversations resume by agy's session id. agy reports tokens, not money, so spend is priced at the
-  default token rate. It cannot run a read-only session (consult, triage,
+  default token rate. It cannot run a read-only session (triage,
   the auditor, the curator), and its file tools are not caged to the
   workspace. The skill pack reaches it as a per-session copy under
   `.agents/skills/` in an extra workspace directory, beside agy's own
@@ -72,13 +72,6 @@ beside yours. Only a read-only session on claude runs with
 `--strict-mcp-config`, since its tool roster is its cage. The session
 env is scrubbed.
 
-A session's **consult** (a question asked beside its session) runs in the
-workspace. On claude and opencode it runs
-read-only: the backend's own write tools are stripped. copilot cannot strip them, so a consult
-there still answers but can write to the workspace; the consult says so
-where it opens (TUI and web), and `gummi doctor` reports it per backend as
-`consult:<backend>`. Run the session on a confining backend to avoid that.
-
 No usable agent leaves the workspace static. Creating sessions still works.
 
 **The workspace** is the directory gummi starts in, or the nearest one
@@ -99,7 +92,7 @@ Scaffolded on first run. Every key is optional.
 
 | key | meaning |
 |---|---|
-| `name` | what this gummi instance is called: shown in the TUI's status bar and the web page's header and tab title, so several workspaces running side by side can be told apart. One line, at most 40 characters; empty means unnamed. Workspace-only: a `name` in the user config is an error. The settings in the web page and the TUI write it |
+| `name` | what this gummi instance is called: shown in the TUI's status bar and the web page's header and tab title, so several workspaces running side by side can be told apart. One line, at most 40 characters; empty means unnamed. Workspace-only: a `name` in the user config is an error. Settings on the web page writes it |
 | `permissions` | ignored: guarded permission mode is gone; sessions always run allow-all. An existing config that has it still loads |
 | `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `antigravity`, `headless`) and `model` (forwarded verbatim; empty is the model the first-run setup would preselect for the backend, which gummi pins on each session as it starts and shows by name — gummi never runs a session on an agent's unnamed default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
 | `sandbox` | ignored: the sandbox mode is gone. Nothing confines a session but its backend's own file-tool policy (the `write-cage` line of `gummi doctor`), and no backend confines the shell. An existing config that has it still loads |
@@ -149,7 +142,7 @@ The event vocabulary (closed; a config typo is rejected at load):
 
 | event | fires when |
 |---|---|
-| `session.created` | a session was minted (the new-session form, a schedule) |
+| `session.created` | a session was minted (a new-session draft, an agent, or a schedule) |
 | `session.parked` | the session stopped and waits (`reason`: needs-you, gave-up, blocked, quit) |
 | `session.merged` | raised by nothing since gummi stopped landing branches (DESIGN §29); still accepted in `events:` so an existing config loads |
 | `question.waiting` | the session's agent asked and awaits an answer |
@@ -266,18 +259,18 @@ until a browser already paired approves it on its page.
 Plain HTTP on an address other than loopback carries the pairing code and
 the token in clear; the server warns when it starts that way.
 
-`--terminal` gives paired devices a **Terminal** tab on every open session:
-your own shell (`$SHELL`), started in the workspace. It is
-off by default and refused with `--no-pairing`, because it is more than
-the workspace: a paired device can then run any command as you, outside any
-agent sandbox. The shell stays running when the page closes and is
-replayed when it comes back; it ends on `exit`, with the tab's **End
-shell** button (for one that no longer answers), after an hour with no page attached, or when the server
-stops. A workspace runs at most four at once. Opening one is logged by the
-server and announced on every other open page. On a touch screen a bar
-under the shell has the keys a phone's keyboard lacks: esc, tab, the
-arrows, home, end, page up and down, a few symbols, and ctrl and alt,
-which hold for the next key (ctrl, then c, interrupts).
+`--terminal` gives paired devices a **Terminal** button in every open session's
+header, opening a side panel with your own shell (`$SHELL`) started in the
+workspace. It is off by default and refused with `--no-pairing`, because it is
+more than the workspace: a paired device can then run any command as you,
+outside any agent sandbox. The shell stays running when the page closes and is
+replayed when it comes back; it ends on `exit`, with the panel's **End shell**
+button (for one that no longer answers), after an hour with no page attached, or
+when the server stops. A workspace runs at most four at once. Opening one is
+logged by the server and announced on every other open page. On a touch screen a
+bar under the shell has the keys a phone's keyboard lacks: esc, tab, the arrows,
+home, end, page up and down, a few symbols, and ctrl and alt, which hold for the
+next key (ctrl, then c, interrupts).
 
 Every request's `Host` must be one of the server's own names — loopback,
 the address it was reached on, the `--addr` name, the `--tls-cert`
@@ -285,3 +278,16 @@ certificate's names, the tailnet node's name and addresses once it is up,
 and `--allow-host` — or it is answered 421. That is what stops a web page
 elsewhere from reaching the workspace through a DNS name it points at
 127.0.0.1 (DNS rebinding), where the `Origin` check alone cannot.
+
+## Attaching the TUI to `gummi web`
+
+When `gummi web` is already running in a workspace, running `gummi` in the same
+workspace attaches the TUI to the running web host over loopback HTTP+SSE
+instead of failing with a workspace lock error. When no web host is running,
+`gummi` runs standalone in the terminal.
+
+If the web host has pairing enabled, the TUI pairs once (entering a pairing
+code or waiting for approval from an already-paired browser) and stores its
+device token in `$XDG_CONFIG_HOME/gummi/tui-tokens.json` (falling back to
+`~/.config/gummi/tui-tokens.json`, mode `0600`) so subsequent launches
+reconnect silently.

@@ -1,4 +1,5 @@
 // Package ui is gummi's Bubble Tea v2 TUI: the semantic theme system,
-// ultraviolet layout shell, kanban workspace, feature dashboard, spec views,
-// and the overlay/dialog stack.
+// split priority rail and inline new-session draft, session thread, inbox,
+// inline command/file completion, overlays/dialogs, remote web attachment,
+// and the headless Bridge backing gummi web.
 package ui

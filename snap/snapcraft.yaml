@@ -2,8 +2,8 @@ name: gummi-agent
 title: Gummi
 summary: Run a fleet of coding agents from one workspace in your browser
 description: |
-  Gummi runs a fleet of coding agent sessions (Copilot CLI, Claude Code or
-  opencode) in one shared workspace, from a terminal UI or a web page.
+  Gummi runs a fleet of coding agent sessions (Copilot CLI, Claude Code,
+  opencode or Antigravity) in one shared workspace, from a terminal UI or a web page.
   Any session can be an agent that starts and steers others for you, and
   every session spends from a dollar envelope you set.
   This snap packages the gummi single-binary built from ./cmd/gummi.

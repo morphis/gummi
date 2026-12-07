@@ -6,7 +6,7 @@
 
 **Status:** living design record — first written 2026-07-03, amended since.
 Sections marked *superseded in part* keep the record of what a change
-replaced. §29–§31 and decisions 33–35 are the current model: everything
+replaced. §29–§33 and decisions 33–38 are the current model: everything
 they name as removed or renamed is history.
 
 ---
@@ -2230,6 +2230,19 @@ Decided in the design interview (2026-07-03):
     agy scans `.agents/skills/` in every workspace directory, ACP's
     additionalDirectories adds one, and agy will not follow a skill
     folder symlinked from elsewhere. This **amends decision 27**.
+38. **Unified session-first web and TUI, with TUI attach to `gummi web`**,
+    decided 2026-12-06/07 (§32, §33). Co-authors, consult sessions, guarded
+    permissions, environment probes and legacy bug/research domain fields are
+    removed. Both faces adopt the same session-first layout: priority rail
+    (`NEEDS YOU → RUNNING → OPEN → DONE → RETIRED`), inline new-session draft
+    with no modal dialog, quiet per-session budget ring/gauge plus a workspace
+    Spend view, nested child sessions under their parent agent with no type
+    badges, and no persistent right side panel on the web (Terminal opens on
+    demand from the session header). When `gummi web` already holds a
+    workspace, running `gummi` in that workspace attaches the TUI over loopback
+    HTTP+SSE (`internal/webclient`), pairing once and remembering its device
+    token in `$XDG_CONFIG_HOME/gummi/tui-tokens.json` (mode `0600`), rather
+    than failing with a lock error. This **amends §6 and §20.2**.
 
 Still open:
 
@@ -8852,10 +8865,77 @@ been removed:
 - **Multi-tab TUI**: slimmed down to a minimal TUI (workspace, session
   thread, inbox, dialogs) and `ui.Bridge` backing the web face
   (supersedes §6's kanban, dashboard, spec, diff, annotation and stats
-  tabs).
+  tabs), then refreshed with the session-first split layout in §33.
 - **Retired domain/conversation fields**: `domain.Severity` (`bug.go`),
   `domain.ResearchMode` (`research.go`), and `ConversationSnapshot`'s
   `Flavor`/`Verdict`/`VerdictFloor*` fields are removed from Go types;
   the underlying SQLite columns stay with `DEFAULT ''` so existing
   databases open cleanly.
+
+## 33. Web refresh, modernized TUI, and attaching to `gummi web`
+
+*Decided 2026-12-06/07 (decision 38). Amends §6 and §20.2.*
+
+### 33.1 Web UI refresh
+
+The web face (`internal/web/assets/`) was redrawn around the one-workspace,
+session-first model:
+
+- **One accent, no right side panel.** A session opens straight to its thread.
+  The old persistent side panel (Specs, Diff, Overview, Memory) is gone.
+  `--terminal` adds a **Terminal** button in the session header that opens the
+  terminal panel on demand.
+- **Inline new-session draft.** Starting a session (desktop and phone alike)
+  opens a draft thread with starter prompts, inline model picker and budget
+  selector — no modal dialog.
+- **Spend at two scales.** Workspace spend lives on a dedicated **Spend** page
+  (reached from the rail footer's weekly spend summary or the phone tab bar).
+  Per-session spend stays visible as a quiet budget ring and figure in the
+  session header (clicking opens a popover with remaining budget, last turn,
+  tokens, Raise budget, and a link to All spend; amber near the limit).
+- **Parent→child nesting, no type badges.** Sessions started by an agent nest
+  under that agent in the rail (`started by <agent>` / `started N sessions` in
+  the header, `via <agent>` on escalated questions) rather than carrying
+  Agent/Session type badges.
+- **Phone layout and workspace views.** Phones (`≤ 760px`) use a bottom tab bar
+  (`Sessions`, `Schedules`, `Spend`, `Skills`, `More`) and open sessions, new
+  session drafts, and workspace views (Global Memory, Doctor, Settings, etc.)
+  as full pages. Settings lets you edit the instance name and pick the
+  workspace's default agent and model from the shared model picker.
+
+### 33.2 Modernized TUI
+
+The TUI (`internal/ui`) aligns visually and structurally with the refreshed web
+face:
+
+- **Split layout and inline new-session draft.** On wide terminals (`≥ 100`
+  cols), `gummi` opens with a 32-column priority rail (`NEEDS YOU → RUNNING →
+  OPEN → DONE → RETIRED`, `+ New session`, weekly spend footer) beside an
+  inline new-session draft thread (composer focused, inline starters, `alt+m`
+  model picker, `alt+b` budget dialog). Compact terminals (`< 100` cols) start
+  in the sessions overview and clear the screen cleanly on exit.
+- **Focus Mode and overlays.** `alt+[` collapses the rail; `ctrl+k` opens a
+  fuzzy Command Palette (sessions, commands, theme toggle); `S` opens the
+  Workspace Spend overlay; `alt+o` toggles expanded tool-call activity.
+  Questions render in an amber-framed Decision Card above the framed composer.
+- **Inline `/` and `@` completion.** Typing `/` or `@` in the composer opens an
+  inline autocomplete popup for session commands and workspace files
+  (`internal/ui/complete.go`), working identically in standalone and attached
+  modes.
+
+### 33.3 Attaching the TUI to a running `gummi web`
+
+`gummi web` remains the single workspace host (one store, one engine, one
+instance lock). When a user runs `gummi` in a workspace already held by
+`gummi web`, `cmd/gummi/attach.go` detects the local server via `server.json`
+and attaches the TUI over loopback HTTP+SSE (`internal/webclient`,
+`internal/ui/remote.go`) instead of failing with a lock error.
+
+Pairing and origin boundaries stay intact: when the web host requires pairing,
+the TUI pairs once (redeeming a pairing code or waiting for approval on an
+already-paired browser) and saves its device token in
+`$XDG_CONFIG_HOME/gummi/tui-tokens.json` (mode `0600`) for silent reconnection
+on later runs. When no `gummi web` host is running, `gummi` launches standalone
+as before.
+
 

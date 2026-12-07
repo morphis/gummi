@@ -6,7 +6,7 @@
 // test and viewport.
 //
 //   scripts/web-cover.mjs <dir> [assets-dir]
-//   scripts/web-cover.mjs <dir> --missed views/goals.js   # list a file's missed lines
+//   scripts/web-cover.mjs <dir> --missed views/settings.js  # list a file's missed lines
 import fs from 'node:fs';
 import path from 'node:path';
 

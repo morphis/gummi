@@ -117,7 +117,7 @@ func bindWebFlags(fs *pflag.FlagSet) {
 	fs.Bool("ts-tls", false, "serve HTTPS on 443 with a tailnet certificate (with --tailscale; needs MagicDNS and HTTPS enabled for the tailnet)")
 	fs.Bool("verbose", false, "log the tailnet node's own messages (with --tailscale)")
 	fs.Bool("no-pairing", false, "serve without pairing, to anything that can reach the listener (refused unless every listener is loopback)")
-	fs.Bool("terminal", false, "give paired devices a Terminal tab: a shell in the workspace, running as you (refused with --no-pairing)")
+	fs.Bool("terminal", false, "give paired devices a Terminal panel: a shell in the workspace, running as you (refused with --no-pairing)")
 }
 
 func bindWebPairFlags(fs *pflag.FlagSet) {

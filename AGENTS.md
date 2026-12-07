@@ -24,7 +24,7 @@ reaches gummi's tools only through that session's own MCP endpoint
   workspace (state DB, `config.yaml`, `memory/`, `skills/`), with a
   `.gitignore` of its own that ignores all of it.
 
-The mental model (DESIGN §29, §30 and §31, decisions 33, 34 and 35):
+The mental model (DESIGN §29–§33, decisions 33–38):
 
 - The **workspace** is the one directory gummi was started in (any
   directory, a git checkout or not; DESIGN §30). Every session works in it,
@@ -56,7 +56,7 @@ run them. The tables of the removed features are left in place and
 never read.
 
 Read `README.md` for the user-facing overview; the full key table is `?`
-in the TUI.
+(or `alt+/` while composing) in the TUI.
 
 ## Package map (`internal/`)
 
@@ -73,8 +73,8 @@ domain → state → engine → ui, with agent as a leaf service.
 | `agent` | Adapter layer over concrete agents. Interfaces hide the backend: `copilot` (default), `claude`, `opencode`, `antigravity` (agy over ACP) — the four supported agents — plus `headless` (the line protocol the TUI and web e2e scripts drive) and `fake.go` for tests. |
 | `sessionmint` | The one recipe for minting a session. Refuses the retired kinds. |
 | `schedule` | Pure policy for **schedules and heartbeats** — sessions that come back on a clock. Cron parse, compile, `Due`, `Next` and `Advance` (missed fires coalesce). No clock, no IO, no store. |
-| `sessionrun` | Pure read model: one session's record → how it ran (its passes, what each cost, how long it waited). Shared by the session's run tab and the week view. |
-| `fleetrun` | Pure fold at the workspace scale: every session's run → the stats tab's report. Reuses `sessionrun` per session. |
+| `sessionrun` | Pure read model: one session's record → how it ran (its passes, what each cost, how long it waited). Shared by per-session spend summaries and `fleetrun`. |
+| `fleetrun` | Pure fold at the workspace scale: every session's run → the Spend page and TUI Spend overlay report. Reuses `sessionrun` per session. |
 | `skillpack` | The workspace skill pack (DESIGN §23): `.gummi/skills`, its curator's writes, a session's staged changes and their delivery to claude, copilot, opencode and antigravity. |
 | `firstrun` | Pure rules of the first-run setup: which agents are usable, the preselected model, and the `agent:` block it writes. |
 | `config` | Loads `.gummi/config.yaml` (the default agent, triage, instructions, hooks, curator). |
@@ -85,12 +85,13 @@ domain → state → engine → ui, with agent as a leaf service.
 | `gummidir` | Where a workspace keeps its gummi directory: `<root>/.gummi`, or the directory `$GUMMI_DIR` names. A leaf every other package asks. |
 | `rmtree` | `RemoveAll` that also takes read-only trees (a Go module cache in a session's scratch directory) without following links. Use it for any per-session directory an agent may have built in. |
 | `childproc` | How gummi starts a process it supervises: `Group` (own process group, killed whole on cancel) and `Start` (on Linux, dies with gummi even when gummi is killed outright). Use both for any agent backend or watch you spawn. |
-| `term` | A person's own shell on a pty in the workspace, for the web face's Terminal tab (`gummi web --terminal`). Not an agent surface and not sandboxed; `web/routes_term.go` decides who may open one (DESIGN §20.5). |
+| `term` | A person's own shell on a pty in the workspace, for the web face's Terminal panel (`gummi web --terminal`). Not an agent surface and not sandboxed; `web/routes_term.go` decides who may open one (DESIGN §20.5). |
 | `gittest` | Blank-imported by every test package that builds a git repository in a `t.TempDir`: switches off git's detached auto-maintenance, which otherwise outlives the command a test ran and fails the TempDir cleanup. |
-| `ui` | The minimal Bubbletea TUI (workspace, session thread, inbox, dialogs) and `ui.Bridge`, which runs the model headlessly for `internal/web`; `web*.go` is what the web page is told, `bridge.go` routes its writes, and `allowance.go` is the agent's start-sessions switch. |
-| `web` | `gummi web`: serves the workspace to a browser as a page of its own (DESIGN §20). Holds no workspace: it asks the TUI's model, run headless behind `ui.Bridge`, for every read and write. Pairing and device tokens (`pair.go`), same-origin and auth (`auth.go`), the SSE hub (`hub.go`), one `routes_*.go` per area, and the page itself under `assets/` (plain ES modules, no build step, strict CSP — no inline script or style). |
+| `ui` | The Bubbletea v2 TUI (split priority rail + inline new-session draft, session thread, inbox, Focus Mode, command palette, model/budget/spend overlays, inline `/` and `@` completion in `complete.go`, live web-host attachment in `remote.go`) and `ui.Bridge`, which runs the model headlessly for `internal/web`; `web*.go` is what the web page is told, `bridge.go` routes its writes, and `allowance.go` is the agent's start-sessions switch. |
+| `web` | `gummi web`: serves the workspace to a browser as a page of its own (DESIGN §20, §33). Holds no workspace: it asks the TUI's model, run headless behind `ui.Bridge`, for every read and write. Pairing and device tokens (`pair.go`), same-origin and auth (`auth.go`), the SSE hub (`hub.go`), one `routes_*.go` per area, and the page itself under `assets/` (plain ES modules, no build step, strict CSP — no inline script or style). |
 | `web/push` | Web Push from the host with the standard library alone. |
 | `webapi` | The JSON contract between `internal/web` and its page: types only, golden-tested shapes. Change a shape here first. |
+| `webclient` | Go HTTP + SSE client for `gummi web`'s `webapi` contract, plus `TokenStore` (`$XDG_CONFIG_HOME/gummi/tui-tokens.json`, mode `0600`). Lets a local TUI attach to a running `gummi web` host (`cmd/gummi/attach.go`, `internal/ui/remote.go`). |
 | `threadfold` | Pure fold of a session's event log into what a thread draws — its conversations, answered decisions, and the structured `Items` the web page renders — in the words the TUI thread uses. Both faces read it. |
 | `decisions` | Pure rules for a session's open decisions: which one a session shows (`Rank`), its attention lane, how an `ask_user` question is offered as options, and what an answer says. Both faces read it. |
 | `driver` | The unattended session loop behind `gummi run`: mints a session from a prompt and drives it to its end with no person present — a question is answered with its recommended option, each answer put on the NDJSON stream. Money is never decided: a spent envelope stops it as `exhausted`. Exit statuses are `driver.Status.ExitCode`. |
@@ -222,7 +223,8 @@ still works — the workspace just stays static. Key env vars are tabled in
   how a question reaches the agent first and when it is woken →
   `internal/engine/orchestrate.go`; its switch is `internal/ui/allowance.go`
   and `internal/state/allowance.go`.
-- A TUI bug → `internal/ui` (`workspace.go`, `thread.go`, `inbox.go`).
+- A TUI bug → `internal/ui` (`shell.go`, `workspace.go`, `thread.go`, `threadinput.go`, `draft.go`, `complete.go`, `remote.go`, `inbox.go`).
+- TUI attaching to a running `gummi web` host → `cmd/gummi/attach.go`, `internal/webclient`, `internal/ui/remote.go`.
 - A web face bug → `internal/web` for the server and page, `internal/ui/web*.go`
   and `internal/ui/bridge.go` for what the page is told and how its writes
   reach the workspace. The web face never decides anything itself: if a web
@@ -240,7 +242,7 @@ still works — the workspace just stays static. Key env vars are tabled in
 - Agent/model wiring → `internal/agent`, `internal/engine/sessionmodel.go`
   and `cmd/gummi`'s `defaultAgent` (env, then `config.yaml`'s `agent:`).
 - Anything architectural or a "why is it this way" question →
-  `docs/DESIGN.md` (its **Decisions** list in §10 is binding; §29 and
-  §30, decisions 33, 34 and 35, are the current model and supersede the
+  `docs/DESIGN.md` (its **Decisions** list in §10 is binding; §29–§33,
+  decisions 33–38, are the current model and supersede the
   workflow, publishing, landing, stack, worktree and repository
   sections, which are kept as history).

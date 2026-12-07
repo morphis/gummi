@@ -23,8 +23,9 @@ talk to, and any session can be an agent that starts and steers others for you.
 Every session spends from a dollar envelope you set, and gummi does no git of
 its own.
 
-Run 'gummi' with no arguments to launch the workspace in the terminal, or
-'gummi web' to serve it to a browser. 'gummi doctor' checks the setup.`,
+Run 'gummi' with no arguments to launch the workspace in the terminal (or
+attach to a running 'gummi web' host for this workspace), or 'gummi web' to
+serve it to a browser. 'gummi doctor' checks the setup.`,
 	RunE: runWorkspaceCobra,
 }
 

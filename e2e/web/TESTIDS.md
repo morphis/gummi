@@ -58,7 +58,7 @@ request once).
 | `rail-strip`, `strip-new`, `strip-row-<ID>`, `strip-expand` | the collapsed rail: initials tiles (no tiles for started sessions), tooltip on each |
 | `rail-foot`, `rail-fleet`, `rail-week` | the footer link to the Spend page and the week's figure |
 | `quick-<ID>-<n>`, `quick-<ID>-more` | a phone's needs-you card: answer from the list |
-| `rail-more-menu`, `menu-schedules`, `menu-skills`, `menu-memory`, `menu-spend`, `menu-doctor`, `menu-settings`, `menu-push`, `menu-unpair` | the More menu |
+| `rail-more-menu`, `menu-schedules`, `menu-skills`, `menu-memory`, `menu-spend`, `menu-doctor`, `menu-settings`, `menu-push`, `menu-theme`, `menu-unpair` | the More menu |
 
 ## Notifications
 
@@ -110,11 +110,12 @@ on a closed session, `session-retired` on a row of a retired kind),
 | `decision-note` and its kinds `decision-answered`, `decision-moved`, `decision-needs`, `decision-busy`, `decision-newsession`, `decision-error`, `decision-pick` | what happened to the last answer (a 409 said who got there first or that the session moved; a 202 question what it still needs; enter with nothing highlighted) |
 | `decision-confirm`, `decision-confirm-question`, `decision-confirm-yes`, `decision-confirm-no` | a confirmation an answer's flow asked for (a 202 `confirm` question), drawn beside the decision (never inside its capped box) and focused when it appears; the question is the server's, verbatim (line breaks kept); yes sends the answer again with the token it came with as `confirm` |
 | `nextup-slot`, `nextup` | "X also needs you" chip after an answer (on a phone's document tab, in the docked bar) |
-| `dock`, `composer`, `composer-input`, `composer-attach`, `composer-hints`, `composer-says`, `composer-send` | composer; `composer-says` is the enter line, for screen readers; `composer-send` becomes stop while a turn runs and the line is empty |
+| `dock`, `composer`, `composer-input`, `composer-attach`, `composer-chips`, `composer-file`, `composer-complete`, `composer-hints`, `composer-says`, `composer-send` | composer; `composer-says` is the enter line, for screen readers; `composer-send` becomes stop while a turn runs and the line is empty |
+| `queued`, `queued-edit`, `queued-cancel` | a message queued while a turn is running |
 | `composer-model`, `model-picker-btn` | a session's model beside Send (a draft's, or an open session's); absent on a session of the retired kinds |
 | `model-picker`, `model-search`, `model-<agent>-<model>`, `model-typed-<agent>`, `model-recent-<agent>-<model>` | the picker: search or type an id; a suggested model (`default` for the agent's own), a typed id, a recent pair |
 | `composer-draft`, `draft-budget`, `draft-budget-pop`, `draft-budget-<n>`, `draft-budget-input`, `draft-budget-set`, `draft-budget-error` | a session draft's row above the line: its budget (`0` is uncapped) |
-| `draft-hero`, `draft-starter`, `draft-cancel` | a session draft's empty conversation, its starter lines, and leaving the draft |
+| `draft-hero`, `draft-starter`, `draft-cancel`, `draft-back` | a session draft's empty conversation, its starter lines, leaving the draft, and the phone back button |
 | `composer-note` | a line about the last send: handed back mid-turn, or refused |
 
 ## Terminal beside the thread
@@ -143,7 +144,9 @@ on a closed session, `session-retired` on a row of a retired kind),
 
 `tabbar`, `tabbar-sessions` / `-schedules` / `-spend` / `-skills` / `-more`,
 `tabbar-needs` (its badge), `mobile-search`, `mobile-new` (the floating
-button), `mobile-session` (a session's screen head), `session-back`.
+button), `mobile-session` (a session's screen head), `session-back`,
+`draft-back`, `viewpage` (a workspace view opened as its own page),
+`mobile-decision` (`mdec-toggle`, `mdec-go`, `mdec-send`).
 
 ## Overlays and views
 
@@ -193,8 +196,8 @@ shared strip), `skills-notice`, `skills-error`, `skills-count`,
 `skills-form`, `skills-form-pair` (the agent and model, through the
 composer's `model-picker`; `data-backend`/`data-model` the pick),
 `skills-form-schedule`, `skills-form-budget`, `skills-form-monthly`,
-`skills-form-error`, `skills-form-save`, `skills-form-cancel`,
-`skills-form-off`, `skills-off-confirm`. One skill: `skill-<name>` (`data-owner`),
+`skills-form-review-gap`, `skills-form-error`, `skills-form-save`, `skills-form-cancel`,
+`skills-form-off`, `skills-off-confirm`. Staged changes: `staged`, `staged-count`, `staged-empty`. One skill: `skill-<name>` (`data-owner`),
 `skill-<name>-owner`, `skill-<name>-standing`, `skill-<name>-pin` /
 `skill-<name>-unpin` (curator skills only). Runs: `curator-runs`,
 `curator-runs-empty`, one run `curator-run-<id>` (`data-outcome`),
@@ -209,3 +212,7 @@ Doctor (`doctor`): `doctor-ready` (`data-ready`), `doctor-rerun`,
 `doctor-deep`, `doctor-deep-confirm` (+ `-yes`/`-no`), `doctor-checks`,
 `doctor-check-<name>` (`data-status` = `ok` | `warn` | `fail` | `unknown`),
 `doctor-loading`.
+Settings (`settings`): `settings-name`, `settings-save`, `settings-pair`
+(default agent and model via the shared `model-picker`), `settings-agent-save`,
+`settings-restart`, `settings-restarting`, and field help tooltips
+`settings-name-tip`, `settings-agent-tip`, `settings-restart-tip`.

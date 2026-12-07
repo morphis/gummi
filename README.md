@@ -41,7 +41,9 @@ back on a schedule or a heartbeat.
   earns it, and switched mid-conversation.
 - **Anywhere** — loopback or your tailnet (`gummi web --tailscale`),
   with push notifications.
-- **Terminal** — the same workspace as a TUI (`gummi`).
+- **Terminal** — the same workspace as a TUI (`gummi`): runs standalone, or
+  attaches live to a running `gummi web` host in the same workspace, with
+  inline `/` command and `@` file completion.
 - **Unattended** — `gummi run --envelope 5 "<prompt>"` runs one session
   with no one at the keyboard, for evals and CI: readable text on a
   terminal, NDJSON when piped (`--format`), and `--jsonl events.jsonl` keeps
@@ -52,7 +54,7 @@ back on a schedule or a heartbeat.
 ```sh
 sudo snap install gummi-agent --edge
 export PATH=/snap/gummi-agent/current/bin:$PATH
-curl -fsSL https://gh.io/copilot-install | bash   # or Claude Code / opencode
+curl -fsSL https://gh.io/copilot-install | bash   # or Claude Code / opencode / Antigravity
 cd your-workspace && gummi doctor && gummi web
 ```
 
@@ -91,7 +93,10 @@ ts_hostname: gummi
 ts_authkey: tskey-auth-…
 ```
 
-Prefer the terminal? Run `gummi` in the workspace; `?` shows every key.
+Prefer the terminal? Run `gummi` in the workspace — it runs standalone or
+attaches automatically to a running `gummi web` host (pairing once). Press
+`ctrl+k` for the command palette and `?` (or `alt+/` while composing) for every
+key.
 
 The first time gummi starts in a workspace it offers a short setup, in
 the terminal and on the web page alike: which agent to run (skipped when
