@@ -148,6 +148,15 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	}
 
 	var strip []string
+	if !measure {
+		stripBudget := 0
+		if h > 0 {
+			stripBudget = max(h-len(foot)-len(head)-2, 4)
+		}
+		for _, l := range m.completionBlock(s, inner, stripBudget) {
+			strip = append(strip, paintRaw(l))
+		}
+	}
 
 	// --- decision: amber-framed card pinned directly above the composer ---
 	budget := 0

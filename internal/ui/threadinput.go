@@ -279,6 +279,9 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.scrollThread(msg.String() == "pgup")
 		return nil
 	}
+	if m.handleCompletionKey(msg.String(), &r) {
+		return nil
+	}
 	switch msg.String() {
 	case "esc":
 		if m.threadFreeForm {
@@ -296,6 +299,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.leaveSession()
 		return nil
 	case "enter":
+		m.resetCompletions()
 		text := strings.TrimSpace(m.threadInput.Value())
 		if text == "" {
 			if m.threadFreeForm {
@@ -416,7 +420,11 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 		}
 	}
-	return m.updateThreadInput(msg)
+	cmd := m.updateThreadInput(msg)
+	if ccmd := m.refreshCompletions(&r); ccmd != nil {
+		return tea.Batch(cmd, ccmd)
+	}
+	return cmd
 }
 
 // updateThreadInput runs msg through the composer textarea and tags the
@@ -456,7 +464,17 @@ func (m *Shell) openSessionActions(r sessionRow) {
 // handleThreadPaste routes a bracketed paste into the thread input
 // (shell.go's handlePaste).
 func (m *Shell) handleThreadPaste(msg tea.PasteMsg) tea.Cmd {
-	return m.updateThreadInput(msg)
+	cmd := m.updateThreadInput(msg)
+	var rowPtr *sessionRow
+	if !m.draftActive {
+		if r, ok := m.selected(); ok {
+			rowPtr = &r
+		}
+	}
+	if ccmd := m.refreshCompletions(rowPtr); ccmd != nil {
+		return tea.Batch(cmd, ccmd)
+	}
+	return cmd
 }
 
 // submitThreadLine routes a non-empty line from the composer, deciding

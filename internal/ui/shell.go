@@ -80,6 +80,7 @@ type Shell struct {
 	// per render so an unsent draft survives leaving and returning to the
 	// tab, same as the chat pane's own m.chat.
 	threadInput textarea.Model
+	comp        composerComplete
 	// threadDrafts holds every session's unsent line except the one currently
 	// live in threadInput, keyed by feature. openSession/stepSession
 	// swap the composer's buffer to the newly selected session's entry (empty
@@ -1169,6 +1170,10 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sessionEvents[msg.id] = msg.events
 			return m, m.markSeen(msg.id, msg.events)
 		}
+		return m, nil
+
+	case composerCompleteMsg:
+		m.applyCompletionMsg(msg)
 		return m, nil
 
 	case modelCatalogMsg:

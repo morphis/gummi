@@ -30,6 +30,7 @@ func (m *Shell) OpenNewSession() {
 		}
 	}
 	m.clearTransientNotice()
+	m.resetCompletions()
 	m.draftActive = true
 	m.sessionOpen = false
 	m.railFocused = false
@@ -200,6 +201,9 @@ func (m *Shell) draftTitle() (string, bool) {
 // handleDraftKey handles keys while the inline new-session draft thread has
 // keyboard focus.
 func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
+	if m.handleCompletionKey(msg.String(), nil) {
+		return nil
+	}
 	switch msg.String() {
 	case "alt+m":
 		return m.openModelPicker()
@@ -248,11 +252,15 @@ func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.threadInput.Blur()
 		return nil
 	case "enter":
+		m.resetCompletions()
 		text := strings.TrimSpace(m.threadInput.Value())
 		if text == "" {
 			return nil
 		}
 		if strings.HasPrefix(text, "/") {
+			if cmd, handled := m.runDraftSlashBuiltin(text); handled {
+				return cmd
+			}
 			filter := strings.TrimSpace(text[1:])
 			m.threadInput.Reset()
 			m.draftText = ""
@@ -263,6 +271,9 @@ func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	cmd := m.updateThreadInput(msg)
 	m.draftText = m.threadInput.Value()
+	if ccmd := m.refreshCompletions(nil); ccmd != nil {
+		return tea.Batch(cmd, ccmd)
+	}
 	return cmd
 }
 
@@ -380,7 +391,12 @@ func (m *Shell) draftView(w, h int) string {
 		m.threadInput.Placeholder = "What should it do? First line is title…"
 	}
 	compLines := m.framedComposerLines(s, inner, h, !m.railFocused && m.threadInput.Focused(), compLeft, compRight)
-	foot := make([]string, 0, len(compLines)+1)
+	popupBudget := max(h-len(head)-len(compLines)-2, 4)
+	popup := m.completionBlock(s, inner, popupBudget)
+	foot := make([]string, 0, len(popup)+len(compLines)+1)
+	for _, pl := range popup {
+		foot = append(foot, s.FillPanel(sidePad+pl, w))
+	}
 	for _, cl := range compLines {
 		foot = append(foot, s.FillPanel(sidePad+cl, w))
 	}

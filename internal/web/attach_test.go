@@ -152,6 +152,23 @@ func TestAttachedTUIWorksBesideWebHost(t *testing.T) {
 		t.Errorf("attached TUI view missing agent reply:\n%s", view)
 	}
 
+	// Verify slash command completion in attached mode fetches live completions
+	// from the running web host over POST /api/sessions/{id}/composer.
+	comp, err := client.Composer(context.Background(), created.ID, "/re")
+	if err != nil {
+		t.Fatalf("Composer(/re): %v", err)
+	}
+	foundRename := false
+	for _, c := range comp.Completions {
+		if strings.TrimSpace(c.Text) == "/rename" {
+			foundRename = true
+			break
+		}
+	}
+	if !foundRename {
+		t.Errorf("attached Composer(/re) completions = %+v, want /rename", comp.Completions)
+	}
+
 	// Verify detaching the TUI leaves the web host alive and serving.
 	tuiShell.CloseRemote()
 	if _, err := client.Workspace(context.Background()); err != nil {

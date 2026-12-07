@@ -350,6 +350,14 @@ func (c *Client) Send(ctx context.Context, id string, req webapi.SendRequest) (w
 	return out, err
 }
 
+// Composer classifies text and returns slash/file completions for session id
+// (POST /api/sessions/{id}/composer).
+func (c *Client) Composer(ctx context.Context, id, text string) (webapi.Composer, error) {
+	var out webapi.Composer
+	err := c.doJSON(ctx, http.MethodPost, "/api/sessions/"+url.PathEscape(id)+"/composer", webapi.SendRequest{Text: text}, &out)
+	return out, err
+}
+
 // Answer answers a pinned decision (POST /api/sessions/{id}/answer).
 func (c *Client) Answer(ctx context.Context, id string, req webapi.AnswerRequest) (webapi.Session, error) {
 	var out webapi.Session
