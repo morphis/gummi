@@ -378,9 +378,6 @@ svg.i{display:block;flex:none}
   .agent-head .ag{width:26px;height:26px}
   #thread .msg.reply,#thread .tools.activity,#thread .live-steps,#thread-live > .live,#thread .msg.gummi{margin-left:0}
   .center .dock{padding:6px 12px 14px}
-  .composer .enter{visibility:hidden;flex:1}
-  .composer .send{width:44px;height:44px;border-radius:50%;border:0}
-  .composer .attach{width:44px;height:44px}
   /* the question as a sheet docked above the composer */
   .dock-inner #decision .decision{margin:-6px -12px 0;border-width:1px 0 0;border-radius:20px 20px 0 0;box-shadow:0 -10px 30px rgba(20,18,30,.10);max-height:60vh}
   .dock-inner #decision .decision::before{content:"";display:block;width:36px;height:4px;border-radius:2px;background:var(--line2);margin:8px auto 4px}
@@ -444,26 +441,22 @@ svg.i{display:block;flex:none}
   .qb{min-width:0;overflow:hidden;text-overflow:ellipsis;padding:0 10px;flex:none}
   #thread .activity.livelist .tool .ms{display:none}
   .msg.mine:hover .who{background:var(--panel);z-index:1}
-  /* the composer on one line: attach, the box (its model chip sits inside
-     the box's bottom-right corner, so the box is one field that grows as
-     one), send */
-  #app .composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;border:0;box-shadow:none;border-radius:0;column-gap:0}
-  #app .composer:focus-within{border:0}
-  #app .composer > *{grid-column:1/-1}
-  #app .composer .bar{display:contents}
-  #app .composer .attach{grid-row:9;grid-column:1;border:1px solid var(--line2);border-radius:50%;margin-right:8px}
+  /* stacked two-row composer card: full-width scrolling textarea on top,
+     dedicated attach / model / send bar below so scrolled text and
+     scrollbars can never collide with the controls */
+  #app .composer{display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:20px;background:var(--panel);box-shadow:var(--shadow-s);overflow:hidden}
+  #app .composer:focus-within{border-color:var(--accent)}
+  #app .composer textarea{display:block;width:100%;border:0;border-radius:0;background:transparent;margin:6px 0 0;padding:4px 14px 4px;min-height:34px;max-height:min(160px,30vh);font-size:16px;line-height:1.45;overflow-y:auto}
+  #app .composer .bar{display:flex;align-items:center;gap:6px;padding:2px 8px 6px 8px}
+  #app .composer .attach{width:36px;height:36px;min-width:36px;min-height:36px;flex:none;border:0;border-radius:50%;margin:0;display:grid;place-items:center;color:var(--fg3)}
   #app .composer .attach[hidden]{display:none}
-  #app .composer textarea{grid-row:9;grid-column:2;min-height:44px;max-height:min(160px,30vh);border:1px solid var(--line2);border-radius:22px;padding:11px 122px 9px 16px;background:var(--panel)}
-  #app .composer textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #app .composer textarea:focus{border-color:var(--accent)}
-  #app .composer:has(.mslot:empty) textarea{padding-right:16px}
-  #app .composer.wrapped:has(.mslot:not(:empty)) textarea{padding:11px 16px 44px}
-  #app .composer .mslot{grid-row:9;grid-column:2;justify-self:end;align-self:end;z-index:1;margin:0 6px 6px 0;max-width:110px}
-  #app .composer .mbtn{height:32px;min-height:32px;max-width:100%;border:0;border-radius:16px;background:var(--sunk);padding:0 8px}
+  #app .composer .attach:active{background:var(--hover)}
+  #app .composer .mslot{margin:0;flex:0 1 auto;min-width:0;max-width:none}
+  #app .composer .mbtn{height:34px;min-height:34px;flex:0 1 auto;max-width:100%;border:0;border-radius:17px;background:var(--sunk);padding:0 10px 0 8px;font-size:13px}
   #app .composer .mbtn .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
   #app .composer .mbtn .lg{flex:none}
   #app .composer .enter{display:none}
-  #app .composer .send{grid-row:9;grid-column:3;margin-left:8px}
+  #app .composer .send{width:36px;height:36px;min-width:36px;min-height:36px;flex:none;border-radius:50%;border:0;margin-left:auto}
 }
 #decision .decision .opt .l .d,.mdec .opt .l .d{display:block;margin:0;text-align:left;justify-self:start;padding:0}
 .activity.livelist .tool.running .thead b{color:var(--fg)}
@@ -526,6 +519,12 @@ svg.i{display:block;flex:none}
   html.kb #head .meta{display:none !important}
   html.kb .dock-inner #decision .decision > header,html.kb .dock-inner #decision .decision::before{display:none}
   html.kb .dock-inner #decision .decision > .q{padding-top:10px}
+  html.kb .center .dock{padding:4px 10px 8px}
+  html.kb #app .composer{border-radius:16px}
+  html.kb #app .composer textarea{margin-top:4px;padding:3px 12px 2px;min-height:30px;max-height:min(110px,24vh)}
+  html.kb #app .composer .bar{padding:2px 6px 6px 6px}
+  html.kb #app .composer .attach,html.kb #app .composer .send{width:34px;height:34px;min-width:34px;min-height:34px}
+  html.kb #app .composer .mbtn{height:30px;min-height:30px}
 }
 
 /* a view (Schedules, Skills, Settings …) as a page of its own on a phone,

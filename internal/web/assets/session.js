@@ -256,7 +256,7 @@ function render () {
       title: 'The agent and model this session runs on',
       'aria-haspopup': 'dialog', 'aria-expanded': 'false',
       onclick: () => (popKind() === 'model' ? closePop() : openPicker(btn))
-    }, h('i', { class: 'lg', 'aria-hidden': 'true' }), h('span', { class: 'm' }, (isMobile() ? modelName(p.model).split('/').pop().split(' ')[0] : modelName(p.model)) || p.backend || 'agent'), h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')), icon('chev'))
+    }, h('i', { class: 'lg', 'aria-hidden': 'true' }), h('span', { class: 'm' }, (isMobile() ? modelName(p.model).split('/').pop() : modelName(p.model)) || p.backend || 'agent'), h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')), icon('chev'))
     slot.append(btn)
   }
   const d = state.sessionDraft

@@ -202,14 +202,6 @@ function restore (text) {
 
 function autosize () {
   const i = $('#composer-input')
-  const box = $('#composer')
-  // a line that wraps beside the phone's model chip gives the chip a line
-  // of its own under the text, and the text the box's whole width; measured
-  // without that layout, so the box does not flip between the two
-  box.classList.remove('wrapped')
-  i.style.setProperty('height', 'auto')
-  const one = parseFloat(getComputedStyle(i).minHeight) || 0
-  if (i.value && i.scrollHeight > one + 4) box.classList.add('wrapped')
   i.style.setProperty('height', 'auto')
   i.style.setProperty('height', Math.min(i.scrollHeight, 160) + 'px')
 }

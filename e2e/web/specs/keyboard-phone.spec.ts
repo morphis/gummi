@@ -50,4 +50,44 @@ test.describe('typing on a phone', () => {
     await expect(page.getByTestId('session-status')).toBeVisible();
     await expect(page.getByTestId('topbar')).toBeHidden();
   });
+
+  test('long prompts scroll cleanly above the model selector without overlap', async ({ pairedPage: page, server }, info) => {
+    test.skip(info.project.name !== 'phone', 'the stacked mobile composer is the phone’s');
+    await page.goto(`${server.url}/#${id}`);
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', id);
+
+    const input = page.getByTestId('composer-input');
+    const model = page.getByTestId('model-picker-btn');
+    const send = page.getByTestId('composer-send');
+    await expect(model).toBeVisible();
+
+    const assertNoOverlap = async (label: string) => {
+      const tb = await input.boundingBox();
+      const mb = await model.boundingBox();
+      const sb = await send.boundingBox();
+      expect(tb, `${label}: textarea box`).not.toBeNull();
+      expect(mb, `${label}: model box`).not.toBeNull();
+      expect(sb, `${label}: send box`).not.toBeNull();
+      // textarea stays strictly above the model selector and send bar
+      expect(tb!.y + tb!.height, `${label}: textarea ends above model selector`).toBeLessThanOrEqual(mb!.y + 0.5);
+      expect(mb!.x + mb!.width, `${label}: model selector stays left of send`).toBeLessThanOrEqual(sb!.x + 0.5);
+    };
+
+    // short prompt: no premature 2px border-box overflow
+    await input.fill('Fix the header layout bug');
+    const shortOverflow = await input.evaluate((el: HTMLTextAreaElement) => el.scrollHeight - el.clientHeight);
+    expect(shortOverflow).toBeLessThanOrEqual(1);
+    await assertNoOverlap('short');
+
+    // long scrolling prompt: overflows internally while staying strictly above the bar
+    const longPrompt = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}: checking that scrolled prompt text and scrollbars never overlap the model picker.`).join('\n');
+    await input.fill(longPrompt);
+    const longOverflow = await input.evaluate((el: HTMLTextAreaElement) => {
+      el.scrollTop = 32;
+      return el.scrollHeight - el.clientHeight;
+    });
+    expect(longOverflow).toBeGreaterThan(20);
+    await assertNoOverlap('long');
+    await shot(page, info, 'mobile-composer-long');
+  });
 });
