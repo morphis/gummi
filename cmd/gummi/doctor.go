@@ -548,6 +548,8 @@ func backendInfoFor(name string) backendInfo {
 		return backendInfo{name: "opencode", bin: cmp.Or(os.Getenv("GUMMI_OPENCODE_BIN"), "opencode"), login: "opencode auth login"}
 	case "antigravity":
 		return backendInfo{name: "antigravity", bin: cmp.Or(os.Getenv("GUMMI_ANTIGRAVITY_BIN"), "agy"), login: "sign in to the Antigravity CLI (`agy`)"}
+	case "codex":
+		return backendInfo{name: "codex", bin: cmp.Or(os.Getenv("GUMMI_CODEX_BIN"), "codex"), login: "codex login  (or set OPENAI_API_KEY)"}
 	case "headless":
 		return backendInfo{name: "headless", bin: firstField(os.Getenv("GUMMI_AGENT_CMD")), headless: true}
 	case "copilot":

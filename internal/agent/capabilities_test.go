@@ -15,6 +15,7 @@ func TestCapabilitiesForMatchesAdapters(t *testing.T) {
 		{(&ClaudeCode{}).Name(), (&ClaudeCode{}).Capabilities()},
 		{(&Opencode{}).Name(), (&Opencode{}).Capabilities()},
 		{(&Antigravity{}).Name(), (&Antigravity{}).Capabilities()},
+		{(&Codex{}).Name(), (&Codex{}).Capabilities()},
 		{(&Headless{argv: []string{"headless", "--serve"}}).Name(), (&Headless{argv: []string{"headless", "--serve"}}).Capabilities()},
 	}
 	for _, a := range adapters {

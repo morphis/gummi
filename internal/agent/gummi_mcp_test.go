@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +50,19 @@ func TestBuildGummiMCPServerConfigOutwaitsAPerson(t *testing.T) {
 	ms, ok := g["timeout"].(float64)
 	if !ok || ms < float64(24*60*60*1000) {
 		t.Errorf("timeout = %v ms, want at least a day", g["timeout"])
+	}
+}
+
+func TestBuildCodexGummiOverride(t *testing.T) {
+	got, err := buildCodexGummiOverride(`/opt/"gummi"\bin`, "FF-12", "/tmp/mcp/FF-12.sock")
+	if err != nil {
+		t.Fatalf("buildCodexGummiOverride: %v", err)
+	}
+	wantPrefix := `mcp_servers.gummi={command="/opt/\"gummi\"\\bin",args=["__mcp","--session","FF-12"],env={GUMMI_MCP_SOCK="/tmp/mcp/FF-12.sock"},tool_timeout_sec=604800,default_tools_approval_mode="approve"}`
+	if got != wantPrefix {
+		t.Errorf("got  %s\nwant %s", got, wantPrefix)
+	}
+	if _, err := buildCodexGummiOverride("/opt/gummi", "FF-12", "/tmp/bad\npath"); err == nil || !strings.Contains(err.Error(), "control character") {
+		t.Errorf("expected control character error, got %v", err)
 	}
 }

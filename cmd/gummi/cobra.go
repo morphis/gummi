@@ -94,7 +94,7 @@ func bindDoctorFlags(fs *pflag.FlagSet) {
 // bindRunFlags declares `gummi run`'s flags.
 func bindRunFlags(fs *pflag.FlagSet) {
 	fs.String("envelope", "", "the session's budget in dollars (required; falls back to GUMMI_ENVELOPE)")
-	fs.String("backend", "", "the agent the session runs on: copilot, claude, opencode, antigravity or headless (default: the workspace's)")
+	fs.String("backend", "", "the agent the session runs on: copilot, claude, opencode, antigravity, codex or headless (default: the workspace's)")
 	fs.String("model", "", "the model the session runs on (default: the workspace's, else the agent's own)")
 	fs.String("ref", "", "an external id kept on the session and echoed on the created line (an eval case, a CI job)")
 	fs.Duration("timeout", defaultRunTimeout, "stop when nothing has happened for this long (0: never)")

@@ -25,7 +25,7 @@ import (
 // the adapters startAdapter in cmd/gummi knows how to build; whether one is
 // installed on this host is a separate question (agentcli.Detect) that the
 // workspace asks when it offers the list.
-var SessionBackends = []string{"claude", "copilot", "opencode", "antigravity", "headless"}
+var SessionBackends = []string{"claude", "copilot", "opencode", "antigravity", "codex", "headless"}
 
 // ErrSessionBusy refuses a model switch while the session is mid-turn:
 // the turn in flight belongs to the model that started it, and stopping
@@ -452,6 +452,8 @@ func (e *Engine) probeModelCatalog(ctx context.Context, backend string) ([]strin
 		probe = agent.ClaudeModelCatalog
 	case "antigravity":
 		probe = agent.AntigravityModelCatalog
+	case "codex":
+		probe = agent.CodexModelCatalog
 	default:
 		return nil, false
 	}

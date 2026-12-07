@@ -423,7 +423,7 @@ func (m *Shell) openPalette(initialFilter string) {
 				tone:    "accent",
 				label:   "Switch agent / model…",
 				key:     "alt+m",
-				search:  "model agent switch backend claude copilot opencode",
+				search:  "model agent switch backend claude copilot opencode antigravity codex",
 				run: func() tea.Cmd {
 					return m.openModelPicker()
 				},

@@ -36,7 +36,7 @@ back on a schedule or a heartbeat.
 
 ## And also
 
-- **Your models** — Copilot CLI, Claude Code, opencode or Antigravity; one default
+- **Your models** — Copilot CLI, Claude Code, opencode, Antigravity or Codex; one default
   agent and model for the workspace, another picked per session where it
   earns it, and switched mid-conversation.
 - **Anywhere** — loopback or your tailnet (`gummi web --tailscale`),

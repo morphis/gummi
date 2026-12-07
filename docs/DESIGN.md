@@ -418,7 +418,7 @@ lowest common denominator for one-shot autonomous stages with any CLI agent.
 
 Shipped alongside the above: **claude** (Claude Code CLI, streaming
 stream-json) and **opencode**. These three are the supported agents
-(decision 27), with **antigravity** (agy over ACP) since decision 37; headless stays only as the line protocol gummi's own demo
+(decision 27), with **antigravity** (agy over ACP) since decision 37 and **codex** (Codex CLI over `app-server`) since decision 38; headless stays only as the line protocol gummi's own demo
 and browser tests drive.
 
 ### 4.1a What a session discovers: skills, plugins, extensions
@@ -2243,6 +2243,16 @@ Decided in the design interview (2026-07-03):
     HTTP+SSE (`internal/webclient`), pairing once and remembering its device
     token in `$XDG_CONFIG_HOME/gummi/tui-tokens.json` (mode `0600`), rather
     than failing with a lock error. This **amends §6 and §20.2**.
+39. **codex is a fifth agent, over `codex app-server`**, decided 2026-12-07.
+    Decision 27 dropped the process-per-turn `codex exec` adapter. The
+    Codex CLI now ships a long-lived JSON-RPC `app-server` over stdio
+    that carries incremental text and reasoning deltas, `thread/resume`,
+    `turn/interrupt`, `thread/compact/start`, `model/list`, `localImage`
+    inputs and `developerInstructions`, while keeping the person's own
+    `~/.codex` untouched and injecting gummi's MCP server via `-c
+    mcp_servers.gummi=…`. It refuses read-only sessions, reports
+    `WriteCageCwd`, and leaves `SkillDirs` false because codex scans
+    only fixed `.agents/skills` trees. This **amends decision 27**.
 
 Still open:
 

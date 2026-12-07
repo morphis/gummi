@@ -47,6 +47,7 @@ func Known() []AgentCLI {
 		{Name: "claude", Bin: envOr("GUMMI_CLAUDE_BIN", "claude")},
 		{Name: "opencode", Bin: envOr("GUMMI_OPENCODE_BIN", "opencode")},
 		{Name: "antigravity", Bin: envOr("GUMMI_ANTIGRAVITY_BIN", "agy")},
+		{Name: "codex", Bin: envOr("GUMMI_CODEX_BIN", "codex")},
 	}
 }
 

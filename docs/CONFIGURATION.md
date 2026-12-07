@@ -51,6 +51,17 @@ the model picker switches one mid-conversation.
   workspace. The skill pack reaches it as a per-session copy under
   `.agents/skills/` in an extra workspace directory, beside agy's own
   `~/.gemini` and `~/.agents` skills.
+- **codex**: OpenAI's Codex CLI (`GUMMI_CODEX_BIN` overrides the binary,
+  default `codex`). gummi runs `codex app-server` and speaks its JSON-RPC
+  protocol over stdio: one child per session, the person's own sign-in
+  (`codex login` or `OPENAI_API_KEY`), `~/.codex/config.toml`, skills and
+  MCP servers, with gummi's tools injected via `-c mcp_servers.gummi=…`
+  for that process alone. Models come from `model/list`; conversations
+  resume by thread id (`thread/resume`) and support `/compact`
+  (`thread/compact/start`) and image attachments. Codex reports tokens,
+  not money, so spend is priced at the default token rate. It cannot run
+  a read-only session, its file tools are reported as uncaged, and
+  gummi's workspace skill pack does not reach it (`SkillDirs` is false).
 - **headless**: a generic subprocess adapter for any agent binary speaking
   a small stdio JSON protocol. It is what gummi's own TUI and browser
   tests drive, not a supported agent. `GUMMI_AGENT_CMD` is its command line. The
@@ -94,7 +105,7 @@ Scaffolded on first run. Every key is optional.
 |---|---|
 | `name` | what this gummi instance is called: shown in the TUI's status bar and the web page's header and tab title, so several workspaces running side by side can be told apart. One line, at most 40 characters; empty means unnamed. Workspace-only: a `name` in the user config is an error. Settings on the web page writes it |
 | `permissions` | ignored: guarded permission mode is gone; sessions always run allow-all. An existing config that has it still loads |
-| `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `antigravity`, `headless`) and `model` (forwarded verbatim; empty is the model the first-run setup would preselect for the backend, which gummi pins on each session as it starts and shows by name — gummi never runs a session on an agent's unnamed default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
+| `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `antigravity`, `codex`, `headless`) and `model` (forwarded verbatim; empty is the model the first-run setup would preselect for the backend, which gummi pins on each session as it starts and shows by name — gummi never runs a session on an agent's unnamed default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
 | `sandbox` | ignored: the sandbox mode is gone. Nothing confines a session but its backend's own file-tool policy (the `write-cage` line of `gummi doctor`), and no backend confines the shell. An existing config that has it still loads |
 | `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title). Runs on the session's own agent and model and is charged to it |
 | `coauthors` | ignored: the co-author hook is gone. An existing config that has it still loads |
@@ -183,9 +194,9 @@ re-raised decision that deduped to a no-op raises nothing).
 
 | variable | effect |
 |---|---|
-| `GUMMI_AGENT` | default backend, over `agent.backend` in `config.yaml`: `copilot` (default), `claude`, `opencode`, `antigravity` (or `headless`, for tests) |
+| `GUMMI_AGENT` | default backend, over `agent.backend` in `config.yaml`: `copilot` (default), `claude`, `opencode`, `antigravity`, `codex` (or `headless`, for tests) |
 | `GUMMI_AGENT_CMD` | the headless adapter's command line |
-| `GUMMI_CLAUDE_BIN`, `GUMMI_OPENCODE_BIN`, `GUMMI_ANTIGRAVITY_BIN` | a backend's binary, when it is not the default name on PATH |
+| `GUMMI_CLAUDE_BIN`, `GUMMI_OPENCODE_BIN`, `GUMMI_ANTIGRAVITY_BIN`, `GUMMI_CODEX_BIN` | a backend's binary, when it is not the default name on PATH |
 | `GUMMI_HEADLESS_CREDITS_PER_1K` | token→credit rate for a local endpoint; 0 uses the engine default |
 | `GUMMI_MODEL` | the default model, over `agent.model` in `config.yaml` (unset there too: the backend's own default) |
 | `GUMMI_ENVELOPE` | default budget for new sessions, in dollars (`20`, `$12.50`). Unset, the workspace prefills $20. The envelope is checked between turns, so a session stops a little over it — one turn's worth |

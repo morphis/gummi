@@ -22,6 +22,7 @@ var capsBase = map[string]Capabilities{
 	"claude":      {Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, ReadOnlyEnforce: true, WriteCage: WriteCagePaths, Images: true, NativeWatch: true, Compact: true, SkillDirs: true, SkillNamespace: true},
 	"opencode":    {Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, ReadOnlyEnforce: true, WriteCage: WriteCagePaths, Images: true, Compact: true, SkillDirs: true},
 	"antigravity": {Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, WriteCage: WriteCageCwd, Images: true, SkillDirs: true},
+	"codex":       {Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, WriteCage: WriteCageCwd, Images: true, Compact: true},
 	"headless":    {Interrupt: true, UsageEvents: true, ClientTools: true, WriteCage: WriteCageCwd},
 }
 

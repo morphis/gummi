@@ -18,7 +18,7 @@ type AgentDefault struct {
 // backends is every adapter name a session may run on. It mirrors the
 // switch in cmd/gummi/main.go's buildAgents: anything else is a typo, so
 // loading fails fast rather than falling through to the default backend.
-var backends = []string{"antigravity", "claude", "copilot", "headless", "opencode"}
+var backends = []string{"antigravity", "claude", "codex", "copilot", "headless", "opencode"}
 
 // CheckAgent refuses an agent block naming an unknown backend. A nil block
 // and an empty backend both pass: they mean the engine's default.

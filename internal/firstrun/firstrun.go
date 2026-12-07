@@ -92,6 +92,7 @@ var suggested = map[string][]string{
 	"copilot":     {"claude-sonnet-5", "gpt-5-mini"},
 	"opencode":    {"anthropic/claude-sonnet-4-5"},
 	"antigravity": {"gemini-4-neon-high"},
+	"codex":       {"gpt-5.3-codex", "gpt-5.4"},
 }
 
 // Preselect is the list a backend's Models screen offers and its

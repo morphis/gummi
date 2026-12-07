@@ -2,6 +2,9 @@ package agent
 
 import (
 	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -9,7 +12,7 @@ import (
 // call to gummi's server.
 //
 // Every client bounds a tool call, and the bound is sized for tools that
-// compute: a minute on opencode, and on claude a bound on
+// compute: a minute on opencode and codex, and on claude a bound on
 // how long a call may go without a response or progress. ask_user does not compute, it
 // waits on a person, and a person reading the question for longer than a
 // minute had it fail under them — the model was told the call timed out,
@@ -28,7 +31,7 @@ const mcpCallTimeout = 7 * 24 * time.Hour
 //
 // The JSON shape is Claude Code's mcpServers config:
 //
-//	{"mcpServers":{"gummi":{"command":execPath,"args":["__mcp","--feature",featureID],"env":{"GUMMI_MCP_SOCK":sockPath},"timeout":ms}}}
+//	{"mcpServers":{"gummi":{"command":execPath,"args":["__mcp","--session",gummiSessionID],"env":{"GUMMI_MCP_SOCK":sockPath},"timeout":ms}}}
 //
 // args carries the subcommand verbatim (order is significant — the mcp
 // subcommand parses positionally), and the socket path travels in env so
@@ -55,4 +58,44 @@ func buildGummiMCPServerConfig(execPath, gummiSessionID, sockPath string) []byte
 		panic(err)
 	}
 	return b
+}
+
+// buildCodexGummiOverride renders the `-c` argument that registers gummi's
+// MCP server for one `codex app-server` process. codex has no --mcp-config
+// argv flag, so the server is injected via a per-process config override
+// whose value is an inline TOML table.
+func buildCodexGummiOverride(execPath, gummiSessionID, sockPath string) (string, error) {
+	cmd, err := tomlQuote(execPath)
+	if err != nil {
+		return "", err
+	}
+	sock, err := tomlQuote(sockPath)
+	if err != nil {
+		return "", err
+	}
+	sid, err := tomlQuote(gummiSessionID)
+	if err != nil {
+		return "", err
+	}
+	argsTOML := `["__mcp","--session",` + sid + `]`
+	return "mcp_servers.gummi=" + "{" +
+		"command=" + cmd + "," +
+		"args=" + argsTOML + "," +
+		"env={GUMMI_MCP_SOCK=" + sock + "}," +
+		"tool_timeout_sec=" + strconv.FormatInt(int64(mcpCallTimeout/time.Second), 10) + "," +
+		"default_tools_approval_mode=\"approve\"" +
+		"}", nil
+}
+
+// tomlQuote quotes a single value using TOML basic-string rules: backslashes
+// and double quotes are escaped, and any C0/C1 control character makes the
+// value unrepresentable in a basic string, so it is rejected.
+func tomlQuote(s string) (string, error) {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7F {
+			return "", errors.New("codex adapter: control character in mcp override value")
+		}
+	}
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+	return `"` + r.Replace(s) + `"`, nil
 }
