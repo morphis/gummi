@@ -101,3 +101,19 @@ func TestOpenWorkspaceHoldsTheInstanceUntilClosed(t *testing.T) {
 	}
 	h2.Close()
 }
+
+func TestClearScreenOnExitSkipsNonTerminalFiles(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	clearScreenOnExit(f)
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) != 0 {
+		t.Errorf("clearScreenOnExit wrote %q to a regular file", b)
+	}
+}

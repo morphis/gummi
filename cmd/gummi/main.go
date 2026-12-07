@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -136,7 +137,22 @@ func runWorkspace() error {
 	defer quitOnHangup(p)()
 	defer restartOnSignal(p.Quit)()
 	_, err = p.Run()
+	clearScreenOnExit(os.Stdout)
 	return err
+}
+
+// clearScreenOnExit resets attributes and clears the terminal screen when w is
+// an interactive terminal, leaving a clean screen after the TUI exits.
+func clearScreenOnExit(w io.Writer) {
+	f, ok := w.(*os.File)
+	if !ok {
+		return
+	}
+	fi, err := f.Stat()
+	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return
+	}
+	_, _ = io.WriteString(f, "\x1b[0m\x1b[2J\x1b[H")
 }
 
 // quitOnHangup makes SIGHUP — the terminal closed, the tmux pane killed —

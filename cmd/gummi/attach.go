@@ -66,6 +66,7 @@ func tryAttachWeb(held *state.InstanceHeldError) (err error, ok bool) {
 	p := tea.NewProgram(shell)
 	defer quitOnHangup(p)()
 	_, runErr := p.Run()
+	clearScreenOnExit(os.Stdout)
 	return runErr, true
 }
 

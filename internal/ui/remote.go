@@ -424,6 +424,12 @@ func (m *Shell) applyRemoteWorkspace(ws webapi.Workspace) tea.Cmd {
 	m.remote.rows = newRowMap
 	m.rows = rows
 	m.restoreSel(was)
+	if m.startupCompact {
+		m.startupCompact = false
+		if len(m.rows) == 0 && !m.draftActive && !m.sessionOpen && !m.headless {
+			m.OpenNewSession()
+		}
+	}
 
 	var cmds []tea.Cmd
 	if id := m.openOnLoad; id != "" {

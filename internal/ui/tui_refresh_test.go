@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/ui/theme"
 )
 
 func TestOpenNewSessionStartsInlineDraftThread(t *testing.T) {
@@ -115,5 +116,52 @@ func TestSpendOverlayOpensAndSwitchesWindows(t *testing.T) {
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.Overlay.HasDialogs() {
 		t.Fatal("esc did not close Spend overlay")
+	}
+}
+
+func TestCompactTerminalStartsInSessionsOverview(t *testing.T) {
+	// Compact terminal (<100 cols) with sessions: starts in overview, not draft.
+	m := attachedWorkspace(t, 0, 0)
+	m.OpenNewSession()
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	if m.draftActive || m.sessionOpen || m.threadInput.Focused() {
+		t.Fatalf("compact startup should enter sessions overview: draft=%v open=%v focused=%v",
+			m.draftActive, m.sessionOpen, m.threadInput.Focused())
+	}
+	r := freeformRow(1, "Fix login race", true)
+	m.Update(rowsMsg{rows: []sessionRow{r}})
+	if m.draftActive {
+		t.Fatal("compact startup should remain in sessions overview when sessions exist")
+	}
+	out := ansi.Strip(m.View().Content)
+	if !strings.Contains(out, "Fix login race") {
+		t.Errorf("compact overview missing session row:\n%s", out)
+	}
+
+	// Pressing 'n' on a compact terminal opens the new-session draft cleanly.
+	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	if !m.draftActive || !m.threadInput.Focused() {
+		t.Fatalf("pressing n on compact overview did not open draft: draft=%v focused=%v",
+			m.draftActive, m.threadInput.Focused())
+	}
+
+	// Compact terminal with 0 sessions falls back to focused draft once loaded.
+	th, _ := theme.ByName("dark")
+	mEmpty := NewShell(th, "test")
+	mEmpty.OpenNewSession()
+	mEmpty.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	mEmpty.Update(rowsMsg{rows: nil})
+	if !mEmpty.draftActive || !mEmpty.threadInput.Focused() {
+		t.Fatalf("empty compact workspace should fall back to focused draft: draft=%v focused=%v",
+			mEmpty.draftActive, mEmpty.threadInput.Focused())
+	}
+
+	// Wide terminal (>=100 cols) keeps starting in inline draft beside the rail.
+	mWide := NewShell(th, "test")
+	mWide.OpenNewSession()
+	mWide.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	if !mWide.draftActive || !mWide.threadInput.Focused() {
+		t.Fatalf("wide startup should stay in inline draft: draft=%v focused=%v",
+			mWide.draftActive, mWide.threadInput.Focused())
 	}
 }

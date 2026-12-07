@@ -62,12 +62,13 @@ type Shell struct {
 	sel         int
 	sessionOpen bool
 	// Inline new-session draft thread state (zero modal, matching web desktop & phone).
-	draftActive   bool
-	draftEnvelope int
-	draftEnvSet   bool
-	draftBackend  string
-	draftModel    string
-	draftText     string
+	draftActive    bool
+	startupCompact bool
+	draftEnvelope  int
+	draftEnvSet    bool
+	draftBackend   string
+	draftModel     string
+	draftText      string
 	// Split-pane focus & appearance state.
 	railFocused  bool
 	focusMode    bool
@@ -987,7 +988,18 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pendingScrollAnchorSession = m.threadBodySession
 			m.pendingScrollAnchorEvent = m.threadTopEvent
 		}
+		initial := m.width == 0 && m.height == 0
 		m.width, m.height = msg.Width, msg.Height
+		// On compact terminals (<100 cols) where no side rail fits, launch into
+		// the sessions overview instead of hiding the list behind a full-screen
+		// new-session draft. An empty workspace falls back to draft once loaded.
+		if initial && m.draftActive && m.compactMode() && m.draftText == "" && strings.TrimSpace(m.threadInput.Value()) == "" {
+			m.draftActive = false
+			m.sessionOpen = false
+			m.railFocused = false
+			m.threadInput.Blur()
+			m.startupCompact = true
+		}
 		m.layout = m.computeLayout()
 		return m, nil
 
@@ -1007,6 +1019,12 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.rows = msg.rows
 		m.children = msg.children
 		m.restoreSel(was)
+		if m.startupCompact {
+			m.startupCompact = false
+			if len(m.rows) == 0 && !m.draftActive && !m.sessionOpen && !m.headless {
+				m.OpenNewSession()
+			}
+		}
 		var jump tea.Cmd
 		if id := m.openOnLoad; id != "" {
 			// A session minted since the last load: this is the first moment
