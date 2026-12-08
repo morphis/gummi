@@ -21,7 +21,7 @@ func (m *Shell) sessionBusyWord(r sessionRow) string {
 		}
 		if m.engine != nil {
 			if ff := m.engine.Freeform(r.F.ID); ff != nil {
-				if snap := ff.Snapshot(); snap.Auditing && !snap.Busy {
+				if busy, auditing := ff.BusyOrAuditing(); auditing && !busy {
 					return engine.ObjectiveAuditing
 				}
 			}

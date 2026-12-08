@@ -160,6 +160,14 @@ func (m *Shell) loadRows() tea.Msg {
 			}
 		}
 	}
+	closedAt, err := m.store.AllClosedAt(ctx)
+	if err != nil {
+		closedAt = nil
+	}
+	breakdowns, err := m.store.AllStageBreakdowns(ctx)
+	if err != nil {
+		breakdowns = nil
+	}
 	children := map[domain.SessionID]domain.Session{}
 	for _, f := range feats {
 		// an old database's workflow step and crew sessions are never on the
@@ -179,13 +187,9 @@ func (m *Shell) loadRows() tea.Msg {
 			row.DispatchedBy = d.Agent
 		}
 		if f.Stage == domain.StageDone {
-			if at, err := m.store.ClosedAt(ctx, f.ID); err == nil {
-				row.ClosedAt = at
-			}
+			row.ClosedAt = closedAt[f.ID]
 		}
-		if bd, err := m.store.StageBreakdown(ctx, f.ID); err == nil {
-			row.StageSpend = bd
-		}
+		row.StageSpend = breakdowns[f.ID]
 		rows = append(rows, row)
 	}
 	return rowsMsg{rows: rows, children: children, seq: seq, changes: changes}

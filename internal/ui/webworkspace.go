@@ -10,6 +10,7 @@ import (
 
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/schedule"
 	"github.com/morphis/gummi/internal/threadfold"
 	"github.com/morphis/gummi/internal/webapi"
@@ -47,7 +48,8 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 	return b
 }
 
-// webRow projects one workspace row.
+// webRow projects one workspace row using a single zero-copy FreeformSummary
+// (never cloning session transcripts).
 func (m *Shell) webRow(r sessionRow) webapi.Row {
 	f := r.F
 	row := webapi.Row{
@@ -69,12 +71,45 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 	if live > 0 {
 		row.Spend = live
 	}
-	if c := m.liveSessionContext(f.ID); c.Tokens > 0 {
-		row.Context = &webapi.AgentContext{Tokens: c.Tokens, Limit: c.Limit}
+
+	// Fetch local freeform summary once instead of calling Snapshot() per field.
+	var (
+		hasSum bool
+		sum    engine.FreeformSummary
+		ff     *engine.FreeformSession
+	)
+	if f.IsFreeform() && m.remote == nil && m.engine != nil {
+		if ff = m.engine.Freeform(f.ID); ff != nil {
+			sum = ff.Summary()
+			hasSum = true
+		}
 	}
-	if o := m.freeformObjective(r); o != nil {
-		row.Objective = string(o.State)
+
+	if hasSum {
+		if sum.Context.Tokens > 0 {
+			row.Context = &webapi.AgentContext{Tokens: sum.Context.Tokens, Limit: sum.Context.Limit}
+		}
+		if sum.Objective != nil {
+			row.Objective = string(sum.Objective.State)
+		}
+	} else {
+		if c := m.liveSessionContext(f.ID); c.Tokens > 0 {
+			row.Context = &webapi.AgentContext{Tokens: c.Tokens, Limit: c.Limit}
+		}
+		if o := m.freeformObjective(r); o != nil {
+			row.Objective = string(o.State)
+		}
 	}
+
+	isBusy := m.turnSending[f.ID] != ""
+	if !isBusy {
+		if hasSum {
+			isBusy = sum.Busy || sum.Auditing
+		} else {
+			isBusy = m.freeformTurnBusy(r)
+		}
+	}
+
 	it, needs := m.inbox.get(f.ID)
 	switch {
 	case !f.IsFreeform():
@@ -86,22 +121,31 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		// can act on a question, not on a turn still running under it.
 		row.Status = webapi.StatusNeeds
 		row.Needs = webNeeds(it)
-	case m.sessionBusy(r):
+	case isBusy:
 		row.Status = webapi.StatusRunning
-		row.Running = &webapi.RowRunning{Verb: m.sessionBusyWord(r)}
-	case m.freeformWatching(r):
+		verb := "working"
+		switch {
+		case m.turnSending[f.ID] != "":
+			verb = "asking"
+		case m.remote != nil:
+			verb = m.remoteRowBusyWord(f.ID)
+		case hasSum && sum.Auditing && !sum.Busy:
+			verb = engine.ObjectiveAuditing
+		}
+		row.Running = &webapi.RowRunning{Verb: verb}
+	case ff != nil && ff.Watching():
 		row.Status = webapi.StatusWatching
 	case f.Stage == domain.StageDone:
 		row.Status = webapi.StatusDone
 	default:
 		row.Status = webapi.StatusIdle
 	}
-	m.webRowLine(r, &row)
+	m.webRowLineWithSummary(r, &row, hasSum, sum)
 	return row
 }
 
-// webRowLine fills the row's live line, last activity and cadence.
-func (m *Shell) webRowLine(r sessionRow, row *webapi.Row) {
+// webRowLineWithSummary fills the row's live line, last activity and cadence.
+func (m *Shell) webRowLineWithSummary(r sessionRow, row *webapi.Row, hasSum bool, sum engine.FreeformSummary) {
 	row.ActiveAt = r.LastAt
 	if row.ActiveAt.IsZero() {
 		row.ActiveAt = r.F.CreatedAt
@@ -122,20 +166,24 @@ func (m *Shell) webRowLine(r sessionRow, row *webapi.Row) {
 		}
 	case webapi.StatusRunning:
 		row.Line = "Thinking…"
-		if m.engine == nil {
-			return
-		}
-		if ff := m.engine.Freeform(r.F.ID); ff != nil {
-			snap := ff.Snapshot()
-			_, streaming, tool, _ := settledTranscript(snap)
+		if hasSum {
 			switch {
-			case tool != nil:
-				row.Line = threadfold.Doing(tool.Tool, tool.Detail)
-			case streaming != "":
+			case sum.ActiveTool != "" || sum.ActiveToolLabel != "":
+				tool, detail := threadfold.Sanitize(sum.ActiveTool), threadfold.Sanitize(sum.ActiveToolDetail)
+				if tool == "" {
+					t, d, _ := strings.Cut(threadfold.Sanitize(sum.ActiveToolLabel), "  ")
+					tool, detail = strings.TrimSpace(t), strings.TrimSpace(d)
+				}
+				row.Line = threadfold.Doing(tool, detail)
+			case sum.Streaming:
 				row.Line = "Writing a reply"
 			}
-			if n := len(snap.Transcript); n > 0 && !snap.Transcript[n-1].At.IsZero() {
-				row.ActiveAt = snap.Transcript[n-1].At
+			if !sum.LastMsgAt.IsZero() {
+				row.ActiveAt = sum.LastMsgAt
+			}
+		} else if m.remote != nil {
+			if wr, ok := m.remote.rows[r.F.ID]; ok && wr.Line != "" {
+				row.Line = wr.Line
 			}
 		}
 	case webapi.StatusIdle, webapi.StatusPaused, webapi.StatusWatching:
@@ -237,15 +285,11 @@ func (m *Shell) measureToday() tea.Cmd {
 	store, rows, children := m.store, append([]sessionRow(nil), m.rows...), m.children
 	return func() tea.Msg {
 		midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		rep, err := buildWsReport(context.Background(), store, rows, children, midnight, now)
+		todayCredits, weekCredits, err := buildTodayAndWeekCredits(context.Background(), store, rows, children, midnight, now)
 		if err != nil {
 			return todaySpentMsg{err: err, at: now}
 		}
-		week, err := buildWsReport(context.Background(), store, rows, children, midnight.AddDate(0, 0, -6), now)
-		if err != nil {
-			return todaySpentMsg{err: err, at: now}
-		}
-		return todaySpentMsg{credits: rep.Credits, week: week.Credits, at: now, day: now.Format(time.DateOnly), total: total}
+		return todaySpentMsg{credits: todayCredits, week: weekCredits, at: now, day: now.Format(time.DateOnly), total: total}
 	}
 }
 

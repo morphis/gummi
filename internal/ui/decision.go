@@ -78,14 +78,11 @@ func (m *Shell) openDecision(r sessionRow) *threadDecision {
 	// shown behind a run's, its answer would go to the run instead
 	sess := liveConversationFor(m.engine, r)
 	if sess != nil {
-		if ask := sess.Snapshot().PendingAsk; ask != nil {
+		if ask := sess.PendingAsk(); ask != nil {
 			key := "ask|" + string(r.F.ID) + "|" + ask.CallID + "|" + ask.Question
 			return &threadDecision{session: r.F.ID, key: key, kind: decisionAsk, question: ask.Question, ask: ask}
 		}
-	}
-	if sess != nil {
-		snap := sess.Snapshot()
-		if sess.Interactive && snap.Busy {
+		if sess.Interactive && sess.Busy() {
 			// the architect is mid-turn in this very thread: the composer
 			// below is the input to a conversation still going, and there
 			// is nothing to decide about work that has not finished. This
@@ -145,29 +142,16 @@ func (m *Shell) openDecision(r sessionRow) *threadDecision {
 	return &threadDecision{session: r.F.ID, key: key, kind: kind, question: question, actions: actions}
 }
 
-// visibleDecision is openDecision narrowed to a decision that is also
-// currently on screen: nil both when there is no open decision and when
-// there is one but windowDecisionBlock dropped it for lack of room (F21).
-// The bar and every key handler that acts on a decision must gate on this
-// rather than the bare openDecision(r) != nil check, or they act on a
-// picker the reader cannot see (BG-058).
+// visibleDecision is openDecision narrowed to a decision that currently fits
+// on screen: nil both when there is no open decision and when there is one
+// but windowDecisionBlock/framedDecisionCard drops it for lack of room (F21).
+// The bar and every key handler that acts on a decision gate on this rather
+// than bare openDecision(r) != nil, or they act on a picker the reader cannot
+// see (BG-058).
 //
-// It force-refreshes m.decisionDrawn with a real (non-measure) render
-// before answering, rather than trusting whatever the last View() call
-// left behind: Update() can be, and in gummi's own headless driving
-// paths routinely is, called several times between renders, so a cache
-// only threadRender writes to would answer against a stale height or a
-// stale row. threadRender is already idempotent to repeat calls with
-// unchanged state (it exists to be the single honest measure of the
-// layout — maxThreadScroll relies on the same property), so paying for
-// an extra render here costs nothing beyond the CPU cycles.
-//
-// The render is forced at cardThreadSize, not the raw m.width/m.height:
-// the frame threadView actually paints is narrower and shorter than the
-// bare shell dimensions by the main pane's own gutter and the session
-// page's crumb/blank chrome (sessionPageView), and checking against the
-// wrong box answers "would this draw" for a frame the reader never
-// sees (BG-058 review).
+// This computes visibility from the exact thread box geometry (header +
+// composer + decision block) in O(1) without rendering the conversation body
+// or mutating hitboxes / scroll state.
 func (m *Shell) visibleDecision(r sessionRow) *threadDecision {
 	d := m.openDecision(r)
 	if d == nil {
@@ -179,27 +163,37 @@ func (m *Shell) visibleDecision(r sessionRow) *threadDecision {
 		return nil
 	}
 	w, h := m.sessionThreadSize()
-	m.threadRender(w, h, false)
-	if !m.decisionDrawn {
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	inner := m.threadInnerWidth(w)
+	sep := 0
+	if h >= composerBlankRows {
+		sep = 1
+	}
+	footMin := strings.Count(m.inputBlock(m.styles, r, inner, h), "\n") + 1
+	footLen := footMin + sep
+	if footLen >= h {
+		return nil
+	}
+	// threadHeader always emits at least 1 row for a valid session row.
+	reserve := 1
+	budget := max(h-footLen-reserve-sep, 1)
+	lines, _ := m.openDecisionBlockWithMap(m.styles, r, inner, budget, false)
+	if len(lines) == 0 {
 		return nil
 	}
 	return d
 }
 
-// cardThreadSize is the width and height threadView is actually given
-// when it paints the open session's page: the main pane less the -3
-// column gutter and any notice band Draw reserves before ever calling
-// mainView, then sessionPageView's own crumb/blank rows on top. It exists
-// so visibleDecision's forced re-render measures the same box as the
-// one on screen, rather than the raw shell size (BG-058 review) —
-// threadSize (shell.go) answers a related but distinct question (the
-// scroll step) and does not subtract the gutter, so it is not reused
-// here.
+// sessionThreadSize is the width and height threadView is actually given
+// when it paints the open session's page: the main pane less any notice band
+// Draw reserves before calling mainView, then sessionPageView's chrome rows.
 func (m *Shell) sessionThreadSize() (int, int) {
 	l := m.computeLayout()
-	w := max(l.Main.Dx()-3, 0)
+	w := l.Main.Dx()
 	h := l.Main.Dy()
-	if band := m.noticeBand(w); len(band) > 0 {
+	if band := m.noticeBand(max(l.Main.Dx()-4, 0)); len(band) > 0 {
 		h = max(h-len(band)-1, 0)
 	}
 	crumb, blank := sessionPageChrome(h)
@@ -521,10 +515,18 @@ func (m *Shell) syncDecision(d *threadDecision) {
 }
 
 func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int) []string {
+	lines, rowMap := m.openDecisionBlockWithMap(s, r, w, maxRows, true)
+	m.decisionRowMap = rowMap
+	return lines
+}
+
+func (m *Shell) openDecisionBlockWithMap(s *theme.Styles, r sessionRow, w, maxRows int, syncState bool) ([]string, []int) {
 	d := m.openDecision(r)
-	m.syncDecision(d)
+	if syncState {
+		m.syncDecision(d)
+	}
 	if d == nil {
-		return nil
+		return nil, nil
 	}
 	title := "gummi"
 	options := make([]decisions.Option, 0, len(d.actions))
@@ -555,8 +557,8 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int)
 	// matching gummi web's inline ask card. Ultra-short terminals (<7 rows)
 	// fall back to the compact borderless picker below so 36×9 stays usable.
 	if w >= 28 && (maxRows == 0 || maxRows >= 7) {
-		if card := m.framedDecisionCard(s, d, r, options, multi, w, maxRows, armed); len(card) > 0 {
-			return card
+		if card, rowMap := m.framedDecisionCard(s, d, r, options, multi, w, maxRows, armed); len(card) > 0 {
+			return card, rowMap
 		}
 	}
 
@@ -575,15 +577,15 @@ func (m *Shell) openDecisionBlock(s *theme.Styles, r sessionRow, w, maxRows int)
 	windowed := windowDecisionBlock(s, lines, head, len(options), m.decisionCursor, rows)
 	block := expandHighlighted(s, windowed, lines, head, options, m.decisionCursor, m.decisionPicked, multi, width, rows, armed)
 	if len(block) == 0 {
-		return nil
+		return nil, nil
 	}
-	return append(narr, block...)
+	return append(narr, block...), nil
 }
 
 // framedDecisionCard renders the hero decision card with a rounded amber
 // (or red/neutral) border, tinted header bar, bold question, full-width banded
 // active option with optional "Recommended" badge, and quiet free-form footer.
-func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r sessionRow, options []decisions.Option, multi bool, w, maxRows int, armed bool) []string {
+func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r sessionRow, options []decisions.Option, multi bool, w, maxRows int, armed bool) ([]string, []int) {
 	innerW := max(w-2, 16)
 
 	// Pick border + header tone by decision kind.
@@ -682,18 +684,31 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 		qRows = append(qRows, wrapPanel(" "+s.Base.Bold(true).Render(ql)))
 	}
 
-	// Footer line inside the card (for asks).
+	// Footer line inside the card (for asks). When the cursor lands on the
+	// synthetic "Chat about this" option (index len(visibleOpts)), highlight
+	// this footer row so keyboard navigation never lands on an invisible state.
 	var footRows []string
+	var footMap []int
 	showFoot := d.ask != nil && (maxRows == 0 || maxRows >= 10)
 	if showFoot {
+		chatSel := m.decisionCursor == len(visibleOpts)
 		ft := " Or type your own answer below — goes straight to the agent."
 		if innerW < 62 {
 			ft = " Or type your own answer below."
 		}
-		footRows = append(footRows,
-			bdr.Render("├")+s.Separator.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
-			wrapPanel(s.Faint.Render(ansi.Truncate(ft, innerW, "…"))),
-		)
+		footRows = append(footRows, bdr.Render("├")+s.Separator.Render(strings.Repeat("─", innerW))+bdr.Render("┤"))
+		footMap = append(footMap, -1)
+		if chatSel {
+			marker := s.SelMarkerDim.Render("▸ ")
+			if armed {
+				marker = s.SelMarker.Render("▸ ")
+			}
+			line := " " + marker + s.Base.Bold(true).Render(ansi.Truncate(strings.TrimSpace(ft), max(innerW-4, 8), "…"))
+			footRows = append(footRows, bdr.Render("│")+s.Band(line, innerW, armed)+bdr.Render("│"))
+		} else {
+			footRows = append(footRows, wrapPanel(s.Faint.Render(ansi.Truncate(ft, innerW, "…"))))
+		}
+		footMap = append(footMap, len(visibleOpts))
 	}
 
 	// Reserve chrome rows: top border + header + header divider + qRows + footRows + bottom border.
@@ -702,7 +717,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	if maxRows > 0 {
 		optBudget = maxRows - chromeRows
 		if optBudget <= 0 {
-			return nil
+			return nil, nil
 		}
 	}
 
@@ -819,12 +834,10 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	out = append(out, optRows...)
 	rowMap = append(rowMap, optMap...)
 	out = append(out, footRows...)
+	rowMap = append(rowMap, footMap...)
 	out = append(out, bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"))
-	for len(rowMap) < len(out) {
-		rowMap = append(rowMap, -1)
-	}
-	m.decisionRowMap = rowMap
-	return out
+	rowMap = append(rowMap, -1)
+	return out, rowMap
 }
 
 // stripRecommendedTag extracts a "(Recommended)" / "(recommended)" marker from

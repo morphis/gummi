@@ -26,12 +26,6 @@ var wsWindows = []time.Duration{
 // wsDefaultPreset is the default fleet window: a day.
 const wsDefaultPreset = 1
 
-// buildWsReport gathers the fold's inputs over [from, now] for workspace
-// spend summaries. It reads running off the record (fleetrun.Input.Busy nil).
-func buildWsReport(ctx context.Context, store *state.Store, rows []sessionRow, children map[domain.SessionID]domain.Session, from, now time.Time) (*fleetrun.Report, error) {
-	return buildFleetReport(ctx, store, rows, children, fleetrun.Window{From: from, To: now}, now, nil, nil)
-}
-
 // curatorRuns is the skill curator's ledger as the fold reads it: when each
 // run went and what it spent.
 func curatorRuns(eng *engine.Engine) []fleetrun.CuratorRun {
@@ -49,16 +43,44 @@ func curatorRuns(eng *engine.Engine) []fleetrun.CuratorRun {
 	return out
 }
 
+// buildTodayAndWeekCredits measures both today's and the last 7 days' spend
+// from a single SQLite scan over the 7-day window, avoiding running
+// buildWsReport twice back-to-back in measureToday.
+func buildTodayAndWeekCredits(ctx context.Context, store *state.Store, rows []sessionRow, children map[domain.SessionID]domain.Session, midnight, now time.Time) (todayCredits, weekCredits float64, err error) {
+	weekFrom := midnight.AddDate(0, 0, -6)
+	sessions, all, err := loadFleetInputs(ctx, store, rows, children, weekFrom, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	todayRep := fleetrun.Fold(fleetrun.Input{
+		Now: now, Window: fleetrun.Window{From: midnight, To: now},
+		Sessions: sessions, Rows: all,
+	})
+	weekRep := fleetrun.Fold(fleetrun.Input{
+		Now: now, Window: fleetrun.Window{From: weekFrom, To: now},
+		Sessions: sessions, Rows: all,
+	})
+	return todayRep.Credits, weekRep.Credits, nil
+}
+
 // buildFleetReport builds a fleetrun.Report over any window. now is the clock
 // an open session is counted to, busy is the workspace's own reading of which
 // sessions are running (nil to read it off the record), and curator is the
 // skill curator's ledger.
 func buildFleetReport(ctx context.Context, store *state.Store, rows []sessionRow, children map[domain.SessionID]domain.Session, w fleetrun.Window, now time.Time, busy map[domain.SessionID]bool, curator []fleetrun.CuratorRun) (*fleetrun.Report, error) {
-	rows, kids := withChildren(ctx, store, rows, children)
-	from := w.From
-	evs, err := store.WorkspaceEvents(ctx, from)
+	sessions, all, err := loadFleetInputs(ctx, store, rows, children, w.From, busy)
 	if err != nil {
 		return nil, err
+	}
+	rep := fleetrun.Fold(fleetrun.Input{Now: now, Window: w, Sessions: sessions, Rows: all, Busy: busy, Curator: curator})
+	return &rep, nil
+}
+
+func loadFleetInputs(ctx context.Context, store *state.Store, rows []sessionRow, children map[domain.SessionID]domain.Session, from time.Time, busy map[domain.SessionID]bool) ([]fleetrun.Session, []fleetrun.AllTimeRow, error) {
+	rows, kids := withChildren(ctx, store, rows, children)
+	evs, err := store.WorkspaceEvents(ctx, from)
+	if err != nil {
+		return nil, nil, err
 	}
 	active := map[domain.SessionID]bool{}
 	for _, ev := range evs {
@@ -109,8 +131,7 @@ func buildFleetReport(ctx context.Context, store *state.Store, rows []sessionRow
 		r := rows[i]
 		all = append(all, fleetrun.AllTimeRow{Session: r.F, StageSpend: r.StageSpend})
 	}
-	rep := fleetrun.Fold(fleetrun.Input{Now: now, Window: w, Sessions: sessions, Rows: all, Busy: busy, Curator: curator})
-	return &rep, nil
+	return sessions, all, nil
 }
 
 // withChildren folds every session's hidden children into the session's row.

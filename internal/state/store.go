@@ -1407,6 +1407,48 @@ func (s *Store) SessionBreakdown(ctx context.Context, id domain.SessionID) ([]St
 		FROM stage_spend WHERE session_id = ?`, id)
 }
 
+// AllStageBreakdowns returns the stage/model/role spend rollup for every
+// session in a single query, avoiding N+1 queries during workspace row loads.
+func (s *Store) AllStageBreakdowns(ctx context.Context) (map[domain.SessionID][]StageSpend, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT session_id, stage, '', model, role, SUM(credits), SUM(est_credits),
+			SUM(input_tok), SUM(cached_tok), SUM(output_tok), MAX(updated_at)
+		FROM stage_spend
+		GROUP BY session_id, stage, model, role`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[domain.SessionID][]StageSpend{}
+	for rows.Next() {
+		var sid, stage, updated string
+		var r StageSpend
+		if err := rows.Scan(&sid, &stage, &r.Pass, &r.Model, &r.Role, &r.Credits, &r.EstimatedCredits,
+			&r.InputTokens, &r.CachedTokens, &r.OutputTokens, &updated); err != nil {
+			return nil, err
+		}
+		r.Stage = domain.Stage(stage)
+		if r.UpdatedAt, err = time.Parse(timeFmt, updated); err != nil {
+			return nil, fmt.Errorf("corrupt stage_spend timestamp %q: %w", updated, err)
+		}
+		id := domain.SessionID(sid)
+		out[id] = append(out[id], r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, sl := range out {
+		sort.SliceStable(sl, func(i, j int) bool {
+			if sl[i].Credits != sl[j].Credits {
+				return sl[i].Credits > sl[j].Credits
+			}
+			return sl[i].Pass < sl[j].Pass
+		})
+		out[id] = sl
+	}
+	return out, nil
+}
+
 // spendRows runs a stage_spend query whose columns are, in order: stage,
 // session, model, role, credits, est_credits, input, cached, output,
 // updated_at — and sorts the result dominant row first.
@@ -1709,6 +1751,40 @@ func (s *Store) MintSessionNum(ctx context.Context, seqFile string) (int, error)
 // into done (CloseSession records one), the moment every ending shares.
 // Zero when it has none — an open session, or a row older than the
 // transitions table.
+// AllClosedAt returns the latest StageDone transition timestamp for every
+// session in a single query, avoiding N+1 queries during workspace row loads.
+func (s *Store) AllClosedAt(ctx context.Context) (map[domain.SessionID]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT t.session_id, t.at
+		FROM transitions t
+		INNER JOIN (
+			SELECT session_id, MAX(seq) AS max_seq
+			FROM transitions WHERE to_stage = ?
+			GROUP BY session_id
+		) latest ON t.session_id = latest.session_id AND t.seq = latest.max_seq`,
+		string(domain.StageDone))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[domain.SessionID]time.Time{}
+	for rows.Next() {
+		var sid, at string
+		if err := rows.Scan(&sid, &at); err != nil {
+			return nil, err
+		}
+		t, err := time.Parse(timeFmt, at)
+		if err != nil {
+			return nil, fmt.Errorf("corrupt transition timestamp %q: %w", at, err)
+		}
+		out[domain.SessionID(sid)] = t
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (s *Store) ClosedAt(ctx context.Context, id domain.SessionID) (time.Time, error) {
 	var at string
 	err := s.db.QueryRowContext(ctx, `

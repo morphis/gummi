@@ -49,54 +49,64 @@ func transcriptLinesOptKey(s *theme.Styles, snap engine.Snapshot, w int, showOut
 				j++
 			}
 			run := snap.Transcript[i:j]
-			if !showOutput {
-				if line := activityBoxLineWithKey(s, run, w, toggleKey); line != "" {
-					lines = append(lines, line, "")
-				}
-			} else {
-				lines = append(lines, expandedActivityBoxWithKey(s, run, snap.Busy && j == len(snap.Transcript), w, toggleKey)...)
-				lines = append(lines, "")
-			}
+			lines = append(lines, renderActivityBlock(s, run, snap.Busy && j == len(snap.Transcript), w, showOutput, toggleKey)...)
 			i = j - 1
 			continue
 		}
-		switch msg.Author {
-		case engine.AuthorUser:
-			author := "you"
-			content := msg.Content
-			switch threadfold.TurnBy(msg.By) {
-			case "gummi":
-				author = "gummi · objective"
-			case "workflow":
-				author = "workflow"
-			case "crew":
-				author = "crew · report"
-			case "review":
-				author = "you · diff comments"
-			}
-			if _, ok := threadfold.RelayFrom(msg.By); ok {
-				author, content = "gummi · its session", threadfold.RelayLine(content)
-			}
-			lines = append(lines, renderUserMessage(s, author, content, msgTime(msg.At), w)...)
-			for _, img := range msg.Images {
-				lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
-			}
-			lines = append(lines, "")
-		case engine.AuthorSystem:
-			lines = append(lines, renderAgentMessage(s, "gummi", "", msg.Content, msgTime(msg.At), w)...)
-			lines = append(lines, "")
-		default:
-			lines = append(lines, renderAgentMessage(s, "Agent", shortModel, msg.Content, msgTime(msg.At), w)...)
-			for _, img := range msg.Images {
-				lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
-			}
-			lines = append(lines, "")
-		}
+		lines = append(lines, renderTranscriptMessage(s, msg, shortModel, msgTime(msg.At), w)...)
 	}
 	lines = append(lines, watchLines(s, snap.Watches, w)...)
 	lines = append(lines, objectiveLines(s, snap.Objective, w)...)
 	if includeQueued {
 		lines = append(lines, queuedLines(s, snap.Queued, w)...)
+	}
+	return lines
+}
+
+func renderActivityBlock(s *theme.Styles, run []engine.Message, live bool, w int, showOutput bool, toggleKey string) []string {
+	if !showOutput {
+		if line := activityBoxLineWithKey(s, run, w, toggleKey); line != "" {
+			return []string{line, ""}
+		}
+		return nil
+	}
+	out := expandedActivityBoxWithKey(s, run, live, w, toggleKey)
+	return append(out, "")
+}
+
+func renderTranscriptMessage(s *theme.Styles, msg engine.Message, shortModel string, at time.Time, w int) []string {
+	var lines []string
+	switch msg.Author {
+	case engine.AuthorUser:
+		author := "you"
+		content := msg.Content
+		switch threadfold.TurnBy(msg.By) {
+		case "gummi":
+			author = "gummi · objective"
+		case "workflow":
+			author = "workflow"
+		case "crew":
+			author = "crew · report"
+		case "review":
+			author = "you · diff comments"
+		}
+		if _, ok := threadfold.RelayFrom(msg.By); ok {
+			author, content = "gummi · its session", threadfold.RelayLine(content)
+		}
+		lines = append(lines, renderUserMessage(s, author, content, at, w)...)
+		for _, img := range msg.Images {
+			lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
+		}
+		lines = append(lines, "")
+	case engine.AuthorSystem:
+		lines = append(lines, renderAgentMessage(s, "gummi", "", msg.Content, at, w)...)
+		lines = append(lines, "")
+	default:
+		lines = append(lines, renderAgentMessage(s, "Agent", shortModel, msg.Content, at, w)...)
+		for _, img := range msg.Images {
+			lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
+		}
+		lines = append(lines, "")
 	}
 	return lines
 }
@@ -344,7 +354,7 @@ func wrapInlineSpans(spans []inlineSpan, firstW, contW int) [][]inlineSpan {
 		if sp.kind == spanCode {
 			// Keep an entire inline code span atomic if it fits on a line;
 			// otherwise split on whitespace so multi-word long code wraps cleanly.
-			if ansi.StringWidth(sp.text) <= contW {
+			if fastStringWidth(sp.text) <= contW {
 				atoms = append(atoms, atom{kind: spanCode, text: sp.text})
 				continue
 			}
@@ -384,7 +394,7 @@ func wrapInlineSpans(spans []inlineSpan, firstW, contW int) [][]inlineSpan {
 		} else {
 			cur = append(cur, inlineSpan{kind: k, text: txt})
 		}
-		curW += ansi.StringWidth(txt)
+		curW += fastStringWidth(txt)
 	}
 	flush := func() {
 		// Trim trailing space on wrapped lines.
@@ -417,7 +427,7 @@ func wrapInlineSpans(spans []inlineSpan, firstW, contW int) [][]inlineSpan {
 			}
 			continue
 		}
-		aw := ansi.StringWidth(a.text)
+		aw := fastStringWidth(a.text)
 		lim := limit()
 		if curW > 0 && curW+aw > lim {
 			flush()
@@ -818,6 +828,18 @@ func wrapError(msg string, w int) string {
 	return strings.Join(lines, "\n")
 }
 
+// fastStringWidth returns the terminal cell width of s using an O(n) zero-alloc
+// fast path for printable ASCII (which has no escape sequences, tabs, wide
+// runes, or grapheme clusters) and falls back to ansi.StringWidth otherwise.
+func fastStringWidth(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] >= 0x7f {
+			return ansi.StringWidth(s)
+		}
+	}
+	return len(s)
+}
+
 // wrapText wraps text to width on word boundaries (ANSI-safe), hard-breaking
 // any single unbroken token wider than width so callers never overflow.
 func wrapText(text string, width int) string {
@@ -825,30 +847,40 @@ func wrapText(text string, width int) string {
 		width = 1
 	}
 	var out []string
+	var line strings.Builder
 	for _, para := range strings.Split(text, "\n") {
-		line := ""
+		line.Reset()
+		lineW := 0
 		for _, word := range strings.Fields(para) {
-			ww := ansi.StringWidth(word)
+			ww := fastStringWidth(word)
 			if ww > width {
-				if line != "" {
-					out = append(out, line)
+				if lineW > 0 {
+					out = append(out, line.String())
+					line.Reset()
 				}
 				chunks := breakLongWord(word, width)
 				out = append(out, chunks[:len(chunks)-1]...)
-				line = chunks[len(chunks)-1]
+				last := chunks[len(chunks)-1]
+				line.WriteString(last)
+				lineW = fastStringWidth(last)
 				continue
 			}
 			switch {
-			case line == "":
-				line = word
-			case ansi.StringWidth(line)+1+ww <= width:
-				line += " " + word
+			case lineW == 0:
+				line.WriteString(word)
+				lineW = ww
+			case lineW+1+ww <= width:
+				line.WriteByte(' ')
+				line.WriteString(word)
+				lineW += 1 + ww
 			default:
-				out = append(out, line)
-				line = word
+				out = append(out, line.String())
+				line.Reset()
+				line.WriteString(word)
+				lineW = ww
 			}
 		}
-		out = append(out, line)
+		out = append(out, line.String())
 	}
 	return strings.Join(out, "\n")
 }
@@ -857,21 +889,49 @@ func breakLongWord(word string, width int) []string {
 	if width < 1 {
 		width = 1
 	}
+	// Fast path for printable ASCII: slice directly without per-rune allocation
+	// or UAX#29 grapheme scanning.
+	ascii := true
+	for i := 0; i < len(word); i++ {
+		if word[i] < 0x20 || word[i] >= 0x7f {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		if len(word) <= width {
+			return []string{word}
+		}
+		out := make([]string, 0, (len(word)+width-1)/width)
+		for len(word) > width {
+			out = append(out, word[:width])
+			word = word[width:]
+		}
+		if len(word) > 0 {
+			out = append(out, word)
+		}
+		return out
+	}
 	if ansi.StringWidth(word) <= width {
 		return []string{word}
 	}
 	var out []string
 	var cur strings.Builder
 	curW := 0
-	for _, r := range word {
-		rw := ansi.StringWidth(string(r))
+	rest := word
+	for len(rest) > 0 {
+		cluster, rw := ansi.FirstGraphemeCluster(rest, ansi.GraphemeWidth)
+		if cluster == "" {
+			break
+		}
 		if curW > 0 && curW+rw > width {
 			out = append(out, cur.String())
 			cur.Reset()
 			curW = 0
 		}
-		cur.WriteRune(r)
+		cur.WriteString(cluster)
 		curW += rw
+		rest = rest[len(cluster):]
 	}
 	if cur.Len() > 0 {
 		out = append(out, cur.String())

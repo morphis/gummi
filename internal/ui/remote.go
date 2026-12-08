@@ -6,6 +6,8 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -46,14 +48,23 @@ type remoteState struct {
 	threads      map[domain.SessionID][]webapi.Item
 	defaultAgent webapi.SessionModel
 	viewers      []webapi.Viewer
+
+	// Monotonic request sequence numbers so out-of-order HTTP responses never
+	// overwrite newer workspace or session state.
+	wsSeq       atomic.Uint64
+	wsApplied   uint64
+	sessSeq     atomic.Uint64
+	sessApplied map[domain.SessionID]uint64
 }
 
 type (
 	remoteWorkspaceMsg struct {
+		seq uint64
 		ws  webapi.Workspace
 		err error
 	}
 	remoteSessionMsg struct {
+		seq    uint64
 		id     domain.SessionID
 		sess   webapi.Session
 		thread *webapi.Thread
@@ -93,15 +104,16 @@ func (m *Shell) AttachRemote(client *webclient.Client, ws state.Workspace, url s
 	ctx, cancel := context.WithCancel(context.Background())
 	m.ws = ws
 	m.remote = &remoteState{
-		client:   client,
-		url:      url,
-		ctx:      ctx,
-		cancel:   cancel,
-		events:   make(chan remoteEventMsg, 64),
-		rows:     map[domain.SessionID]webapi.Row{},
-		sessions: map[domain.SessionID]webapi.Session{},
-		snaps:    map[domain.SessionID]engine.Snapshot{},
-		threads:  map[domain.SessionID][]webapi.Item{},
+		client:      client,
+		url:         url,
+		ctx:         ctx,
+		cancel:      cancel,
+		events:      make(chan remoteEventMsg, 64),
+		rows:        map[domain.SessionID]webapi.Row{},
+		sessions:    map[domain.SessionID]webapi.Session{},
+		snaps:       map[domain.SessionID]engine.Snapshot{},
+		threads:     map[domain.SessionID][]webapi.Item{},
+		sessApplied: map[domain.SessionID]uint64{},
 	}
 }
 
@@ -214,9 +226,10 @@ func (m *Shell) remoteLoadWorkspaceCmd() tea.Cmd {
 	}
 	client := m.remote.client
 	ctx := m.remote.ctx
+	seq := m.remote.wsSeq.Add(1)
 	return func() tea.Msg {
 		ws, err := client.Workspace(ctx)
-		return remoteWorkspaceMsg{ws: ws, err: err}
+		return remoteWorkspaceMsg{seq: seq, ws: ws, err: err}
 	}
 }
 
@@ -238,26 +251,51 @@ func (m *Shell) remoteLoadSessionCmd(id domain.SessionID) tea.Cmd {
 	}
 	client := m.remote.client
 	ctx := m.remote.ctx
+	seq := m.remote.sessSeq.Add(1)
+	wantThread := false
+	if r, ok := m.rowByID(id); ok && !r.F.IsFreeform() {
+		wantThread = true
+	}
 	return func() tea.Msg {
-		sess, err := client.Session(ctx, string(id))
-		if err != nil {
-			return remoteSessionMsg{id: id, err: err}
-		}
-		th, terr := client.Thread(ctx, string(id), 0)
-		var threadPtr *webapi.Thread
-		var livePtr *webapi.Live
-		if terr == nil {
-			threadPtr = &th
-			if th.Live != nil {
-				livePtr = th.Live
-			}
-		}
-		if livePtr == nil {
-			if lv, lerr := client.Live(ctx, string(id)); lerr == nil {
+		var (
+			sess      webapi.Session
+			sessErr   error
+			livePtr   *webapi.Live
+			threadPtr *webapi.Thread
+			wg        sync.WaitGroup
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			sess, sessErr = client.Session(ctx, string(id))
+		}()
+		go func() {
+			defer wg.Done()
+			if lv, err := client.Live(ctx, string(id)); err == nil {
 				livePtr = &lv
 			}
+		}()
+		if wantThread {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if th, err := client.Thread(ctx, string(id), 0); err == nil {
+					threadPtr = &th
+				}
+			}()
 		}
-		return remoteSessionMsg{id: id, sess: sess, thread: threadPtr, live: livePtr}
+		wg.Wait()
+		if sessErr != nil {
+			return remoteSessionMsg{seq: seq, id: id, err: sessErr}
+		}
+		// If the session turned out to be a retired workflow kind (not yet
+		// known in m.rows before this fetch), load its folded thread items.
+		if !wantThread && sess.Kind != "" && domain.Kind(sess.Kind) != domain.KindFreeform {
+			if th, err := client.Thread(ctx, string(id), 0); err == nil {
+				threadPtr = &th
+			}
+		}
+		return remoteSessionMsg{seq: seq, id: id, sess: sess, thread: threadPtr, live: livePtr}
 	}
 }
 
@@ -305,6 +343,12 @@ func (m *Shell) updateRemote(msg tea.Msg) (tea.Cmd, bool) {
 			m.notice = noticeMsg{text: "gummi web: " + sanitize(msg.err.Error()), isErr: true}
 			return nil, true
 		}
+		if msg.seq != 0 && msg.seq < m.remote.wsApplied {
+			return nil, true
+		}
+		if msg.seq != 0 {
+			m.remote.wsApplied = msg.seq
+		}
 		return m.applyRemoteWorkspace(msg.ws), true
 
 	case remoteSessionMsg:
@@ -315,6 +359,15 @@ func (m *Shell) updateRemote(msg tea.Msg) (tea.Cmd, bool) {
 			}
 			m.notice = noticeMsg{text: sanitize(msg.err.Error()), isErr: true, id: msg.id}
 			return nil, true
+		}
+		if m.remote.sessApplied == nil {
+			m.remote.sessApplied = map[domain.SessionID]uint64{}
+		}
+		if msg.seq != 0 && msg.seq < m.remote.sessApplied[msg.id] {
+			return nil, true
+		}
+		if msg.seq != 0 {
+			m.remote.sessApplied[msg.id] = msg.seq
 		}
 		m.applyRemoteSession(msg.id, msg.sess, msg.thread, msg.live)
 		return nil, true
@@ -550,8 +603,15 @@ func (m *Shell) handleRemoteEvent(msg remoteEventMsg) tea.Cmd {
 			delete(m.remote.threads, id)
 			return m.remoteLoadWorkspaceCmd()
 		}
-		if id != "" && (m.selectedID() == id || m.remote.sessions[id].ID != "") {
-			return m.remoteLoadSessionCmd(id)
+		if id != "" {
+			if m.sessionOpen && !m.draftActive && m.selectedID() == id {
+				return m.remoteLoadSessionCmd(id)
+			}
+			// Evict stale cache for non-selected sessions rather than firing
+			// unbounded background HTTP fetches for every session ever visited.
+			delete(m.remote.sessions, id)
+			delete(m.remote.snaps, id)
+			delete(m.remote.threads, id)
 		}
 	case webapi.ChangeLive:
 		id := domain.SessionID(ch.ID)

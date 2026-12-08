@@ -186,8 +186,10 @@ func newThreadInput(s *theme.Styles) textarea.Model {
 
 // focusThreadInput gives the thread's input the keyboard.
 func (m *Shell) focusThreadInput() {
-	if _, ok := m.selected(); !ok {
-		return
+	if !m.draftActive {
+		if _, ok := m.selected(); !ok {
+			return
+		}
 	}
 	m.threadInput.Focus()
 }
@@ -384,8 +386,8 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	// one the digit named (the four-option-gate bug: pressing 2 used to
 	// select 1). Multi-pick keeps space as its own toggle, unchanged.
 	if strings.TrimSpace(m.threadInput.Value()) == "" {
-		if d := m.visibleDecision(r); d != nil {
-			if key := msg.String(); len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+		if key := msg.String(); len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+			if d := m.visibleDecision(r); d != nil {
 				i := int(key[0] - '1')
 				if i < d.optionCount() {
 					m.syncDecision(d)
@@ -958,7 +960,7 @@ func (m *Shell) interruptFreeform(f domain.Session) (tea.Cmd, bool) {
 		return nil, false
 	}
 	ff := m.engine.Freeform(f.ID)
-	if ff == nil || !ff.Snapshot().Busy {
+	if ff == nil || !ff.Busy() {
 		return nil, false
 	}
 	eng, id := m.engine, f.ID
@@ -1232,7 +1234,7 @@ func (m *Shell) threadInputBindings() []binding {
 		} else if m.engine != nil {
 			if ff := m.engine.Freeform(r.F.ID); ff != nil && len(ff.Queued()) > 0 {
 				unqueue = []binding{{key: "alt+u", label: "unqueue", help: "take the newest queued line back into the empty composer, before the agent hears it", bar: true}}
-			} else if ff != nil && !ff.Busy() && len(ff.Snapshot().Transcript) > 0 {
+			} else if ff != nil && !ff.Busy() && ff.HasTranscript() {
 				unqueue = []binding{{key: "alt+z", label: "rewind", help: "take the conversation back to before your last message and put it in the composer to edit; again to go further back. What it changed in the workspace stays"}}
 			}
 		}

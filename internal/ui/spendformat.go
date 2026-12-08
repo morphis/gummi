@@ -127,7 +127,7 @@ func (m *Shell) liveSessionContext(id domain.SessionID) agent.Context {
 		return agent.Context{}
 	}
 	if ff := m.engine.Freeform(id); ff != nil {
-		return ff.Snapshot().Context
+		return ff.Context()
 	}
 	return agent.Context{}
 }

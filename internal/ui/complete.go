@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -13,6 +15,38 @@ import (
 	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
 )
+
+const projectCommandsCacheTTL = 5 * time.Second
+
+type projectCommandsCacheEntry struct {
+	cmds []engine.ProjectCommand
+	at   time.Time
+}
+
+var (
+	projectCommandsCacheMu sync.Mutex
+	projectCommandsCache   = map[string]projectCommandsCacheEntry{}
+)
+
+func cachedProjectCommands(dir string) []engine.ProjectCommand {
+	if dir == "" {
+		return nil
+	}
+	now := time.Now()
+	projectCommandsCacheMu.Lock()
+	if entry, ok := projectCommandsCache[dir]; ok && now.Sub(entry.at) < projectCommandsCacheTTL {
+		cmds := entry.cmds
+		projectCommandsCacheMu.Unlock()
+		return cmds
+	}
+	projectCommandsCacheMu.Unlock()
+
+	cmds := engine.LoadProjectCommands(dir)
+	projectCommandsCacheMu.Lock()
+	projectCommandsCache[dir] = projectCommandsCacheEntry{cmds: cmds, at: time.Now()}
+	projectCommandsCacheMu.Unlock()
+	return cmds
+}
 
 // Inline composer autocomplete for "/" commands and "@" workspace file
 // mentions, shared by the session thread composer and the new-session draft
@@ -272,7 +306,7 @@ func (m *Shell) fetchLocalProjectCompletionsCmd(seq uint64, id domain.SessionID,
 	lower := strings.ToLower(word)
 	baseCopy := append([]webapi.Completion(nil), base...)
 	return func() tea.Msg {
-		cmds := engine.LoadProjectCommands(dir)
+		cmds := cachedProjectCommands(dir)
 		if len(cmds) == 0 {
 			return nil
 		}
@@ -442,7 +476,7 @@ func (m *Shell) runDraftSlashBuiltin(text string) (tea.Cmd, bool) {
 	}
 	// If it matches a workspace project command file, submit it as a new session.
 	if m.ws.Root != "" {
-		if _, _, ok := engine.FindProjectCommand(engine.LoadProjectCommands(m.ws.Root), text); ok {
+		if _, _, ok := engine.FindProjectCommand(cachedProjectCommands(m.ws.Root), text); ok {
 			return m.submitDraft(text), true
 		}
 	}

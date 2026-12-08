@@ -21,13 +21,14 @@ const (
 // visual progress meter, Remaining / Tokens breakdown, quick-raise presets
 // (+$20, +$10), and a custom dollar input.
 type envelopeDialog struct {
-	session  domain.Session
-	input    textinput.Model
-	buttons  *buttonRow
-	focus    int
-	onSubmit func(to int) tea.Cmd
-	onSpend  func() tea.Cmd
-	problem  string
+	session   domain.Session
+	input     textinput.Model
+	styledFor *theme.Styles
+	buttons   *buttonRow
+	focus     int
+	onSubmit  func(to int) tea.Cmd
+	onSpend   func() tea.Cmd
+	problem   string
 }
 
 func newEnvelopeDialog(f domain.Session, onSubmit func(int) tea.Cmd) *envelopeDialog {
@@ -104,8 +105,12 @@ func (d *envelopeDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		return d.submit()
 	}
 	d.problem = ""
-	d.input, _ = d.input.Update(key)
-	return false, nil
+	var cmd tea.Cmd
+	d.input, cmd = d.input.Update(key)
+	if cmd != nil {
+		cmd = subscription(cmd)
+	}
+	return false, cmd
 }
 
 func (d *envelopeDialog) setFocus(f int) {
@@ -119,7 +124,12 @@ func (d *envelopeDialog) setFocus(f int) {
 
 func (d *envelopeDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	if d.focus == envelopeFieldInput {
-		d.input, _ = d.input.Update(msg)
+		var cmd tea.Cmd
+		d.input, cmd = d.input.Update(msg)
+		if cmd != nil {
+			cmd = subscription(cmd)
+		}
+		return cmd
 	}
 	return nil
 }
@@ -189,14 +199,17 @@ func (d *envelopeDialog) View(s *theme.Styles, w, _ int) string {
 	next10 := compactDollars(env + 1000)
 	presets := " " + s.TagRec.Render("+$20 ("+next20+") alt+1") + "  " + s.TopMuted.Render("+$10 ("+next10+") alt+2")
 
-	// Input styling.
+	// Input styling (apply once per theme).
 	d.input.SetWidth(max(innerW-14, 10))
-	st := d.input.Styles()
-	st.Focused.Text = s.Base
-	st.Focused.Placeholder = s.Faint
-	st.Focused.Prompt = s.AccentBold
-	st.Cursor.Color = s.Theme.Accent
-	d.input.SetStyles(st)
+	if d.styledFor != s {
+		st := d.input.Styles()
+		st.Focused.Text = s.Base
+		st.Focused.Placeholder = s.Faint
+		st.Focused.Prompt = s.AccentBold
+		st.Cursor.Color = s.Theme.Accent
+		d.input.SetStyles(st)
+		d.styledFor = s
+	}
 
 	inLine := " " + s.Muted.Render("Custom: ") + d.input.View()
 

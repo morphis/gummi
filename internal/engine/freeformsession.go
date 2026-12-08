@@ -978,6 +978,102 @@ func (e *Engine) InterruptFreeform(ctx context.Context, id domain.SessionID) err
 	return nil
 }
 
+// FreeformSummary is a zero-copy projection of a live freeform session's
+// metadata for workspace rows, rail rendering, headers, and status bars —
+// avoiding Snapshot()'s full transcript clone and watch scan.
+type FreeformSummary struct {
+	Busy             bool
+	Auditing         bool
+	Objective        *domain.Objective
+	Context          agent.Context
+	PendingAsk       *Ask
+	TranscriptLen    int
+	LastMsgLen       int
+	LastMsgAt        time.Time
+	Streaming        bool
+	ActiveTool       string
+	ActiveToolDetail string
+	ActiveToolLabel  string
+}
+
+// Summary returns a zero-copy metadata summary of the session.
+func (ff *FreeformSession) Summary() FreeformSummary {
+	ff.mu.Lock()
+	sess := ff.sess
+	ff.mu.Unlock()
+	obj, auditing := ff.objectiveView()
+	out := FreeformSummary{
+		Objective: obj,
+		Auditing:  auditing,
+	}
+	if sess != nil {
+		sess.summaryInto(&out)
+	}
+	return out
+}
+
+// BusyOrAuditing reports whether the session has an active turn or objective
+// audit without cloning its transcript.
+func (ff *FreeformSession) BusyOrAuditing() (busy, auditing bool) {
+	ff.mu.Lock()
+	sess := ff.sess
+	auditing = ff.auditing
+	ff.mu.Unlock()
+	return sess != nil && sess.Busy(), auditing
+}
+
+// Objective returns a copy of the session's objective (if any) without cloning
+// its transcript.
+func (ff *FreeformSession) Objective() *domain.Objective {
+	obj, _ := ff.objectiveView()
+	return obj
+}
+
+// Context returns the session's latest context occupancy without cloning its
+// transcript.
+func (ff *FreeformSession) Context() agent.Context {
+	ff.mu.Lock()
+	sess := ff.sess
+	ff.mu.Unlock()
+	if sess == nil {
+		return agent.Context{}
+	}
+	return sess.Context()
+}
+
+// HasTranscript reports whether the session has any messages in memory without
+// cloning its transcript.
+func (ff *FreeformSession) HasTranscript() bool {
+	ff.mu.Lock()
+	sess := ff.sess
+	ff.mu.Unlock()
+	return sess != nil && sess.HasTranscript()
+}
+
+// TranscriptStats returns the transcript length and last message length without
+// cloning the transcript.
+func (ff *FreeformSession) TranscriptStats() (n, lastLen int) {
+	ff.mu.Lock()
+	sess := ff.sess
+	ff.mu.Unlock()
+	if sess == nil {
+		return 0, 0
+	}
+	return sess.TranscriptStats()
+}
+
+// LastTurnStart returns the newest user turn's timestamp without cloning the
+// transcript.
+func (ff *FreeformSession) LastTurnStart() time.Time {
+	ff.mu.Lock()
+	sess := ff.sess
+	ff.mu.Unlock()
+	if sess == nil {
+		return time.Time{}
+	}
+	return sess.LastTurnStart()
+}
+
 // Busy reports whether the session's agent is mid-turn, without copying the
 // conversation the way Snapshot does.
 func (ff *FreeformSession) Busy() bool {

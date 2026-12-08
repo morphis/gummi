@@ -113,8 +113,8 @@ func (m *Shell) freeformTurnBusy(r sessionRow) bool {
 	if ff == nil {
 		return false
 	}
-	snap := ff.Snapshot()
-	return snap.Busy || snap.Auditing
+	busy, auditing := ff.BusyOrAuditing()
+	return busy || auditing
 }
 
 func (m *Shell) freeformObjective(r sessionRow) *domain.Objective {
@@ -134,7 +134,7 @@ func (m *Shell) freeformObjective(r sessionRow) *domain.Objective {
 		return nil
 	}
 	if ff := m.engine.Freeform(r.F.ID); ff != nil {
-		return ff.Snapshot().Objective
+		return ff.Objective()
 	}
 	return nil
 }
@@ -550,15 +550,15 @@ type sessionListEntry struct {
 
 func (m *Shell) sessionListEntries() []sessionListEntry {
 	var out []sessionListEntry
-	order, nested := m.displayOrderNested()
+	order, nested, prios := m.displayOrderNestedWithPrios()
 	m.nestedRows = map[domain.SessionID]bool{}
 
 	// Pre-count visible items per priority group for clean header badges.
-	groupCounts := map[priorityGroup]int{}
+	groupCounts := [5]int{}
 	for _, idx := range order {
-		g := m.priorityOfRow(m.rows[idx])
+		g := prios[idx]
 		if parent, ok := nested[idx]; ok {
-			g = m.priorityOfRow(m.rows[parent])
+			g = prios[parent]
 		}
 		groupCounts[g]++
 	}
@@ -571,9 +571,9 @@ func (m *Shell) sessionListEntries() []sessionListEntry {
 	haveLast := false
 	doneEmitted := false
 	for i, idx := range order {
-		g := m.priorityOfRow(m.rows[idx])
+		g := prios[idx]
 		if parent, ok := nested[idx]; ok {
-			g = m.priorityOfRow(m.rows[parent])
+			g = prios[parent]
 			m.nestedRows[m.rows[idx].F.ID] = true
 		}
 		if !haveLast || g != last {

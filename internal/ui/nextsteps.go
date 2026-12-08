@@ -240,15 +240,13 @@ func answerIt() nextAction {
 	return nextStep("run", "enter", "answer it", "the agent asked a question and is blocked on your reply")
 }
 
-// repeatsLastPark reports whether the session's newest park already says
-// detail, with no run, crossing or answer since. Each retry of a stage
-// that fails the same way used to append another identical "parked — …"
-// row, so the thread filled with copies of one stop.
-func (m *Shell) repeatsLastPark(id domain.SessionID, detail string) bool {
-	if m.store == nil {
+// storeRepeatsLastPark reports whether the session's newest park already says
+// detail, with no run, crossing or answer since. Runs off the Update loop.
+func storeRepeatsLastPark(ctx context.Context, store *state.Store, id domain.SessionID, detail string) bool {
+	if store == nil {
 		return false
 	}
-	evs, err := m.store.Events(context.Background(), id)
+	evs, err := store.Events(ctx, id)
 	if err != nil {
 		return false
 	}

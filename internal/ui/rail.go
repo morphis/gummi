@@ -94,59 +94,117 @@ func (m *Shell) railView(w, h int) string {
 		)
 	}
 
-	// Middle: priority-grouped sessions.
+	// Middle: priority-grouped sessions (virtualized — only visible entries are
+	// formatted with webRow/railLines, and keyboard navigation uses smooth
+	// keep-in-view scrolling instead of re-centering on every step).
 	type railLineMeta struct {
 		kind  hitKind
 		index int
 	}
 	entries := m.sessionListEntries()
-	var rows []string
-	var metas []railLineMeta
-	sel := 0
-	for _, e := range entries {
+	offsets := make([]int, len(entries))
+	heights := make([]int, len(entries))
+	totalRows := 0
+	selStart, selEnd := 0, 0
+	for i, e := range entries {
+		offsets[i] = totalRows
 		switch {
-		case e.session:
-			selected := !m.draftActive && e.row == m.sel
-			if selected {
-				sel = len(rows)
-			}
-			rl := m.railLines(e.row, selected, inner)
-			rows = append(rows, rl...)
-			for range rl {
-				metas = append(metas, railLineMeta{kind: hitSessionRow, index: e.row})
-			}
 		case e.note != "":
-		case e.fold:
-			rows = append(rows, paint(" "+s.Faint.Render(e.header)))
-			metas = append(metas, railLineMeta{kind: hitFoldEarlier})
-		case e.header == "":
-			rows = append(rows, paint(""))
-			metas = append(metas, railLineMeta{})
+			heights[i] = 0
+		case e.session:
+			hRow := 1
+			if m.railRowHasSubLine(e.row) {
+				hRow = 2
+			}
+			heights[i] = hRow
+			if !m.draftActive && e.row == m.sel {
+				selStart = totalRows
+				selEnd = totalRows + hRow
+			}
 		default:
-			rows = append(rows, paint(renderRailGroupHeader(s, e.group, e.header, e.count, inner)))
-			metas = append(metas, railLineMeta{})
+			heights[i] = 1
 		}
+		totalRows += heights[i]
 	}
 
 	bodyH := max(h-len(top)-len(foot), 0)
 	var mid []string
 	if bodyH > 0 {
 		var start, end int
-		if m.railScrollPinned {
-			maxStart := max(len(rows)-bodyH, 0)
+		maxStart := max(totalRows-bodyH, 0)
+		if totalRows <= bodyH {
+			start, end = 0, totalRows
+			if !m.railScrollPinned {
+				m.railScroll = 0
+			}
+		} else if m.railScrollPinned {
 			m.railScroll = clamp(m.railScroll, 0, maxStart)
 			start = m.railScroll
-			end = min(start+bodyH, len(rows))
+			end = min(start+bodyH, totalRows)
 		} else {
-			start, end = listWindow(len(rows), sel, bodyH)
+			start = clamp(m.railScroll, 0, maxStart)
+			if selEnd > selStart {
+				if selStart < start {
+					start = selStart
+				} else if selEnd > start+bodyH {
+					start = selEnd - bodyH
+				}
+				start = clamp(start, 0, maxStart)
+			}
+			m.railScroll = start
+			end = min(start+bodyH, totalRows)
 		}
 		m.hits.railBodyH = bodyH
-		m.hits.railRows = len(rows)
+		m.hits.railRows = totalRows
 		m.hits.railStart = start
-		mid = append(mid, rows[start:end]...)
-		for i := start; i < end; i++ {
-			if mt := metas[i]; mt.kind != hitNone {
-				y := m.railOriginY + len(top) + (i - start)
+
+		var visRows []string
+		var visMetas []railLineMeta
+		for i, e := range entries {
+			eh := heights[i]
+			if eh == 0 {
+				continue
+			}
+			eStart := offsets[i]
+			eEnd := eStart + eh
+			if eEnd <= start {
+				continue
+			}
+			if eStart >= end {
+				break
+			}
+			var rendered []string
+			var meta railLineMeta
+			switch {
+			case e.session:
+				selected := !m.draftActive && e.row == m.sel
+				rendered = m.railLines(e.row, selected, inner)
+				meta = railLineMeta{kind: hitSessionRow, index: e.row}
+			case e.fold:
+				rendered = []string{paint(" " + s.Faint.Render(e.header))}
+				meta = railLineMeta{kind: hitFoldEarlier}
+			case e.header == "":
+				rendered = []string{paint("")}
+			default:
+				rendered = []string{paint(renderRailGroupHeader(s, e.group, e.header, e.count, inner))}
+			}
+			for j, line := range rendered {
+				rowIdx := eStart + j
+				if rowIdx < start || rowIdx >= end {
+					continue
+				}
+				visRows = append(visRows, line)
+				visMetas = append(visMetas, meta)
+			}
+		}
+		if len(visRows) > bodyH {
+			visRows = visRows[:bodyH]
+			visMetas = visMetas[:bodyH]
+		}
+		mid = append(mid, visRows...)
+		for i, mt := range visMetas {
+			if mt.kind != hitNone {
+				y := m.railOriginY + len(top) + i
 				m.addHit(uv.Rect(0, y, inner, 1), mt.kind, mt.index)
 			}
 		}
@@ -172,6 +230,30 @@ func (m *Shell) railView(w, h int) string {
 		out = append(out, paint(""))
 	}
 	return strings.Join(out, "\n")
+}
+
+// railRowHasSubLine mirrors railLines's sub-line presence check cheaply
+// without calling webRow or styling text, so off-screen rail entries pay zero
+// formatting cost.
+func (m *Shell) railRowHasSubLine(idx int) bool {
+	r := m.rows[idx]
+	f := r.F
+	if !f.IsFreeform() {
+		return false
+	}
+	if it, needs := m.inbox.get(f.ID); needs {
+		return cleanNeedsLine(it.Text) != ""
+	}
+	if m.sessionBusy(r) {
+		return true
+	}
+	if f.Stage == domain.StageDone {
+		return false
+	}
+	if r.Schedule != nil || r.LastReply != "" {
+		return true
+	}
+	return m.freeformWatching(r)
 }
 
 func renderRailGroupHeader(s *theme.Styles, g priorityGroup, label string, count, inner int) string {

@@ -1091,6 +1091,80 @@ func (s *Conversation) Busy() bool {
 	return s.busy
 }
 
+// Context returns the latest context-window occupancy without cloning the
+// transcript.
+func (s *Conversation) Context() agent.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.context
+}
+
+// HasTranscript reports whether the conversation has any recorded messages,
+// without cloning the transcript.
+func (s *Conversation) HasTranscript() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.transcript) > 0
+}
+
+// TranscriptStats returns the transcript length and the last message's content
+// length without cloning the transcript.
+func (s *Conversation) TranscriptStats() (n, lastLen int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n = len(s.transcript)
+	if n > 0 {
+		lastLen = len(s.transcript[n-1].Content)
+	}
+	return n, lastLen
+}
+
+// LastTurnStart returns the timestamp of the newest user turn in the
+// transcript, without cloning the transcript.
+func (s *Conversation) LastTurnStart() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.transcript) - 1; i >= 0; i-- {
+		if s.transcript[i].Author == AuthorUser && !s.transcript[i].At.IsZero() {
+			return s.transcript[i].At
+		}
+	}
+	return time.Time{}
+}
+
+// summaryInto fills conversation-owned fields of a FreeformSummary under a
+// single mutex acquisition without cloning any slices.
+func (s *Conversation) summaryInto(out *FreeformSummary) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out.Busy = s.busy
+	out.Context = s.context
+	out.PendingAsk = s.pendingAsk
+	tr := s.transcript
+	out.TranscriptLen = len(tr)
+	if n := len(tr); n > 0 {
+		last := tr[n-1]
+		out.LastMsgLen = len(last.Content)
+		out.LastMsgAt = last.At
+		if last.Author == AuthorAssistant && last.Streaming && s.busy {
+			out.Streaming = true
+			tr = tr[:n-1]
+		}
+	}
+	if s.busy {
+		for i := len(tr) - 1; i >= 0; i-- {
+			if tr[i].Author == AuthorTool {
+				if tr[i].ToolStatus == ToolPending {
+					out.ActiveTool = tr[i].Tool
+					out.ActiveToolDetail = tr[i].Detail
+					out.ActiveToolLabel = tr[i].Content
+				}
+				break
+			}
+		}
+	}
+}
+
 func (s *Conversation) setError(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

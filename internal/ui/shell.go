@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/textarea"
@@ -196,6 +197,24 @@ type Shell struct {
 	// never applies one session's growth to another's offset.
 	threadBodySession domain.SessionID
 	threadBodyLen     int
+	// Cached exact maxThreadScroll from the last threadRender so scroll wheel
+	// ticks and pgup/pgdn clamp in O(1) without re-rendering the entire thread.
+	threadScrollKey   threadScrollCacheKey
+	threadScrollMax   int
+	threadScrollValid bool
+	// Cached rendered thread blocks (threadcache.go) so scrolling, spinner
+	// ticks, and typing reuse settled turns without re-parsing markdown.
+	tcache threadCache
+	// Reusable screen buffer and last rendered frame for pure no-op messages
+	// (ignored mouse motion/release, storeTickMsg).
+	canvas          uv.ScreenBuffer
+	canvasW         int
+	canvasH         int
+	cachedView      tea.View
+	cachedViewValid bool
+	cachedViewW     int
+	cachedViewH     int
+	viewReusable    bool
 	// threadTopEvent is the event index (featureRow.Events) rendered at
 	// the top of the current scrolled window, refreshed by threadBody on
 	// every non-measure render for the session named by threadBodySession. A
@@ -283,8 +302,9 @@ type Shell struct {
 	decisionRowMap   []int
 	compRowMap       []int
 
-	// now is injectable for deterministic tests.
-	now func() time.Time
+	// Coalescing timestamp for TUI EventUpdated bursts (UnixNano).
+	lastEngineUpdate atomic.Int64
+	now              func() time.Time
 
 	// changeHook is told what a message may have changed, for a host
 	// without a screen (bridge.go's SetChangeHook). Nil under the TUI.
@@ -473,76 +493,39 @@ func (m *Shell) SetCopilotHint(on bool) { m.copilotHint = on }
 func (m *Shell) SetMotion(enabled bool) { m.motionEnabled = enabled }
 
 // raiseAttention adds a needs-attention item and, when it is a new alert
-// (not an update of an existing one), fires the notification hook and
-// records the stop's decision — the one row §10.18 requires. Only gate
-// items record here: asks and budget stops open their decisions where
-// they happen (the engine's ask path and exhaust), so the TUI writing
-// them too would mint a second row for the same decision. The inbox's own
-// already-present check keeps one stop from being recorded twice, exactly
-// as the park beside it does.
-func (m *Shell) raiseAttention(id domain.SessionID, kind attnKind, text string) {
-	// the same stop raised again with nothing run in between (a retry
-	// that failed the same way) is the one stop, already on record
-	repeat := m.repeatsLastPark(id, text)
-	if !m.parkAttentionItem(id, kind, text) || repeat {
-		return
-	}
-	switch kind {
-	case attnFailure:
-		// a stage that could not run blocks the session on a person just as
-		// a gate does, and without a row it was forgotten on a restart:
-		// the session came back reading idle, the failure nowhere
-		m.logDecision(id, state.DecisionKindFailure, text)
-	}
-}
-
-// parkAttentionItem is raiseAttention without the decision write: the
-// inbox add, the notification, and the park-history row, reporting
-// whether it was a new alert (the same "is this new" gate raiseAttention
-// itself checks before logging a decision). It exists for
-// autopilotCrossGate's own park fallback (autopilot.go): that caller
-// already opened the gate's decision row before attempting the crossing,
-// so parking after a blocked Advance must add the inbox item without
-// minting a second decision row for the same stop.
-func (m *Shell) parkAttentionItem(id domain.SessionID, kind attnKind, text string) bool {
+// (not an update of an existing one), fires the notification hook and returns
+// a command that records the stop's park/decision rows in SQLite off the Update
+// goroutine.
+func (m *Shell) raiseAttention(id domain.SessionID, kind attnKind, text string) tea.Cmd {
 	if !m.inbox.add(id, kind, text) {
-		return false
+		return nil
 	}
 	m.alert(id, text)
-	m.logPark(id, state.ParkReasonNeedsYou, text)
-	return true
-}
-
-// logDecision records a session's open decision in its own history
-// (best-effort and silent, like logPark beside it): a session blocked on a
-// person leaves a row, whoever drove it here. The id is minted per
-// raise, generation-scoped so a re-raised stop after a bounce never
-// collides with its predecessor's row.
-func (m *Shell) logDecision(id domain.SessionID, kind, question string) {
-	if m.store == nil {
-		return
+	store := m.store
+	if store == nil {
+		return nil
 	}
-	stage := m.recordStage(id)
-	_ = m.store.OpenDecision(context.Background(), id, stage, state.DecisionPayload{
-		ID:       kind + ":" + string(id) + ":" + string(stage) + ":" + strconv.FormatInt(time.Now().UnixNano(), 10),
-		Kind:     kind,
-		Question: question,
-	}, time.Now())
-}
-
-// logPark records a session stopping in its own history. It hangs off the
-// two raise paths rather than their callers because those are where a
-// session actually comes to rest, and because the inbox's own
-// already-present check is what keeps one stop from being logged twice.
-//
-// Best-effort and deliberately silent: the user has already been told
-// the session stopped, and failing to write the history entry is not worth
-// a second, more confusing message about it.
-func (m *Shell) logPark(id domain.SessionID, reason, detail string) {
-	if m.store == nil || m.repeatsLastPark(id, detail) {
-		return
+	fallbackStage := m.stageOf(id)
+	return func() tea.Msg {
+		ctx := context.Background()
+		if storeRepeatsLastPark(ctx, store, id, text) {
+			return nil
+		}
+		stage := fallbackStage
+		if f, err := store.GetSession(ctx, id); err == nil {
+			stage = f.Stage
+		}
+		now := time.Now()
+		_ = store.AppendPark(ctx, id, stage, state.ParkReasonNeedsYou, text, "", now)
+		if kind == attnFailure {
+			_ = store.OpenDecision(ctx, id, stage, state.DecisionPayload{
+				ID:       state.DecisionKindFailure + ":" + string(id) + ":" + string(stage) + ":" + strconv.FormatInt(now.UnixNano(), 10),
+				Kind:     state.DecisionKindFailure,
+				Question: text,
+			}, now)
+		}
+		return nil
 	}
-	_ = m.store.AppendPark(context.Background(), id, m.recordStage(id), reason, detail, "", time.Now())
 }
 
 // markSeen records that this session's log has been read up to its newest
@@ -630,39 +613,6 @@ func (m *Shell) sessionTitle(id domain.SessionID) string {
 	return id.Ref()
 }
 
-// storedFeature reads the session as the store holds it now. The workspace's
-// rows are a snapshot refreshed by an asynchronous reload, and the
-// commands that move a session (a hand-over, a crossing, a rewind) start its
-// next session before that reload can land: with a fast agent the stage
-// finishes first, and every decision made off the row then acts on the
-// session as it was — the stage it left, the mode it had before it was
-// handed over. Reading the store is what the row would say once it
-// caught up, so the decisions an event triggers read it instead.
-func (m *Shell) storedSession(id domain.SessionID) (domain.Session, bool) {
-	if m.store == nil {
-		return domain.Session{}, false
-	}
-	f, err := m.store.GetSession(context.Background(), id)
-	if err != nil {
-		return domain.Session{}, false
-	}
-	return f, true
-}
-
-// recordStage is the stage a row written to the session's history is filed
-// under: the stored one (storedFeature), falling back to the workspace's row.
-// Filing under the row's stage put a design gate autopilot raised right
-// after a hand-over under "todo", because the session had left todo before
-// the workspace reloaded — and the thread then headed it "TODO GATE".
-func (m *Shell) recordStage(id domain.SessionID) domain.Stage {
-	if f, ok := m.storedSession(id); ok {
-		return f.Stage
-	}
-	return m.stageOf(id)
-}
-
-// Styles exposes the derived style set to panes.
-
 // attached reports whether a workspace is wired in.
 func (m *Shell) attached() bool { return m.store != nil || m.remote != nil }
 
@@ -725,19 +675,101 @@ func (m *Shell) listenEngineCmd() tea.Cmd {
 	return subscription(m.listenEngine)
 }
 
+// engineCoalesceInterval paces streaming EventUpdated bursts in the TUI (~40fps)
+// so high-rate token deltas never starve keyboard/mouse input or backpressure
+// the engine. First token arrives immediately; non-Updated lifecycle events
+// bypass coalescing completely.
+const engineCoalesceInterval = 25 * time.Millisecond
+
 // listenEngine bridges the engine's event channel into Bubble Tea: it
 // blocks for one event and returns it as a message, and is re-issued
-// after each one so the stream stays live.
+// after each one so the stream stays live. In TUI mode, rapid bursts of
+// EventUpdated deltas are drained and coalesced per session.
 func (m *Shell) listenEngine() tea.Msg {
 	ev, ok := <-m.engine.Events()
 	if !ok {
 		return engineClosedMsg{}
 	}
-	return engineEventMsg{ev}
+	if m.headless || ev.Kind != engine.EventUpdated {
+		return engineEventMsg{ev}
+	}
+	ch := m.engine.Events()
+
+	seen := map[domain.SessionID]bool{ev.Session: true}
+	batch := []engine.Event{ev}
+	closed := false
+
+	appendEv := func(next engine.Event) (stop bool) {
+		if next.Kind == engine.EventUpdated {
+			if !seen[next.Session] {
+				seen[next.Session] = true
+				batch = append(batch, next)
+			}
+			return false
+		}
+		batch = append(batch, next)
+		return true
+	}
+
+	// Non-blocking drain of any already-buffered events.
+drainLoop:
+	for {
+		select {
+		case next, ok := <-ch:
+			if !ok {
+				closed = true
+				break drainLoop
+			}
+			if appendEv(next) {
+				break drainLoop
+			}
+		default:
+			break drainLoop
+		}
+	}
+
+	// If another EventUpdated landed recently, wait out the remainder of the
+	// short frame window to coalesce fast streaming deltas (exiting immediately
+	// on any non-Updated event or channel close).
+	if !closed && batch[len(batch)-1].Kind == engine.EventUpdated {
+		lastNS := m.lastEngineUpdate.Load()
+		nowNS := time.Now().UnixNano()
+		if lastNS > 0 {
+			if rem := engineCoalesceInterval - time.Duration(nowNS-lastNS); rem > 0 {
+				timer := time.NewTimer(rem)
+			waitLoop:
+				for {
+					select {
+					case <-timer.C:
+						break waitLoop
+					case next, ok := <-ch:
+						if !ok {
+							closed = true
+							break waitLoop
+						}
+						if appendEv(next) {
+							break waitLoop
+						}
+					}
+				}
+				timer.Stop()
+			}
+		}
+		m.lastEngineUpdate.Store(time.Now().UnixNano())
+	}
+
+	if len(batch) == 1 && !closed {
+		return engineEventMsg{ev: batch[0]}
+	}
+	return engineBatchMsg{evs: batch, closed: closed}
 }
 
 type (
-	engineEventMsg  struct{ ev engine.Event }
+	engineEventMsg struct{ ev engine.Event }
+	engineBatchMsg struct {
+		evs    []engine.Event
+		closed bool
+	}
 	engineClosedMsg struct{}
 )
 
@@ -787,7 +819,7 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		// a session's objective settled: the one notification it gives
 		// (DESIGN §19.11), with the auditor's last word on it
 		if ff := m.engine.Freeform(ev.Session); ff != nil {
-			if o := ff.Snapshot().Objective; o != nil {
+			if o := ff.Objective(); o != nil {
 				m.alert(ev.Session, "objective "+string(o.State)+" — "+sanitize(o.Note))
 			}
 		}
@@ -821,7 +853,7 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 			// a one-shot pass not bound to a feature (ingest) has no session
 			// to queue behind; the notice alone carries it
 			if ev.Session != "" {
-				m.raiseAttention(ev.Session, attnFailure, text)
+				return m.raiseAttention(ev.Session, attnFailure, text)
 			}
 		}
 	case engine.EventExhausted:
@@ -831,16 +863,17 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		// not its. Every raiseAttention and the row reload stay
 		// unconditional.
 		crossSession := m.crossSessionOpen(ev.Session)
+		var attnCmd tea.Cmd
 		if ev.Committed {
 			// wrap-up exhaustion: the stage's work is committed, so this
 			// reads as ready-to-advance with top-up as the alternative —
 			// not lost work.
-			m.raiseAttention(ev.Session, attnBudget, budgetAttentionText(ev.Stage, true))
+			attnCmd = m.raiseAttention(ev.Session, attnBudget, budgetAttentionText(ev.Stage, true))
 			if !crossSession {
 				m.notice = noticeMsg{text: m.sessionName(ev.Session) + ": " + string(ev.Stage) + " reached its budget (work committed)"}
 			}
 		} else {
-			m.raiseAttention(ev.Session, attnBudget, budgetAttentionText(ev.Stage, false))
+			attnCmd = m.raiseAttention(ev.Session, attnBudget, budgetAttentionText(ev.Stage, false))
 			if !crossSession {
 				m.notice = noticeMsg{text: m.sessionName(ev.Session) + " budget exhausted at " + string(ev.Stage), isErr: true, id: ev.Session}
 			}
@@ -853,7 +886,7 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		// mistake: "budget exhausted" beside a masthead still offering
 		// hundreds of credits. The session is gone by now, so the live
 		// figure goes with it and only a reload can tell the truth.
-		return m.loadRows
+		return tea.Batch(attnCmd, m.loadRows)
 	case engine.EventBudget:
 		// a threshold crossing (50/80/95%) is the one usage-driven event
 		// worth a row reload: the session is deep enough into its envelope
@@ -877,12 +910,12 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		q := "the agent has a question"
 		if ff := m.engine.Freeform(ev.Session); ff != nil {
 			if s := ff.Conversation(); s != nil {
-				if a := s.Snapshot().PendingAsk; a != nil {
+				if a := s.PendingAsk(); a != nil {
 					q = "asks: " + a.Question
 				}
 			}
 		}
-		m.raiseAttention(ev.Session, attnQuestion, q)
+		return m.raiseAttention(ev.Session, attnQuestion, q)
 	}
 	return nil
 }
@@ -946,6 +979,7 @@ func (m *Shell) reloadOpenSessionEvents(id domain.SessionID) tea.Cmd {
 // one tick loop runs, and it winds down on the first tick after the
 // last activity stops.
 func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.viewReusable = false
 	if _, ok := msg.(spinnerTickMsg); ok {
 		if !m.spinnerActive() {
 			m.spinning = false
@@ -963,6 +997,7 @@ func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// handled like any other, on the intent's behalf.
 		return m.updateTracked(tm)
 	}
+	wasSpinning := m.spinning
 	if req, ok := msg.(*bridgeMsg); ok {
 		// a web request's read or intent (bridge.go), run between two
 		// messages like any other; it reports its own changes.
@@ -976,7 +1011,22 @@ func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, spinnerTick())
 	}
 	m.sweepOrphanDialogs()
+	// Pure no-op messages that cannot alter any visible cell reuse the last
+	// rendered View() so Bubble Tea v2's synchronous render pass costs zero.
+	if m.spinning == wasSpinning && m.isNoOpViewMsg(msg) {
+		m.viewReusable = true
+	}
 	return model, cmd
+}
+
+func (m *Shell) isNoOpViewMsg(msg tea.Msg) bool {
+	switch msg.(type) {
+	case storeTickMsg:
+		return true
+	case tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		return !m.Overlay.HasDialogs()
+	}
+	return false
 }
 
 func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1161,7 +1211,35 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// just signal "re-render from Snapshot" — so keep listening, plus
 		// any automatic review-loop follow-up and, when the event means
 		// the open session's event log grew, a reload of it.
-		return m, tea.Batch(m.listenEngineCmd(), cmd, m.refreshOpenSessionEvents(msg.ev), m.measureToday())
+		var todayCmd tea.Cmd
+		if msg.ev.Kind != engine.EventUpdated {
+			todayCmd = m.measureToday()
+		}
+		return m, tea.Batch(m.listenEngineCmd(), cmd, m.refreshOpenSessionEvents(msg.ev), todayCmd)
+
+	case engineBatchMsg:
+		cmds := make([]tea.Cmd, 0, len(msg.evs)+2)
+		wantToday := false
+		for _, ev := range msg.evs {
+			if c := m.handleEngineEvent(ev); c != nil {
+				cmds = append(cmds, c)
+			}
+			if c := m.refreshOpenSessionEvents(ev); c != nil {
+				cmds = append(cmds, c)
+			}
+			if ev.Kind != engine.EventUpdated {
+				wantToday = true
+			}
+		}
+		if wantToday {
+			cmds = append(cmds, m.measureToday())
+		}
+		if msg.closed {
+			m.notice = noticeMsg{text: "agent backend stopped", isErr: true}
+		} else {
+			cmds = append(cmds, m.listenEngineCmd())
+		}
+		return m, tea.Batch(cmds...)
 
 	case engineClosedMsg:
 		// the agent backend shut down unexpectedly. There is no pane left
@@ -1194,13 +1272,20 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case sessionEventsMsg:
-		// a late reply for a session the page has since moved off (esc, or a
-		// second J/K before the first load landed) is dropped: the cache
-		// keys on the feature it belongs to and nothing renders a stale
-		// key by mistake, but there's nothing to gain by keeping a fetch
-		// racing behind the current selection.
-		if msg.err == nil {
+		// Drop a late reply for a session the page has since moved off so
+		// stepping quickly through sessions never marks skipped ones as read.
+		if msg.err == nil && (m.headless || (m.sessionOpen && m.selectedID() == msg.id)) {
 			m.sessionEvents[msg.id] = msg.events
+			if len(m.sessionEvents) > maxCachedSessionEvents {
+				for id := range m.sessionEvents {
+					if id != msg.id && id != m.selectedID() {
+						delete(m.sessionEvents, id)
+						if len(m.sessionEvents) <= maxCachedSessionEvents {
+							break
+						}
+					}
+				}
+			}
 			return m, m.markSeen(msg.id, msg.events)
 		}
 		return m, nil
@@ -1570,20 +1655,29 @@ func (m *Shell) displayOrder() []int {
 // (NEEDS YOU -> RUNNING -> OPEN -> DONE -> RETIRED), nesting open dispatched
 // children directly under their parent session.
 func (m *Shell) displayOrderNested() ([]int, map[int]int) {
-	var order []int
-	for _, g := range priorityGroups {
-		var idxs []int
-		for i, r := range m.rows {
-			if m.archived(m.rows[i]) {
-				continue
-			}
-			if m.priorityOfRow(r) == g {
-				idxs = append(idxs, i)
-			}
+	order, nested, _ := m.displayOrderNestedWithPrios()
+	return order, nested
+}
+
+// displayOrderNestedWithPrios computes visible row order in a single O(N) pass
+// over m.rows instead of scanning all rows once per priority group.
+func (m *Shell) displayOrderNestedWithPrios() ([]int, map[int]int, []priorityGroup) {
+	prios := make([]priorityGroup, len(m.rows))
+	var buckets [5][]int
+	for i := range m.rows {
+		if m.archived(m.rows[i]) {
+			continue
 		}
-		order = append(order, idxs...)
+		g := m.priorityOfRow(m.rows[i])
+		prios[i] = g
+		buckets[g] = append(buckets[g], i)
 	}
-	return m.nestDispatched(order)
+	order := make([]int, 0, len(m.rows))
+	for _, g := range priorityGroups {
+		order = append(order, buckets[g]...)
+	}
+	order, nested := m.nestDispatched(order)
+	return order, nested, prios
 }
 
 // selectedID names the session the cursor is on, or "" when the workspace has
@@ -1674,20 +1768,59 @@ func (m *Shell) View() tea.View {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
 
-	if m.width <= 0 || m.height <= 0 {
+	if m.headless || m.width <= 0 || m.height <= 0 {
 		return v
 	}
-	canvas := uv.NewScreenBuffer(m.width, m.height)
-	m.draw(&canvas)
-	paintBase(canvas.Buffer, m.styles.Theme.BgBase)
-
-	content := strings.ReplaceAll(canvas.Render(), "\r\n", "\n")
-	lines := strings.Split(content, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimRight(l, " ")
+	if m.viewReusable {
+		m.viewReusable = false
+		if m.cachedViewValid && m.cachedViewW == m.width && m.cachedViewH == m.height && m.cachedView.MouseMode == v.MouseMode {
+			return m.cachedView
+		}
 	}
-	v.Content = strings.Join(lines, "\n")
+	if m.canvas.RenderBuffer == nil || m.canvasW != m.width || m.canvasH != m.height {
+		m.canvas = uv.NewScreenBuffer(m.width, m.height)
+		m.canvasW, m.canvasH = m.width, m.height
+	} else {
+		m.canvas.Clear()
+	}
+	m.draw(&m.canvas)
+	paintBase(m.canvas.Buffer, m.styles.Theme.BgBase)
+
+	v.Content = normalizeCanvasRender(m.canvas.Render())
+	m.cachedView = v
+	m.cachedViewValid = true
+	m.cachedViewW, m.cachedViewH = m.width, m.height
 	return v
+}
+
+// normalizeCanvasRender converts CRLF to LF and trims trailing ASCII spaces
+// per line in a single pass without intermediate split/join slice allocations.
+func normalizeCanvasRender(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	for start := 0; start <= len(raw); {
+		nl := strings.IndexByte(raw[start:], '\n')
+		var end int
+		if nl < 0 {
+			end = len(raw)
+		} else {
+			end = start + nl
+		}
+		lineEnd := end
+		if lineEnd > start && raw[lineEnd-1] == '\r' {
+			lineEnd--
+		}
+		for lineEnd > start && raw[lineEnd-1] == ' ' {
+			lineEnd--
+		}
+		b.WriteString(raw[start:lineEnd])
+		if nl < 0 {
+			break
+		}
+		b.WriteByte('\n')
+		start = end + 1
+	}
+	return b.String()
 }
 
 // paintBase gives every cell of a finished frame the theme's base

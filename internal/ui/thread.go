@@ -22,11 +22,74 @@ import (
 // and the framed composer.
 
 const (
-	threadGutter      = 2
-	composerBlankRows = 10
-	sessionCrumbRows  = 10
-	headerGap         = "   "
+	threadGutter           = 2
+	composerBlankRows      = 10
+	sessionCrumbRows       = 10
+	headerGap              = "   "
+	maxCachedSessionEvents = 16
 )
+
+type threadScrollCacheKey struct {
+	session       domain.SessionID
+	w, h          int
+	eventsLen     int
+	transcriptLen int
+	lastMsgLen    int
+	outputs       bool
+	focusMode     bool
+	composerH     int
+	hasDecision   bool
+	compVisible   bool
+	compItems     int
+}
+
+func (m *Shell) threadInnerWidth(w int) int {
+	colW := w
+	if !m.railVisible() && w > maxReadWidth {
+		colW = maxReadWidth
+	}
+	margin := 2
+	if m.compactMode() || colW < 60 {
+		margin = 1
+	}
+	return max(colW-margin*2, 12)
+}
+
+func (m *Shell) currentThreadScrollKey(r sessionRow, w, h int, hasDecision bool) threadScrollCacheKey {
+	tLen, lastLen := m.threadTranscriptStats(r.F.ID)
+	return threadScrollCacheKey{
+		session:       r.F.ID,
+		w:             w,
+		h:             h,
+		eventsLen:     len(m.sessionEvents[r.F.ID]),
+		transcriptLen: tLen,
+		lastMsgLen:    lastLen,
+		outputs:       m.threadOutputs,
+		focusMode:     m.focusMode,
+		composerH:     m.threadInput.Height(),
+		hasDecision:   hasDecision,
+		compVisible:   m.completionsVisible(),
+		compItems:     len(m.comp.items),
+	}
+}
+
+func (m *Shell) threadTranscriptStats(id domain.SessionID) (n, lastLen int) {
+	if m.remote != nil {
+		if snap, ok := m.remoteSessionSnap(id); ok {
+			n = len(snap.Transcript)
+			if n > 0 {
+				lastLen = len(snap.Transcript[n-1].Content)
+			}
+		}
+		return n, lastLen
+	}
+	if m.engine != nil {
+		if ff := m.engine.Freeform(id); ff != nil {
+			return ff.TranscriptStats()
+		}
+	}
+	return n, lastLen
+}
 
 // sessionPageChrome reports extra chrome rows outside threadView (now zero:
 // identity, status, and budget live in the top bar and 2-line session header).
@@ -36,6 +99,12 @@ func sessionPageChrome(int) (crumb, blank int) {
 
 // threadView renders the selected session's thread into w×h.
 func (m *Shell) threadView(w, h int) string { return m.threadRender(w, h, false) }
+
+type bodyRow struct {
+	text    string
+	raw     bool
+	eventAt int
+}
 
 // threadRender lays out the four pinned regions (head, scrollable body,
 // decision card, framed composer) into w×h, painted cleanly on BgPanel.
@@ -71,6 +140,15 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	paintRaw := func(str string) string {
 		return s.FillPanel(sidePad+str, w)
 	}
+	paintBodyRow := func(br bodyRow) string {
+		if br.text == "" {
+			return s.FillPanel("", w)
+		}
+		if br.raw {
+			return s.FillPanel(sidePad+br.text, w)
+		}
+		return s.FillPanel(sidePad+ansi.Truncate(br.text, inner, "…"), w)
+	}
 
 	sep := 0
 	if h >= composerBlankRows {
@@ -93,33 +171,33 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	headMin := buildHead(false)
 
 	// --- body: the conversation, scrollable ---
-	var body []string
-	var bodyEventAt []int
+	// Store lightweight raw inner lines here; only the visible viewport slice
+	// [start:end] is padded/filled with FillPanel inside composeThread.
+	var body []bodyRow
 	add := func(str string) {
-		body = append(body, paint(str))
-		bodyEventAt = append(bodyEventAt, -1)
-	}
-	addRaw := func(str string) {
-		body = append(body, paintRaw(str))
-		bodyEventAt = append(bodyEventAt, -1)
+		body = append(body, bodyRow{text: str, eventAt: -1})
 	}
 	blank := func() {
-		body = append(body, s.FillPanel("", w))
-		bodyEventAt = append(bodyEventAt, -1)
+		body = append(body, bodyRow{eventAt: -1})
 	}
 
-	if hl, at := m.historyBlock(s, r.Events, inner); len(hl) > 0 {
-		base := len(body)
+	if m.remote != nil && !f.IsFreeform() {
+		if items := m.remote.threads[f.ID]; len(items) > 0 {
+			for _, l := range m.remoteHistoryBlock(s, items, inner) {
+				add(l)
+			}
+			blank()
+		}
+	} else if hl, at := m.cachedHistoryBlock(f.ID, s, r.Events, inner); len(hl) > 0 {
 		for i, l := range hl {
-			add(l)
-			bodyEventAt[base+i] = at[i]
+			body = append(body, bodyRow{text: l, eventAt: at[i]})
 		}
 		blank()
 	}
 
 	if fl := m.freeformBlock(s, r, inner); len(fl) > 0 {
 		for _, l := range fl {
-			addRaw(l)
+			body = append(body, bodyRow{text: l, raw: true, eventAt: -1})
 		}
 		blank()
 	}
@@ -127,8 +205,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	if len(body) == 0 {
 		add(threadEmptyLine(s, f))
 	}
-	body = trimTrailingBlankLines(body)
-	bodyEventAt = bodyEventAt[:len(body)]
+	body = trimTrailingBlankBodyRows(body)
 
 	if !measure {
 		if m.threadBodySession == f.ID && m.threadScroll > 0 && len(body) > m.threadBodyLen {
@@ -182,12 +259,15 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 
 	if !measure {
 		bodyBudget := bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin, len(body), h)
+		maxUp := max(len(body)-bodyBudget, 0)
+		m.threadScrollKey = m.currentThreadScrollKey(r, w, h, len(decisionMin) > 0)
+		m.threadScrollMax = maxUp
+		m.threadScrollValid = true
 		if m.pendingScrollAnchor && m.pendingScrollAnchorSession == f.ID {
 			m.pendingScrollAnchor = false
 			if target := m.pendingScrollAnchorEvent; target >= 0 {
-				for row, ev := range bodyEventAt {
-					if ev == target {
-						maxUp := max(len(body)-bodyBudget, 0)
+				for row, br := range body {
+					if br.eventAt == target {
 						m.threadScroll = clamp(len(body)-bodyBudget-row, 0, maxUp)
 						break
 					}
@@ -196,9 +276,8 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		}
 		m.threadTopEvent = -1
 		if len(body) > 0 {
-			maxUp := max(len(body)-bodyBudget, 0)
 			start := (len(body) - clamp(m.threadScroll, 0, maxUp)) - bodyBudget
-			m.threadTopEvent = bodyEventAt[clamp(start, 0, len(body)-1)]
+			m.threadTopEvent = body[clamp(start, 0, len(body)-1)].eventAt
 		}
 	}
 
@@ -206,7 +285,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	if measure {
 		composeH = 0
 	}
-	composed, lay := composeThread(s, head, headMin, body, decision, decisionMin, strip, foot, footMin, composeH, m.threadScroll, inner, w, sidePad)
+	composed, lay := composeThread(s, head, headMin, body, paintBodyRow, decision, decisionMin, strip, foot, footMin, composeH, m.threadScroll, inner, w, sidePad)
 	if !measure && h > 0 {
 		colX := m.mainOriginX + len(sidePad)
 		// Session header hits (actions ⋯ + budget on line 0 right, model on line 1).
@@ -309,9 +388,18 @@ func bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin
 	return bodyLen
 }
 
-func composeThread(s *theme.Styles, head, headMin, body, decision, decisionMin, strip, foot, footMin []string, h, up, inner, fullW int, sidePad string) ([]string, threadLayout) {
+func composeThread(s *theme.Styles, head, headMin []string, body []bodyRow, paintRow func(bodyRow) string, decision, decisionMin, strip, foot, footMin []string, h, up, inner, fullW int, sidePad string) ([]string, threadLayout) {
+	paintSlice := func(rows []bodyRow) []string {
+		out := make([]string, len(rows))
+		for i, br := range rows {
+			out[i] = paintRow(br)
+		}
+		return out
+	}
 	if h <= 0 {
-		out := append(append(append([]string{}, head...), body...), decision...)
+		out := append([]string{}, head...)
+		out = append(out, paintSlice(body)...)
+		out = append(out, decision...)
 		return append(append(out, strip...), foot...), threadLayout{}
 	}
 	if len(foot) >= h {
@@ -343,7 +431,7 @@ func composeThread(s *theme.Styles, head, headMin, body, decision, decisionMin, 
 		remaining -= len(strip)
 	}
 
-	window := body
+	var window []string
 	if len(body) > remaining && remaining >= 2 {
 		budget := remaining - 2
 		up = clamp(up, 0, len(body)-budget)
@@ -356,12 +444,18 @@ func composeThread(s *theme.Styles, head, headMin, body, decision, decisionMin, 
 			}
 			return s.FillPanel(sidePad+ansi.Truncate(note, inner, "…"), fullW)
 		}
-		window = append([]string{mark("↑", "pgup", start)}, body[start:end]...)
+		window = make([]string, 0, budget+2)
+		window = append(window, mark("↑", "pgup", start))
+		for _, br := range body[start:end] {
+			window = append(window, paintRow(br))
+		}
 		window = append(window, mark("↓", "pgdn", len(body)-end))
 	} else if len(body) > remaining {
 		up = clamp(up, 0, len(body)-remaining)
 		end := len(body) - up
-		window = body[end-remaining : end]
+		window = paintSlice(body[end-remaining : end])
+	} else {
+		window = paintSlice(body)
 	}
 
 	out := append([]string{}, head...)
@@ -397,11 +491,29 @@ func (m *Shell) maxThreadScroll(w, h int) int {
 	if m.sel < 0 || m.sel >= len(m.rows) {
 		return 0
 	}
-	full := len(strings.Split(m.threadRender(w, h, true), "\n"))
-	if full <= h {
-		return 0
+	r := m.rows[m.sel]
+	key := m.currentThreadScrollKey(r, w, h, m.openDecision(r) != nil)
+	if m.threadScrollValid && m.threadScrollKey == key {
+		return m.threadScrollMax
 	}
-	return full - h + 2
+	// Cold cache (e.g. scroll called before first render at this size): render
+	// once and cache the exact viewport clamp.
+	m.threadRender(w, h, false)
+	if m.threadScrollValid {
+		return m.threadScrollMax
+	}
+	return 0
+}
+
+func trimTrailingBlankBodyRows(rows []bodyRow) []bodyRow {
+	for len(rows) > 0 {
+		t := rows[len(rows)-1].text
+		if t != "" && strings.TrimSpace(ansi.Strip(t)) != "" {
+			break
+		}
+		rows = rows[:len(rows)-1]
+	}
+	return rows
 }
 
 func trimTrailingBlankLines(lines []string) []string {
@@ -542,6 +654,65 @@ func threadEmptyLine(s *theme.Styles, f domain.Session) string {
 	return s.Faint.Render("No messages yet — type below to start.")
 }
 
+// remoteHistoryBlock renders a retired workflow session's folded webapi.Items
+// when the TUI is attached to a remote gummi web host.
+func (m *Shell) remoteHistoryBlock(s *theme.Styles, items []webapi.Item, w int) []string {
+	var lines []string
+	for _, it := range items {
+		if len(lines) == 0 {
+			lines = append(lines, boundaryRule(s, "history", "", "", it.Time, w), "")
+		}
+		tf := webItemToThreadfold(it)
+		lines = append(lines, historyItemLines(s, tf, w, m.threadOutputs)...)
+	}
+	return lines
+}
+
+func webItemToThreadfold(it webapi.Item) threadfold.Item {
+	out := threadfold.Item{
+		Seq:    it.Seq,
+		Key:    it.Key,
+		T:      threadfold.ItemType(it.T),
+		At:     it.Time,
+		Author: it.Author,
+		Text:   it.Text,
+		Via:    it.Via,
+		By:     it.By,
+	}
+	if it.T == webapi.ItemActivity {
+		out.T = threadfold.ItemTools
+		for _, sub := range it.Items {
+			for _, tc := range sub.Tools {
+				out.Tools = append(out.Tools, webToolCallToThreadfold(tc))
+			}
+		}
+	} else {
+		for _, tc := range it.Tools {
+			out.Tools = append(out.Tools, webToolCallToThreadfold(tc))
+		}
+	}
+	return out
+}
+
+func webToolCallToThreadfold(tc webapi.ToolCall) threadfold.ToolCall {
+	st := tc.Status
+	switch st {
+	case "ok":
+		st = state.StatusOK
+	case "fail":
+		st = state.StatusFail
+	}
+	return threadfold.ToolCall{
+		Tool:   tc.Tool,
+		Label:  tc.Label,
+		Detail: tc.Detail,
+		Status: st,
+		MS:     tc.Ms,
+		Output: tc.Output,
+		Parent: tc.Parent,
+	}
+}
+
 // historyBlock renders stored session events from threadfold.Items.
 func (m *Shell) historyBlock(s *theme.Styles, events []state.SessionEvent, w int) (lines []string, at []int) {
 	for i, it := range threadfold.Items(events) {
@@ -630,7 +801,7 @@ func (m *Shell) freeformBlock(s *theme.Styles, r sessionRow, w int) []string {
 }
 
 func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Snapshot, w int, sending string) []string {
-	lines := transcriptLinesOptKey(s, snap, w, m.threadOutputs, m.now(), false, m.outputsKeyHint())
+	lines := m.cachedTranscriptLines(r.F.ID, s, snap, w, m.threadOutputs, m.now(), false, m.outputsKeyHint())
 	if snap.Err != nil {
 		for _, l := range strings.Split(wrapError(snap.Err.Error(), max(w-4, 8)), "\n") {
 			lines = append(lines, s.Fill(s.Error.Render("  ✗ "+l), w, s.Theme.ErrorSoft))
@@ -709,7 +880,7 @@ func (m *Shell) runningElapsedSeconds(r sessionRow) int {
 	}
 	if m.engine != nil {
 		if ff := m.engine.Freeform(r.F.ID); ff != nil {
-			if start := turnStartTime(ff.Snapshot()); !start.IsZero() {
+			if start := ff.LastTurnStart(); !start.IsZero() {
 				return int(m.now().Sub(start).Seconds())
 			}
 		}

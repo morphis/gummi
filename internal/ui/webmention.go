@@ -6,6 +6,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/morphis/gummi/internal/webapi"
@@ -17,6 +18,52 @@ const mentionMax = 10
 
 // mentionTimeout bounds the ls-files a keystroke waits on.
 const mentionTimeout = 2 * time.Second
+
+// mentionCacheTTL caches git ls-files results per directory so typing "@foo"
+// filters in memory on subsequent keystrokes instead of spawning git per char.
+const mentionCacheTTL = 5 * time.Second
+
+type fileListCacheEntry struct {
+	files []string
+	at    time.Time
+}
+
+var (
+	fileListCacheMu sync.Mutex
+	fileListCache   = map[string]fileListCacheEntry{}
+)
+
+func cachedRepoFiles(dir string) []string {
+	now := time.Now()
+	fileListCacheMu.Lock()
+	if entry, ok := fileListCache[dir]; ok && now.Sub(entry.at) < mentionCacheTTL {
+		files := entry.files
+		fileListCacheMu.Unlock()
+		return files
+	}
+	fileListCacheMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), mentionTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	raw := strings.Split(string(out), "\x00")
+	files := make([]string, 0, len(raw))
+	for _, p := range raw {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		files = append(files, p)
+	}
+	fileListCacheMu.Lock()
+	fileListCache[dir] = fileListCacheEntry{files: files, at: time.Now()}
+	fileListCacheMu.Unlock()
+	return files
+}
 
 // mentionWord is the "@word" a line ends with, without its "@", and
 // whether it ends with one at all: the token after the last blank, so a
@@ -38,10 +85,8 @@ func fileCompletions(dir, word string) []webapi.Completion {
 	if dir == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), mentionTimeout)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", dir, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
-	if err != nil {
+	files := cachedRepoFiles(dir)
+	if len(files) == 0 {
 		return nil
 	}
 	lower := strings.ToLower(word)
@@ -50,12 +95,7 @@ func fileCompletions(dir, word string) []webapi.Completion {
 		rank int
 	}
 	var hits []hit
-	seen := map[string]bool{}
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p == "" || seen[p] {
-			continue
-		}
-		seen[p] = true
+	for _, p := range files {
 		lp := strings.ToLower(p)
 		switch {
 		case strings.HasPrefix(strings.ToLower(path.Base(p)), lower):

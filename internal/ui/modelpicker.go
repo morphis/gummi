@@ -28,6 +28,7 @@ type modelChoice struct {
 // CLI catalogs when ready, and allows searching or typing any custom model id.
 type modelPickerDialog struct {
 	input      textinput.Model
+	styledFor  *theme.Styles
 	models     webapi.SessionModels
 	curBack    string
 	curModel   string
@@ -138,17 +139,25 @@ func (d *modelPickerDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		return true, nil
 	}
 	prev := d.input.Value()
-	d.input, _ = d.input.Update(key)
+	var cmd tea.Cmd
+	d.input, cmd = d.input.Update(key)
 	if d.input.Value() != prev {
 		d.cursor = 0
 	}
-	return false, nil
+	if cmd != nil {
+		cmd = subscription(cmd)
+	}
+	return false, cmd
 }
 
 func (d *modelPickerDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
-	d.input, _ = d.input.Update(msg)
+	var cmd tea.Cmd
+	d.input, cmd = d.input.Update(msg)
 	d.cursor = 0
-	return nil
+	if cmd != nil {
+		cmd = subscription(cmd)
+	}
+	return cmd
 }
 
 func (d *modelPickerDialog) HandleMouse(msg tea.MouseMsg, _, localY int) (bool, tea.Cmd) {
@@ -193,11 +202,14 @@ func (d *modelPickerDialog) View(s *theme.Styles, w, h int) string {
 	}
 
 	d.input.SetWidth(max(innerW-5, 12))
-	st := d.input.Styles()
-	st.Focused.Text = s.Base
-	st.Focused.Placeholder = s.Faint
-	st.Cursor.Color = s.Theme.Accent
-	d.input.SetStyles(st)
+	if d.styledFor != s {
+		st := d.input.Styles()
+		st.Focused.Text = s.Base
+		st.Focused.Placeholder = s.Faint
+		st.Cursor.Color = s.Theme.Accent
+		d.input.SetStyles(st)
+		d.styledFor = s
+	}
 
 	title := "Model"
 	if d.curBack != "" {
@@ -316,9 +328,13 @@ func (d *modelPickerDialog) View(s *theme.Styles, w, h int) string {
 // openModelPicker opens the Model Picker instantly from in-memory choices and
 // launches an async background refresh for installed CLI model catalogs.
 func (m *Shell) openModelPicker() tea.Cmd {
-	models := m.webSessionModels()
+	var models webapi.SessionModels
 	if m.modelCatalog != nil {
 		models = *m.modelCatalog
+	} else {
+		models = m.webSessionModels()
+		sm := models
+		m.modelCatalog = &sm
 	}
 	if m.draftActive {
 		curB, curM := m.draftBackend, m.draftModel
