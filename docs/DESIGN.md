@@ -8769,9 +8769,10 @@ committed where the workspace is a checkout.
 Every card's session runs with the workspace as its working directory.
 gummi cuts nothing for it and removes nothing when it closes: there is
 no worktree, no branch and no home. The workspace is shared, so the
-hints say so and leave the rest to the harness — work that changes a
-repository here belongs in a worktree or clone of the session's own,
-which it makes, names and cleans up itself, with whatever git, `gh` and
+hints say so and leave the rest to the harness — a worktree or clone of
+the session's own is preferred when changing a repository other sessions
+may be using (not required when nothing conflicts), which it makes, names
+and cleans up itself, with whatever git, `gh` and
 credentials its environment has. The file tools' write cage, where a
 backend has one, is the workspace. A card's scratch directory under
 `.gummi/state/scratch/` is still its own.

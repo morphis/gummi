@@ -44,9 +44,10 @@ shares:
 Other sessions work here too, now and before you. gummi makes nothing in
 it for you — no branch, no worktree, no clone — and commits, pushes and
 opens pull requests for nobody. Find your way the way you would in any
-directory, and keep out of another session's way: work that changes a
-repository here belongs in a worktree or clone of your own, unless the
-person says otherwise. What earlier sessions learned is in the project
+directory, and keep out of another session's way: prefer a worktree or
+clone of your own when changing a repository that other sessions may be
+using, though working directly in the checkout is fine when nothing else
+conflicts or the person asks for it. What earlier sessions learned is in the project
 memory and the skills, and past_search finds what earlier sessions said
 and did. Use the git, gh and credentials this environment already has;
 if it lacks them, say so rather than working around it.
