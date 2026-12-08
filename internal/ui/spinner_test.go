@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
@@ -96,5 +98,50 @@ func TestSpinnerMotionOff(t *testing.T) {
 	}
 	if m.spinnerActive() {
 		t.Fatal("spinnerActive true with motion disabled")
+	}
+}
+
+// TestSpinnerAnimatesLocalBusySession verifies that a standalone TUI with a
+// running local engine session keeps the spinner clock alive after
+// turnSending clears — advancing the glyph rendered next to "Working…" —
+// while a headless Shell (web bridge) never schedules ticks.
+func TestSpinnerAnimatesLocalBusySession(t *testing.T) {
+	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
+		return []agent.Event{
+			{Kind: agent.EventMessage, Text: "Working on it."},
+			{Kind: agent.EventToolCall, Tool: "edit theme.go"},
+		}
+	}}
+	m, eng := sessionWorkspace(t, ag)
+	waitForActivity(t, eng)
+	m.turnSending = nil
+
+	if !m.spinnerActive() {
+		t.Fatal("spinnerActive false for a busy local session with turnSending cleared")
+	}
+	_, cmd := m.Update(noticeMsg{text: "tick-check"})
+	if !m.spinning || cmd == nil {
+		t.Fatal("spinner did not start for a busy local session")
+	}
+
+	snap := eng.Freeform(sessionID).Snapshot()
+	before := m.liveWorkingLine(m.styles, m.rows[0], snap, 80)
+	if !strings.Contains(before, "Working…") || !strings.Contains(before, spinnerFrames[0]) {
+		t.Fatalf("initial Working line = %q, want %q and Working…", before, spinnerFrames[0])
+	}
+
+	_, cmd = m.Update(spinnerTickMsg{})
+	if cmd == nil {
+		t.Fatal("spinner tick did not reschedule while local session is busy")
+	}
+	after := m.liveWorkingLine(m.styles, m.rows[0], snap, 80)
+	if after == before || !strings.Contains(after, spinnerFrames[1]) {
+		t.Errorf("Working line after tick = %q, want frame advanced to %q", after, spinnerFrames[1])
+	}
+
+	// Headless bridge Shells never render a terminal spinner, so they stay quiet.
+	m.headless = true
+	if m.spinnerActive() {
+		t.Fatal("spinnerActive true on a headless Shell")
 	}
 }

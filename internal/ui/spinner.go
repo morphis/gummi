@@ -39,19 +39,22 @@ func (m *Shell) spinnerGlyph(animate bool) string {
 }
 
 // spinnerActive reports whether anything on screen animates: a busy
-// agent session (chat header, workspace session, dashboard activity) or a
-// running ingest pass (feed header, status pill). While true, Update
-// keeps exactly one tick loop alive; when it goes false the loop stops
-// so an idle workspace schedules no wake-ups.
+// agent session (thread Working… strip, header badge, rail/list marker)
+// or a line on its way to a session that has not opened yet. While true,
+// Update keeps exactly one tick loop alive; when it goes false the loop
+// stops so an idle workspace schedules no wake-ups. Headless Shells (the
+// web bridge) have no terminal renderer, so they never tick.
 func (m *Shell) spinnerActive() bool {
-	if !m.motionEnabled {
+	if !m.motionEnabled || m.headless {
 		return false
 	}
-	// a line on its way to a session that has not opened yet: no
-	// session exists to report itself busy, so the only thing that knows
-	// the UI is waiting on a model is the send that is still out
-	if m.remote != nil && m.runningCount() > 0 {
+	if len(m.turnSending) > 0 {
 		return true
 	}
-	return len(m.turnSending) > 0
+	for _, r := range m.rows {
+		if m.sessionBusy(r) {
+			return true
+		}
+	}
+	return false
 }
