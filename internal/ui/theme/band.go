@@ -28,6 +28,17 @@ func (s *Styles) NeedsBand(line string, w int, selected bool) string {
 	return fillWithOpen(line, w, open)
 }
 
+// RunBand paints a running-session row with its subtle info tint (blended
+// slightly toward the focus band when selected) so active turns stand out
+// immediately in the rail and session list.
+func (s *Styles) RunBand(line string, w int, selected bool) string {
+	open := s.runOpen
+	if selected {
+		open = s.runSelOp
+	}
+	return fillWithOpen(line, w, open)
+}
+
 // FillPanel paints a row edge-to-edge on the main panel surface.
 func (s *Styles) FillPanel(line string, w int) string {
 	return fillWithOpen(line, w, s.panelOpen)

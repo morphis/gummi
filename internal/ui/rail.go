@@ -210,7 +210,7 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 	case isNeeds:
 		mark = s.Warning.Render("●")
 	case isRun:
-		mark = s.Info.Render(m.spinnerGlyph(selected))
+		mark = s.Info.Bold(true).Render(m.spinnerGlyph(m.motionEnabled))
 	case wr.Status == webapi.StatusDone:
 		mark = s.Success.Render("✓")
 	case wr.Status == webapi.StatusRetired:
@@ -233,7 +233,7 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 	titleStyle := s.SessionTitle
 	if isDone {
 		titleStyle = s.Muted
-	} else if selected {
+	} else if selected || isRun {
 		titleStyle = s.Base.Bold(true)
 	}
 	titleW := max(inner-ansi.StringWidth(lead)-ansi.StringWidth(right), 4)
@@ -253,6 +253,7 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 		if sub == "" {
 			sub = m.sessionBusyWord(r)
 		}
+		subStyle = s.Info
 	case wr.Status == webapi.StatusWatching:
 		sub = "◎ watching"
 	case wr.Schedule != nil && !isDone:
@@ -266,7 +267,7 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 
 	rawLines := []string{line1}
 	if sub != "" {
-		if selected && !isNeeds {
+		if selected && !isNeeds && !isRun {
 			subStyle = s.BandTextDim
 		}
 		subW := max(inner-len(subIndent)-1, 4)
@@ -279,6 +280,8 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 		switch {
 		case isNeeds:
 			painted = s.NeedsBand(l, inner, selected)
+		case isRun:
+			painted = s.RunBand(l, inner, selected)
 		case selected:
 			painted = s.Band(l, inner, m.railFocused || !m.draftActive)
 		default:

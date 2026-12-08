@@ -477,8 +477,8 @@ func (m *Shell) completionBlock(s *theme.Styles, w, maxRows int) []string {
 	end := min(start+maxVis, n)
 
 	bdr := s.Base.Foreground(s.Theme.AccentLine)
-	wrapBase := func(str string) string {
-		return bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	wrapPanel := func(str string) string {
+		return bdr.Render("│") + s.FillPanel(str, innerW) + bdr.Render("│")
 	}
 
 	out := make([]string, 0, (end-start)+4)
@@ -527,7 +527,7 @@ func (m *Shell) completionBlock(s *theme.Styles, w, maxRows int) []string {
 		if isSel {
 			out = append(out, bdr.Render("│")+s.Band(full, innerW, true)+bdr.Render("│"))
 		} else {
-			out = append(out, wrapBase(full))
+			out = append(out, wrapPanel(full))
 		}
 		m.compRowMap = append(m.compRowMap, i)
 	}
@@ -544,7 +544,7 @@ func (m *Shell) completionBlock(s *theme.Styles, w, maxRows int) []string {
 	}
 	fGap := max(innerW-ansi.StringWidth(fLeft)-ansi.StringWidth(fRight), 1)
 	out = append(out,
-		wrapBase(ansi.Truncate(fLeft, max(innerW-ansi.StringWidth(fRight), 1), "…")+strings.Repeat(" ", fGap)+fRight),
+		wrapPanel(ansi.Truncate(fLeft, max(innerW-ansi.StringWidth(fRight), 1), "…")+strings.Repeat(" ", fGap)+fRight),
 		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
 	)
 	return out

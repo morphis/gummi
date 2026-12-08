@@ -1982,6 +1982,9 @@ func (m *Shell) headerBarView(w int) string {
 		} else if r, ok := m.selected(); ok {
 			left = " " + s.Muted.Render("‹ esc ") + s.TopBrand.Render(sanitize(r.F.Title))
 			var rParts []string
+			if m.sessionBusy(r) {
+				rParts = append(rParts, s.TopRun.Render(m.spinner()+" Running"))
+			}
 			if n := m.inbox.len(); n > 0 {
 				rParts = append(rParts, s.TopNeeds.Render("● "+strconv.Itoa(n)))
 			}
@@ -2037,7 +2040,7 @@ func (m *Shell) headerBarView(w int) string {
 		pills = append(pills, topPill{text: s.TopNeeds.Render("● " + strconv.Itoa(n) + need)})
 	}
 	if running := m.runningCount(); running > 0 {
-		pills = append(pills, topPill{text: s.TopRun.Render("● " + strconv.Itoa(running) + " running")})
+		pills = append(pills, topPill{text: s.TopRun.Render(m.spinner() + " " + strconv.Itoa(running) + " running")})
 	}
 	if len(m.rows) == 0 && w >= 72 {
 		pills = append(pills, topPill{text: s.TopMuted.Render("Budget " + m.draftBudgetWords() + " (alt+b)"), kind: hitBudget})
@@ -2083,7 +2086,7 @@ func (m *Shell) headerBarView(w int) string {
 }
 
 func (m *Shell) runningCount() int {
-	if m.engine == nil && m.remote == nil {
+	if m.engine == nil && m.remote == nil && len(m.turnSending) == 0 {
 		return 0
 	}
 	var running int

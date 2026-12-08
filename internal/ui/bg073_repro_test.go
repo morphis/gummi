@@ -26,12 +26,11 @@ func TestBG073StatusBarDoesNotAdvertiseTheSurfaceUnderAModal(t *testing.T) {
 		t.Fatalf("precondition: the session page's bar has no hints at all: %q", under)
 	}
 
-	// the action inventory is the session page's own modal, and the shortest
-	// one to raise from here — every dialog behaves the same way from the
-	// bar's point of view.
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
+	// Open the command palette modal from the session page — every dialog
+	// behaves the same way from the status bar's point of view.
+	m = press(t, m, tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
 	if !m.Overlay.HasDialogs() {
-		t.Fatal("precondition: ↑ did not raise the action inventory")
+		t.Fatal("precondition: ctrl+k did not open the command palette")
 	}
 
 	bar := ansi.Strip(m.statusView(140))

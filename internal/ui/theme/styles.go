@@ -47,10 +47,14 @@ type Styles struct {
 	bandDim     color.Color
 	needsBg     color.Color
 	needsSelBg  color.Color
+	runBg       color.Color
+	runSelBg    color.Color
 	bandOpen    string
 	bandDimOpen string
 	needsOpen   string
 	needsSelOp  string
+	runOpen     string
+	runSelOp    string
 	baseOpen    string
 	panelOpen   string
 	sunkOpen    string
@@ -128,6 +132,11 @@ func New(t Theme) *Styles {
 	if needsBg != nil && band != nil {
 		needsSelBg = lipgloss.Blend1D(4, needsBg, band)[1]
 	}
+	runBg := t.InfoSoft
+	runSelBg := band
+	if runBg != nil && band != nil {
+		runSelBg = lipgloss.Blend1D(4, runBg, band)[1]
+	}
 	bgPanel := t.BgPanel
 	if bgPanel == nil {
 		bgPanel = t.BgBase
@@ -176,10 +185,14 @@ func New(t Theme) *Styles {
 		bandDim:     bandDim,
 		needsBg:     needsBg,
 		needsSelBg:  needsSelBg,
+		runBg:       runBg,
+		runSelBg:    runSelBg,
 		bandOpen:    bgOpen(band),
 		bandDimOpen: bgOpen(bandDim),
 		needsOpen:   bgOpen(needsBg),
 		needsSelOp:  bgOpen(needsSelBg),
+		runOpen:     bgOpen(runBg),
+		runSelOp:    bgOpen(runSelBg),
 		baseOpen:    bgOpen(t.BgBase),
 		panelOpen:   bgOpen(bgPanel),
 		sunkOpen:    bgOpen(bgSunk),

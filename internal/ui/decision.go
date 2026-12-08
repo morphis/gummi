@@ -618,8 +618,8 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 		headLabel = "● Choose next step"
 	}
 	bdr := s.Base.Foreground(borderCol)
-	wrapBase := func(str string) string {
-		return bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	wrapPanel := func(str string) string {
+		return bdr.Render("│") + s.FillPanel(str, innerW) + bdr.Render("│")
 	}
 
 	// Card header bar with timestamp ("asked 2m ago").
@@ -679,7 +679,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	}
 	var qRows []string
 	for _, ql := range qWrapped {
-		qRows = append(qRows, wrapBase(" "+s.Base.Bold(true).Render(ql)))
+		qRows = append(qRows, wrapPanel(" "+s.Base.Bold(true).Render(ql)))
 	}
 
 	// Footer line inside the card (for asks).
@@ -692,7 +692,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 		}
 		footRows = append(footRows,
 			bdr.Render("├")+s.Separator.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
-			wrapBase(s.Faint.Render(ansi.Truncate(ft, innerW, "…"))),
+			wrapPanel(s.Faint.Render(ansi.Truncate(ft, innerW, "…"))),
 		)
 	}
 
@@ -755,7 +755,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 		if isSel {
 			rows = append(rows, bdr.Render("│")+s.Band(l1, innerW, armed)+bdr.Render("│"))
 		} else {
-			rows = append(rows, wrapBase(l1))
+			rows = append(rows, wrapPanel(l1))
 		}
 		if withDetail && strings.TrimSpace(opt.Detail) != "" {
 			indent := "       "
@@ -770,7 +770,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 			if isSel {
 				rows = append(rows, bdr.Render("│")+s.Band(det, innerW, armed)+bdr.Render("│"))
 			} else {
-				rows = append(rows, wrapBase(det))
+				rows = append(rows, wrapPanel(det))
 			}
 		}
 		return rows
@@ -800,7 +800,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 			}
 		}
 		if hidden := len(visibleOpts) - (end - start); hidden > 0 {
-			optRows = append(optRows, wrapBase("   "+s.Faint.Render(fmt.Sprintf("…%d more — ↑↓ to reach them", hidden))))
+			optRows = append(optRows, wrapPanel("   "+s.Faint.Render(fmt.Sprintf("…%d more — ↑↓ to reach them", hidden))))
 			optMap = append(optMap, -1)
 		}
 	}

@@ -20,6 +20,7 @@ const (
 	hitFocusToggle
 	hitPalette
 	hitBudget
+	hitSessionActions
 	hitModel
 	hitStarter
 	hitComposer
@@ -204,6 +205,11 @@ func (m *Shell) activateHit(hr hitRegion) tea.Cmd {
 			return nil
 		}
 		return m.workspaceVerb("u")
+	case hitSessionActions:
+		if r, ok := m.selected(); ok && m.sessionOpen {
+			m.openSessionActions(r)
+		}
+		return nil
 	case hitModel:
 		return m.openModelPicker()
 	case hitStarter:

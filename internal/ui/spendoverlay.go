@@ -216,8 +216,8 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 	wrapPanel := func(str string) string {
 		return bdr.Render("│") + s.FillPanel(str, innerW) + bdr.Render("│")
 	}
-	wrapBase := func(str string) string {
-		return bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	wrapSunk := func(str string) string {
+		return bdr.Render("│") + s.FillSunk(str, innerW) + bdr.Render("│")
 	}
 
 	// Header with window tabs.
@@ -292,7 +292,7 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 		kpi3 = s.TagNeeds.Render(fmt.Sprintf("NEAR BUDGET: %d · %s", nearCount, nearName))
 	}
 	summary := " " + kpi1 + "   " + kpi2 + "   " + kpi3
-	out = append(out, wrapBase(ansi.Truncate(summary, innerW, "…")))
+	out = append(out, wrapSunk(ansi.Truncate(summary, innerW, "…")))
 	if d.report != nil && len(d.report.ByModel) > 0 {
 		var mParts []string
 		for i, bm := range d.report.ByModel {
@@ -302,7 +302,7 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 			_, _, short := formatModelDisplay("", bm.Name)
 			mParts = append(mParts, s.Subtle.Render(short)+" "+s.Muted.Render(domain.FormatDollars(bm.Credits)))
 		}
-		out = append(out, wrapBase(" "+s.Faint.Render("BY MODEL  ")+strings.Join(mParts, s.Faint.Render("  ·  "))))
+		out = append(out, wrapSunk(" "+s.Faint.Render("BY MODEL  ")+strings.Join(mParts, s.Faint.Render("  ·  "))))
 	}
 	out = append(out, bdr.Render("├")+sep.Render(strings.Repeat("─", innerW))+bdr.Render("┤"))
 	d.rowItems = make([]int, len(out))
@@ -379,7 +379,7 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 	fGap := max(innerW-ansi.StringWidth(fLeft)-ansi.StringWidth(fRight), 1)
 	out = append(out,
 		bdr.Render("├")+sep.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
-		wrapBase(fLeft+strings.Repeat(" ", fGap)+fRight),
+		wrapPanel(fLeft+strings.Repeat(" ", fGap)+fRight),
 		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
 	)
 	return strings.Join(out, "\n")

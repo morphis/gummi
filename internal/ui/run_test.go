@@ -122,11 +122,11 @@ func TestSessionBusyStateSession(t *testing.T) {
 	}
 }
 
-// TestCardLineGlyphSelectionGate proves only the selected session's glyph
-// tracks the shared clock: a busy non-selected row freezes to the
-// spinner's first frame regardless of m.frame, while the selected row's
-// glyph advances with it.
-func TestSessionLineGlyphSelectionGate(t *testing.T) {
+// TestSessionLineGlyphAnimatesWhenMotionEnabled proves every busy session's
+// glyph tracks the shared spinner clock (selected or unselected) so active
+// sessions stand out immediately in the rail/list, and freezes on the first
+// frame only when motion is disabled.
+func TestSessionLineGlyphAnimatesWhenMotionEnabled(t *testing.T) {
 	ag := &agent.Fake{Responder: func(opts agent.SessionOpts, msg string) []agent.Event {
 		return []agent.Event{
 			{Kind: agent.EventMessage, Text: "Wiring the toggle."},
@@ -143,15 +143,18 @@ func TestSessionLineGlyphSelectionGate(t *testing.T) {
 	m.frame = 3 // a non-zero, non-first frame
 
 	notSelected := m.sessionLine(r, 1, false, true, 100)
-	if !strings.Contains(notSelected, spinnerFrames[0]) {
-		t.Errorf("non-selected busy session line = %q, want the frozen first frame %q", notSelected, spinnerFrames[0])
-	}
-	if strings.Contains(notSelected, m.spinner()) && m.spinner() != spinnerFrames[0] {
-		t.Errorf("non-selected busy session line = %q, must not show the live frame %q", notSelected, m.spinner())
+	if !strings.Contains(notSelected, m.spinner()) {
+		t.Errorf("non-selected busy session line = %q, want the live frame %q", notSelected, m.spinner())
 	}
 
 	selected := m.sessionLine(r, 1, true, true, 100)
 	if !strings.Contains(selected, m.spinner()) {
 		t.Errorf("selected busy session line = %q, want the live frame %q", selected, m.spinner())
+	}
+
+	m.SetMotion(false)
+	frozen := m.sessionLine(r, 1, false, true, 100)
+	if !strings.Contains(frozen, spinnerFrames[0]) {
+		t.Errorf("motion-disabled busy session line = %q, want frozen frame %q", frozen, spinnerFrames[0])
 	}
 }

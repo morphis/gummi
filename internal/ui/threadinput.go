@@ -81,21 +81,14 @@ import (
 // while the decision is open, but off the top of it the very same key
 // escapes into the inventory — one route, reachable everywhere the
 // composer is empty — so the two placeholders collapsed back into one.
-const placeholderText = "ask about this retired session, or ↑ for actions"
+const placeholderText = "Ask about this retired session…"
 
-// researchPlaceholderText is the same promise for a session with no branch.
-// The verb vocabulary is shared across kinds (verbs.go), but `diff` is
-// the one entry that cannot mean anything on a research session — there is
-// no worktree and no branch to diff — so naming it as the example is an
-// example of what not to type. `ask` takes its place: it is in the same
-// closed vocabulary and it is on a research session's own action inventory.
-const researchPlaceholderText = "ask about this retired session, /spec /ask…, or ↑ for actions"
+// researchPlaceholderText is the retired-session placeholder for a research
+// session, advertising slash commands without opening a modal on cursor up.
+const researchPlaceholderText = "Ask about this retired session, or / for commands…"
 
-// composerPlaceholder is the placeholder for a session the reader can type
-// to. The examples are illustrative rather than exhaustive — the ↑
-// inventory is the real list — but an example has to be something the
-// session can actually do, or the one line telling a newcomer that verbs
-// exist teaches them a verb that will refuse.
+// composerPlaceholder returns the idle composer placeholder for a session,
+// matching gummi web's composer placeholders.
 func composerPlaceholder(k domain.Kind) string {
 	switch k {
 	case domain.KindResearch:
@@ -106,10 +99,9 @@ func composerPlaceholder(k domain.Kind) string {
 	return placeholderText
 }
 
-// freeformPlaceholderText is the composer's placeholder on a session. It
-// advertises no verb vocabulary: what a session has is a turn and its
-// actions, so those are what it names.
-const freeformPlaceholderText = "Answer, or tell the agent something else…"
+// freeformPlaceholderText is the composer's idle placeholder on an open
+// session, aligned 1:1 with gummi web.
+const freeformPlaceholderText = "Message the agent…"
 
 // threadInputMaxHeight caps how many rows the composer (newThreadInput's
 // DynamicHeight) can grow to before it scrolls internally instead of
@@ -175,11 +167,13 @@ func newThreadInput(s *theme.Styles) textarea.Model {
 	st := in.Styles()
 	st.Focused.Base = plain
 	st.Focused.CursorLine = plain // the fill this used to paint is the whole complaint
+	st.Focused.EndOfBuffer = plain
 	st.Focused.Text = s.Base
 	st.Focused.Placeholder = s.Faint
 	st.Focused.Prompt = s.KeyHint
 	st.Blurred.Base = plain
 	st.Blurred.CursorLine = plain
+	st.Blurred.EndOfBuffer = plain
 	st.Blurred.Text = s.Subtle
 	st.Blurred.Placeholder = s.Faint
 	st.Blurred.Prompt = s.Faint
@@ -330,33 +324,17 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch msg.String() {
 	case "up", "down":
+		// Match gummi web's composer: ↑/↓ navigate an open decision when the
+		// composer is empty (staying inside the decision), and otherwise act
+		// as ordinary textarea cursor movement — never opening a modal.
 		if strings.TrimSpace(m.threadInput.Value()) == "" {
 			if d := m.visibleDecision(r); d != nil {
 				m.syncDecision(d)
-				if msg.String() == "up" && m.decisionCursor == 0 {
-					// ↑ off the top of the decision is the one route to
-					// the action inventory (F11): the actions sit
-					// visually above the decision anyway, so keep
-					// pressing up and you eventually reach them — no
-					// second key to already know about, and no wrap to
-					// make "the top" ambiguous (moveDecision no longer
-					// wraps, for the same reason).
-					m.openSessionActions(r)
-					return nil
-				}
 				delta := 1
 				if msg.String() == "up" {
 					delta = -1
 				}
 				m.moveDecision(d, delta)
-				return nil
-			}
-		}
-		// No decision pinned: up alone reaches the inventory (down has
-		// nothing to move through, so it stays ordinary textarea input).
-		if strings.TrimSpace(m.threadInput.Value()) == "" {
-			if msg.String() == "up" {
-				m.openSessionActions(r)
 				return nil
 			}
 		}
@@ -1043,9 +1021,9 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 			m.threadInput.Placeholder = "Answer or reply…"
 		}
 	case busy:
-		m.threadInput.Placeholder = "Queue another message while the agent works…"
+		m.threadInput.Placeholder = "Steer or queue a message while the agent works…"
 		if m.compactMode() {
-			m.threadInput.Placeholder = "Queue a message…"
+			m.threadInput.Placeholder = "Steer or queue…"
 		}
 	default:
 		m.threadInput.Placeholder = composerPlaceholder(r.F.Kind)
@@ -1055,6 +1033,14 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 	left := s.ModelDot.Render("■") + " " + s.Subtle.Render(shortModel)
 	if !m.compactMode() {
 		left += " " + s.Faint.Render("alt+m")
+	}
+	if busy {
+		runBadge := s.Info.Bold(true).Render(m.spinner() + " Running")
+		if m.compactMode() {
+			left = runBadge
+		} else {
+			left = runBadge + s.Faint.Render(" · ") + left
+		}
 	}
 
 	var right string
@@ -1067,22 +1053,22 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 			right = s.ComposerCTA.Render("↵ answer")
 		}
 	case busy:
-		right = s.Muted.Bold(true).Render("↵") + s.Faint.Render(" queue · ") + s.Error.Bold(true).Render("alt+s stop turn")
+		right = s.Muted.Bold(true).Render("↵") + s.Faint.Render(" queue · ") + s.TagDanger.Render("■ Stop "+m.stopKeyHint())
 	default:
 		right = s.ComposerCTA.Render("↵ send")
 	}
-	if !m.compactMode() {
+	if !m.compactMode() && !busy {
 		right += s.Faint.Render(" · ") + s.Muted.Bold(true).Render("/") + s.Faint.Render(" commands")
 	}
 
 	focused := m.threadInput.Focused() && !m.railFocused
-	return strings.Join(m.framedComposerLines(s, w, h, focused, left, right), "\n")
+	return strings.Join(m.framedComposerLines(s, w, h, focused, busy, left, right), "\n")
 }
 
-// framedComposerLines draws the rounded composer frame (border brightens to
-// AccentLine when focused), wrapping the auto-growing textarea and a 1-row
-// integrated footer bar on BgBase.
-func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused bool, footLeft, footRight string) []string {
+// framedComposerLines draws the rounded composer frame on BgPanel (matching
+// gummi web's panel-colored composer card), tinting the border to Info while
+// the session is actively running and AccentLine when focused.
+func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused, busy bool, footLeft, footRight string) []string {
 	innerW := max(w-2, 10)
 	// Ultra-short terminals (<11 rows): drop box frame to save vertical rows.
 	effH := h
@@ -1092,14 +1078,20 @@ func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused bool, foo
 	if effH > 0 && effH < 11 {
 		m.threadInput.SetWidth(max(w-2, 8))
 		raw := strings.Split(m.threadInput.View(), "\n")
+		barStyle := s.AccentBold
+		if busy {
+			barStyle = s.Info.Bold(true)
+		}
 		for i := range raw {
-			raw[i] = s.AccentBold.Render("┃") + " " + raw[i]
+			raw[i] = barStyle.Render("┃") + " " + raw[i]
 		}
 		return raw
 	}
 	m.threadInput.SetWidth(max(innerW-2, 8))
 	bdrCol := s.Theme.Border
-	if focused {
+	if busy {
+		bdrCol = s.Theme.Info
+	} else if focused {
 		bdrCol = s.Theme.AccentLine
 	}
 	bdr := s.Base.Foreground(bdrCol)
@@ -1108,7 +1100,7 @@ func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused bool, foo
 	out := make([]string, 0, len(rawLines)+4)
 	out = append(out, bdr.Render("╭"+strings.Repeat("─", innerW)+"╮"))
 	for _, rl := range rawLines {
-		out = append(out, bdr.Render("│")+s.FillBase(" "+rl, innerW)+bdr.Render("│"))
+		out = append(out, bdr.Render("│")+s.FillPanel(" "+rl, innerW)+bdr.Render("│"))
 	}
 	// Integrated 1-row footer inside the box.
 	if ansi.StringWidth(footLeft)+ansi.StringWidth(footRight)+2 > innerW {
@@ -1118,7 +1110,7 @@ func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused bool, foo
 	footLine := " " + footLeft + strings.Repeat(" ", gap) + footRight + " "
 	out = append(out,
 		bdr.Render("├")+s.Separator.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
-		bdr.Render("│")+s.FillBase(footLine, innerW)+bdr.Render("│"),
+		bdr.Render("│")+s.FillPanel(footLine, innerW)+bdr.Render("│"),
 		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
 	)
 	return out
@@ -1196,7 +1188,7 @@ func (m *Shell) threadInputBindings() []binding {
 				}
 			}
 			bs := []binding{
-				{key: "↑↓", label: "choose", help: "move through the open decision — ↑ off the top opens the action inventory (dependencies, budget, duplicate, delete, repo, rebase, auto-approve-gates…)", bar: true},
+				{key: "↑↓", label: "choose", help: "move through the open decision's options while the composer is empty", bar: true},
 				{key: "1-9", label: "choose", help: "jump the highlight straight to that option — still just selects; enter commits"},
 				// sticky (F15): this row names what enter actually commits —
 				// an option label that can read "start the architect", an
@@ -1247,7 +1239,7 @@ func (m *Shell) threadInputBindings() []binding {
 	}
 	bs := append(unqueue, []binding{
 		{key: "enter", label: "send", help: "send the line — a message, or route a verb command; does nothing when the line is empty", bar: true},
-		{key: "↑", label: "actions", help: "open the action inventory while the line is empty (the placeholder says so too)", bar: true},
+		{key: "ctrl+k", label: "actions", help: "open the command palette (sessions, session actions, workspace settings)", bar: true},
 		{key: "pgup/pgdn", label: "scroll", help: "scroll the thread without leaving the line", bar: true},
 		m.threadOutputsBinding(),
 		{key: m.stepSessionKeyHint(), label: "prev/next", help: "next / previous session without leaving the page"},

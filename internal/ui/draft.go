@@ -403,7 +403,7 @@ func (m *Shell) draftView(w, h int) string {
 	if compact {
 		m.threadInput.Placeholder = "What should it do? First line is title…"
 	}
-	compLines := m.framedComposerLines(s, inner, h, !m.railFocused && m.threadInput.Focused(), compLeft, compRight)
+	compLines := m.framedComposerLines(s, inner, h, !m.railFocused && m.threadInput.Focused(), false, compLeft, compRight)
 	popupBudget := max(h-len(head)-len(compLines)-2, 4)
 	popup := m.completionBlock(s, inner, popupBudget)
 	foot := make([]string, 0, len(popup)+len(compLines)+1)
@@ -538,8 +538,8 @@ func (m *Shell) draftView(w, h int) string {
 	return strings.Join(out, "\n")
 }
 
-// renderStarterRow renders one compact starter prompt row on BgBase inside the
-// BgPanel draft canvas.
+// renderStarterRow renders one compact starter prompt row on BgPanel inside the
+// draft canvas, matching gummi web's bordered starter cards.
 func renderStarterRow(s *theme.Styles, num, text, hint string, cardW int, cardPad string, totalW int, framed bool) string {
 	bdr := s.Border
 	left := " " + s.AccentBold.Render(num) + "  " + s.Subtle.Render(text)
@@ -552,14 +552,14 @@ func renderStarterRow(s *theme.Styles, num, text, hint string, cardW int, cardPa
 		avail := max(innerW-ansi.StringWidth(right)-1, 4)
 		left = ansi.Truncate(left, avail, "…")
 		gap := max(innerW-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
-		row := s.FillBase(bdr.Render("▎")+left+strings.Repeat(" ", gap)+right, cardW)
+		row := s.FillPanel(bdr.Render("▎")+left+strings.Repeat(" ", gap)+right, cardW)
 		return s.FillPanel(cardPad+row, totalW)
 	}
 	innerW := max(cardW-2, 10)
 	avail := max(innerW-ansi.StringWidth(right)-1, 4)
 	left = ansi.Truncate(left, avail, "…")
 	gap := max(innerW-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
-	row := bdr.Render("│") + s.FillBase(left+strings.Repeat(" ", gap)+right, innerW) + bdr.Render("│")
+	row := bdr.Render("│") + s.FillPanel(left+strings.Repeat(" ", gap)+right, innerW) + bdr.Render("│")
 	return s.FillPanel(cardPad+row, totalW)
 }
 

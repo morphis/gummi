@@ -132,8 +132,8 @@ func (d *envelopeDialog) View(s *theme.Styles, w, _ int) string {
 	wrapPanel := func(str string) string {
 		return bdr.Render("│") + s.FillPanel(str, innerW) + bdr.Render("│")
 	}
-	wrapBase := func(str string) string {
-		return bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	wrapSunk := func(str string) string {
+		return bdr.Render("│") + s.FillSunk(str, innerW) + bdr.Render("│")
 	}
 
 	spent := d.session.Spend.CreditEquivalent()
@@ -204,20 +204,20 @@ func (d *envelopeDialog) View(s *theme.Styles, w, _ int) string {
 		bdr.Render("╭" + strings.Repeat("─", innerW) + "╮"),
 		wrapPanel(hLeft + strings.Repeat(" ", hGap) + hRight),
 		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
-		wrapBase(fig),
-		wrapBase(barRow),
-		wrapBase(ansi.Truncate(stat1, innerW, "…")),
+		wrapPanel(fig),
+		wrapPanel(barRow),
+		wrapPanel(ansi.Truncate(stat1, innerW, "…")),
 		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
-		wrapBase(presets),
-		wrapBase(inLine),
+		wrapPanel(presets),
+		wrapSunk(inLine),
 	}
 	if d.problem != "" {
-		out = append(out, wrapBase(" "+s.Error.Render(d.problem)))
+		out = append(out, wrapPanel(" "+s.Error.Render(d.problem)))
 	}
 	out = append(out,
-		wrapBase(" "+d.buttons.View(s, d.focus == envelopeFieldButtons)),
+		wrapPanel(" "+d.buttons.View(s, d.focus == envelopeFieldButtons)),
 		bdr.Render("├")+sep.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
-		wrapBase(" "+s.KeyHint.Render("↵")+" "+s.Faint.Render("set · ")+s.KeyHint.Render("alt+1/2")+" "+s.Faint.Render("quick raise · ")+s.KeyHint.Render("S")+" "+s.Faint.Render("spend · ")+s.KeyHint.Render("esc")+" "+s.Faint.Render("cancel")),
+		wrapPanel(" "+s.KeyHint.Render("↵")+" "+s.Faint.Render("set · ")+s.KeyHint.Render("alt+1/2")+" "+s.Faint.Render("quick raise · ")+s.KeyHint.Render("S")+" "+s.Faint.Render("spend · ")+s.KeyHint.Render("esc")+" "+s.Faint.Render("cancel")),
 		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
 	)
 	return strings.Join(out, "\n")

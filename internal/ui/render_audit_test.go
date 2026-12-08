@@ -11,6 +11,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
@@ -198,5 +199,75 @@ func TestTranscriptInlineCodeWrapAndLongTokens(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestMainPanelNoBgBaseBlackBars ensures the main conversation canvas (composer,
+// starters, completion popup, activity rows) never drops down to BgBase
+// (#111015 near-black) inside BgPanel (#18171E), matching gummi web's panel
+// and sunk surfaces.
+func TestMainPanelNoBgBaseBlackBars(t *testing.T) {
+	assertNoBgBase := func(label string, m *Shell) {
+		t.Helper()
+		v := m.View()
+		w, h := m.width, m.height
+		canvas := uv.NewScreenBuffer(w, h)
+		uv.NewStyledString(v.Content).Draw(&canvas, canvas.Bounds())
+		l := m.computeLayout()
+		rb, gb, bb, _ := m.styles.Theme.BgBase.RGBA()
+		for y := l.Main.Min.Y; y < l.Main.Max.Y; y++ {
+			for x := l.Main.Min.X; x < l.Main.Max.X; x++ {
+				c := canvas.CellAt(x, y)
+				if c == nil || c.IsZero() || c.Style.Bg == nil {
+					continue
+				}
+				r, g, b, _ := c.Style.Bg.RGBA()
+				if r == rb && g == gb && b == bb {
+					t.Errorf("[%s] main pane (%d,%d) uses BgBase (%d,%d,%d); want BgPanel/BgSurface/tint", label, x, y, r>>8, g>>8, b>>8)
+					return
+				}
+			}
+		}
+	}
+
+	m := populatedShell(120, 34)
+	m.OpenNewSession()
+	assertNoBgBase("draft-composer-and-starters", m)
+
+	m.threadInput.SetValue("/")
+	m.refreshCompletions(nil)
+	assertNoBgBase("draft-completions", m)
+
+	m = populatedShell(120, 34)
+	m.openSession()
+	assertNoBgBase("thread-composer", m)
+}
+
+// TestActiveSessionRunningIndicators verifies that a running session renders
+// its InfoSoft working strip, animated spinner in the top bar/rail/header, and
+// Stop cue in the composer footer.
+func TestActiveSessionRunningIndicators(t *testing.T) {
+	m := populatedShell(120, 34)
+	m.openSession()
+	m.inbox = newInbox(m.now)
+	r := m.rows[m.sel]
+	m.turnSending = map[domain.SessionID]string{r.F.ID: "implement feature"}
+	m.frame = 2
+
+	v := m.View().Content
+	plain := ansi.Strip(v)
+	if !strings.Contains(plain, m.spinner()+" Running") {
+		t.Errorf("running session view missing animated %q badge", m.spinner()+" Running")
+	}
+	if !strings.Contains(plain, "■ Stop") {
+		t.Errorf("running session composer missing Stop cue:\n%s", plain)
+	}
+	if !strings.Contains(plain, m.spinner()+" 1 running") {
+		t.Errorf("top bar missing animated running count pill")
+	}
+	// Verify InfoSoft tint is present on the rendered frame (RunBand / Sending strip).
+	infoOpen := ansi.Style{}.BackgroundColor(m.styles.Theme.InfoSoft).String()
+	if !strings.Contains(v, infoOpen) {
+		t.Errorf("running session frame missing InfoSoft highlight %q", infoOpen)
 	}
 }

@@ -209,10 +209,16 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	composed, lay := composeThread(s, head, headMin, body, decision, decisionMin, strip, foot, footMin, composeH, m.threadScroll, inner, w, sidePad)
 	if !measure && h > 0 {
 		colX := m.mainOriginX + len(sidePad)
-		// Session header hits (budget on line 0 right, model on line 1).
+		// Session header hits (actions ⋯ + budget on line 0 right, model on line 1).
 		if lay.headN > 0 {
-			bw := min(inner/3, 30)
-			m.addHit(uv.Rect(colX+inner-bw, m.mainOriginY, bw, 1), hitBudget, 0)
+			if !m.compactMode() {
+				m.addHit(uv.Rect(colX+inner-3, m.mainOriginY, 3, 1), hitSessionActions, 0)
+				bw := min(inner/3, 30)
+				m.addHit(uv.Rect(colX+inner-3-bw, m.mainOriginY, bw, 1), hitBudget, 0)
+			} else {
+				bw := min(inner/3, 30)
+				m.addHit(uv.Rect(colX+inner-bw, m.mainOriginY, bw, 1), hitBudget, 0)
+			}
 		}
 		if lay.headN >= 2 && !m.compactMode() {
 			m.addHit(uv.Rect(colX, m.mainOriginY+1, inner, 1), hitModel, 0)
@@ -453,18 +459,25 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 	}
 
 	// Wide / desktop: 2-line header.
-	// Line 1: Bold title on left, quiet budget gauge on right (amber at >=90%).
+	// Line 1: Bold title on left, quiet budget gauge + actions trigger (⋯) on right.
 	budgetStr := formatHeaderBudget(s, m, f)
-	titleRoom := max(inner-ansi.StringWidth(budgetStr)-2, 8)
-	title := s.Title.Render(ansi.Truncate(sanitize(f.Title), titleRoom, "…"))
-	gap := max(inner-ansi.StringWidth(title)-ansi.StringWidth(budgetStr), 1)
-	line1 := title
+	actionsBtn := s.TopMuted.Render("⋯")
+	rightPart := actionsBtn
 	if budgetStr != "" {
-		line1 = title + strings.Repeat(" ", gap) + budgetStr
+		rightPart = budgetStr + " " + actionsBtn
 	}
+	titleRoom := max(inner-ansi.StringWidth(rightPart)-2, 8)
+	title := s.Title.Render(ansi.Truncate(sanitize(f.Title), titleRoom, "…"))
+	gap := max(inner-ansi.StringWidth(title)-ansi.StringWidth(rightPart), 1)
+	line1 := title + strings.Repeat(" ", gap) + rightPart
 
 	// Line 2: Status tag · #num · Model · started HH:MM · parent/child count.
 	meta := []string{statusTag + " " + s.Faint.Render(f.ID.Ref())}
+	if wr.Status == webapi.StatusRunning {
+		if sec := m.runningElapsedSeconds(r); sec >= 1 {
+			meta = append(meta, s.Info.Render(formatDurationCompact(sec)))
+		}
+	}
 	if f.IsFreeform() && fullModel != "" {
 		meta = append(meta, s.Muted.Render(fullModel))
 	}
@@ -629,7 +642,7 @@ func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Sna
 	}
 	// Live working strip with elapsed time, live turn spend, and context %.
 	if snap.Auditing && !snap.Busy {
-		lines = append(lines, "  "+s.Info.Render(m.spinner()+" "+engine.ObjectiveAuditing+"…"))
+		lines = append(lines, s.Fill(s.Info.Bold(true).Render("▎")+" "+s.Info.Bold(true).Render(m.spinner()+" "+engine.ObjectiveAuditing+"…"), w, s.Theme.InfoSoft))
 	} else if snap.Busy {
 		lines = append(lines, m.liveWorkingLine(s, r, snap, w))
 	}
@@ -640,12 +653,17 @@ func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Sna
 	return lines
 }
 
-// liveWorkingLine renders the live turn progress line ("⠋ Working… 14s · ~$0.31 · ctx 38%").
+// liveWorkingLine renders a full-width InfoSoft-tinted live status strip
+// ("▎ ⣾ Working… · Bash git status · 14s · ~$0.31 this turn · ctx 38%   alt+s stop")
+// so an active turn is immediately unmistakable in the thread.
 func (m *Shell) liveWorkingLine(s *theme.Styles, r sessionRow, snap engine.Snapshot, w int) string {
-	parts := []string{s.Info.Render(m.spinner() + " Working…")}
+	parts := []string{s.Info.Bold(true).Render(m.spinner() + " Working…")}
+	if tool := activeToolSummary(snap); tool != "" {
+		parts = append(parts, s.Subtle.Render(ansi.Truncate(sanitize(tool), max(w/3, 14), "…")))
+	}
 	if start := turnStartTime(snap); !start.IsZero() {
 		if sec := int(m.now().Sub(start).Seconds()); sec >= 1 {
-			parts = append(parts, s.Muted.Render(formatDurationCompact(sec)))
+			parts = append(parts, s.Subtle.Render(formatDurationCompact(sec)))
 		}
 	}
 	if snap.Spend.Credits > 0 {
@@ -655,7 +673,48 @@ func (m *Shell) liveWorkingLine(s *theme.Styles, r sessionRow, snap engine.Snaps
 		pct := min(int((ctx.Tokens*100)/ctx.Limit), 100)
 		parts = append(parts, s.Muted.Render(fmt.Sprintf("ctx %d%%", pct)))
 	}
-	return ansi.Truncate("  "+strings.Join(parts, s.Faint.Render(" · ")), w, "…")
+	left := s.Info.Bold(true).Render("▎") + " " + strings.Join(parts, s.Faint.Render(" · "))
+	right := s.Muted.Render(m.stopKeyHint()+" stop") + " "
+	if w > 0 && ansi.StringWidth(left)+ansi.StringWidth(right)+2 <= w {
+		gap := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+		return s.Fill(left+strings.Repeat(" ", gap)+right, w, s.Theme.InfoSoft)
+	}
+	return s.Fill(ansi.Truncate(left, max(w, 8), "…"), w, s.Theme.InfoSoft)
+}
+
+func activeToolSummary(snap engine.Snapshot) string {
+	for i := len(snap.Transcript) - 1; i >= 0; i-- {
+		msg := snap.Transcript[i]
+		if msg.Author == engine.AuthorUser {
+			break
+		}
+		if msg.Author == engine.AuthorTool && msg.ToolStatus == engine.ToolPending {
+			if t := strings.TrimSpace(oneLineText(msg.Content)); t != "" {
+				return t
+			}
+			return strings.TrimSpace(msg.Tool)
+		}
+	}
+	return ""
+}
+
+func (m *Shell) runningElapsedSeconds(r sessionRow) int {
+	if m.remote != nil {
+		if snap, ok := m.remoteSessionSnap(r.F.ID); ok {
+			if start := turnStartTime(snap); !start.IsZero() {
+				return int(m.now().Sub(start).Seconds())
+			}
+		}
+		return 0
+	}
+	if m.engine != nil {
+		if ff := m.engine.Freeform(r.F.ID); ff != nil {
+			if start := turnStartTime(ff.Snapshot()); !start.IsZero() {
+				return int(m.now().Sub(start).Seconds())
+			}
+		}
+	}
+	return 0
 }
 
 func turnStartTime(snap engine.Snapshot) time.Time {
@@ -692,7 +751,7 @@ func delivered(snap engine.Snapshot, text string) bool {
 
 func (m *Shell) askingLines(s *theme.Styles, text string, w int) []string {
 	out := renderUserMessage(s, "you", text, m.now(), w)
-	out = append(out, "  "+s.Info.Render(m.spinner()+" sending…"))
+	out = append(out, s.Fill(s.Info.Bold(true).Render("▎")+" "+s.Info.Bold(true).Render(m.spinner()+" Sending…"), w, s.Theme.InfoSoft))
 	return out
 }
 

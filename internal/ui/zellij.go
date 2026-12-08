@@ -45,3 +45,10 @@ func (m *Shell) helpKeyHint() string {
 	}
 	return "alt+/"
 }
+
+func (m *Shell) stopKeyHint() string {
+	if m.zellij {
+		return "f8"
+	}
+	return "alt+s"
+}

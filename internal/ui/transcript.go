@@ -601,7 +601,7 @@ func activityBoxLineWithKey(s *theme.Styles, run []engine.Message, w int, toggle
 	left = ansi.Truncate(left, avail, "…")
 	gap := max(innerW-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 	bar := s.Border.Render("▎")
-	return "  " + s.FillBase(bar+left+strings.Repeat(" ", gap)+right, boxW)
+	return "  " + s.FillSunk(bar+left+strings.Repeat(" ", gap)+right, boxW)
 }
 
 // expandedActivityBoxWithKey renders an expanded run of tool calls & thoughts
@@ -617,7 +617,7 @@ func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, live bool
 	innerW := max(boxW-2, 10)
 	bdr := s.Border
 	wrapRow := func(str string) string {
-		return "  " + bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+		return "  " + bdr.Render("│") + s.FillSunk(str, innerW) + bdr.Render("│")
 	}
 
 	title := "Activity"

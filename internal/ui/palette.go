@@ -150,8 +150,8 @@ func (d *paletteDialog) View(s *theme.Styles, w, h int) string {
 	wrapPanel := func(str string) string {
 		return bdr.Render("│") + s.FillPanel(str, innerW) + bdr.Render("│")
 	}
-	wrapBase := func(str string) string {
-		return bdr.Render("│") + s.FillBase(str, innerW) + bdr.Render("│")
+	wrapSunk := func(str string) string {
+		return bdr.Render("│") + s.FillSunk(str, innerW) + bdr.Render("│")
 	}
 
 	// Style search input cleanly.
@@ -208,7 +208,7 @@ func (d *paletteDialog) View(s *theme.Styles, w, h int) string {
 		bdr.Render("╭" + strings.Repeat("─", innerW) + "╮"),
 		wrapPanel(hLeft + strings.Repeat(" ", hGap) + hRight),
 		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
-		wrapBase(" " + s.AccentBold.Render(">") + " " + d.input.View()),
+		wrapSunk(" " + s.AccentBold.Render(">") + " " + d.input.View()),
 		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
 	}
 	d.rowItems = []int{-1, -1, -1, -1, -1}
@@ -267,7 +267,7 @@ func (d *paletteDialog) View(s *theme.Styles, w, h int) string {
 	fGap := max(innerW-ansi.StringWidth(fLeft)-ansi.StringWidth(fRight), 1)
 	out = append(out,
 		bdr.Render("├")+sep.Render(strings.Repeat("─", innerW))+bdr.Render("┤"),
-		wrapBase(fLeft+strings.Repeat(" ", fGap)+fRight),
+		wrapPanel(fLeft+strings.Repeat(" ", fGap)+fRight),
 		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
 	)
 	return strings.Join(out, "\n")

@@ -168,19 +168,36 @@ func TestThreadInputOwnsTheKeyboardOnOpen(t *testing.T) {
 	}
 }
 
-// TestThreadInputUpOpensCardActions: with no decision open, ↑ on an empty
-// composer raises the action inventory. The session used here is done — a
-// stage with nothing to decide — because while a decision IS open the
-// arrows belong to it (TestThreadDecisionOwnsThePickerKeys).
-func TestThreadInputUpOpensSessionActions(t *testing.T) {
+// TestThreadInputUpDoesNotOpenSessionActions aligns the TUI composer with
+// gummi web: ↑ in an empty composer never surprises the user by popping up a
+// modal. Session actions are reached via ctrl+k (Command Palette) or the
+// clickable header ⋯ menu button.
+func TestThreadInputUpDoesNotOpenSessionActions(t *testing.T) {
 	m := attachedWorkspace(t, 120, 34)
-	m.sel = 5 // FF-039, done — no open decision, so ↑ is the inventory's door
+	m.sel = 5 // FF-039, done — no open decision
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
 
+	if m.Overlay.HasDialogs() {
+		t.Fatalf("up on empty composer opened %T, want no modal (aligned with web)", m.Overlay.Top())
+	}
+
+	// Clicking the header ⋯ button opens sessionActionsDialog cleanly.
+	_ = m.View()
+	var actHit hitRegion
+	for _, hr := range m.hits.regions {
+		if hr.kind == hitSessionActions {
+			actHit = hr
+			break
+		}
+	}
+	if actHit.rect.Empty() {
+		t.Fatal("expected hitSessionActions recorded for header ⋯ button")
+	}
+	_, _ = m.Update(tea.MouseClickMsg(tea.Mouse{X: actHit.rect.Min.X, Y: actHit.rect.Min.Y, Button: tea.MouseLeft}))
 	top, ok := m.Overlay.Top().(*sessionActionsDialog)
 	if !ok {
-		t.Fatalf("up on the empty composer opened %T, want cardActionsDialog", m.Overlay.Top())
+		t.Fatalf("clicking header ⋯ opened %T, want *sessionActionsDialog", m.Overlay.Top())
 	}
 	if top.list.Len() != len(top.list.actions) {
 		t.Fatalf("popover shows %d navigable rows for %d legal actions", top.list.Len(), len(top.list.actions))
@@ -193,12 +210,6 @@ func TestThreadInputUpOpensSessionActions(t *testing.T) {
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.Overlay.HasDialogs() {
 		t.Fatal("esc did not return from the action pop-over to the composer")
-	}
-
-	m = typeString(t, m, "draft")
-	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp})
-	if m.Overlay.HasDialogs() {
-		t.Fatal("up opened actions while the composer contained text")
 	}
 }
 

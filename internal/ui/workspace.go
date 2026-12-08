@@ -215,7 +215,7 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	case isNeeds:
 		glyph = s.Warning.Render("●")
 	case isRun:
-		glyph = s.Info.Render(m.spinnerGlyph(selected))
+		glyph = s.Info.Bold(true).Render(m.spinnerGlyph(m.motionEnabled))
 	}
 
 	nest := " "
@@ -250,7 +250,7 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	// Optional busy word, parent/child, objective, or retired type hint inline.
 	extra := ""
 	if isRun {
-		extra = " " + faint.Render(m.sessionBusyWord(r))
+		extra = " " + s.Info.Render(m.sessionBusyWord(r))
 	} else if !nested && r.Dispatched > 0 {
 		extra = " " + faint.Render(fmt.Sprintf("%d started", r.Dispatched))
 	} else if o := m.freeformObjective(r); o != nil {
@@ -271,7 +271,7 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	titleStyle := s.SessionTitle
 	if isDone {
 		titleStyle = s.Muted
-	} else if selected {
+	} else if selected || isRun {
 		titleStyle = s.Base.Bold(true)
 	}
 
@@ -292,6 +292,8 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	switch {
 	case isNeeds:
 		return s.NeedsBand(line, w, selected)
+	case isRun:
+		return s.RunBand(line, w, selected)
 	case selected:
 		return s.Band(line, w, paneFocused)
 	default:
