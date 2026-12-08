@@ -41,6 +41,18 @@ func (d *helpDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	return false, nil
 }
 
+func (d *helpDialog) HandleMouse(msg tea.MouseMsg, _, _ int) (bool, tea.Cmd) {
+	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+		switch wheel.Button {
+		case tea.MouseWheelUp:
+			d.scroll -= 3
+		case tea.MouseWheelDown:
+			d.scroll += 3
+		}
+	}
+	return false, nil
+}
+
 func (d *helpDialog) View(s *theme.Styles, w, h int) string {
 	keyW := 0
 	for _, r := range d.rows {

@@ -25,6 +25,10 @@ func transcriptLines(s *theme.Styles, snap engine.Snapshot, w int, showOutput bo
 }
 
 func transcriptLinesOpt(s *theme.Styles, snap engine.Snapshot, w int, showOutput bool, now time.Time, includeQueued bool) []string {
+	return transcriptLinesOptKey(s, snap, w, showOutput, now, includeQueued, "alt+o")
+}
+
+func transcriptLinesOptKey(s *theme.Styles, snap engine.Snapshot, w int, showOutput bool, now time.Time, includeQueued bool, toggleKey string) []string {
 	msgTime := func(at time.Time) time.Time {
 		if !now.IsZero() && at.After(now) {
 			return now
@@ -46,11 +50,11 @@ func transcriptLinesOpt(s *theme.Styles, snap engine.Snapshot, w int, showOutput
 			}
 			run := snap.Transcript[i:j]
 			if !showOutput {
-				if line := activityBoxLine(s, run, w); line != "" {
+				if line := activityBoxLineWithKey(s, run, w, toggleKey); line != "" {
 					lines = append(lines, line, "")
 				}
 			} else {
-				lines = append(lines, expandedActivityBox(s, run, snap.Busy && j == len(snap.Transcript), w)...)
+				lines = append(lines, expandedActivityBoxWithKey(s, run, snap.Busy && j == len(snap.Transcript), w, toggleKey)...)
 				lines = append(lines, "")
 			}
 			i = j - 1
@@ -522,6 +526,10 @@ func activityLine(s *theme.Styles, run []engine.Message, w int) string {
 // 1-line box ("▸ Worked for 12s · 3 tool calls     alt+o expand"), with no
 // file/diff counts.
 func activityBoxLine(s *theme.Styles, run []engine.Message, w int) string {
+	return activityBoxLineWithKey(s, run, w, "alt+o")
+}
+
+func activityBoxLineWithKey(s *theme.Styles, run []engine.Message, w int, toggleKey string) string {
 	var calls, fails, thoughts int
 	var inFlight string
 	var watching bool
@@ -576,12 +584,15 @@ func activityBoxLine(s *theme.Styles, run []engine.Message, w int) string {
 		parts = append(parts, toolLineView(s, sanitize(inFlight), max(w-32, 12)))
 	}
 
+	if toggleKey == "" {
+		toggleKey = "alt+o"
+	}
 	left := " ▸ " + strings.Join(parts, s.Faint.Render(" · "))
-	right := s.Faint.Render("alt+o expand") + " "
+	right := s.Faint.Render(toggleKey+" expand") + " "
 	boxW := max(w-2, 12)
 	innerW := max(boxW-1, 4)
 	if ansi.StringWidth(left)+ansi.StringWidth(right)+1 > innerW {
-		right = s.Faint.Render("alt+o") + " "
+		right = s.Faint.Render(toggleKey) + " "
 	}
 	if ansi.StringWidth(left)+ansi.StringWidth(right)+1 > innerW {
 		right = ""
@@ -593,9 +604,9 @@ func activityBoxLine(s *theme.Styles, run []engine.Message, w int) string {
 	return "  " + s.FillBase(bar+left+strings.Repeat(" ", gap)+right, boxW)
 }
 
-// expandedActivityBox renders an expanded run of tool calls & thoughts inside
-// a clean framed surface ("▾ Live activity · 4 tool calls   alt+o collapse").
-func expandedActivityBox(s *theme.Styles, run []engine.Message, live bool, w int) []string {
+// expandedActivityBoxWithKey renders an expanded run of tool calls & thoughts
+// inside a clean framed surface ("▾ Live activity · 4 tool calls   alt+o collapse").
+func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, live bool, w int, toggleKey string) []string {
 	var calls int
 	for _, msg := range run {
 		if msg.Author == engine.AuthorTool {
@@ -617,9 +628,12 @@ func expandedActivityBox(s *theme.Styles, run []engine.Message, live bool, w int
 	if calls > 0 {
 		hLeft += s.Faint.Render(" · ") + s.Muted.Render(fmt.Sprintf("%d tool call%s", calls, plural(calls)))
 	}
-	hRight := s.Faint.Render("alt+o collapse") + " "
+	if toggleKey == "" {
+		toggleKey = "alt+o"
+	}
+	hRight := s.Faint.Render(toggleKey+" collapse") + " "
 	if ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+1 > innerW {
-		hRight = s.Faint.Render("alt+o") + " "
+		hRight = s.Faint.Render(toggleKey) + " "
 	}
 	if ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+1 > innerW {
 		hRight = ""

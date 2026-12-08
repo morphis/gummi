@@ -245,26 +245,24 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	// toggle never arrived there. The composer owns every printable key,
 	// so this needs a modifier — alt is the one no multiplexer claims,
 	// and alt+enter already sets that precedent in the forms.
-	if msg.String() == "alt+o" {
+	if msg.String() == "alt+o" || msg.String() == "ctrl+e" || msg.String() == "f3" {
 		m.threadOutputs = !m.threadOutputs
 		return nil
 	}
-	// alt+j/alt+k are the workspace's J/K, which type here: stepping to the
-	// previous or next session is the one thing the retired blur layer
-	// offered that nothing else does, so it needs a key a focused
-	// composer can't swallow. Alt for the same reason alt+o takes it.
+	// alt+j/alt+k (and Zellij-safe ctrl+up/down, f6/f7) step between sessions
+	// without leaving the composer.
 	switch msg.String() {
-	case "alt+k":
+	case "alt+k", "ctrl+up", "f6":
 		return m.stepSession(-1)
-	case "alt+j":
+	case "alt+j", "ctrl+down", "f7":
 		return m.stepSession(1)
-	case "alt+m":
+	case "alt+m", "f4":
 		return m.openModelPicker()
-	case "alt+b":
+	case "alt+b", "f5":
 		return m.workspaceVerb("u")
-	case "alt+s":
+	case "alt+s", "f8":
 		return m.parkVerb()
-	case "alt+[":
+	case "alt+[", "ctrl+]", "f2":
 		m.focusMode = !m.focusMode
 		return nil
 	case "alt+u":
@@ -1151,7 +1149,7 @@ func (m *Shell) threadInputBindings() []binding {
 					{key: "enter", label: "answer", help: "your line is the answer — empty sends nothing", bar: true, sticky: true},
 					{key: "pgup/pgdn", label: "scroll", help: "scroll the history above the pinned decision", bar: true},
 					m.threadOutputsBinding(),
-					{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"},
+					{key: m.stepSessionKeyHint(), label: "prev/next", help: "next / previous session without leaving the page"},
 					{key: "esc", label: "picker", help: "drop the free-form channel — the decision's own keys come back (the draft is kept)", bar: true},
 				}
 			}
@@ -1218,7 +1216,7 @@ func (m *Shell) threadInputBindings() []binding {
 				bs = append(bs, binding{key: "o", label: "own answer", help: "type your own answer — the digits stop picking while it's armed", bar: true})
 			}
 			bs = append(bs, m.threadOutputsBinding(),
-				binding{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"})
+				binding{key: m.stepSessionKeyHint(), label: "prev/next", help: "next / previous session without leaving the page"})
 			// esc stays last: the status bar drops hints from the
 			// second-to-last backwards precisely so the surface's escape
 			// hatch outlives every other row (statusbar.Render).
@@ -1252,7 +1250,7 @@ func (m *Shell) threadInputBindings() []binding {
 		{key: "↑", label: "actions", help: "open the action inventory while the line is empty (the placeholder says so too)", bar: true},
 		{key: "pgup/pgdn", label: "scroll", help: "scroll the thread without leaving the line", bar: true},
 		m.threadOutputsBinding(),
-		{key: "alt+j/k", label: "prev/next", help: "next / previous session without leaving the page"},
+		{key: m.stepSessionKeyHint(), label: "prev/next", help: "next / previous session without leaving the page"},
 	}...)
 	// esc last, for the reason the decision table gives above: the bar
 	// sheds the second-to-last hint first, so the way out is the last
@@ -1300,7 +1298,7 @@ func (m *Shell) threadOutputsBinding() binding {
 	if m.threadOutputs {
 		label, help = "fold", "fold the activity rows and captured tool outputs back"
 	}
-	return binding{key: "alt+o", label: label, help: help, bar: true}
+	return binding{key: m.outputsKeyHint(), label: label, help: help, bar: true}
 }
 
 // lineActor is who a composer line is from, for its author on the

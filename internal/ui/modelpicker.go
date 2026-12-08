@@ -27,13 +27,14 @@ type modelChoice struct {
 // model picker: opens instantly from cached/suggested pairs, streams in live
 // CLI catalogs when ready, and allows searching or typing any custom model id.
 type modelPickerDialog struct {
-	input    textinput.Model
-	models   webapi.SessionModels
-	curBack  string
-	curModel string
-	forDraft bool
-	cursor   int
-	onPick   func(backend, model string) tea.Cmd
+	input      textinput.Model
+	models     webapi.SessionModels
+	curBack    string
+	curModel   string
+	forDraft   bool
+	cursor     int
+	rowChoices []int // local Y -> choice index (-1 for chrome/headers)
+	onPick     func(backend, model string) tea.Cmd
 }
 
 func newModelPickerDialog(models webapi.SessionModels, curBack, curModel string, forDraft bool, onPick func(backend, model string) tea.Cmd) *modelPickerDialog {
@@ -150,6 +151,35 @@ func (d *modelPickerDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	return nil
 }
 
+func (d *modelPickerDialog) HandleMouse(msg tea.MouseMsg, _, localY int) (bool, tea.Cmd) {
+	ch := d.choices()
+	switch m := msg.(type) {
+	case tea.MouseWheelMsg:
+		switch m.Button {
+		case tea.MouseWheelUp:
+			if d.cursor > 0 {
+				d.cursor--
+			}
+		case tea.MouseWheelDown:
+			if d.cursor < len(ch)-1 {
+				d.cursor++
+			}
+		}
+	case tea.MouseClickMsg:
+		if m.Button == tea.MouseLeft && localY >= 0 && localY < len(d.rowChoices) {
+			if idx := d.rowChoices[localY]; idx >= 0 && idx < len(ch) {
+				d.cursor = idx
+				pick := ch[idx]
+				if d.onPick != nil {
+					return true, d.onPick(pick.backend, pick.model)
+				}
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (d *modelPickerDialog) View(s *theme.Styles, w, h int) string {
 	boxW := min(max(w-6, 40), 62)
 	innerW := max(boxW-2, 20)
@@ -218,13 +248,16 @@ func (d *modelPickerDialog) View(s *theme.Styles, w, h int) string {
 		wrapBase(" " + s.AccentBold.Render(">") + " " + d.input.View()),
 		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
 	}
+	d.rowChoices = []int{-1, -1, -1, -1, -1}
 
 	if len(ch) == 0 {
 		out = append(out, wrapPanel("  "+s.Faint.Render("No installed agents found.")))
+		d.rowChoices = append(d.rowChoices, -1)
 	} else {
 		for _, r := range rows[start:end] {
 			if r.isSec {
 				out = append(out, wrapPanel(" "+s.PaneTitle.Render(r.sec)))
+				d.rowChoices = append(d.rowChoices, -1)
 				continue
 			}
 			c := r.c
@@ -258,6 +291,7 @@ func (d *modelPickerDialog) View(s *theme.Styles, w, h int) string {
 			} else {
 				out = append(out, wrapPanel(line))
 			}
+			d.rowChoices = append(d.rowChoices, r.idx)
 		}
 	}
 

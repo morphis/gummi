@@ -777,10 +777,15 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	}
 
 	var optRows []string
+	var optMap []int
 	if len(visibleOpts) <= optBudget {
 		for i, o := range visibleOpts {
 			wantDet := showAllDetails || (showSelDetail && i == m.decisionCursor)
-			optRows = append(optRows, renderOpt(i, o, wantDet)...)
+			ro := renderOpt(i, o, wantDet)
+			optRows = append(optRows, ro...)
+			for range ro {
+				optMap = append(optMap, i)
+			}
 		}
 	} else {
 		// Window options around cursor so the highlighted option is always visible.
@@ -788,10 +793,15 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 		start := clamp(m.decisionCursor-slots/2, 0, max(len(visibleOpts)-slots, 0))
 		end := min(start+slots, len(visibleOpts))
 		for i := start; i < end; i++ {
-			optRows = append(optRows, renderOpt(i, visibleOpts[i], false)...)
+			ro := renderOpt(i, visibleOpts[i], false)
+			optRows = append(optRows, ro...)
+			for range ro {
+				optMap = append(optMap, i)
+			}
 		}
 		if hidden := len(visibleOpts) - (end - start); hidden > 0 {
 			optRows = append(optRows, wrapBase("   "+s.Faint.Render(fmt.Sprintf("…%d more — ↑↓ to reach them", hidden))))
+			optMap = append(optMap, -1)
 		}
 	}
 
@@ -802,9 +812,18 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 		bdr.Render("├"+strings.Repeat("─", innerW)+"┤"),
 	)
 	out = append(out, qRows...)
+	rowMap := make([]int, len(out))
+	for i := range rowMap {
+		rowMap[i] = -1
+	}
 	out = append(out, optRows...)
+	rowMap = append(rowMap, optMap...)
 	out = append(out, footRows...)
 	out = append(out, bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"))
+	for len(rowMap) < len(out) {
+		rowMap = append(rowMap, -1)
+	}
+	m.decisionRowMap = rowMap
 	return out
 }
 

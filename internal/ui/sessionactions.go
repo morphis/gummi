@@ -595,6 +595,21 @@ func (d *sessionActionsDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	return false, nil
 }
 
+// HandleMouse implements overlay.MouseHandler.
+func (d *sessionActionsDialog) HandleMouse(msg tea.MouseMsg, _, _ int) (bool, tea.Cmd) {
+	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+		switch wheel.Button {
+		case tea.MouseWheelUp:
+			d.list.Move(-1)
+			d.onMove(d.list.cursor, d.list.expanded)
+		case tea.MouseWheelDown:
+			d.list.Move(1)
+			d.onMove(d.list.cursor, d.list.expanded)
+		}
+	}
+	return false, nil
+}
+
 // View implements overlay.Dialog.
 func (d *sessionActionsDialog) View(s *theme.Styles, w, h int) string {
 	frameW := min(max(w-4, 8), 76)

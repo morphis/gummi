@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -205,8 +206,70 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	if measure {
 		composeH = 0
 	}
-	composed := composeThread(s, head, headMin, body, decision, decisionMin, strip, foot, footMin, composeH, m.threadScroll, inner, w, sidePad)
+	composed, lay := composeThread(s, head, headMin, body, decision, decisionMin, strip, foot, footMin, composeH, m.threadScroll, inner, w, sidePad)
+	if !measure && h > 0 {
+		colX := m.mainOriginX + len(sidePad)
+		// Session header hits (budget on line 0 right, model on line 1).
+		if lay.headN > 0 {
+			bw := min(inner/3, 30)
+			m.addHit(uv.Rect(colX+inner-bw, m.mainOriginY, bw, 1), hitBudget, 0)
+		}
+		if lay.headN >= 2 && !m.compactMode() {
+			m.addHit(uv.Rect(colX, m.mainOriginY+1, inner, 1), hitModel, 0)
+		}
+		// Activity toggle hits in visible body lines.
+		for i := 0; i < lay.winN && lay.winY+i < len(composed); i++ {
+			plain := ansi.Strip(composed[lay.winY+i])
+			if strings.Contains(plain, "alt+o") || strings.Contains(plain, "ctrl+e") {
+				m.addHit(uv.Rect(colX, m.mainOriginY+lay.winY+i, inner, 1), hitThreadActivity, 0)
+			}
+		}
+		// Decision card option hits.
+		if lay.decN > 0 && len(m.decisionRowMap) > 0 {
+			for i := 0; i < lay.decN-lay.decLead && i < len(m.decisionRowMap); i++ {
+				if optIdx := m.decisionRowMap[i]; optIdx >= 0 {
+					m.addHit(uv.Rect(colX, m.mainOriginY+lay.decY+lay.decLead+i, inner, 1), hitDecisionOption, optIdx)
+				}
+			}
+		}
+		// Completion popup hits.
+		if lay.stripN > 0 {
+			m.hits.compPopup = uv.Rect(colX, m.mainOriginY+lay.stripY, inner, lay.stripN)
+			for i, idx := range m.compRowMap {
+				if i < lay.stripN && idx >= 0 {
+					m.addHit(uv.Rect(colX, m.mainOriginY+lay.stripY+i, inner, 1), hitCompletionItem, idx)
+				}
+			}
+		}
+		// Framed composer hits.
+		compH := lay.footN - lay.footLead
+		if compH > 0 {
+			compY := m.mainOriginY + lay.footY + lay.footLead
+			m.addHit(uv.Rect(colX, compY, inner, compH), hitComposer, 0)
+			if compH >= 4 {
+				barY := compY + compH - 2
+				mw := min(inner/3, 28)
+				m.addHit(uv.Rect(colX+2, barY, mw, 1), hitModel, 0)
+				cw := min(inner/4, 18)
+				m.addHit(uv.Rect(colX+inner-cw-2, barY, cw, 1), hitComposerCTA, 0)
+			}
+		}
+	}
 	return strings.Join(composed, "\n")
+}
+
+type threadLayout struct {
+	headN    int
+	winY     int
+	winN     int
+	decY     int
+	decN     int
+	decLead  int
+	stripY   int
+	stripN   int
+	footY    int
+	footN    int
+	footLead int
 }
 
 func bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin []string, bodyLen, h int) int {
@@ -240,16 +303,18 @@ func bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin
 	return bodyLen
 }
 
-func composeThread(s *theme.Styles, head, headMin, body, decision, decisionMin, strip, foot, footMin []string, h, up, inner, fullW int, sidePad string) []string {
+func composeThread(s *theme.Styles, head, headMin, body, decision, decisionMin, strip, foot, footMin []string, h, up, inner, fullW int, sidePad string) ([]string, threadLayout) {
 	if h <= 0 {
 		out := append(append(append([]string{}, head...), body...), decision...)
-		return append(append(out, strip...), foot...)
+		return append(append(out, strip...), foot...), threadLayout{}
 	}
 	if len(foot) >= h {
-		return foot[len(foot)-h:]
+		return foot[len(foot)-h:], threadLayout{}
 	}
+	decLead := len(decision) - len(decisionMin)
 	if len(foot)+len(decision)+len(head)+len(strip) > h {
 		head, decision, foot = headMin, decisionMin, footMin
+		decLead = 0
 	}
 	remaining := h - len(foot)
 	if len(decision) > remaining {
@@ -294,15 +359,32 @@ func composeThread(s *theme.Styles, head, headMin, body, decision, decisionMin, 
 	}
 
 	out := append([]string{}, head...)
+	winY := len(out)
 	out = append(out, window...)
 	for len(out)+len(decision)+len(strip)+len(foot) < h {
 		out = append(out, s.FillPanel("", fullW))
 	}
+	decY := len(out)
 	out = append(out, decision...)
 	lead := len(foot) - len(footMin)
 	out = append(out, foot[:lead]...)
+	stripY := len(out)
 	out = append(out, strip...)
-	return append(out, foot[lead:]...)
+	footY := len(out) - lead
+	out = append(out, foot[lead:]...)
+	return out, threadLayout{
+		headN:    len(head),
+		winY:     winY,
+		winN:     len(window),
+		decY:     decY,
+		decN:     len(decision),
+		decLead:  decLead,
+		stripY:   stripY,
+		stripN:   len(strip),
+		footY:    footY,
+		footN:    len(foot),
+		footLead: lead,
+	}
 }
 
 func (m *Shell) maxThreadScroll(w, h int) int {
@@ -354,7 +436,7 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 		if shortModel != "" {
 			left += s.Faint.Render(" · ") + s.Muted.Render(shortModel)
 		}
-		right := s.Faint.Render("alt+j/k")
+		right := s.Faint.Render(m.stepSessionKeyHint())
 		if f.Budget.Envelope > 0 && inner >= 44 {
 			sp, live := m.envelopeSpend(f)
 			spent := sp.CreditEquivalent()
@@ -535,7 +617,7 @@ func (m *Shell) freeformBlock(s *theme.Styles, r sessionRow, w int) []string {
 }
 
 func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Snapshot, w int, sending string) []string {
-	lines := transcriptLinesOpt(s, snap, w, m.threadOutputs, m.now(), false)
+	lines := transcriptLinesOptKey(s, snap, w, m.threadOutputs, m.now(), false, m.outputsKeyHint())
 	if snap.Err != nil {
 		for _, l := range strings.Split(wrapError(snap.Err.Error(), max(w-4, 8)), "\n") {
 			lines = append(lines, s.Fill(s.Error.Render("  ✗ "+l), w, s.Theme.ErrorSoft))

@@ -85,6 +85,7 @@ func buildAttachedShell(client *webclient.Client, ws state.Workspace) *ui.Shell 
 	if strings.EqualFold(os.Getenv("GUMMI_MOTION"), "off") {
 		shell.SetMotion(false)
 	}
+	configureTerminalModes(shell)
 	return shell
 }
 

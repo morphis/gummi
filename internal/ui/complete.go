@@ -422,7 +422,12 @@ func (m *Shell) runDraftSlashBuiltin(text string) (tea.Cmd, bool) {
 	case "focus":
 		m.threadInput.Reset()
 		m.draftText = ""
-		m.focusMode = !m.focusMode
+		m.toggleFocusMode()
+		return nil, true
+	case "mouse":
+		m.threadInput.Reset()
+		m.draftText = ""
+		m.toggleMouse()
 		return nil, true
 	case "theme":
 		m.threadInput.Reset()
@@ -478,6 +483,7 @@ func (m *Shell) completionBlock(s *theme.Styles, w, maxRows int) []string {
 
 	out := make([]string, 0, (end-start)+4)
 	out = append(out, bdr.Render("╭"+strings.Repeat("─", innerW)+"╮"))
+	m.compRowMap = []int{-1}
 
 	// Compute a neat aligned column width for command names.
 	nameCol := 0
@@ -523,6 +529,7 @@ func (m *Shell) completionBlock(s *theme.Styles, w, maxRows int) []string {
 		} else {
 			out = append(out, wrapBase(full))
 		}
+		m.compRowMap = append(m.compRowMap, i)
 	}
 
 	fLeft := " " + s.KeyHint.Render("tab") + " " + s.Faint.Render("accept · ") +

@@ -26,7 +26,8 @@ type Dialog interface {
 
 // Stack manages the open dialogs, last element on top.
 type Stack struct {
-	dialogs []Dialog
+	dialogs  []Dialog
+	lastRect uv.Rectangle
 }
 
 // Len returns the number of open dialogs.
@@ -130,10 +131,45 @@ func (st *Stack) HandlePaste(msg tea.PasteMsg) (consumed bool, cmd tea.Cmd) {
 	return true, nil
 }
 
+// MouseHandler is an optional Dialog extension: dialogs that respond to
+// mouse clicks or wheel scrolling implement it. localX and localY are
+// relative to the top dialog's rendered top-left corner.
+type MouseHandler interface {
+	HandleMouse(msg tea.MouseMsg, localX, localY int) (done bool, cmd tea.Cmd)
+}
+
+// HandleMouse routes a mouse event to the top dialog. It returns true
+// whenever a dialog is open so clicks and scrolls never leak behind a modal.
+// A left-click outside the top dialog's frame dismisses it.
+func (st *Stack) HandleMouse(msg tea.MouseMsg) (consumed bool, cmd tea.Cmd) {
+	if len(st.dialogs) == 0 {
+		return false, nil
+	}
+	idx := len(st.dialogs) - 1
+	m := msg.Mouse()
+	if click, ok := msg.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft && !st.lastRect.Empty() {
+		if m.X < st.lastRect.Min.X || m.X >= st.lastRect.Max.X || m.Y < st.lastRect.Min.Y || m.Y >= st.lastRect.Max.Y {
+			st.removeAt(idx)
+			return true, nil
+		}
+	}
+	if mh, ok := st.dialogs[idx].(MouseHandler); ok {
+		lx := m.X - st.lastRect.Min.X
+		ly := m.Y - st.lastRect.Min.Y
+		done, cmd := mh.HandleMouse(msg, lx, ly)
+		if done {
+			st.removeAt(idx)
+		}
+		return true, cmd
+	}
+	return true, nil
+}
+
 // Draw dims the backdrop and paints every open dialog, bottom to top,
 // centered in area.
 func (st *Stack) Draw(scr uv.Screen, area uv.Rectangle, s *theme.Styles) {
 	if len(st.dialogs) == 0 {
+		st.lastRect = uv.Rectangle{}
 		return
 	}
 	Dim(scr, area, s)
@@ -142,7 +178,9 @@ func (st *Stack) Draw(scr uv.Screen, area uv.Rectangle, s *theme.Styles) {
 		w, h := lipgloss.Width(view), lipgloss.Height(view)
 		x := area.Min.X + max((area.Dx()-w)/2, 0)
 		y := area.Min.Y + max((area.Dy()-h)/2, 0)
-		uv.NewStyledString(view).Draw(scr, uv.Rect(x, y, min(w, area.Dx()), min(h, area.Dy())))
+		r := uv.Rect(x, y, min(w, area.Dx()), min(h, area.Dy()))
+		uv.NewStyledString(view).Draw(scr, r)
+		st.lastRect = r
 	}
 }
 

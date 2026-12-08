@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -75,6 +76,7 @@ func (m *Shell) railView(w, h int) string {
 	} else {
 		top = append(top, paint(newLine))
 	}
+	m.addHit(uv.Rect(0, m.railOriginY, inner, 1), hitNewSession, 0)
 	if h >= 6 {
 		top = append(top, paint(s.Separator.Render(strings.Repeat("─", inner))))
 	}
@@ -93,8 +95,13 @@ func (m *Shell) railView(w, h int) string {
 	}
 
 	// Middle: priority-grouped sessions.
+	type railLineMeta struct {
+		kind  hitKind
+		index int
+	}
 	entries := m.sessionListEntries()
 	var rows []string
+	var metas []railLineMeta
 	sel := 0
 	for _, e := range entries {
 		switch {
@@ -103,22 +110,46 @@ func (m *Shell) railView(w, h int) string {
 			if selected {
 				sel = len(rows)
 			}
-			rows = append(rows, m.railLines(e.row, selected, inner)...)
+			rl := m.railLines(e.row, selected, inner)
+			rows = append(rows, rl...)
+			for range rl {
+				metas = append(metas, railLineMeta{kind: hitSessionRow, index: e.row})
+			}
 		case e.note != "":
 		case e.fold:
 			rows = append(rows, paint(" "+s.Faint.Render(e.header)))
+			metas = append(metas, railLineMeta{kind: hitFoldEarlier})
 		case e.header == "":
 			rows = append(rows, paint(""))
+			metas = append(metas, railLineMeta{})
 		default:
 			rows = append(rows, paint(renderRailGroupHeader(s, e.group, e.header, e.count, inner)))
+			metas = append(metas, railLineMeta{})
 		}
 	}
 
 	bodyH := max(h-len(top)-len(foot), 0)
 	var mid []string
 	if bodyH > 0 {
-		start, end := listWindow(len(rows), sel, bodyH)
+		var start, end int
+		if m.railScrollPinned {
+			maxStart := max(len(rows)-bodyH, 0)
+			m.railScroll = clamp(m.railScroll, 0, maxStart)
+			start = m.railScroll
+			end = min(start+bodyH, len(rows))
+		} else {
+			start, end = listWindow(len(rows), sel, bodyH)
+		}
+		m.hits.railBodyH = bodyH
+		m.hits.railRows = len(rows)
+		m.hits.railStart = start
 		mid = append(mid, rows[start:end]...)
+		for i := start; i < end; i++ {
+			if mt := metas[i]; mt.kind != hitNone {
+				y := m.railOriginY + len(top) + (i - start)
+				m.addHit(uv.Rect(0, y, inner, 1), mt.kind, mt.index)
+			}
+		}
 		for len(mid) < bodyH {
 			mid = append(mid, paint(""))
 		}
@@ -127,6 +158,12 @@ func (m *Shell) railView(w, h int) string {
 	out := make([]string, 0, h)
 	out = append(out, top...)
 	out = append(out, mid...)
+	if len(foot) > 0 {
+		spendY := m.railOriginY + len(out) + len(foot) - 1
+		if spendY < m.railOriginY+h {
+			m.addHit(uv.Rect(0, spendY, inner, 1), hitSpendFooter, 0)
+		}
+	}
 	out = append(out, foot...)
 	if len(out) > h {
 		out = out[:h]

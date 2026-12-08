@@ -269,6 +269,20 @@ type Shell struct {
 	spinning      bool
 	motionEnabled bool
 
+	// mouse support & Zellij ergonomics (mouse.go, zellij.go).
+	mouseEnabled     bool
+	zellij           bool
+	hits             uiHits
+	railScroll       int
+	railScrollPinned bool
+	railOriginY      int
+	mainOriginX      int
+	mainOriginY      int
+	tabsOriginX      int
+	tabsOriginY      int
+	decisionRowMap   []int
+	compRowMap       []int
+
 	// now is injectable for deterministic tests.
 	now func() time.Time
 
@@ -300,6 +314,7 @@ func NewShell(t theme.Theme, version string) *Shell {
 		threadDrafts:  map[domain.SessionID]string{},
 		copilotHint:   true,
 		motionEnabled: true,
+		mouseEnabled:  true,
 		// -1, so the first row load always measures: a zero would read as
 		// "already measured, and the answer was nothing landed".
 		// the composer is themed from the same styles as everything else
@@ -1231,6 +1246,9 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		return m, m.handlePaste(msg)
+
+	case tea.MouseMsg:
+		return m, m.handleMouse(msg)
 	}
 	return m, nil
 }
@@ -1276,8 +1294,27 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.openPalette("")
 		return nil
 	}
-	if key == "alt+/" {
+	if key == "alt+/" || key == "f1" {
 		m.Overlay.Push(m.helpOverlay())
+		return nil
+	}
+	if key == "ctrl+\\" && len(m.rows) > 0 {
+		if m.railFocused {
+			m.railFocused = false
+			m.focusThreadInput()
+		} else if m.railVisible() {
+			if m.draftActive {
+				m.draftText = m.threadInput.Value()
+			} else if r, ok := m.selected(); ok {
+				m.saveThreadDraft(r.F.ID)
+			}
+			m.railFocused = true
+			m.blurThreadInput()
+		} else if m.sessionOpen {
+			m.leaveSession()
+		} else {
+			return m.openSession()
+		}
 		return nil
 	}
 	if key == "?" && !m.textEntry() {
@@ -1293,12 +1330,8 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if key == "q" {
 		return m.quitCmd()
 	}
-	if key == "alt+[" || key == "[" {
-		m.focusMode = !m.focusMode
-		if m.focusMode && m.railFocused {
-			m.railFocused = false
-			m.focusThreadInput()
-		}
+	if key == "alt+[" || key == "[" || key == "ctrl+]" || key == "f2" {
+		m.toggleFocusMode()
 		return nil
 	}
 	if key == "S" {
@@ -1349,13 +1382,25 @@ func (m *Shell) threadSize() (int, int) {
 // the view keeps tracking a live stage, and at the oldest it stops on
 // the first line instead of paging into blank space.
 func (m *Shell) scrollThread(up bool) {
-	w, h := m.threadSize()
+	_, h := m.threadSize()
 	step := max(h-1, 1)
 	if up {
-		m.threadScroll = min(m.threadScroll+step, m.maxThreadScroll(w, h))
+		m.scrollThreadBy(step)
 		return
 	}
-	m.threadScroll = max(m.threadScroll-step, 0)
+	m.scrollThreadBy(-step)
+}
+
+// scrollThreadBy adjusts the session thread's scroll offset by delta lines
+// (positive scrolls up toward older messages; negative scrolls down toward
+// newer messages), clamped cleanly at both ends.
+func (m *Shell) scrollThreadBy(delta int) {
+	w, h := m.threadSize()
+	if delta > 0 {
+		m.threadScroll = min(m.threadScroll+delta, m.maxThreadScroll(w, h))
+		return
+	}
+	m.threadScroll = max(m.threadScroll+delta, 0)
 }
 
 // workspaceVerb performs a workspace action. It is the layer below workspaceKey's
@@ -1494,6 +1539,7 @@ func (m *Shell) moveSel(delta int) {
 	}
 	pos = (pos + delta + len(order)) % len(order)
 	m.sel = order[pos]
+	m.railScrollPinned = false
 	m.syncActionFocus()
 	// A notice names the session it is about, so moving to a different session
 	// leaves it describing something the reader is no longer looking at.
@@ -1620,9 +1666,13 @@ func (m *Shell) View() tea.View {
 		v.BackgroundColor = m.styles.Theme.BgBase
 	}
 	v.WindowTitle = "gummi"
-	// Mouse reporting is never requested: asking for it would suppress
-	// the terminal's own click-drag selection across the whole program,
-	// which no surface here has a use for.
+	// Cell-motion mouse reporting enables click-to-focus, session/option
+	// selection, and wheel scrolling without flooding hover events.
+	// Holding Shift while dragging still uses the terminal's native text
+	// selection; GUMMI_MOUSE=off or the palette toggle turns reporting off.
+	if m.mouseEnabled && !m.headless {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 
 	if m.width <= 0 || m.height <= 0 {
 		return v
@@ -1676,9 +1726,13 @@ func paintBase(b *uv.Buffer, bg color.Color) {
 
 func (m *Shell) draw(scr uv.Screen) {
 	s := m.styles
+	m.resetHits()
 	// the rail comes and goes with the session page, so the layout is
 	// carved per frame rather than only on a resize
 	l := m.computeLayout()
+	m.tabsOriginX, m.tabsOriginY = l.Tabs.Min.X, l.Tabs.Min.Y
+	m.railOriginY = l.Rail.Min.Y
+	m.mainOriginX, m.mainOriginY = l.Main.Min.X, l.Main.Min.Y
 	if !l.Rail.Empty() {
 		uv.NewStyledString(m.railView(l.Rail.Dx(), l.Rail.Dy())).Draw(scr, l.Rail)
 	}
@@ -1963,47 +2017,68 @@ func (m *Shell) headerBarView(w int) string {
 		left += s.Faint.Render(" · ") + s.Muted.Render(ws)
 	}
 	if m.focusMode && len(m.rows) > 0 {
-		left += "  " + s.TopMuted.Render("alt+[ rail hidden")
+		badge := s.TopMuted.Render(m.focusKeyHint() + " rail hidden")
+		bx := m.tabsOriginX + ansi.StringWidth(left) + 2
+		bw := ansi.StringWidth(badge)
+		m.addHit(uv.Rect(bx, m.tabsOriginY, bw, 1), hitFocusToggle, 0)
+		left += "  " + badge
 	}
 
-	var pills []string
+	type topPill struct {
+		text string
+		kind hitKind
+	}
+	var pills []topPill
 	if n := m.inbox.len(); n > 0 {
 		need := " needs you"
 		if n > 1 {
 			need = " need you"
 		}
-		pills = append(pills, s.TopNeeds.Render("● "+strconv.Itoa(n)+need))
+		pills = append(pills, topPill{text: s.TopNeeds.Render("● " + strconv.Itoa(n) + need)})
 	}
 	if running := m.runningCount(); running > 0 {
-		pills = append(pills, s.TopRun.Render("● "+strconv.Itoa(running)+" running"))
+		pills = append(pills, topPill{text: s.TopRun.Render("● " + strconv.Itoa(running) + " running")})
 	}
 	if len(m.rows) == 0 && w >= 72 {
-		pills = append(pills, s.TopMuted.Render("Budget "+m.draftBudgetWords()+" (alt+b)"))
+		pills = append(pills, topPill{text: s.TopMuted.Render("Budget " + m.draftBudgetWords() + " (alt+b)"), kind: hitBudget})
 	}
 	if m.remote != nil {
 		if m.remote.lost {
-			pills = append(pills, s.TopNeeds.Render("● reconnecting"))
+			pills = append(pills, topPill{text: s.TopNeeds.Render("● reconnecting")})
 		} else {
-			pills = append(pills, s.TopMuted.Render("web"))
+			pills = append(pills, topPill{text: s.TopMuted.Render("web")})
 		}
 	}
 	if w >= 66 {
-		pills = append(pills, s.TopMuted.Render("ctrl+k palette"))
+		pills = append(pills, topPill{text: s.TopMuted.Render("ctrl+k palette"), kind: hitPalette})
 	}
-	right := ""
-	if len(pills) > 0 {
-		right = strings.Join(pills, " ") + " "
+	joinPills := func(ps []topPill) string {
+		if len(ps) == 0 {
+			return ""
+		}
+		strs := make([]string, len(ps))
+		for i, p := range ps {
+			strs[i] = p.text
+		}
+		return strings.Join(strs, " ") + " "
 	}
+	right := joinPills(pills)
 	// Shed right pills gracefully if width is tight.
 	for len(pills) > 0 && ansi.StringWidth(left)+ansi.StringWidth(right)+1 > w {
 		pills = pills[:len(pills)-1]
-		if len(pills) > 0 {
-			right = strings.Join(pills, " ") + " "
-		} else {
-			right = ""
-		}
+		right = joinPills(pills)
 	}
 	gap := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
+	if len(pills) > 0 {
+		px := m.tabsOriginX + w - ansi.StringWidth(right)
+		for _, p := range pills {
+			pw := ansi.StringWidth(p.text)
+			if p.kind != hitNone {
+				m.addHit(uv.Rect(px, m.tabsOriginY, pw, 1), p.kind, 0)
+			}
+			px += pw + 1
+		}
+	}
 	return s.FillPanel(ansi.Truncate(left, max(w-ansi.StringWidth(right), 1), "…")+strings.Repeat(" ", gap)+right, w)
 }
 

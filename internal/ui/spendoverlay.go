@@ -28,12 +28,19 @@ var spendWindowLabels = []string{"6h", "24h", "7d", "30d", "All"}
 // mirroring gummi web's Spend page: window selector, 4-card KPI strip,
 // near-budget callout, and per-session bar breakdown with direct u-raise and
 // enter-jump.
+type spendTabHit struct {
+	x1, x2 int
+	preset int
+}
+
 type spendOverlayDialog struct {
-	shell   *Shell
-	preset  int
-	cursor  int
-	report  *fleetrun.Report
-	loading bool
+	shell    *Shell
+	preset   int
+	cursor   int
+	report   *fleetrun.Report
+	loading  bool
+	rowItems []int // local Y -> entry index (-1 for chrome)
+	tabHits  []spendTabHit
 }
 
 func newSpendOverlayDialog(m *Shell, preset int, cached *fleetrun.Report) *spendOverlayDialog {
@@ -164,6 +171,43 @@ func (d *spendOverlayDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	return false, nil
 }
 
+func (d *spendOverlayDialog) HandleMouse(msg tea.MouseMsg, localX, localY int) (bool, tea.Cmd) {
+	items := d.entries()
+	switch m := msg.(type) {
+	case tea.MouseWheelMsg:
+		switch m.Button {
+		case tea.MouseWheelUp:
+			if d.cursor > 0 {
+				d.cursor--
+			}
+		case tea.MouseWheelDown:
+			if d.cursor < len(items)-1 {
+				d.cursor++
+			}
+		}
+	case tea.MouseClickMsg:
+		if m.Button != tea.MouseLeft {
+			return false, nil
+		}
+		if localY == 1 {
+			for _, th := range d.tabHits {
+				if localX >= th.x1 && localX < th.x2 && th.preset != d.preset {
+					d.preset = th.preset
+					d.loading = true
+					return false, d.shell.fetchSpendReportCmd(d.preset)
+				}
+			}
+		}
+		if localY >= 0 && localY < len(d.rowItems) {
+			if idx := d.rowItems[localY]; idx >= 0 && idx < len(items) {
+				d.cursor = idx
+				return true, d.shell.jumpToSession(items[idx].id)
+			}
+		}
+	}
+	return false, nil
+}
+
 func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 	boxW := min(max(w-4, 52), 108)
 	innerW := max(boxW-2, 24)
@@ -187,10 +231,21 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 	}
 	hLeft := " " + s.DialogTitle.Render("Workspace Spend · "+d.shell.workspaceName())
 	hRight := strings.Join(tabs, " ") + " "
-	if ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+2 > innerW {
+	showAllTabs := ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+2 <= innerW
+	if !showAllTabs {
 		hRight = s.TagRec.Render("["+spendWindowLabels[d.preset]+"]") + " "
 	}
 	hGap := max(innerW-ansi.StringWidth(hLeft)-ansi.StringWidth(hRight), 1)
+	d.tabHits = nil
+	if showAllTabs {
+		// Left border is 1 cell wide, then hLeft + hGap before the tabs.
+		tx := 1 + ansi.StringWidth(hLeft) + hGap
+		for i, lbl := range spendWindowLabels {
+			tw := len(lbl) + 2 // "[" + lbl + "]"
+			d.tabHits = append(d.tabHits, spendTabHit{x1: tx, x2: tx + tw, preset: i})
+			tx += tw + 1
+		}
+	}
 
 	items := d.entries()
 	if len(items) > 0 {
@@ -250,11 +305,16 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 		out = append(out, wrapBase(" "+s.Faint.Render("BY MODEL  ")+strings.Join(mParts, s.Faint.Render("  ·  "))))
 	}
 	out = append(out, bdr.Render("├")+sep.Render(strings.Repeat("─", innerW))+bdr.Render("┤"))
+	d.rowItems = make([]int, len(out))
+	for i := range d.rowItems {
+		d.rowItems[i] = -1
+	}
 
 	// Per-session breakdown rows with Unicode progress bars.
 	maxRows := max(min(h-10, 12), 3)
 	if len(items) == 0 {
 		out = append(out, wrapPanel("  "+s.Faint.Render("No session spend recorded yet.")))
+		d.rowItems = append(d.rowItems, -1)
 	} else {
 		start, end := listWindow(len(items), d.cursor, maxRows)
 		barW := 14
@@ -304,6 +364,7 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 			} else {
 				out = append(out, wrapPanel(row))
 			}
+			d.rowItems = append(d.rowItems, i)
 		}
 	}
 

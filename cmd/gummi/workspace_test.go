@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/morphis/gummi/internal/state"
+	"github.com/morphis/gummi/internal/ui"
+	"github.com/morphis/gummi/internal/ui/theme"
 )
 
 // boardRepo makes a one-commit git repo, chdirs into it, and keeps any
@@ -115,5 +117,32 @@ func TestClearScreenOnExitSkipsNonTerminalFiles(t *testing.T) {
 	}
 	if len(b) != 0 {
 		t.Errorf("clearScreenOnExit wrote %q to a regular file", b)
+	}
+}
+
+func TestConfigureTerminalModes(t *testing.T) {
+	t.Setenv("GUMMI_MOUSE", "off")
+	t.Setenv("GUMMI_ZELLIJ", "")
+	t.Setenv("ZELLIJ", "0")
+	t.Setenv("ZELLIJ_SESSION_NAME", "work")
+
+	sh := ui.NewShell(theme.GummiDark(), "v0-test")
+	configureTerminalModes(sh)
+	if sh.MouseEnabled() {
+		t.Error("GUMMI_MOUSE=off did not disable mouse reporting")
+	}
+	if !sh.Zellij() {
+		t.Error("ZELLIJ env did not enable Zellij hint mode")
+	}
+
+	t.Setenv("GUMMI_MOUSE", "")
+	t.Setenv("GUMMI_ZELLIJ", "off")
+	sh2 := ui.NewShell(theme.GummiDark(), "v0-test")
+	configureTerminalModes(sh2)
+	if !sh2.MouseEnabled() {
+		t.Error("mouse reporting should default on")
+	}
+	if sh2.Zellij() {
+		t.Error("GUMMI_ZELLIJ=off did not override ZELLIJ env")
 	}
 }

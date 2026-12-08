@@ -139,5 +139,26 @@ func openWorkspace(o workspaceOpts) (_ *workspaceHost, err error) {
 	if strings.EqualFold(os.Getenv("GUMMI_MOTION"), "off") {
 		shell.SetMotion(false)
 	}
+	configureTerminalModes(shell)
 	return h, nil
+}
+
+// configureTerminalModes applies terminal-specific toggles shared by the
+// standalone TUI and attached-to-web TUI: GUMMI_MOUSE=off disables cell-motion
+// mouse reporting, and $ZELLIJ / $ZELLIJ_SESSION_NAME (or GUMMI_ZELLIJ) switches
+// displayed key hints to Zellij-safe chords.
+func configureTerminalModes(shell *ui.Shell) {
+	if strings.EqualFold(os.Getenv("GUMMI_MOUSE"), "off") {
+		shell.SetMouse(false)
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GUMMI_ZELLIJ"))) {
+	case "on", "1", "true":
+		shell.SetZellij(true)
+	case "off", "0", "false":
+		shell.SetZellij(false)
+	case "":
+		if os.Getenv("ZELLIJ") != "" || os.Getenv("ZELLIJ_SESSION_NAME") != "" {
+			shell.SetZellij(true)
+		}
+	}
 }

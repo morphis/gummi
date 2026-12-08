@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -521,7 +522,7 @@ func (m *Shell) sessionListKey(key string) (tea.Cmd, bool) {
 		return m.stepSession(-1), true
 	case "right":
 		return nil, true
-	case "alt+o":
+	case "alt+o", "ctrl+e", "f3":
 		m.threadOutputs = !m.threadOutputs
 		return nil, true
 	case "enter":
@@ -647,12 +648,14 @@ func (m *Shell) sessionListView(w, h int) string {
 		lines = append(lines, s.FillPanel(scrollNote(s.Faint.Render, "↑", start), w))
 	}
 	for _, e := range entries[start:end] {
+		lineY := m.mainOriginY + len(lines)
 		if !e.session {
 			switch {
 			case e.note != "":
 				sub := "     " + s.Warning.Render(ansi.Truncate(sanitize(e.note), max(w-6, 8), "…"))
 				lines = append(lines, s.FillPanel(sub, w))
 			case e.fold:
+				m.addHit(uv.Rect(m.mainOriginX, lineY, w, 1), hitFoldEarlier, 0)
 				lines = append(lines, s.FillPanel(" "+s.Faint.Render(e.header), w))
 			case e.header == "":
 				lines = append(lines, s.FillPanel("", w))
@@ -661,6 +664,7 @@ func (m *Shell) sessionListView(w, h int) string {
 			}
 			continue
 		}
+		m.addHit(uv.Rect(m.mainOriginX, lineY, w, 1), hitSessionRow, e.row)
 		lines = append(lines, m.sessionLine(m.rows[e.row], e.shortcut, e.row == m.sel, m.workspacePaneFocused(), w))
 	}
 	if scrolls {

@@ -51,9 +51,9 @@ func (m *Shell) activeSurface() (string, []binding) {
 	}
 }
 
-func withHelpKey(bs []binding) []binding {
+func (m *Shell) withHelpKey(bs []binding) []binding {
 	help := binding{
-		key: "alt+/", label: "help",
+		key: m.helpKeyHint(), label: "help",
 		help: "this table — ? types here rather than opening help",
 		bar:  true,
 	}
@@ -75,6 +75,24 @@ func (m *Shell) helpOverlay() *helpDialog {
 		rows = append(rows, workspaceGlyphLegend()...)
 		rows = append(rows, [2]string{"~", "estimated — not yet the metered spend"})
 	}
+	rows = append(rows,
+		[2]string{"", ""},
+		[2]string{"", "— MOUSE —"},
+		[2]string{"wheel", "scroll thread, session rail, or open overlay"},
+		[2]string{"click", "open session, toggle activity, pick option, click pills"},
+		[2]string{"shift+drag", "select & copy terminal text natively (ctrl+k toggles mouse)"},
+	)
+	if m.zellij {
+		rows = append(rows,
+			[2]string{"", ""},
+			[2]string{"", "— ZELLIJ —"},
+			[2]string{"ctrl+]/f2", "toggle session rail (replaces alt+[)"},
+			[2]string{"ctrl+e/f3", "expand/collapse tool output (replaces alt+o)"},
+			[2]string{"ctrl+↑↓", "previous / next session (replaces alt+j/k)"},
+			[2]string{"ctrl+\\", "switch focus between rail and composer"},
+			[2]string{"f1/f4/f5/f8", "help · model · budget · stop turn"},
+		)
+	}
 	return &helpDialog{title: "keys · " + name, rows: rows}
 }
 
@@ -85,7 +103,7 @@ func (m *Shell) draftBindings() []binding {
 			{key: "alt+m", label: "model", help: "pick agent and model", bar: true},
 			{key: "alt+b", label: "budget", help: "set session budget", bar: true},
 			{key: "ctrl+k", label: "palette", help: "open command palette", bar: true},
-			{key: "alt+/", label: "help", help: "this table", bar: true},
+			{key: m.helpKeyHint(), label: "help", help: "this table", bar: true},
 			{key: "ctrl+c", label: "quit", help: "quit gummi", bar: true},
 		}
 	}
@@ -94,12 +112,12 @@ func (m *Shell) draftBindings() []binding {
 		escLabel = "sessions"
 	}
 	return []binding{
-		{key: "alt+j/k", label: "sessions", help: "jump into existing sessions", bar: true},
+		{key: m.stepSessionKeyHint(), label: "sessions", help: "jump into existing sessions", bar: true},
 		{key: "alt+m", label: "model", help: "pick agent and model", bar: true},
 		{key: "alt+b", label: "budget", help: "set session budget", bar: true},
-		{key: "alt+[", label: "focus", help: "toggle session rail (focus mode)", bar: true},
+		{key: m.focusKeyHint(), label: "focus", help: "toggle session rail (focus mode)", bar: true},
 		{key: "ctrl+k", label: "palette", help: "open command palette"},
-		{key: "alt+/", label: "help", help: "this table", bar: true},
+		{key: m.helpKeyHint(), label: "help", help: "this table", bar: true},
 		{key: "esc", label: escLabel, help: "move focus to the session list", bar: true},
 	}
 }
@@ -140,7 +158,7 @@ func (m *Shell) workspaceBindings() []binding {
 
 func (m *Shell) sessionPageBindings() []binding {
 	if m.threadInput.Focused() {
-		return withHelpKey(m.threadInputBindings())
+		return m.withHelpKey(m.threadInputBindings())
 	}
 	return []binding{
 		{key: "esc", label: "sessions", help: "back to the session list", bar: true},

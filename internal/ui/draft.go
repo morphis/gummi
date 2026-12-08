@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -205,22 +206,22 @@ func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch msg.String() {
-	case "alt+m":
+	case "alt+m", "f4":
 		return m.openModelPicker()
-	case "alt+b":
+	case "alt+b", "f5":
 		m.openDraftBudgetDialog()
 		return nil
-	case "alt+[":
+	case "alt+[", "ctrl+]", "f2":
 		m.focusMode = !m.focusMode
 		return nil
-	case "alt+j":
+	case "alt+j", "ctrl+down", "f7":
 		if len(m.rows) > 0 {
 			m.draftText = m.threadInput.Value()
 			m.draftActive = false
 			return m.openSession()
 		}
 		return nil
-	case "alt+k":
+	case "alt+k", "ctrl+up", "f6":
 		if len(m.rows) > 0 {
 			m.draftText = m.threadInput.Value()
 			m.draftActive = false
@@ -343,6 +344,8 @@ func (m *Shell) draftView(w, h int) string {
 	}
 	sidePad := strings.Repeat(" ", padL+max((colW-inner)/2, 0))
 
+	colX := m.mainOriginX + len(sidePad)
+
 	// Build head rows.
 	var head []string
 	_, fullModel, shortModel := m.draftModelDisplay()
@@ -357,6 +360,9 @@ func (m *Shell) draftView(w, h int) string {
 				s.FillPanel(sidePad+left+strings.Repeat(" ", gap)+right, w),
 				s.FillPanel(sidePad+s.Separator.Render(strings.Repeat("─", inner)), w),
 			)
+			rx := colX + inner - ansi.StringWidth(right)
+			m.addHit(uv.Rect(rx, m.mainOriginY, 12, 1), hitBudget, 0)
+			m.addHit(uv.Rect(rx+15, m.mainOriginY, max(ansi.StringWidth(right)-15, 1), 1), hitModel, 0)
 		} else {
 			title, untitled := m.draftTitle()
 			tStyled := s.Title.Render(title)
@@ -374,15 +380,22 @@ func (m *Shell) draftView(w, h int) string {
 				s.FillPanel(sidePad+ansi.Truncate(line2, inner, "…"), w),
 				s.FillPanel(sidePad+s.Separator.Render(strings.Repeat("─", inner)), w),
 			)
+			bw := ansi.StringWidth(bRight)
+			m.addHit(uv.Rect(colX+inner-bw, m.mainOriginY, bw, 1), hitBudget, 0)
+			m.addHit(uv.Rect(colX, m.mainOriginY+1, min(ansi.StringWidth(line2), inner), 1), hitModel, 0)
 		}
 	}
 
 	// Build framed composer footer.
-	compLeft := s.ModelDot.Render("■") + " " + s.Subtle.Render(shortModel) + " " + s.Faint.Render("alt+m")
+	modelSeg := s.ModelDot.Render("■") + " " + s.Subtle.Render(shortModel) + " " + s.Faint.Render("alt+m")
+	compLeft := modelSeg
+	budgetSeg := ""
 	if !compact {
-		compLeft += s.Faint.Render(" · ") + s.Muted.Render("Budget "+m.draftBudgetWords()) + " " + s.Faint.Render("alt+b")
+		budgetSeg = s.Muted.Render("Budget "+m.draftBudgetWords()) + " " + s.Faint.Render("alt+b")
+		compLeft += s.Faint.Render(" · ") + budgetSeg
 	}
-	compRight := s.ComposerCTA.Render("↵ start")
+	ctaSeg := s.ComposerCTA.Render("↵ start")
+	compRight := ctaSeg
 	if !compact {
 		compRight += s.Faint.Render(" · ") + s.Muted.Render("shift+↵") + s.Faint.Render(" newline · ") + s.Muted.Render("/") + s.Faint.Render(" commands")
 	}
@@ -408,22 +421,26 @@ func (m *Shell) draftView(w, h int) string {
 	if emptyWS && inner > cardW {
 		cardPad = strings.Repeat(" ", padL+max((colW-cardW)/2, 0))
 	}
+	cardX := m.mainOriginX + len(cardPad)
 	var starters []string
+	var starterIdx []int // parallel to starters: starter prompt index or -1
+	addStarterLine := func(line string, idx int) {
+		starters = append(starters, line)
+		starterIdx = append(starterIdx, idx)
+	}
 	if emptyWS && h >= 18 {
 		for _, wl := range strings.Split(logo.Render(s, cardW), "\n") {
-			starters = append(starters, s.FillPanel(cardPad+wl, w))
+			addStarterLine(s.FillPanel(cardPad+wl, w), -1)
 		}
-		starters = append(starters, s.FillPanel("", w))
+		addStarterLine(s.FillPanel("", w), -1)
 	}
-	starters = append(starters,
-		s.FillPanel(cardPad+s.Title.Render("What should we work on?"), w),
-		s.FillPanel(cardPad+s.Muted.Render("An agent starts in ")+s.Subtle.Bold(true).Render(repo)+s.Muted.Render(" as soon as you send."), w),
-		s.FillPanel("", w),
-	)
+	addStarterLine(s.FillPanel(cardPad+s.Title.Render("What should we work on?"), w), -1)
+	addStarterLine(s.FillPanel(cardPad+s.Muted.Render("An agent starts in ")+s.Subtle.Bold(true).Render(repo)+s.Muted.Render(" as soon as you send."), w), -1)
+	addStarterLine(s.FillPanel("", w), -1)
 	cardInnerW := max(cardW-2, 10)
 	frameCard := bodyBudget >= len(draftStarters)+2
 	if frameCard {
-		starters = append(starters, s.FillPanel(cardPad+s.Border.Render("╭"+strings.Repeat("─", cardInnerW)+"╮"), w))
+		addStarterLine(s.FillPanel(cardPad+s.Border.Render("╭"+strings.Repeat("─", cardInnerW)+"╮"), w), -1)
 	}
 	for i, st := range draftStarters {
 		key := fmt.Sprintf("%d", i+1)
@@ -431,19 +448,22 @@ func (m *Shell) draftView(w, h int) string {
 		if !compact && cardW >= 48 {
 			hint = fmt.Sprintf("alt+%d", i+1)
 		}
-		starters = append(starters, renderStarterRow(s, key, st, hint, cardW, cardPad, w, frameCard))
+		addStarterLine(renderStarterRow(s, key, st, hint, cardW, cardPad, w, frameCard), i)
 	}
 	if frameCard {
-		starters = append(starters, s.FillPanel(cardPad+s.Border.Render("╰"+strings.Repeat("─", cardInnerW)+"╯"), w))
+		addStarterLine(s.FillPanel(cardPad+s.Border.Render("╰"+strings.Repeat("─", cardInnerW)+"╯"), w), -1)
 	}
 
 	// Assemble vertical layout into exactly h rows.
 	var body []string
 	if len(starters) > bodyBudget {
-		starters = starters[len(starters)-bodyBudget:]
+		trim := len(starters) - bodyBudget
+		starters = starters[trim:]
+		starterIdx = starterIdx[trim:]
 	}
+	var topPad int
 	if emptyWS {
-		topPad := (bodyBudget - len(starters)) / 2
+		topPad = (bodyBudget - len(starters)) / 2
 		for range topPad {
 			body = append(body, s.FillPanel("", w))
 		}
@@ -457,13 +477,51 @@ func (m *Shell) draftView(w, h int) string {
 		if bodyBudget-len(starters) >= 1 {
 			bottomGap = 1
 		}
-		topPad := max(bodyBudget-len(starters)-bottomGap, 0)
+		topPad = max(bodyBudget-len(starters)-bottomGap, 0)
 		for range topPad {
 			body = append(body, s.FillPanel("", w))
 		}
 		body = append(body, starters...)
 		for len(body) < bodyBudget {
 			body = append(body, s.FillPanel("", w))
+		}
+	}
+	for i, si := range starterIdx {
+		if si >= 0 {
+			sy := m.mainOriginY + len(head) + topPad + i
+			m.addHit(uv.Rect(cardX, sy, cardW, 1), hitStarter, si)
+		}
+	}
+
+	// Register completion popup and composer hitboxes.
+	footY := m.mainOriginY + len(head) + len(body)
+	if len(popup) > 0 {
+		m.hits.compPopup = uv.Rect(colX, footY, inner, len(popup))
+		for i, idx := range m.compRowMap {
+			if i < len(popup) && idx >= 0 {
+				m.addHit(uv.Rect(colX, footY+i, inner, 1), hitCompletionItem, idx)
+			}
+		}
+	}
+	compY := footY + len(popup)
+	if len(compLines) > 0 {
+		m.addHit(uv.Rect(colX, compY, inner, len(compLines)), hitComposer, 0)
+		if len(compLines) >= 4 {
+			barY := compY + len(compLines) - 2
+			// Left border "│" + 1 leading space = colX + 2.
+			mx := colX + 2
+			mw := ansi.StringWidth(modelSeg)
+			m.addHit(uv.Rect(mx, barY, mw, 1), hitModel, 0)
+			if budgetSeg != "" {
+				bx := mx + mw + 3
+				bw := ansi.StringWidth(budgetSeg)
+				m.addHit(uv.Rect(bx, barY, bw, 1), hitBudget, 0)
+			}
+			cw := ansi.StringWidth(ctaSeg)
+			cx := colX + inner - 2 - ansi.StringWidth(compRight)
+			if cx > colX+2 {
+				m.addHit(uv.Rect(cx, barY, cw, 1), hitComposerCTA, 0)
+			}
 		}
 	}
 

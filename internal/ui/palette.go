@@ -28,10 +28,11 @@ type paletteItem struct {
 // session, runs actions on the active session, or triggers workspace commands
 // (new session, spend overview, focus mode, theme switch).
 type paletteDialog struct {
-	input  textinput.Model
-	items  []paletteItem
-	cursor int
-	scroll int
+	input    textinput.Model
+	items    []paletteItem
+	cursor   int
+	scroll   int
+	rowItems []int // local Y -> filtered item index (-1 for chrome/headers)
 }
 
 func newPaletteDialog(items []paletteItem, initialFilter string) *paletteDialog {
@@ -113,6 +114,34 @@ func (d *paletteDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	return nil
 }
 
+func (d *paletteDialog) HandleMouse(msg tea.MouseMsg, _, localY int) (bool, tea.Cmd) {
+	items := d.filtered()
+	switch m := msg.(type) {
+	case tea.MouseWheelMsg:
+		switch m.Button {
+		case tea.MouseWheelUp:
+			if d.cursor > 0 {
+				d.cursor--
+			}
+		case tea.MouseWheelDown:
+			if d.cursor < len(items)-1 {
+				d.cursor++
+			}
+		}
+	case tea.MouseClickMsg:
+		if m.Button == tea.MouseLeft && localY >= 0 && localY < len(d.rowItems) {
+			if idx := d.rowItems[localY]; idx >= 0 && idx < len(items) {
+				d.cursor = idx
+				if fn := items[idx].run; fn != nil {
+					return true, fn()
+				}
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 func (d *paletteDialog) View(s *theme.Styles, w, h int) string {
 	boxW := min(max(w-6, 42), 68)
 	innerW := max(boxW-2, 20)
@@ -182,13 +211,16 @@ func (d *paletteDialog) View(s *theme.Styles, w, h int) string {
 		wrapBase(" " + s.AccentBold.Render(">") + " " + d.input.View()),
 		bdr.Render("├") + sep.Render(strings.Repeat("─", innerW)) + bdr.Render("┤"),
 	}
+	d.rowItems = []int{-1, -1, -1, -1, -1}
 
 	if len(items) == 0 {
 		out = append(out, wrapPanel("  "+s.Faint.Render("No matching sessions or commands.")))
+		d.rowItems = append(d.rowItems, -1)
 	} else {
 		for _, r := range rows[start:end] {
 			if r.isSec {
 				out = append(out, wrapPanel(" "+s.PaneTitle.Render(r.sec)))
+				d.rowItems = append(d.rowItems, -1)
 				continue
 			}
 			it := r.item
@@ -223,6 +255,7 @@ func (d *paletteDialog) View(s *theme.Styles, w, h int) string {
 			} else {
 				out = append(out, wrapPanel(line))
 			}
+			d.rowItems = append(d.rowItems, r.idx)
 		}
 	}
 
@@ -238,6 +271,13 @@ func (d *paletteDialog) View(s *theme.Styles, w, h int) string {
 		bdr.Render("╰"+strings.Repeat("─", innerW)+"╯"),
 	)
 	return strings.Join(out, "\n")
+}
+
+func mousePaletteLabel(enabled bool) string {
+	if enabled {
+		return "Disable mouse reporting (plain drag copy)"
+	}
+	return "Enable mouse reporting (click & wheel)"
 }
 
 func renderPaletteGlyph(s *theme.Styles, glyph, tone string) string {
@@ -380,14 +420,33 @@ func (m *Shell) openPalette(initialFilter string) {
 			glyph:   "◧",
 			tone:    "muted",
 			label:   "Toggle session rail (Focus mode)",
-			key:     "alt+[",
-			search:  "focus mode rail hide show sidebar toggle",
+			key:     m.focusKeyHint(),
+			search:  "focus mode rail hide show sidebar toggle zellij",
 			run: func() tea.Cmd {
-				m.focusMode = !m.focusMode
-				if m.focusMode && m.railFocused {
-					m.railFocused = false
-					m.focusThreadInput()
-				}
+				m.toggleFocusMode()
+				return nil
+			},
+		},
+		paletteItem{
+			section: "WORKSPACE",
+			glyph:   "▸",
+			tone:    "muted",
+			label:   "Toggle tool outputs / activity",
+			key:     m.outputsKeyHint(),
+			search:  "tool output activity expand collapse toggle",
+			run: func() tea.Cmd {
+				m.threadOutputs = !m.threadOutputs
+				return nil
+			},
+		},
+		paletteItem{
+			section: "WORKSPACE",
+			glyph:   "◎",
+			tone:    "muted",
+			label:   mousePaletteLabel(m.mouseEnabled),
+			search:  "mouse scroll click copy select drag toggle zellij",
+			run: func() tea.Cmd {
+				m.toggleMouse()
 				return nil
 			},
 		},
@@ -407,8 +466,8 @@ func (m *Shell) openPalette(initialFilter string) {
 			glyph:   "?",
 			tone:    "muted",
 			label:   "Keyboard shortcuts & help",
-			key:     "alt+/",
-			search:  "help keys shortcuts bindings legend",
+			key:     m.helpKeyHint(),
+			search:  "help keys shortcuts bindings legend zellij",
 			run: func() tea.Cmd {
 				m.Overlay.Push(m.helpOverlay())
 				return nil
