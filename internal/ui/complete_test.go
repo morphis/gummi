@@ -10,6 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/engine"
+	"github.com/morphis/gummi/internal/ui/theme"
 	"github.com/morphis/gummi/internal/webapi"
 )
 
@@ -143,5 +146,38 @@ func TestMentionAcceptPreservesLeadingPrompt(t *testing.T) {
 	m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	if got := m.threadInput.Value(); got != "check @README.md " {
 		t.Fatalf("after @ Tab composer = %q, want %q", got, "check @README.md ")
+	}
+}
+
+func TestSessionSlashAutocompleteAttachedRemoteNoEngine(t *testing.T) {
+	m := NewShell(theme.GummiDark(), "v0-test")
+	r := freeformRow(7, "attached session", true)
+	m.remote = &remoteState{
+		ctx:         context.Background(),
+		rows:        map[domain.SessionID]webapi.Row{},
+		sessions:    map[domain.SessionID]webapi.Session{},
+		snaps:       map[domain.SessionID]engine.Snapshot{r.F.ID: {Objective: &domain.Objective{Text: "ship it", State: domain.ObjectiveActive}}},
+		threads:     map[domain.SessionID][]webapi.Item{},
+		sessApplied: map[domain.SessionID]uint64{},
+	}
+	m.rows = []sessionRow{r}
+	m.sel = 0
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	m.openSession()
+
+	// Typing "/" in attached mode (m.engine == nil, m.store == nil) must not panic.
+	m.Update(tea.KeyPressMsg{Code: '/', Text: "/"})
+	if !m.completionsVisible() {
+		t.Fatal("typing '/' in attached remote mode did not open inline completions")
+	}
+	var gotObjDefault string
+	for _, a := range m.webActions(r) {
+		if a.ID == "objective" {
+			gotObjDefault = a.Default
+			break
+		}
+	}
+	if gotObjDefault != "ship it" {
+		t.Fatalf("objective default in attached remote mode = %q, want %q", gotObjDefault, "ship it")
 	}
 }

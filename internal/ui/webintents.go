@@ -575,8 +575,10 @@ func (m *Shell) webAction(r sessionRow, id string, req webapi.ActionRequest) (te
 		if msg == "" {
 			return nil, refuse(WebBadRequest, "give the session a title")
 		}
-		if ff := m.engine.Freeform(r.F.ID); ff != nil && ff.Busy() {
-			return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: "the session is mid-turn; rename it once this turn ends"}
+		if m.engine != nil {
+			if ff := m.engine.Freeform(r.F.ID); ff != nil && ff.Busy() {
+				return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: "the session is mid-turn; rename it once this turn ends"}
+			}
 		}
 		return m.renameSession(r.F.ID, msg), nil
 	case "newbug":

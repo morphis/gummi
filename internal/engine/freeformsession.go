@@ -225,6 +225,9 @@ func (ff *FreeformSession) Conversation() *Conversation {
 // changes) to reach whatever exists without opening a backend as a side
 // effect of asking.
 func (e *Engine) Freeform(id domain.SessionID) *FreeformSession {
+	if e == nil {
+		return nil
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.freeform[id]

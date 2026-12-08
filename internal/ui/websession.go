@@ -309,9 +309,17 @@ func (m *Shell) webActionInput(r sessionRow, a *webapi.Action) {
 		a.Needs = webapi.ActionNeedsText
 		a.Detail = "what done looks like — the session keeps going until an auditor finds it met. " +
 			"Start with --check 'cmd' to make a command the judge; pause, resume, stop or clear act on the one it has"
-		if ff := m.engine.Freeform(r.F.ID); ff != nil {
-			if o := ff.Snapshot().Objective; o != nil && !o.State.Settled() {
-				a.Default = o.Text
+		if m.engine != nil {
+			if ff := m.engine.Freeform(r.F.ID); ff != nil {
+				if o := ff.Objective(); o != nil && !o.State.Settled() {
+					a.Default = o.Text
+				}
+			}
+		} else if m.remote != nil {
+			if snap, ok := m.remote.snaps[r.F.ID]; ok {
+				if o := snap.Objective; o != nil && !o.State.Settled() {
+					a.Default = o.Text
+				}
 			}
 		}
 	case "rename":
