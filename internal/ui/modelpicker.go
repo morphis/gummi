@@ -344,7 +344,7 @@ func (m *Shell) fetchModelCatalogCmd(base webapi.SessionModels) tea.Cmd {
 	return func() tea.Msg {
 		sm := base
 		sm.Agents = append([]webapi.SessionAgent(nil), base.Agents...)
-		mergeSessionCatalog(context.Background(), eng, &sm)
+		mergeSessionCatalogWithin(context.Background(), eng, &sm, modelPickerCatalogWait)
 		return modelCatalogMsg{models: sm}
 	}
 }

@@ -31,19 +31,19 @@ func TestDetectRespectsPathAndBinOverrides(t *testing.T) {
 	t.Setenv("GUMMI_OPENCODE_BIN", opencodeOverride)
 	t.Setenv("GUMMI_CLAUDE_BIN", "")
 
-	got := map[string]bool{}
+	got := map[string]AgentCLI{}
 	for _, a := range Detect() {
-		got[a.Name] = a.Installed
+		got[a.Name] = a
 	}
-	if !got["claude"] {
-		t.Error("claude should be detected on the fake PATH")
+	if !got["claude"].Installed || got["claude"].Path != filepath.Join(fakePath, "claude") {
+		t.Errorf("claude detection = %+v, want installed at %s", got["claude"], filepath.Join(fakePath, "claude"))
 	}
-	if !got["opencode"] {
-		t.Error("opencode should be detected via GUMMI_OPENCODE_BIN, which bypasses PATH entirely")
+	if !got["opencode"].Installed || got["opencode"].Path != opencodeOverride {
+		t.Errorf("opencode detection = %+v, want installed via GUMMI_OPENCODE_BIN at %s", got["opencode"], opencodeOverride)
 	}
 	for _, name := range []string{"copilot"} {
-		if got[name] {
-			t.Errorf("%s should not be detected (not on the fake PATH, no override)", name)
+		if got[name].Installed || got[name].Path != "" {
+			t.Errorf("%s should not be detected (not on the fake PATH, no override): %+v", name, got[name])
 		}
 	}
 }

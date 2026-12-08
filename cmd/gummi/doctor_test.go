@@ -300,6 +300,37 @@ func TestDoctorJudgesTheConfiguredAgent(t *testing.T) {
 	}
 }
 
+// TestDoctorReportsAllDetectedAgents verifies that doctor lists every
+// installed agent CLI on PATH (not only the active default backend), so
+// an operator with both copilot and opencode installed can see that gummi
+// detects both.
+func TestDoctorReportsAllDetectedAgents(t *testing.T) {
+	clearDoctorEnv(t)
+	repo := gitRepo(t)
+	fakeAgentsOnPath(t, "copilot", "opencode")
+
+	r := buildDoctorReport(repo, doctorOpts{})
+	c := checkByName(r, "agents")
+	if c.Status != statusOK {
+		t.Fatalf("agents check = %+v, want ok", c)
+	}
+	if !strings.Contains(c.Detail, "copilot") || !strings.Contains(c.Detail, "opencode") {
+		t.Errorf("agents check detail = %q, want both copilot and opencode listed", c.Detail)
+	}
+
+	// Empty PATH: advisory warn, never blocks headless readiness.
+	fakeAgentOnPath(t, "fakeagent")
+	t.Setenv("GUMMI_AGENT", "headless")
+	t.Setenv("GUMMI_AGENT_CMD", "fakeagent")
+	r = buildDoctorReport(repo, doctorOpts{})
+	if !r.Ready {
+		t.Fatalf("headless report should remain ready with no known CLIs: %+v", r.Checks)
+	}
+	if c := checkByName(r, "agents"); c.Status != statusWarn {
+		t.Errorf("agents check with no known CLIs = %+v, want warn", c)
+	}
+}
+
 // The default backend is required and still probed.
 func TestDoctorDefaultBackendRequired(t *testing.T) {
 	clearDoctorEnv(t)

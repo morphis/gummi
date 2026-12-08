@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/state"
 )
@@ -210,5 +212,49 @@ func TestResolveRoot(t *testing.T) {
 	}
 	if got := resolveRoot(sub); got != dir {
 		t.Errorf("resolveRoot (below a workspace) = %q, want %q", got, dir)
+	}
+}
+
+// TestStartDefaultAdapterFallsBackWhenUnpinned proves that when no backend
+// was pinned explicitly and the auto-selected leading CLI (copilot) fails to
+// start, startup falls back to another installed CLI (opencode) instead of
+// leaving the workspace static. An explicitly pinned backend still surfaces
+// its own error rather than silently switching.
+func TestStartDefaultAdapterFallsBackWhenUnpinned(t *testing.T) {
+	clearDoctorEnv(t)
+	fake := t.TempDir()
+	writeFakeAgentBin(t, fake, "copilot")
+	writeFakeAgentBin(t, fake, "opencode")
+	t.Setenv("PATH", fake)
+
+	copilotErr := errors.New("starting copilot CLI: SDK protocol version mismatch")
+	start := func(name string) (agent.Agent, error) {
+		if name == "copilot" {
+			return nil, copilotErr
+		}
+		if name == "opencode" {
+			return &agent.Fake{}, nil
+		}
+		return nil, errors.New("unexpected backend " + name)
+	}
+
+	gotBackend, ag, err := startDefaultAdapter("copilot", false, start)
+	if err != nil || ag == nil || gotBackend != "opencode" {
+		t.Fatalf("unpinned fallback = (%q, %v, %v), want (opencode, non-nil, nil)", gotBackend, ag, err)
+	}
+
+	gotBackend, ag, err = startDefaultAdapter("copilot", true, start)
+	if !errors.Is(err, copilotErr) || ag != nil || gotBackend != "copilot" {
+		t.Fatalf("pinned failure = (%q, %v, %v), want (copilot, nil, copilotErr)", gotBackend, ag, err)
+	}
+
+	failAll := func(name string) (agent.Agent, error) {
+		if name == "copilot" {
+			return nil, copilotErr
+		}
+		return nil, errors.New("opencode failed")
+	}
+	if _, _, err := startDefaultAdapter("copilot", false, failAll); !errors.Is(err, copilotErr) {
+		t.Fatalf("all-fail err = %v, want primary copilotErr", err)
 	}
 }

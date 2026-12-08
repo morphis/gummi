@@ -100,10 +100,16 @@ func (m *Shell) webSessionModels() webapi.SessionModels {
 	return out
 }
 
-// catalogWait is how long a read of the picker's catalog waits for an
+// catalogWait is how long an HTTP read of the picker's catalog waits for an
 // agent's own list of models before it goes without it: long enough for an
 // adapter that answers from memory, short of a CLI started cold.
 const catalogWait = 1500 * time.Millisecond
+
+// modelPickerCatalogWait bounds the TUI model picker's async background
+// refresh: the modal is already open and interactive, so it can afford to
+// wait long enough for a cold CLI probe (such as opencode serve, ~3 s) to
+// finish and stream its models into the open list.
+const modelPickerCatalogWait = 10 * time.Second
 
 // mergeSessionCatalog replaces each installed agent's inline suggestions
 // with the merged view (SessionModelChoices) — the agent's own catalog
@@ -118,10 +124,14 @@ const catalogWait = 1500 * time.Millisecond
 // the workspace's own model for now, while its probe goes on and caches
 // what it finds for the next read.
 func mergeSessionCatalog(ctx context.Context, eng *engine.Engine, sm *webapi.SessionModels) {
+	mergeSessionCatalogWithin(ctx, eng, sm, catalogWait)
+}
+
+func mergeSessionCatalogWithin(ctx context.Context, eng *engine.Engine, sm *webapi.SessionModels, wait time.Duration) {
 	if eng == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, catalogWait)
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	var wg sync.WaitGroup
 	for i := range sm.Agents {
@@ -248,8 +258,8 @@ type sessionSwitchedMsg struct {
 // WarmModelCatalogs starts asking every agent a session could run on here
 // for its own catalog, so the first form or picker that needs one finds it
 // cached rather than waiting while each agent's CLI starts to answer.
-func (b *Bridge) WarmModelCatalogs() {
-	eng := b.shell.engine
+func (m *Shell) WarmModelCatalogs() {
+	eng := m.engine
 	if eng == nil {
 		return
 	}
@@ -260,6 +270,13 @@ func (b *Bridge) WarmModelCatalogs() {
 		}
 	}
 	eng.WarmModelCatalogs(names...)
+}
+
+// WarmModelCatalogs starts asking every agent a session could run on here
+// for its own catalog, so the first form or picker that needs one finds it
+// cached rather than waiting while each agent's CLI starts to answer.
+func (b *Bridge) WarmModelCatalogs() {
+	b.shell.WarmModelCatalogs()
 }
 
 // pinnedFirst is an agent's suggested models with the one a session on it

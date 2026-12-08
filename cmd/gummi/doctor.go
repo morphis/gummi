@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/agentcli"
 	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
@@ -161,6 +162,7 @@ func buildDoctorReport(cwd string, opts doctorOpts) doctorReport {
 	} else {
 		add("agent", statusOK, "sessions start on "+def+" with "+model, "")
 	}
+	checks = append(checks, detectedAgentsCheck())
 
 	// skills — the workspace skill pack, its curator, and whether the
 	// default backend's sessions run without it (DESIGN §23.2). Read-only:
@@ -515,6 +517,40 @@ func lockHeldCheck(ws state.Workspace) doctorCheck {
 func thisHost() string {
 	h, _ := os.Hostname()
 	return h
+}
+
+// detectedAgentsCheck reports every known coding-agent CLI found on PATH
+// (respecting *_BIN overrides), with its resolved path and whether its
+// credentials appear absent. Advisory — readiness is still owned by the
+// selected default backend's backend:<name> check.
+func detectedAgentsCheck() doctorCheck {
+	var found []string
+	for _, a := range agentcli.Detect() {
+		if !a.Installed {
+			continue
+		}
+		entry := a.Name
+		if a.Path != "" {
+			entry += " (" + a.Path + ")"
+		}
+		if agentcli.SignedOut(a.Name) {
+			entry += " [signed out]"
+		}
+		found = append(found, entry)
+	}
+	if len(found) == 0 {
+		return doctorCheck{
+			Name:        "agents",
+			Status:      statusWarn,
+			Detail:      "no known agent CLIs found on PATH",
+			Remediation: "install copilot, claude, opencode, agy, or codex on PATH (or set GUMMI_AGENT_CMD for headless)",
+		}
+	}
+	return doctorCheck{
+		Name:   "agents",
+		Status: statusOK,
+		Detail: "detected on PATH: " + strings.Join(found, ", "),
+	}
 }
 
 // backendInfo describes the selected agent backend without starting it — the

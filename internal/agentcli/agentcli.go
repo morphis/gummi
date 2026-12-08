@@ -24,6 +24,7 @@ type AgentCLI struct {
 	Name      string // "copilot", "claude", "opencode"
 	Bin       string // the binary name/path actually probed (honors *_BIN overrides)
 	Installed bool   // whether Bin resolved on PATH at detection time
+	Path      string // resolved path from exec.LookPath when Installed is true
 }
 
 // Known is the fixed, ordered set of hosted CLIs the picker offers. It is
@@ -62,8 +63,9 @@ func Known() []AgentCLI {
 func Detect() []AgentCLI {
 	agents := Known()
 	for i := range agents {
-		if _, err := exec.LookPath(agents[i].Bin); err == nil {
+		if p, err := exec.LookPath(agents[i].Bin); err == nil {
 			agents[i].Installed = true
+			agents[i].Path = p
 		}
 	}
 	return agents

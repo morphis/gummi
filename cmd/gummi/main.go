@@ -132,6 +132,7 @@ func runWorkspace() error {
 	}
 	defer h.Close()
 	h.shell.SetRestartHook(requestRestart)
+	h.shell.WarmModelCatalogs()
 	h.shell.OpenNewSession()
 	p := tea.NewProgram(h.shell)
 	defer quitOnHangup(p)()
@@ -247,12 +248,20 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		triage = cfg.TriageOn()
 	}
 	backend, model := defaultAgent(def)
+	pinned := explicitAgent(def)
 	// The default backend starts now; any other a session picks starts
-	// when it is first asked for (startSessionAdapter).
-	ag, err := startAdapter(backend)
+	// when it is first asked for (startSessionAdapter). When no backend was
+	// explicitly configured and the auto-selected one fails to start, fall
+	// back through the other installed CLIs so one broken CLI does not leave
+	// the whole workspace static.
+	startedBackend, ag, err := startDefaultAdapter(backend, pinned, startAdapter)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gummi:", err)
 		return nil, nil, err.Error()
+	}
+	if startedBackend != backend {
+		backend = startedBackend
+		model = ""
 	}
 	agents := map[string]agent.Agent{backend: ag, "": ag}
 	var sessionBudget float64
@@ -332,6 +341,45 @@ func fallbackBackendName() string {
 		}
 	}
 	return "copilot"
+}
+
+// explicitAgent reports whether the default backend was chosen explicitly
+// by the operator (via GUMMI_AGENT, GUMMI_AGENT_CMD, or config.yaml's
+// agent.backend) rather than auto-selected by fallbackBackendName.
+func explicitAgent(def *config.AgentDefault) bool {
+	if strings.TrimSpace(os.Getenv("GUMMI_AGENT")) != "" || strings.TrimSpace(os.Getenv("GUMMI_AGENT_CMD")) != "" {
+		return true
+	}
+	return def != nil && strings.TrimSpace(def.Backend) != ""
+}
+
+// startDefaultAdapter starts the chosen default backend. When pinned is false
+// (the backend was auto-selected from PATH rather than configured explicitly)
+// and starting it fails, it tries the remaining installed CLIs in detection
+// order (signed-in ones first) before giving up and returning the primary error.
+func startDefaultAdapter(backend string, pinned bool, start func(string) (agent.Agent, error)) (string, agent.Agent, error) {
+	ag, err := start(backend)
+	if err == nil || pinned {
+		return backend, ag, err
+	}
+	var signedIn, signedOut []string
+	for _, a := range agentcli.Detect() {
+		if !a.Installed || a.Name == backend {
+			continue
+		}
+		if agentcli.SignedOut(a.Name) {
+			signedOut = append(signedOut, a.Name)
+		} else {
+			signedIn = append(signedIn, a.Name)
+		}
+	}
+	for _, cand := range append(signedIn, signedOut...) {
+		if alt, altErr := start(cand); altErr == nil {
+			fmt.Fprintf(os.Stderr, "gummi: %s failed to start (%v); falling back to %s\n", backend, err, cand)
+			return cand, alt, nil
+		}
+	}
+	return backend, nil, err
 }
 
 // startAdapter starts one named backend. Command lines for headless are
