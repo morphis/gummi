@@ -19,7 +19,8 @@ in `internal/web/assets/*.js`; keep this list in step when adding one.
 | `btn-palette`, `btn-theme` | the wide ⌘K box, theme toggle (`data-theme` = current) |
 | `rail-toggle` | strip/full rail (`[`), `aria-pressed` = full |
 | `toasts`, `toast` | the toast stack and each toast |
-| `toast-show`, `toast-cmds`, `toast-copy`, `toast-close` | on a toast that carries commands to run: unfold the commands, the commands themselves, copy them, dismiss it (it stays a minute, and while pointed at or focused) |
+| `toast-show`, `toast-cmds`, `toast-copy`, `toast-action`, `toast-close` | on a sticky toast: unfold/copy commands, run a one-tap action (e.g. iOS PWA Save), or dismiss it (stays a minute, and while pointed at or focused) |
+| `lightbox`, `lightbox-download`, `lightbox-close` | fullscreen image lightbox overlay, its in-place download button, and its close button |
 
 ## Pairing
 

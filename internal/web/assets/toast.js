@@ -130,14 +130,15 @@ function show (text, opts, ack) {
   if ([...box.children].some(el => el.dataset.text === text)) return
   const multi = text.includes('\n')
   const cmds = multi ? commandLines(text) : []
-  const sticky = cmds.length > 0
-  const head = sticky ? text.split('\n').filter(l => !/^git\s/.test(l.trim())).join('\n').trim() : text
-  const detail = sticky ? h('span', { class: 'toast-cmds', testid: 'toast-cmds', hidden: true }, cmds.join('\n')) : null
+  const act = opts.action && typeof opts.action.run === 'function' ? opts.action : null
+  const sticky = cmds.length > 0 || !!act
+  const head = cmds.length > 0 ? text.split('\n').filter(l => !/^git\s/.test(l.trim())).join('\n').trim() : text
+  const detail = cmds.length > 0 ? h('span', { class: 'toast-cmds', testid: 'toast-cmds', hidden: true }, cmds.join('\n')) : null
   const el = h('div', { class: ['toast', opts.err && 'err', multi && 'multi', sticky && 'sticky'], testid: 'toast', role: opts.err ? 'alert' : null },
     sticky ? h('span', { class: 'toast-text' }, head, detail) : text)
   el.dataset.text = text
   if (ack) el.dataset.ack = ack
-  if (sticky) {
+  if (cmds.length > 0) {
     const show = h('button', {
       class: 'toast-btn', type: 'button', testid: 'toast-show', 'aria-expanded': 'false',
       onclick: () => { detail.hidden = !detail.hidden; show.setAttribute('aria-expanded', String(!detail.hidden)); show.textContent = detail.hidden ? 'Show' : 'Hide' }
@@ -149,6 +150,13 @@ function show (text, opts, ack) {
     }, cmds.length > 1 ? 'Copy all' : 'Copy')
     const close = h('button', { class: 'toast-btn', type: 'button', testid: 'toast-close', 'aria-label': 'Dismiss', onclick: () => el.remove() }, '×')
     el.append(h('span', { class: 'toast-acts' }, show, copy, close))
+  } else if (act) {
+    const btn = h('button', {
+      class: 'toast-btn', type: 'button', testid: 'toast-action',
+      onclick: () => { el.remove(); act.run() }
+    }, act.label || 'Open')
+    const close = h('button', { class: 'toast-btn', type: 'button', testid: 'toast-close', 'aria-label': 'Dismiss', onclick: () => el.remove() }, '×')
+    el.append(h('span', { class: 'toast-acts' }, btn, close))
   }
   place(box)
   follow(box)

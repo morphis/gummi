@@ -95,7 +95,8 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   chevron: '<path d="M7 10l5 5 5-5"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
-  unpair: '<path d="M15 7h3a4 4 0 0 1 0 8h-3M9 17H6a4 4 0 0 1 0-8h3M4 4l16 16"/>'
+  unpair: '<path d="M15 7h3a4 4 0 0 1 0 8h-3M9 17H6a4 4 0 0 1 0-8h3M4 4l16 16"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>'
 }
 
 export function icon (name) {

@@ -60,6 +60,40 @@ func TestFilesServesTheWorkspaceSandboxed(t *testing.T) {
 	if csp := hdr.Get("Content-Security-Policy"); csp != filesCSP {
 		t.Errorf("csp = %q, want the sandbox", csp)
 	}
+	if cd := hdr.Get("Content-Disposition"); cd != "" {
+		t.Errorf("inline content-disposition = %q, want empty", cd)
+	}
+
+	// ?download=1 forces an attachment download with nosniff and preserves filename.
+	writeFile(t, filepath.Join(b.wt, "out", "my planter.3mf"), "PK\x03\x04fake3mf")
+	code, hdr, body = get(c.Files.URL + "out/my%20planter.3mf?download=1")
+	if code != http.StatusOK || body != "PK\x03\x04fake3mf" {
+		t.Fatalf("download = %d %q", code, body)
+	}
+	if cd := hdr.Get("Content-Disposition"); cd != `attachment; filename="my planter.3mf"` {
+		t.Errorf("content-disposition = %q", cd)
+	}
+	if nosniff := hdr.Get("X-Content-Type-Options"); nosniff != "nosniff" {
+		t.Errorf("x-content-type-options = %q", nosniff)
+	}
+
+	// Markdown / YAML / source files render inline as plain text (not downloaded)
+	// unless ?download=1 is requested.
+	writeFile(t, filepath.Join(b.wt, "notes.md"), "# Notes\n")
+	code, hdr, _ = get(c.Files.URL + "notes.md")
+	if code != http.StatusOK {
+		t.Fatalf("notes.md = %d", code)
+	}
+	if ct := hdr.Get("Content-Type"); ct != "text/plain; charset=utf-8" {
+		t.Errorf("notes.md content-type = %q, want text/plain; charset=utf-8", ct)
+	}
+	code, hdr, _ = get(c.Files.URL + "notes.md?download=1")
+	if code != http.StatusOK {
+		t.Fatalf("notes.md?download=1 = %d", code)
+	}
+	if cd := hdr.Get("Content-Disposition"); cd != "attachment; filename=notes.md" {
+		t.Errorf("notes.md?download=1 content-disposition = %q", cd)
+	}
 
 	for name, path := range map[string]string{
 		"wrong key":         "/files/FF-001/nope/mockup/page.html",

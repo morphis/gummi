@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -113,7 +114,41 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", filesCSP)
 	h.Set("Cache-Control", "no-store")
+	if r.URL.Query().Get("download") == "1" {
+		cd := mime.FormatMediaType("attachment", map[string]string{"filename": st.Name()})
+		if cd == "" {
+			cd = "attachment"
+		}
+		h.Set("Content-Disposition", cd)
+		h.Set("X-Content-Type-Options", "nosniff")
+	} else if isPlainTextFile(st.Name()) {
+		// Linux /etc/mime.types maps .md, .yaml, .sh, .ts, .py, .diff and similar
+		// source files to types browsers download rather than display. Serve them
+		// as UTF-8 plain text when opened inline; web assets (.html, .css, .js,
+		// .svg, .json, .xml) keep their real types so mockups still load them.
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+	}
 	http.ServeContent(w, r, st.Name(), st.ModTime(), f)
+}
+
+// plainTextExts are text and source extensions that browsers should render
+// inline rather than download when opened without ?download=1.
+var plainTextExts = map[string]bool{
+	".txt": true, ".md": true, ".markdown": true,
+	".yaml": true, ".yml": true, ".toml": true,
+	".ini": true, ".cfg": true, ".conf": true, ".env": true, ".log": true,
+	".diff": true, ".patch": true,
+	".sh": true, ".bash": true, ".zsh": true, ".fish": true,
+	".go": true, ".py": true, ".rs": true, ".rb": true,
+	".ts": true, ".tsx": true, ".jsx": true,
+	".c": true, ".h": true, ".cc": true, ".cpp": true, ".hpp": true,
+	".java": true, ".kt": true, ".swift": true, ".sql": true, ".scad": true,
+	".mk": true, ".cmake": true, ".nix": true, ".tf": true, ".hcl": true,
+	".proto": true, ".graphql": true, ".gql": true,
+}
+
+func isPlainTextFile(name string) bool {
+	return plainTextExts[strings.ToLower(filepath.Ext(name))]
 }
 
 // inGummiDir reports whether rel under dir resolves, through any link, to

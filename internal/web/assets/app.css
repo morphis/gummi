@@ -287,8 +287,12 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .md-figure.loading{min-width:160px;min-height:96px;background:var(--line2);animation:md-pulse 1.2s ease-in-out infinite}
 .md-figure.broken{cursor:default;min-height:48px}
 .md-figure-err{display:block;padding:14px 12px;color:var(--err);font-size:12px}
-.lightbox{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.82);cursor:zoom-out;padding:24px}
-.lightbox img{max-width:100%;max-height:100%;object-fit:contain}
+.lightbox{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.86);cursor:zoom-out;padding:56px 24px 24px}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain;cursor:default}
+.lightbox-bar{position:fixed;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;align-items:center;gap:8px;z-index:1}
+.lightbox-btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(20,20,26,.78);color:#fff;font-size:13px;font-weight:500;cursor:pointer;backdrop-filter:blur(8px)}
+.lightbox-btn .i{width:16px;height:16px}
+.lightbox-err{color:#fff;background:rgba(20,20,26,.85);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:12px 16px;font-size:13px}
 @keyframes md-pulse{50%{opacity:.55}}
 .via{font-size:11px;color:var(--fg3);border:1px solid var(--line2);border-radius:4px;padding:0 5px}
 .indent{margin-left:38px}

@@ -12,8 +12,10 @@
 // Lines starting with `%%` are gummi's notes and prompts to an agent, not
 // text for a person, so they are dropped here.
 
-import { h, setVars } from './dom.js?v=__ASSET_V__'
+import { h, icon, isMobile, setVars } from './dom.js?v=__ASSET_V__'
 import { attachmentURL } from './api.js?v=__ASSET_V__'
+import { pushLayer } from './back.js?v=__ASSET_V__'
+import { toast } from './toast.js?v=__ASSET_V__'
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([\w+-]*)/
 const INDENTED = /^(?: {4}| {0,3}\t)/
@@ -268,6 +270,104 @@ function codePath (p) {
   return files.dir + '/' + p.replace(/^\.\//, '')
 }
 
+const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|svg|avif)$/i
+// INLINE_EXT are files browsers render inline cleanly (web pages, plain text /
+// source files served as text/plain by routes_files.go, and audio/video).
+// Everything else downloads in place without target=_blank so mobile never
+// opens a stuck blank/black window behind the OS download dialog.
+const INLINE_EXT = /\.(?:html?|txt|md|markdown|json|xml|js|mjs|cjs|ts|tsx|jsx|css|scss|go|py|rs|rb|sh|bash|zsh|fish|yaml|yml|toml|ini|cfg|conf|env|log|diff|patch|c|h|cc|cpp|hpp|java|kt|swift|sql|scad|mk|cmake|nix|tf|hcl|proto|graphql|gql|mp4|webm|mov|mp3|wav|ogg|m4a)$/i
+const PDF_EXT = /\.pdf$/i
+const MAX_IOS_SHARE_BYTES = 50 * 1024 * 1024
+
+function fileBasename (rel) {
+  const parts = String(rel || '').split('/')
+  return parts[parts.length - 1] || 'download'
+}
+
+function isPrimaryClick (e) {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+}
+
+function downloadURL (href) {
+  const u = new URL(href, location.href)
+  u.searchParams.set('download', '1')
+  return u.pathname + u.search
+}
+
+function triggerDirectDownload (url, filename) {
+  const a = h('a', { href: url, download: filename, hidden: true })
+  document.body.append(a)
+  a.click()
+  a.remove()
+}
+
+function triggerBlobDownload (blob, filename) {
+  const blobUrl = URL.createObjectURL(blob)
+  triggerDirectDownload(blobUrl, filename)
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000)
+}
+
+async function shareOrDownloadIOS (url, filename) {
+  let res
+  try {
+    res = await fetch(url)
+  } catch {
+    toast(`Could not download ${filename}`, { err: true })
+    return
+  }
+  if (!res.ok) {
+    toast(res.status === 404 ? `File not found: ${filename}` : `Could not download ${filename}`, { err: true })
+    return
+  }
+  const len = Number(res.headers.get('content-length') || 0)
+  if (len > MAX_IOS_SHARE_BYTES) {
+    try { await res.body?.cancel() } catch {}
+    triggerDirectDownload(url, filename)
+    return
+  }
+  const blob = await res.blob()
+  const type = blob.type || 'application/octet-stream'
+  const file = new File([blob], filename, { type })
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: filename })
+      return
+    } catch (err) {
+      if (err?.name === 'AbortError') return
+      if (err?.name === 'NotAllowedError') {
+        // iOS expired transient user activation while fetching; offer a 1-tap
+        // Save button so navigator.share runs synchronously inside the tap.
+        toast(`Ready to save ${filename}`, {
+          action: {
+            label: 'Save',
+            run: () => {
+              navigator.share({ files: [file], title: filename }).catch((e) => {
+                if (e?.name !== 'AbortError') triggerBlobDownload(blob, filename)
+              })
+            }
+          }
+        })
+        return
+      }
+    }
+  }
+  triggerBlobDownload(blob, filename)
+}
+
+// downloadFile downloads a served workspace file without navigating away or
+// opening a blank/black tab. Uses ?download=1 (Content-Disposition: attachment)
+// directly on standard browsers and Android PWAs; uses the native Share Sheet
+// on iOS standalone PWAs where WebKit has no download manager chrome.
+export function downloadFile (href, filename) {
+  const name = filename || fileBasename(decodeURIComponent(new URL(href, location.href).pathname))
+  const dlURL = downloadURL(href)
+  if (window.navigator.standalone === true) {
+    void shareOrDownloadIOS(dlURL, name)
+    return
+  }
+  triggerDirectDownload(dlURL, name)
+}
+
 // fileLink is kids linked to the served copy of p when p is a file under
 // the session's directory (a trailing :line or :line:col is dropped), else kids.
 function fileLink (p, kids) {
@@ -275,10 +375,31 @@ function fileLink (p, kids) {
   const rel = p.slice(files.dir.length + 1).replace(/(?::\d+){1,2}$/, '')
   if (!rel || /\n/.test(rel)) return kids
   const href = files.url + rel.split('/').map(encodeURIComponent).join('/')
-  return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'flink' }, kids)
+  const name = fileBasename(rel)
+  if (IMAGE_EXT.test(rel)) {
+    return h('a', {
+      href, target: '_blank', rel: 'noopener noreferrer', class: 'flink',
+      onclick: (e) => { if (isPrimaryClick(e)) { e.preventDefault(); lightbox(href, name) } }
+    }, kids)
+  }
+  if (PDF_EXT.test(rel)) {
+    const mobile = isMobile()
+    const props = mobile
+      ? { href, download: name, class: 'flink', data: { fileAction: 'download' } }
+      : { href, target: '_blank', rel: 'noopener noreferrer', class: 'flink' }
+    return h('a', {
+      ...props,
+      onclick: (e) => { if (isMobile() && isPrimaryClick(e)) { e.preventDefault(); downloadFile(href, name) } }
+    }, kids)
+  }
+  if (INLINE_EXT.test(rel)) {
+    return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: 'flink' }, kids)
+  }
+  return h('a', {
+    href, download: name, class: 'flink', data: { fileAction: 'download' },
+    onclick: (e) => { if (isPrimaryClick(e)) { e.preventDefault(); downloadFile(href, name) } }
+  }, kids)
 }
-
-const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|svg)$/i
 
 // workspaceImage is the image at p drawn inline when p names an image file
 // under the session's directory (absolute, or relative to it), else null. The
@@ -323,12 +444,37 @@ function figure (href, alt) {
   return box
 }
 
-// lightbox shows an image over the page until a click or Escape.
+// lightbox shows an image over the page until a click outside, Close,
+// Escape, or the phone's back gesture.
 function lightbox (href, alt) {
-  const close = () => { veil.remove(); document.removeEventListener('keydown', onKey) }
+  let closed = false
+  const finish = () => {
+    if (closed) return
+    closed = true
+    veil.remove()
+    document.removeEventListener('keydown', onKey)
+  }
+  const done = pushLayer(finish)
+  const close = () => { finish(); done() }
   const onKey = e => { if (e.key === 'Escape') close() }
-  const veil = h('div', { class: 'lightbox', role: 'dialog', 'aria-label': alt, onclick: close },
-    h('img', { src: href, alt }))
+  let name = 'image'
+  try { name = fileBasename(decodeURIComponent(new URL(href, location.href).pathname)) } catch {}
+  const bar = h('div', { class: 'lightbox-bar', onclick: e => e.stopPropagation() },
+    h('button', {
+      class: 'lightbox-btn', type: 'button', testid: 'lightbox-download',
+      title: `Download ${name}`, 'aria-label': `Download ${name}`,
+      onclick: () => downloadFile(href, name)
+    }, icon('download'), h('span', null, 'Download')),
+    h('button', {
+      class: 'lightbox-btn', type: 'button', testid: 'lightbox-close',
+      title: 'Close', 'aria-label': 'Close',
+      onclick: close
+    }, icon('close')))
+  const img = h('img', { src: href, alt: alt || name, onclick: e => e.stopPropagation() })
+  img.addEventListener('error', () => {
+    img.replaceWith(h('span', { class: 'lightbox-err' }, `Could not load ${alt || name}`))
+  })
+  const veil = h('div', { class: 'lightbox', role: 'dialog', 'aria-label': alt || name, testid: 'lightbox', onclick: close }, bar, img)
   document.addEventListener('keydown', onKey)
   document.body.append(veil)
 }
