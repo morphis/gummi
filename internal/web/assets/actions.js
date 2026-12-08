@@ -19,7 +19,7 @@ import { post, sessionPath } from './api.js?v=__ASSET_V__'
 import { openModal, openView } from './views.js?v=__ASSET_V__'
 import { toast, hush } from './toast.js?v=__ASSET_V__'
 import { state, set } from './store.js?v=__ASSET_V__'
-import { openModelPicker } from './session.js?v=__ASSET_V__'
+import { openModelPicker, openEffortPicker } from './session.js?v=__ASSET_V__'
 
 const NOUN = { message: 'Message', number: 'Dollars', text: 'Value' }
 
@@ -36,6 +36,7 @@ export async function runAction (session, a) {
   // a session's model has a surface of its own (session.js): the generic
   // one-field dialog cannot carry an agent and a model
   if (a.needs === 'model') { openModelPicker(); return }
+  if (a.needs === 'effort') { openEffortPicker(); return }
   // a heartbeat is a schedule: the Schedules view's form, aimed at this session
   if (a.needs === 'schedule') { openView('schedules', { heartbeat: session.id }); return }
   if (!a.needs || a.needs === 'confirm') {

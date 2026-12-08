@@ -97,6 +97,10 @@ type SessionOpts struct {
 	// owns (Copilot's session, Claude Code's env, opencode's auth, the
 	// headless child's own config).
 	Model string
+	// Effort is the reasoning effort level for Model (e.g. "low", "medium",
+	// "high", "xhigh", "max"). Empty leaves the model's own default in force.
+	// Adapters without Capabilities.Effort ignore it.
+	Effort string
 	// SystemHints are stage instructions appended to the agent's
 	// system prompt (spec path, dev-guide, budget notes).
 	SystemHints []string
@@ -261,6 +265,11 @@ type Capabilities struct {
 	// session is a Compactor. A freeform session offers /compact where
 	// this is true.
 	Compact bool
+	// Effort reports that the backend accepts SessionOpts.Effort to control
+	// the selected model's reasoning effort (claude --effort, copilot
+	// ReasoningEffort, codex turn/start effort, antigravity thought_level,
+	// opencode variant).
+	Effort bool
 }
 
 // WriteCage is the confinement a backend applies to its file-writing

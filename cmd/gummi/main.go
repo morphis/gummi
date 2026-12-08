@@ -278,9 +278,13 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 			turnReserve = b
 		}
 	}
+	var effort string
+	if def != nil && startedBackend == backend {
+		effort = strings.TrimSpace(def.Effort)
+	}
 	eng := engine.New(engine.Config{
 		Agents: agents, Store: store, Workspace: ws,
-		Backend: backend, Model: model, Persist: true,
+		Backend: backend, Model: model, Effort: effort, Persist: true,
 		StageBudget: sessionBudget, TurnReserve: turnReserve,
 		Instructions: instructions,
 		Curator:      curator, Triage: triage,

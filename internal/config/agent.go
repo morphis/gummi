@@ -8,11 +8,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// AgentDefault is the backend and model a session starts on when nobody
-// picked one: config.yaml's `agent:` block.
+// AgentDefault is the backend, model and optional reasoning effort a session
+// starts on when nobody picked one: config.yaml's `agent:` block.
 type AgentDefault struct {
 	Backend string `yaml:"backend"`
 	Model   string `yaml:"model"`
+	Effort  string `yaml:"effort,omitempty"`
 }
 
 // backends is every adapter name a session may run on. It mirrors the

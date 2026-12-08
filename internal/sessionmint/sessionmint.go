@@ -45,11 +45,13 @@ type Input struct {
 	Title string
 	// Envelope is the session's credit budget ceiling.
 	Envelope int
-	// SessionBackend and SessionModel are the agent and model a freeform
-	// session's conversation runs on (DESIGN §19.8); both empty is the workspace's
-	// default agent.
+	// SessionBackend, SessionModel and SessionEffort are the agent, model and
+	// reasoning effort a freeform session's conversation runs on (DESIGN §19.8);
+	// empty backend/model is the workspace's default agent, empty effort is the
+	// model's default.
 	SessionBackend string
 	SessionModel   string
+	SessionEffort  string
 	// ExternalRef is an optional external correlation id (e.g. a GitHub
 	// issue reference), persisted as Feature.ExternalRef and echoed by
 	// callers that track it.
@@ -87,7 +89,7 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 		ID: id, Num: num, Kind: domain.KindFreeform, Title: title, OneLiner: oneLiner,
 		Slug: slug, Stage: domain.StageOpen,
 		Budget:         domain.Budget{Envelope: in.Envelope},
-		SessionBackend: in.SessionBackend, SessionModel: in.SessionModel,
+		SessionBackend: in.SessionBackend, SessionModel: in.SessionModel, SessionEffort: in.SessionEffort,
 		ExternalRef: in.ExternalRef, CreatedAt: now, UpdatedAt: now,
 		FoundBy: in.FoundBy,
 	}

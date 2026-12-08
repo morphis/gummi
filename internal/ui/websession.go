@@ -334,6 +334,11 @@ func (m *Shell) webActionInput(r sessionRow, a *webapi.Action) {
 		if s := m.webSessionOf(r.F); s != nil {
 			a.Default = s.Backend + " " + s.Model
 		}
+	case "effort":
+		a.Needs = webapi.ActionNeedsEffort
+		if s := m.webSessionOf(r.F); s != nil {
+			a.Default = s.Effort
+		}
 	case "delete", "duplicate", "close":
 		a.Needs = webapi.ActionNeedsConfirm
 	}
@@ -350,9 +355,11 @@ func (m *Shell) webComposer(r sessionRow, text string) webapi.Composer {
 	route, says := m.webLineRoute(r, line, c)
 	images := m.engine != nil && m.engine.SessionTakesImages(context.Background(), r.F.ID)
 	out := webapi.Composer{Route: route, Says: says, Images: images}
-	// the line as typed: "/review " is a command awaiting its arguments,
-	// not a word still being completed
-	if word, ok := strings.CutPrefix(strings.TrimLeft(text, " \t\n"), "/"); ok {
+	// the line as typed: "/effort h" completes effort levels for the session's
+	// selected model; other "/review " lines are commands awaiting arguments.
+	if arg, ok := effortArgPrefix(text); ok && r.F.IsFreeform() {
+		out.Completions = m.effortArgCompletions(&r, arg)
+	} else if word, ok := strings.CutPrefix(strings.TrimLeft(text, " \t\n"), "/"); ok {
 		// the session's own commands first, then the repository's files
 		// and last the backend's own commands and skills
 		var session, project, backend []webapi.Completion

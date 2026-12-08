@@ -211,6 +211,7 @@ type formResult struct {
 	// draft sets them today.
 	SessionBackend string
 	SessionModel   string
+	SessionEffort  string
 }
 
 // sessionCreatedMsg is createSession's success: the shell reloads rows.
@@ -245,7 +246,7 @@ func (m *Shell) createSession(res formResult) tea.Cmd {
 		f, err := sessionmint.Mint(ctx, m.store, m.ws, sessionmint.Input{
 			Description: res.Desc, Title: res.Name, Envelope: env,
 			ExternalRef:    res.ExternalRef,
-			SessionBackend: res.SessionBackend, SessionModel: res.SessionModel,
+			SessionBackend: res.SessionBackend, SessionModel: res.SessionModel, SessionEffort: res.SessionEffort,
 		})
 		if err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true}

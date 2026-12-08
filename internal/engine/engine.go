@@ -66,6 +66,10 @@ type Config struct {
 	// Backend is the backend a session starts on when nobody picked one
 	// (config.yaml's agent.backend); empty is the default agent.
 	Backend string
+	// Effort is the default reasoning effort a session starts with when
+	// nobody picked one (config.yaml's agent.effort); empty is the model's
+	// own default.
+	Effort string
 	// StageBudget is a flat per-session credit budget (0 = no budget), the
 	// fallback for a session without an envelope; a session with an
 	// envelope draws from what's left of it (see sessionBudget).

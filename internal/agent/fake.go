@@ -58,6 +58,13 @@ type Fake struct {
 	// models a backend that cannot enumerate — the picker then offers
 	// only what the workspace's profiles run and what is typed.
 	Models []string
+	// ModelEfforts, when non-nil, is what the fake reports as each model's
+	// supported reasoning effort levels (ModelEffortCataloger).
+	ModelEfforts map[string][]string
+	// OnSetEffort, if set, is called when a fakeSession's SetEffort is
+	// invoked; returning ErrEffortNeedsRestart models a backend that needs
+	// a respawn to apply the change.
+	OnSetEffort func(effort string) error
 	// SlashCommands, when non-empty, is what every session answers as the
 	// commands its backend runs itself (Commander), as Claude Code lists
 	// them on its init line. Test aid.
@@ -74,7 +81,7 @@ type Fake struct {
 func NewFake(reply string) *Fake {
 	return &Fake{
 		Reply: reply,
-		Caps:  Capabilities{Resume: true, UsageEvents: true, Interrupt: true},
+		Caps:  Capabilities{Resume: true, UsageEvents: true, Interrupt: true, Effort: true},
 	}
 }
 
@@ -96,6 +103,12 @@ func (f *Fake) ModelCatalog(context.Context) ([]string, error) {
 	return f.Models, nil
 }
 
+// CatalogModelEfforts returns ModelEfforts for tests without shadowing
+// ModelCatalog on structs that embed *Fake.
+func (f *Fake) CatalogModelEfforts() map[string][]string {
+	return f.ModelEfforts
+}
+
 // NewSession implements Agent.
 func (f *Fake) NewSession(_ context.Context, opts SessionOpts) (Session, error) {
 	f.mu.Lock()
@@ -104,8 +117,9 @@ func (f *Fake) NewSession(_ context.Context, opts SessionOpts) (Session, error) 
 		return nil, errors.New("fake agent is closed")
 	}
 	s := &fakeSession{
-		agent: f,
-		opts:  opts,
+		agent:  f,
+		opts:   opts,
+		effort: opts.Effort,
 		// small buffer so Interrupt takes effect within a few events
 		// rather than after a large pre-buffered burst
 		raw:    make(chan Event, 4),
@@ -151,6 +165,32 @@ type fakeSession struct {
 	interrupt bool
 	resolved  map[string]string // client-tool callID → result (Resolve)
 	compacts  int
+	effort    string
+	efforts   []string
+}
+
+// SetEffort implements EffortSetter on the fake session.
+func (s *fakeSession) SetEffort(_ context.Context, effort string) error {
+	if s.agent.OnSetEffort != nil {
+		if err := s.agent.OnSetEffort(effort); err != nil {
+			return err
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("session closed")
+	}
+	s.effort = effort
+	s.efforts = append(s.efforts, effort)
+	return nil
+}
+
+// Effort returns the current effort set on this fake session (test aid).
+func (s *fakeSession) Effort() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.effort
 }
 
 // Resolve implements ToolResolver: records the result so a test can

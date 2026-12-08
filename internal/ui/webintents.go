@@ -566,6 +566,19 @@ func (m *Shell) webAction(r sessionRow, id string, req webapi.ActionRequest) (te
 			return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: engine.ErrSessionBusy.Error()}
 		}
 		return m.switchSessionModel(r.F.ID, req.Backend, strings.TrimSpace(req.Model)), nil
+	case "effort":
+		if m.engine == nil {
+			return nil, webErr(WebUnavailable, "%s", m.noAgent(" (set a model/provider to enable agents)"))
+		}
+		b, mod := m.engine.SessionModel(r.F)
+		norm, problem := m.checkSessionEffortPick(b, mod, req.Effort)
+		if problem != "" {
+			return nil, refuse(WebBadRequest, problem)
+		}
+		if ff := m.engine.Freeform(r.F.ID); ff != nil && ff.Busy() {
+			return nil, &WebError{Code: WebConflict, Reason: webapi.ConflictBusy, Text: engine.ErrSessionEffortBusy.Error()}
+		}
+		return m.switchSessionEffort(r.F.ID, norm), nil
 	case "objective":
 		if msg == "" {
 			return nil, refuse(WebBadRequest, "say what done looks like, or pause, resume, stop or clear")

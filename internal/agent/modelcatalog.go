@@ -57,28 +57,37 @@ var (
 // no-adapter probe path rebinds it in tests instead of spawning anything.
 var OpencodeModelCatalog = opencodeModelCatalog
 
+// OpencodeModelEffortCatalog returns both the provider/model pairs opencode
+// offers and each model's advertised reasoning variants.
+var OpencodeModelEffortCatalog = opencodeModelEffortCatalog
+
 func opencodeModelCatalog(ctx context.Context, bin string) ([]string, error) {
+	ids, _, err := OpencodeModelEffortCatalog(ctx, bin)
+	return ids, err
+}
+
+func opencodeModelEffortCatalog(ctx context.Context, bin string) ([]string, map[string][]string, error) {
 	if bin == "" {
 		bin = "opencode"
 	}
 	resolved, err := exec.LookPath(bin)
 	if err != nil {
-		return nil, fmt.Errorf("opencode binary %q not found: %w", bin, err)
+		return nil, nil, fmt.Errorf("opencode binary %q not found: %w", bin, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, opencodeModelsTimeout)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "gummi-opencode-probe-*")
 	if err != nil {
-		return nil, fmt.Errorf("opencode catalog: %w", err)
+		return nil, nil, fmt.Errorf("opencode catalog: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	port, err := freeLoopbackPort()
 	if err != nil {
-		return nil, fmt.Errorf("opencode catalog: %w", err)
+		return nil, nil, fmt.Errorf("opencode catalog: %w", err)
 	}
 	password, err := randomToken()
 	if err != nil {
-		return nil, fmt.Errorf("opencode catalog: %w", err)
+		return nil, nil, fmt.Errorf("opencode catalog: %w", err)
 	}
 	// The probe's server runs on the inherited environment minus whatever
 	// session config the process itself was started under — a probe is the
@@ -87,7 +96,7 @@ func opencodeModelCatalog(ctx context.Context, bin string) ([]string, error) {
 	env = append(env, "OPENCODE_SERVER_PASSWORD="+password)
 	proc, err := serveOpencode(ctx, resolved, port, dir, env)
 	if err != nil {
-		return nil, fmt.Errorf("opencode catalog: starting opencode serve: %w", err)
+		return nil, nil, fmt.Errorf("opencode catalog: starting opencode serve: %w", err)
 	}
 	defer func() {
 		proc.cancel()
@@ -95,7 +104,7 @@ func opencodeModelCatalog(ctx context.Context, bin string) ([]string, error) {
 	}()
 	srv := opencodeServer{base: proc.url, password: password, v2: opencodeMajor(resolved) >= 2}
 	if err := srv.waitReady(ctx, opencodeModelsTimeout, proc.exited); err != nil {
-		return nil, fmt.Errorf("opencode catalog: %w", err)
+		return nil, nil, fmt.Errorf("opencode catalog: %w", err)
 	}
 	// A server that is up has not necessarily loaded its catalog: opencode
 	// 2.x answers an empty list for about a second after it starts
@@ -105,25 +114,26 @@ func opencodeModelCatalog(ctx context.Context, bin string) ([]string, error) {
 	// the config's own models (partial), so the probe asks until the list
 	// has stopped changing for opencodeCatalogSettle.
 	var last []string
+	var lastEfforts map[string][]string
 	settled := time.Now()
 	for {
-		ids, err := srv.providers(ctx)
+		ids, efforts, err := srv.providersWithEfforts(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("opencode catalog: %w", err)
+			return nil, nil, fmt.Errorf("opencode catalog: %w", err)
 		}
 		if !slices.Equal(ids, last) {
-			last, settled = ids, time.Now()
+			last, lastEfforts, settled = ids, efforts, time.Now()
 		} else if len(ids) > 0 && time.Since(settled) >= opencodeCatalogSettle {
-			return ids, nil
+			return ids, lastEfforts, nil
 		}
 		select {
 		case <-ctx.Done():
 			if len(last) > 0 {
-				return last, nil
+				return last, lastEfforts, nil
 			}
-			return nil, fmt.Errorf("opencode catalog: the server answered with no models")
+			return nil, nil, fmt.Errorf("opencode catalog: the server answered with no models")
 		case <-proc.exited:
-			return nil, fmt.Errorf("opencode catalog: the server exited before it listed its models")
+			return nil, nil, fmt.Errorf("opencode catalog: the server exited before it listed its models")
 		case <-time.After(opencodeCatalogRetry):
 		}
 	}

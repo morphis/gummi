@@ -54,6 +54,9 @@ type ClaudeCode struct {
 
 	rosterOnce sync.Once
 	roster     bool
+
+	effortOnce sync.Once
+	effortFlag bool
 }
 
 // NewClaudeCode returns an Agent that drives the claude binary (default
@@ -75,6 +78,12 @@ func (c *ClaudeCode) ModelCatalog(ctx context.Context) ([]string, error) {
 	return ClaudeModelCatalog(ctx, c.bin)
 }
 
+// ModelEffortCatalog implements ModelEffortCataloger: the models and their
+// supported reasoning effort levels as reported by the claude CLI's list_models.
+func (c *ClaudeCode) ModelEffortCatalog(ctx context.Context) ([]string, map[string][]string, error) {
+	return ClaudeModelEffortCatalog(ctx, c.bin)
+}
+
 // Name implements Agent.
 func (c *ClaudeCode) Name() string { return "claude" }
 
@@ -88,7 +97,7 @@ func (c *ClaudeCode) Name() string { return "claude" }
 // replacement for the ask_user convention path, so flipping it would
 // silently disable that convention.
 func (c *ClaudeCode) Capabilities() Capabilities {
-	return Capabilities{Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, ReadOnlyEnforce: true, WriteCage: WriteCagePaths, Images: true, NativeWatch: true, Compact: true, SkillDirs: true, SkillNamespace: true}
+	return Capabilities{Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, ReadOnlyEnforce: true, WriteCage: WriteCagePaths, Images: true, NativeWatch: true, Compact: true, SkillDirs: true, SkillNamespace: true, Effort: true}
 }
 
 // CreditRate implements Agent. The Claude Code CLI reports its own
@@ -171,6 +180,24 @@ func (c *ClaudeCode) supportsToolRoster() bool {
 	return c.roster
 }
 
+// supportsEffort reports whether this claude CLI build understands --effort,
+// probed once per adapter and cached. Only consulted when SessionOpts.Effort
+// is non-empty, so ordinary sessions pay nothing.
+func (c *ClaudeCode) supportsEffort() bool {
+	c.effortOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), claudeHelpTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, c.bin, "--help") //nolint:gosec // bin is operator config
+		childproc.Group(cmd)
+		out, err := childproc.Output(cmd)
+		if err != nil {
+			return
+		}
+		c.effortFlag = strings.Contains(string(out), "--effort")
+	})
+	return c.effortFlag
+}
+
 // claudeSessionSettings is the inline --settings every session runs with.
 const claudeSessionSettings = `{"attribution":{"commit":"","pr":""},"includeCoAuthoredBy":false}`
 
@@ -221,6 +248,12 @@ func (c *ClaudeCode) NewSession(_ context.Context, opts SessionOpts) (Session, e
 	}
 	if opts.Model != "" {
 		args = append(args, "--model", opts.Model)
+	}
+	if opts.Effort != "" {
+		if !c.supportsEffort() {
+			return nil, fmt.Errorf("claude CLI at %s does not support --effort", c.bin)
+		}
+		args = append(args, "--effort", opts.Effort)
 	}
 	// A restored ask, a reattached chat: the engine says which backend
 	// conversation this session continues, and the CLI picks it up rather

@@ -17,7 +17,7 @@ import (
 // Both the minimal TUI overlay and the web face (webcreate.go's webFill)
 // drive it, so the two faces cannot disagree about what a new session may be.
 type sessionForm struct {
-	sessionBackend, sessionModel string
+	sessionBackend, sessionModel, sessionEffort string
 
 	name textinput.Model
 	text textarea.Model
@@ -105,7 +105,7 @@ func (d *sessionForm) submit() (bool, tea.Cmd) {
 	}
 	res := formResult{
 		Desc: desc, Name: d.named(), Envelope: env,
-		SessionBackend: d.sessionBackend, SessionModel: d.sessionModel,
+		SessionBackend: d.sessionBackend, SessionModel: d.sessionModel, SessionEffort: d.sessionEffort,
 	}
 	if d.onSubmit == nil {
 		return true, nil

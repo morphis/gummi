@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -32,8 +33,11 @@ var SessionBackends = []string{"claude", "copilot", "opencode", "antigravity", "
 // its backend under it would lose the reply.
 var ErrSessionBusy = errors.New("the session is mid-turn; stop the turn or wait for it before switching models")
 
-// sessionRole is a freeform session's agent and backend: the agent and model
-// chosen for it when it names them, else the workspace default.
+// ErrSessionEffortBusy refuses an effort change while a turn is in flight.
+var ErrSessionEffortBusy = errors.New("the session is mid-turn; stop the turn or wait for it before changing effort")
+
+// sessionRole is a freeform session's agent, model and reasoning effort: the
+// choices on the session when set, else the workspace default.
 // A session that names no model runs on the one concreteModel pins, so the
 // model shown for it is the model it runs on.
 func (e *Engine) sessionRole(f domain.Session) (agentChoice, string) {
@@ -41,8 +45,19 @@ func (e *Engine) sessionRole(f domain.Session) (agentChoice, string) {
 	if f.SessionBackend != "" || f.SessionModel != "" {
 		rc = agentChoice{Model: f.SessionModel, Backend: f.SessionBackend}
 	}
+	if f.SessionEffort != "" {
+		rc.Effort = f.SessionEffort
+	}
 	rc.Model = e.concreteModel(e.backendName(rc.Backend), rc.Model)
 	return rc, rc.Backend
+}
+
+// SessionEffort reports the reasoning effort a session's conversation runs
+// with, resolved the way its next spawn will resolve it. Empty is the model's
+// own default.
+func (e *Engine) SessionEffort(f domain.Session) string {
+	rc, _ := e.sessionRole(f)
+	return rc.Effort
 }
 
 // SessionModel reports the backend and model a session's conversation
@@ -193,6 +208,11 @@ func (e *Engine) SwitchSessionModel(ctx context.Context, id domain.SessionID, ba
 		return ErrSessionBusy
 	}
 	f.SessionBackend, f.SessionModel = backend, model
+	if f.SessionEffort != "" {
+		if _, err := e.CheckSessionEffort(backend, model, f.SessionEffort); err != nil {
+			f.SessionEffort = ""
+		}
+	}
 	if err := e.cfg.Store.UpdateSession(ctx, &f); err != nil {
 		return err
 	}
@@ -229,6 +249,187 @@ func modelLabel(model string) string {
 		return "a model of its own choosing"
 	}
 	return model
+}
+
+// backendSupportsEffort reports whether backend accepts SessionOpts.Effort.
+func (e *Engine) backendSupportsEffort(backend string) bool {
+	b := e.backendName(backend)
+	if a := e.knownAgent(b); a != nil {
+		return a.Capabilities().Effort
+	}
+	caps, ok := agent.CapabilitiesFor(b)
+	return ok && caps.Effort
+}
+
+// SessionModelEfforts returns the reasoning effort levels available for
+// (backend, model) from the cached model catalog, without blocking on a cold
+// probe. When known is true, levels is the backend's exact advertised list for
+// model (empty when the model or backend does not support configurable effort).
+// When known is false, levels is agent.DefaultEffortLevels.
+func (e *Engine) SessionModelEfforts(backend, model string) (levels []string, known bool) {
+	b := e.backendName(backend)
+	if !e.backendSupportsEffort(b) {
+		return nil, true
+	}
+	m := e.concreteModel(b, strings.TrimSpace(model))
+	e.catalogMu.Lock()
+	c, ok := e.modelCatalog[b]
+	var lvls []string
+	var found bool
+	if ok && c.efforts != nil && m != "" {
+		lvls, found = c.efforts[m]
+	}
+	e.catalogMu.Unlock()
+	if found {
+		return slices.Clone(lvls), true
+	}
+	return slices.Clone(agent.DefaultEffortLevels), false
+}
+
+// SessionModelEffortsMap returns every model's advertised effort levels for
+// backend, waiting up to ctx for a catalog probe if not yet cached.
+func (e *Engine) SessionModelEffortsMap(ctx context.Context, backend string) map[string][]string {
+	b := e.backendName(backend)
+	if !e.backendSupportsEffort(b) {
+		return nil
+	}
+	_, _ = e.SessionModelCatalog(ctx, b)
+	e.catalogMu.Lock()
+	defer e.catalogMu.Unlock()
+	c, ok := e.modelCatalog[b]
+	if !ok || len(c.efforts) == 0 {
+		return nil
+	}
+	out := make(map[string][]string, len(c.efforts))
+	for k, v := range c.efforts {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+
+// CheckSessionEffort validates rawEffort for (backend, model) and returns its
+// canonical normalized form ("" for model default).
+func (e *Engine) CheckSessionEffort(backend, model, rawEffort string) (string, error) {
+	b := e.backendName(backend)
+	supported, known := e.SessionModelEfforts(b, model)
+	norm, isReset, err := agent.NormalizeEffort(rawEffort, supported...)
+	if err != nil {
+		return "", err
+	}
+	if isReset {
+		return "", nil
+	}
+	if !e.backendSupportsEffort(b) {
+		name := b
+		if name == "" {
+			name = "this backend"
+		}
+		return "", fmt.Errorf("%s does not support configurable reasoning effort", name)
+	}
+	if err := agent.CheckEffort(norm, supported, known); err != nil {
+		return "", err
+	}
+	return norm, nil
+}
+
+// SwitchSessionEffort changes a freeform session's reasoning effort. The
+// choice is stored on the session so it survives restarts. On a live backend
+// implementing agent.EffortSetter the change takes effect immediately in-place;
+// otherwise (or when SetEffort returns agent.ErrEffortNeedsRestart) the idle
+// backend is stopped while keeping its ResumeID so the next turn resumes the
+// same conversation with the new effort.
+func (e *Engine) SwitchSessionEffort(ctx context.Context, id domain.SessionID, rawEffort string) (string, error) {
+	e.freeformMu.Lock()
+	defer e.freeformMu.Unlock()
+	f, err := e.session(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if !f.IsFreeform() {
+		return "", fmt.Errorf("%s is a %s session: only freeform sessions can set effort", f.ID, f.Kind)
+	}
+	if f.Stage == domain.StageDone {
+		return "", fmt.Errorf("%s is closed", f.ID)
+	}
+	b, mod := e.SessionModel(f)
+	norm, err := e.CheckSessionEffort(b, mod, rawEffort)
+	if err != nil {
+		return "", err
+	}
+	ff := e.Freeform(id)
+	if ff != nil && ff.Busy() {
+		return "", ErrSessionEffortBusy
+	}
+	prev := f.SessionEffort
+	if prev == norm {
+		return norm, nil
+	}
+	f.SessionEffort = norm
+	if err := e.cfg.Store.UpdateSession(ctx, &f); err != nil {
+		return "", err
+	}
+	if ff == nil {
+		e.send(Event{Session: id, Kind: EventUpdated})
+		return norm, nil
+	}
+	rc, back := e.sessionRole(f)
+	ff.mu.Lock()
+	ff.rc, ff.backend = rc, back
+	sess := ff.sess
+	ff.mu.Unlock()
+	if sess == nil {
+		e.send(Event{Session: id, Kind: EventUpdated})
+		return norm, nil
+	}
+	if sess.Live() {
+		if es, ok := sess.agent().(agent.EffortSetter); ok {
+			if err := es.SetEffort(ctx, norm); err == nil {
+				sess.appendSystem(effortSwitchNote(norm, mod, false))
+				e.persist(sess)
+				e.send(Event{Session: id, Kind: EventUpdated})
+				return norm, nil
+			} else if !errors.Is(err, agent.ErrEffortNeedsRestart) {
+				// Roll back on live refusal.
+				f.SessionEffort = prev
+				_ = e.cfg.Store.UpdateSession(ctx, &f)
+				rcPrev, backPrev := e.sessionRole(f)
+				ff.mu.Lock()
+				ff.rc, ff.backend = rcPrev, backPrev
+				ff.mu.Unlock()
+				return "", err
+			}
+		}
+		// Keep agentSessionID intact so the next turn resumes the same backend
+		// conversation with the new effort level.
+		sess.appendSystem(effortSwitchNote(norm, mod, true))
+		ff.settle()
+		sess.setState(StateDone)
+		sess.stop()
+		ff.dropLock()
+		e.send(Event{Session: id, Kind: EventUpdated})
+		return norm, nil
+	}
+	sess.appendSystem(effortSwitchNote(norm, mod, false))
+	e.persist(sess)
+	e.send(Event{Session: id, Kind: EventUpdated})
+	return norm, nil
+}
+
+func effortSwitchNote(effort, model string, nextTurn bool) string {
+	tail := ""
+	if nextTurn {
+		tail = " Takes effect on the next turn."
+	}
+	if effort == "" {
+		if model != "" {
+			return fmt.Sprintf("Reset reasoning effort to %s's default.%s", model, tail)
+		}
+		return "Reset reasoning effort to the model default." + tail
+	}
+	if model != "" {
+		return fmt.Sprintf("Set reasoning effort to %s for %s.%s", effort, model, tail)
+	}
+	return fmt.Sprintf("Set reasoning effort to %s.%s", effort, tail)
 }
 
 // SessionSuggestions is the model the workspace's sessions start on,
@@ -309,9 +510,10 @@ var catalogNow = func() time.Time { return time.Now() }
 // probe failed or the backend cannot say), whether it said anything, and
 // when it was asked.
 type modelCatalogEntry struct {
-	ids []string
-	ok  bool
-	at  time.Time
+	ids     []string
+	efforts map[string][]string
+	ok      bool
+	at      time.Time
 }
 
 // SessionModelCatalog reports the model ids backend offers by itself —
@@ -410,10 +612,10 @@ func (e *Engine) askModelCatalog(ctx context.Context, backend string, done chan 
 	defer e.catalogWG.Done()
 	pctx, cancel := context.WithTimeout(ctx, modelCatalogTimeout)
 	defer cancel()
-	ids, ok := e.probeModelCatalog(pctx, backend)
+	ids, efforts, ok := e.probeModelCatalog(pctx, backend)
 
 	e.catalogMu.Lock()
-	e.modelCatalog[backend] = modelCatalogEntry{ids: ids, ok: ok, at: catalogNow()}
+	e.modelCatalog[backend] = modelCatalogEntry{ids: ids, efforts: efforts, ok: ok, at: catalogNow()}
 	delete(e.catalogAsk, backend)
 	close(done)
 	e.catalogMu.Unlock()
@@ -432,37 +634,31 @@ func (e *Engine) WarmModelCatalogs(backends ...string) {
 // when the adapter can enumerate, else the probes that need no adapter
 // (opencode's and claude's CLIs answer without a started backend — no
 // session involved, just their own catalog).
-func (e *Engine) probeModelCatalog(ctx context.Context, backend string) ([]string, bool) {
+func (e *Engine) probeModelCatalog(ctx context.Context, backend string) ([]string, map[string][]string, bool) {
 	if a := e.knownAgent(backend); a != nil {
+		if ec, ok := a.(agent.ModelEffortCataloger); ok {
+			ids, efforts, err := ec.ModelEffortCatalog(ctx)
+			if err != nil || len(ids) == 0 {
+				return nil, nil, false
+			}
+			return ids, efforts, true
+		}
 		cl, ok := a.(agent.ModelCataloger)
 		if !ok {
-			return nil, false
+			return nil, nil, false
 		}
 		ids, err := cl.ModelCatalog(ctx)
 		if err != nil || len(ids) == 0 {
-			return nil, false
+			return nil, nil, false
 		}
-		return ids, true
-	}
-	var probe func(context.Context, string) ([]string, error)
-	switch backend {
-	case "opencode":
-		probe = agent.OpencodeModelCatalog
-	case "claude":
-		probe = agent.ClaudeModelCatalog
-	case "antigravity":
-		probe = agent.AntigravityModelCatalog
-	case "codex":
-		probe = agent.CodexModelCatalog
-	default:
-		return nil, false
+		var efforts map[string][]string
+		if ep, ok := a.(interface{ CatalogModelEfforts() map[string][]string }); ok {
+			efforts = ep.CatalogModelEfforts()
+		}
+		return ids, efforts, true
 	}
 	bin, _ := agentcli.Binary(backend)
-	ids, err := probe(ctx, bin)
-	if err != nil || len(ids) == 0 {
-		return nil, false
-	}
-	return ids, true
+	return agent.ProbeModelCatalog(ctx, backend, bin)
 }
 
 // SessionModelChoices is what a session's model picker offers for

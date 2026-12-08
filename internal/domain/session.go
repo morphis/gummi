@@ -244,13 +244,15 @@ type Session struct {
 	OneLiner string // short description from the creation form
 	Slug     string // allowlist-sanitized Slugify(Title); a retired kind's artifact path reads it
 	Stage    Stage
-	// SessionBackend and SessionModel are the agent and model a session's
-	// conversation runs on, chosen by the person (DESIGN §19.8, §29.8).
-	// Both empty means the workspace's default agent and model. A retired
-	// workflow row never carries either, and Validate refuses one that
+	// SessionBackend, SessionModel and SessionEffort are the agent, model and
+	// reasoning effort a session's conversation runs on, chosen by the person
+	// (DESIGN §19.8, §29.8). Empty backend/model means the workspace's default
+	// agent and model; empty effort means the model's own default. A retired
+	// workflow row never carries any of them, and Validate refuses one that
 	// does.
 	SessionBackend string
 	SessionModel   string
+	SessionEffort  string
 	// ParentID is the session (a freeform session) this one belongs to: an
 	// old hidden child's (Child), or a legacy row created under the retired
 	// delegation. Empty for every other session.
@@ -490,7 +492,7 @@ func (f *Session) Validate() error {
 	if f.Stage == StageOpen && f.kind() != KindFreeform {
 		return fmt.Errorf("feature %s: stage %s is a freeform session's, not a %s's", f.ID, StageOpen, f.kind())
 	}
-	if (f.SessionBackend != "" || f.SessionModel != "") && f.kind() != KindFreeform {
+	if (f.SessionBackend != "" || f.SessionModel != "" || f.SessionEffort != "") && f.kind() != KindFreeform {
 		return fmt.Errorf("feature %s: a %s takes its agents from its profile, not a session model", f.ID, f.kind())
 	}
 	if f.Budget.Envelope < 0 {

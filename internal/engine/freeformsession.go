@@ -370,6 +370,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		WorkDir:        workDir,
 		Role:           agent.RoleImplementer,
 		Model:          rc.Model,
+		Effort:         rc.Effort,
 		SystemHints:    hints,
 		MaxCredits:     backendCap(f, budget),
 		Tools:          tools,

@@ -85,7 +85,7 @@ func (c *Codex) Name() string { return "codex" }
 func (c *Codex) Capabilities() Capabilities {
 	return Capabilities{
 		Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true,
-		WriteCage: WriteCageCwd, Images: true, Compact: true,
+		WriteCage: WriteCageCwd, Images: true, Compact: true, Effort: true,
 	}
 }
 
@@ -98,6 +98,11 @@ func (c *Codex) ModelCatalog(ctx context.Context) ([]string, error) {
 	return CodexModelCatalog(ctx, c.bin)
 }
 
+// ModelEffortCatalog implements ModelEffortCataloger.
+func (c *Codex) ModelEffortCatalog(ctx context.Context) ([]string, map[string][]string, error) {
+	return CodexModelEffortCatalog(ctx, c.bin)
+}
+
 // CodexModelCatalog queries a transient `codex app-server` via `model/list`
 // and returns the non-hidden model ids it offers. bin "" is "codex".
 //
@@ -105,28 +110,39 @@ func (c *Codex) ModelCatalog(ctx context.Context) ([]string, error) {
 // tests instead of spawning a subprocess.
 var CodexModelCatalog = codexModelCatalog
 
+// CodexModelEffortCatalog queries a transient `codex app-server` via
+// `model/list` and returns both the non-hidden model ids and each model's
+// advertised reasoning effort levels.
+var CodexModelEffortCatalog = codexModelEffortCatalog
+
 func codexModelCatalog(ctx context.Context, bin string) ([]string, error) {
+	ids, _, err := CodexModelEffortCatalog(ctx, bin)
+	return ids, err
+}
+
+func codexModelEffortCatalog(ctx context.Context, bin string) ([]string, map[string][]string, error) {
 	if bin == "" {
 		bin = "codex"
 	}
 	resolved, err := exec.LookPath(bin)
 	if err != nil {
-		return nil, fmt.Errorf("codex binary %q not found: %w", bin, err)
+		return nil, nil, fmt.Errorf("codex binary %q not found: %w", bin, err)
 	}
 	pctx, pcancel := context.WithTimeout(ctx, codexModelsTimeout)
 	defer pcancel()
 
 	s, err := spawnCodexProcess(resolved, "", []string{"app-server"})
 	if err != nil {
-		return nil, fmt.Errorf("codex catalog: %w", err)
+		return nil, nil, fmt.Errorf("codex catalog: %w", err)
 	}
 	defer func() { _ = s.Close() }()
 
 	if err := s.initialize(pctx); err != nil {
-		return nil, fmt.Errorf("codex catalog: %w", err)
+		return nil, nil, fmt.Errorf("codex catalog: %w", err)
 	}
 
 	var ids []string
+	efforts := map[string][]string{}
 	seenCursor := map[string]bool{}
 	var cursor string
 	for range 20 {
@@ -136,19 +152,31 @@ func codexModelCatalog(ctx context.Context, bin string) ([]string, error) {
 		}
 		raw, err := s.call(pctx, "model/list", params)
 		if err != nil {
-			return nil, fmt.Errorf("codex catalog: model/list: %w", err)
+			return nil, nil, fmt.Errorf("codex catalog: model/list: %w", err)
 		}
 		var page codexModelListResponse
 		if err := json.Unmarshal(raw, &page); err != nil {
-			return nil, fmt.Errorf("codex catalog: decode model/list: %w", err)
+			return nil, nil, fmt.Errorf("codex catalog: decode model/list: %w", err)
 		}
 		for _, m := range page.Data {
 			if m.Hidden {
 				continue
 			}
 			id := cmpOr(strings.TrimSpace(m.Model), strings.TrimSpace(m.ID))
-			if id != "" && !slices.Contains(ids, id) {
+			if id == "" {
+				continue
+			}
+			if !slices.Contains(ids, id) {
 				ids = append(ids, id)
+			}
+			if len(m.SupportedReasoningEfforts) > 0 {
+				lvls := make([]string, 0, len(m.SupportedReasoningEfforts))
+				for _, opt := range m.SupportedReasoningEfforts {
+					if e := strings.TrimSpace(opt.ReasoningEffort); e != "" && !slices.Contains(lvls, e) {
+						lvls = append(lvls, e)
+					}
+				}
+				efforts[id] = lvls
 			}
 		}
 		if page.NextCursor == "" || seenCursor[page.NextCursor] {
@@ -157,7 +185,10 @@ func codexModelCatalog(ctx context.Context, bin string) ([]string, error) {
 		seenCursor[page.NextCursor] = true
 		cursor = page.NextCursor
 	}
-	return ids, nil
+	if len(efforts) == 0 {
+		efforts = nil
+	}
+	return ids, efforts, nil
 }
 
 // Close implements Agent: end every live session.
@@ -322,6 +353,7 @@ func (s *codexSession) open(ctx context.Context, opts SessionOpts) error {
 	s.mu.Lock()
 	s.threadID = opened.Thread.ID
 	s.model = cmpOr(opts.Model, opened.Model)
+	s.effort = opts.Effort
 	s.mu.Unlock()
 	return nil
 }
@@ -373,9 +405,12 @@ type codexTurnEnvelope struct {
 
 type codexModelListResponse struct {
 	Data []struct {
-		ID     string `json:"id"`
-		Model  string `json:"model"`
-		Hidden bool   `json:"hidden"`
+		ID                        string `json:"id"`
+		Model                     string `json:"model"`
+		Hidden                    bool   `json:"hidden"`
+		SupportedReasoningEfforts []struct {
+			ReasoningEffort string `json:"reasoningEffort"`
+		} `json:"supportedReasoningEfforts"`
 	} `json:"data"`
 	NextCursor string `json:"nextCursor"`
 }
@@ -456,6 +491,7 @@ type codexSession struct {
 	calls         map[string]chan codexResponse
 	threadID      string
 	model         string
+	effort        string
 	turnID        string
 	inTurn        bool
 	interrupted   bool
@@ -477,6 +513,22 @@ func (s *codexSession) SessionID() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.threadID
+}
+
+// SetEffort implements EffortSetter: updates the effort sent with subsequent
+// turn/start calls. Resetting from a previously applied override back to the
+// model default requests a restart so the thread resumes without a sticky override.
+func (s *codexSession) SetEffort(_ context.Context, effort string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping() {
+		return errors.New("codex session closed")
+	}
+	if effort == "" && s.effort != "" && s.hadIdle {
+		return ErrEffortNeedsRestart
+	}
+	s.effort = effort
+	return nil
 }
 
 // Pid implements OSProcess.
@@ -1053,13 +1105,18 @@ func (s *codexSession) SendTurn(ctx context.Context, turn Turn) error {
 	s.turnID = ""
 	s.lastTurnErr = ""
 	tid := s.threadID
+	effort := s.effort
 	first := !s.hadIdle
 	s.mu.Unlock()
 
-	raw, err := s.call(ctx, "turn/start", map[string]any{
+	params := map[string]any{
 		"threadId": tid,
 		"input":    input,
-	})
+	}
+	if effort != "" {
+		params["effort"] = effort
+	}
+	raw, err := s.call(ctx, "turn/start", params)
 	if err != nil {
 		s.mu.Lock()
 		s.inTurn = false

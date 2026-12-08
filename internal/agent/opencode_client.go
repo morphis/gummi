@@ -244,32 +244,66 @@ func (o opencodeServer) rejectQuestion(ctx context.Context, requestID string) er
 // full provider/model pairs under /config/providers (2.x: /api/model),
 // one per model, sorted for a stable picker.
 func (o opencodeServer) providers(ctx context.Context) ([]string, error) {
+	ids, _, err := o.providersWithEfforts(ctx)
+	return ids, err
+}
+
+func (o opencodeServer) providersWithEfforts(ctx context.Context) ([]string, map[string][]string, error) {
 	if o.v2 {
 		models, err := o.catalogV2(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var ids []string
+		efforts := map[string][]string{}
 		for _, m := range models {
 			if m.ProviderID != "" && m.ID != "" && (m.Enabled == nil || *m.Enabled) {
-				ids = append(ids, m.ProviderID+"/"+m.ID)
+				full := m.ProviderID + "/" + m.ID
+				ids = append(ids, full)
+				if len(m.Variants) > 0 {
+					lvls := make([]string, 0, len(m.Variants))
+					for _, v := range m.Variants {
+						if id := strings.TrimSpace(v.ID); id != "" && !slices.Contains(lvls, id) {
+							lvls = append(lvls, id)
+						}
+					}
+					efforts[full] = lvls
+				}
 			}
 		}
 		slices.Sort(ids)
-		return slices.Compact(ids), nil
+		if len(efforts) == 0 {
+			efforts = nil
+		}
+		return slices.Compact(ids), efforts, nil
 	}
 	cat, err := o.catalog(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var ids []string
+	efforts := map[string][]string{}
 	for _, p := range cat.Providers {
-		for mid := range p.Models {
-			ids = append(ids, p.ID+"/"+mid)
+		for mid, m := range p.Models {
+			full := p.ID + "/" + mid
+			ids = append(ids, full)
+			if len(m.Variants) > 0 {
+				var lvls []string
+				for k := range m.Variants {
+					if id := strings.TrimSpace(k); id != "" {
+						lvls = append(lvls, id)
+					}
+				}
+				slices.Sort(lvls)
+				efforts[full] = lvls
+			}
 		}
 	}
 	slices.Sort(ids)
-	return ids, nil
+	if len(efforts) == 0 {
+		efforts = nil
+	}
+	return ids, efforts, nil
 }
 
 // contextLimit returns the context window opencode's catalog declares for
@@ -308,6 +342,7 @@ type ocCatalog struct {
 			Limit struct {
 				Context int64 `json:"context"`
 			} `json:"limit"`
+			Variants map[string]json.RawMessage `json:"variants"`
 		} `json:"models"`
 	} `json:"providers"`
 }

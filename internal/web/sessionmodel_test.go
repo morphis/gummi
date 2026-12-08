@@ -196,3 +196,96 @@ func TestASessionIsRenamedFromItsMenu(t *testing.T) {
 		}
 	}
 }
+
+// TestASessionEffortViaFormActionAndSlash exercises /effort across every web
+// surface: GET /api/form (per-model effort catalog), POST /api/sessions with
+// initial effort, POST /api/sessions/{id}/actions/effort, composer /effort
+// completions, and sending /effort <level> in the thread composer.
+func TestASessionEffortViaFormActionAndSlash(t *testing.T) {
+	fake := agent.NewFake("done")
+	fake.Models = []string{"openai/gpt-5", "openai/gpt-5-mini"}
+	fake.ModelEfforts = map[string][]string{
+		"openai/gpt-5":      {"low", "medium", "high"},
+		"openai/gpt-5-mini": {"low", "medium"},
+	}
+	h := newSessionWorkspace(t, namedFake{Fake: fake, name: "opencode"})
+
+	// GET /api/form advertises Effort and ModelEfforts on opencode.
+	var form webapi.Form
+	if st := h.call(http.MethodGet, "/api/form", nil, &form); st != http.StatusOK {
+		t.Fatalf("GET /api/form = %d", st)
+	}
+	var ocAgent *webapi.SessionAgent
+	for i := range form.Models.Agents {
+		if form.Models.Agents[i].Name == "opencode" {
+			ocAgent = &form.Models.Agents[i]
+			break
+		}
+	}
+	if ocAgent == nil || !ocAgent.Effort || !slices.Equal(ocAgent.ModelEfforts["openai/gpt-5"], []string{"low", "medium", "high"}) {
+		t.Fatalf("form opencode agent = %+v, want Effort=true and gpt-5 efforts [low medium high]", ocAgent)
+	}
+
+	// Create session with initial effort "high".
+	c := h.create(webapi.CreateSessionRequest{
+		Kind: "freeform", Description: "Audit the parser",
+		Backend: "opencode", Model: "openai/gpt-5", Effort: "high",
+	})
+	waitTranscript(t, h, c.ID, "done")
+	for deadline := time.Now().Add(10 * time.Second); h.eng.Freeform(domain.SessionID(c.ID)).Busy(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the opening turn never ended")
+		}
+	}
+	sess := h.session(c.ID)
+	if sess.Model == nil || sess.Model.Effort != "high" {
+		t.Fatalf("initial session model = %+v, want effort high", sess.Model)
+	}
+	if !slices.ContainsFunc(sess.Actions, func(a webapi.Action) bool { return a.ID == "effort" && a.Needs == webapi.ActionNeedsEffort }) {
+		t.Fatalf("session actions missing effort: %+v", sess.Actions)
+	}
+
+	// Composer "/effort " completes the model's supported effort levels.
+	var comp webapi.Composer
+	if st := h.call(http.MethodPost, "/api/sessions/"+c.ID+"/composer", map[string]string{"text": "/effort "}, &comp); st != http.StatusOK {
+		t.Fatalf("POST composer = %d", st)
+	}
+	var compTexts []string
+	for _, it := range comp.Completions {
+		compTexts = append(compTexts, it.Text)
+	}
+	if !slices.Equal(compTexts, []string{"/effort default", "/effort low", "/effort medium", "/effort high"}) {
+		t.Fatalf("composer /effort completions = %v", compTexts)
+	}
+
+	// Action refuses unsupported level ("max" not in gpt-5's advertised list).
+	if st, _ := h.actionRaw(c.ID, "effort", webapi.ActionRequest{Effort: "max"}); st != http.StatusBadRequest {
+		t.Fatalf("unsupported effort action status = %d, want 400", st)
+	}
+
+	// Action switches effort to "low".
+	h.action(c.ID, "effort", webapi.ActionRequest{Effort: "low"})
+	got := h.waitSession(c.ID, "effort low", func(s webapi.Session) bool { return s.Model != nil && s.Model.Effort == "low" })
+	if got.Model.Effort != "low" {
+		t.Fatalf("session effort after action = %+v, want low", got.Model)
+	}
+
+	// Sending "/effort medium" through the composer updates effort to "medium".
+	var sent webapi.SendResponse
+	if st := h.call(http.MethodPost, "/api/sessions/"+c.ID+"/send", webapi.SendRequest{Text: "/effort medium"}, &sent); st != http.StatusOK {
+		t.Fatalf("POST send /effort medium = %d", st)
+	}
+	got = h.waitSession(c.ID, "effort medium", func(s webapi.Session) bool { return s.Model != nil && s.Model.Effort == "medium" })
+	if got.Model.Effort != "medium" {
+		t.Fatalf("session effort after /effort medium = %+v", got.Model)
+	}
+
+	// Sending "/effort default" resets effort to "".
+	if st := h.call(http.MethodPost, "/api/sessions/"+c.ID+"/send", webapi.SendRequest{Text: "/effort default"}, &sent); st != http.StatusOK {
+		t.Fatalf("POST send /effort default = %d", st)
+	}
+	got = h.waitSession(c.ID, "effort default", func(s webapi.Session) bool { return s.Model != nil && s.Model.Effort == "" })
+	if got.Model.Effort != "" {
+		t.Fatalf("session effort after /effort default = %+v", got.Model)
+	}
+}

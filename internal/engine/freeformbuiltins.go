@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 )
 
@@ -68,6 +69,11 @@ var (
 		Description: "retitle this session: /rename <title>; alone, its name",
 		builtin:     true,
 	}
+	effortCommand = ProjectCommand{
+		Name:        "effort",
+		Description: "set reasoning effort for this model: /effort <level|default>; alone, current effort and levels",
+		builtin:     true,
+	}
 	helpCommand = ProjectCommand{
 		Name:        "help",
 		Description: "list the commands this session takes — sends nothing",
@@ -76,7 +82,7 @@ var (
 )
 
 // sessionCommands is every built-in, in the order a menu offers them.
-var sessionCommands = []ProjectCommand{compactCommand, handoffCommand, objectiveCommand, renameCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand}
+var sessionCommands = []ProjectCommand{effortCommand, compactCommand, handoffCommand, objectiveCommand, renameCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand}
 
 // SessionCommands is every session's own commands, the ones a session
 // answers before its backend has found any project file.
@@ -125,6 +131,8 @@ func (ff *FreeformSession) runBuiltin(ctx context.Context, c ProjectCommand, arg
 		return true, ff.runObjectiveCommand(ctx, args)
 	case renameCommand.Name:
 		return true, ff.runRenameCommand(ctx, args)
+	case effortCommand.Name:
+		return true, ff.runEffortCommand(ctx, args)
 	case clearCommand.Name:
 		return true, ff.Clear()
 	case retryCommand.Name:
@@ -445,4 +453,59 @@ func objectiveReport(o *domain.Objective, auditing bool) string {
 		s += "\nAuditing the last turn now."
 	}
 	return s
+}
+
+// runEffortCommand answers /effort: alone reports the current reasoning effort
+// and supported levels for this session's model; with an argument switches it.
+func (ff *FreeformSession) runEffortCommand(ctx context.Context, args string) error {
+	e := ff.engine
+	args = strings.TrimSpace(args)
+	f, err := e.session(ctx, ff.id)
+	if err != nil {
+		return err
+	}
+	b, mod := e.SessionModel(f)
+	cur := e.SessionEffort(f)
+	if args == "" {
+		sess, err := ff.ensureConversation(ctx)
+		if err != nil {
+			return err
+		}
+		levels, known := e.SessionModelEfforts(b, mod)
+		sess.appendToolDone("gummi /"+effortCommand.Name, true, effortReport(mod, cur, levels, known))
+		e.persist(sess)
+		e.send(Event{Session: ff.id, Kind: EventUpdated})
+		return nil
+	}
+	norm, err := e.SwitchSessionEffort(ctx, ff.id, args)
+	if err != nil {
+		return err
+	}
+	if norm == cur {
+		sess, err := ff.ensureConversation(ctx)
+		if err != nil {
+			return err
+		}
+		sess.appendToolDone("gummi /"+effortCommand.Name, true, fmt.Sprintf("Reasoning effort is already %s.", agent.EffortLabel(cur)))
+		e.persist(sess)
+		e.send(Event{Session: ff.id, Kind: EventUpdated})
+	}
+	return nil
+}
+
+func effortReport(model, cur string, levels []string, known bool) string {
+	lbl := agent.EffortLabel(cur)
+	if known && len(levels) == 0 {
+		if model != "" {
+			return fmt.Sprintf("Effort: %s (%s does not support configurable reasoning effort).", lbl, model)
+		}
+		return fmt.Sprintf("Effort: %s (this backend does not support configurable reasoning effort).", lbl)
+	}
+	if len(levels) == 0 {
+		levels = agent.DefaultEffortLevels
+	}
+	if model != "" {
+		return fmt.Sprintf("Effort: %s for %s (supported: %s, or default). Use /effort <level> to change.", lbl, model, strings.Join(levels, ", "))
+	}
+	return fmt.Sprintf("Effort: %s (supported: %s, or default). Use /effort <level> to change.", lbl, strings.Join(levels, ", "))
 }

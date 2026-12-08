@@ -368,6 +368,8 @@ func (m *Shell) openPalette(initialFilter string) {
 				switch act.id {
 				case "model":
 					glyph, tone, hint = "◆", "accent", "alt+m"
+				case "effort":
+					glyph, tone, hint = "◈", "accent", "alt+e"
 				case "envelope":
 					glyph, tone, hint = "◔", "muted", "alt+b"
 				case "pause":
@@ -501,6 +503,17 @@ func (m *Shell) openPalette(initialFilter string) {
 			},
 			paletteItem{
 				section: "NEW SESSION",
+				glyph:   "◈",
+				tone:    "accent",
+				label:   "Set reasoning effort…",
+				key:     "alt+e",
+				search:  "effort reasoning thinking low medium high xhigh max default",
+				run: func() tea.Cmd {
+					return m.openEffortPicker()
+				},
+			},
+			paletteItem{
+				section: "NEW SESSION",
 				glyph:   "◔",
 				tone:    "muted",
 				label:   "Set draft budget…",
@@ -521,6 +534,8 @@ func paletteActionLabel(a sessionAction) string {
 	switch a.id {
 	case "model":
 		return "Switch agent / model…"
+	case "effort":
+		return "Set reasoning effort…"
 	case "envelope":
 		return "Raise or set budget…"
 	case "attach":

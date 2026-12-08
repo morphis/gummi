@@ -150,6 +150,8 @@ func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
 		}
 	case "model":
 		return m.openModelPicker()
+	case "effort":
+		return m.openEffortPicker()
 	case "objective":
 		m.threadInput.SetValue("/objective ")
 		m.threadInput.CursorEnd()

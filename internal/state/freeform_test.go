@@ -113,4 +113,26 @@ func TestASessionKeepsTheModelItWasGiven(t *testing.T) {
 	if again.SessionBackend != "claude" || again.SessionModel != "claude-sonnet-5-5" {
 		t.Errorf("after the switch read back %q/%q, want claude/claude-sonnet-5-5", again.SessionBackend, again.SessionModel)
 	}
+	again.SessionEffort = "high"
+	if err := s.UpdateSession(ctx, &again); err != nil {
+		t.Fatal(err)
+	}
+	withEffort, err := s.GetSession(ctx, f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withEffort.SessionEffort != "high" {
+		t.Errorf("SessionEffort = %q, want high", withEffort.SessionEffort)
+	}
+	withEffort.SessionEffort = ""
+	if err := s.UpdateSession(ctx, &withEffort); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := s.GetSession(ctx, f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.SessionEffort != "" {
+		t.Errorf("cleared SessionEffort = %q, want empty", cleared.SessionEffort)
+	}
 }

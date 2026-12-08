@@ -15,6 +15,7 @@ import (
 type agentChoice struct {
 	Backend string
 	Model   string
+	Effort  string
 }
 
 // defaultMu guards the default choice, which the first-run setup and the
@@ -26,7 +27,7 @@ var defaultMu sync.RWMutex
 func (e *Engine) defaultChoice() agentChoice {
 	defaultMu.RLock()
 	defer defaultMu.RUnlock()
-	return agentChoice{Backend: e.cfg.Backend, Model: e.cfg.Model}
+	return agentChoice{Backend: e.cfg.Backend, Model: e.cfg.Model, Effort: e.cfg.Effort}
 }
 
 // DefaultChoice is the agent and model a new session runs on when nobody

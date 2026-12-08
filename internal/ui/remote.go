@@ -663,6 +663,7 @@ func webRowToSessionRow(wr webapi.Row, sess webapi.Session) sessionRow {
 	if sess.Model != nil {
 		f.SessionBackend = sess.Model.Backend
 		f.SessionModel = sess.Model.Model
+		f.SessionEffort = sess.Model.Effort
 	}
 	sr := sessionRow{
 		F:                f,
@@ -1005,6 +1006,7 @@ func (m *Shell) remoteCreateSession(res formResult, open bool) tea.Cmd {
 		Envelope:    res.Envelope,
 		Backend:     res.SessionBackend,
 		Model:       res.SessionModel,
+		Effort:      res.SessionEffort,
 	}
 	return func() tea.Msg {
 		sess, err := client.CreateSession(ctx, req)

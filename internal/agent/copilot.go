@@ -96,7 +96,7 @@ func (c *Copilot) Name() string { return "copilot" }
 
 // Capabilities implements Agent. The Copilot SDK provides all of these.
 func (c *Copilot) Capabilities() Capabilities {
-	return Capabilities{Resume: true, UsageEvents: true, Interrupt: true, ClientTools: true, WriteCage: WriteCageCwd, Images: true, SkillDirs: true}
+	return Capabilities{Resume: true, UsageEvents: true, Interrupt: true, ClientTools: true, WriteCage: WriteCageCwd, Images: true, SkillDirs: true, Effort: true}
 }
 
 // CreditRate implements Agent: Copilot self-reports per-model AI-credit
@@ -128,16 +128,29 @@ func (c *Copilot) SupportsImages(ctx context.Context, model string) (bool, error
 // about itself, live — never a registry gummi keeps — and the one place a
 // picker's open list comes from when this backend runs a session.
 func (c *Copilot) ModelCatalog(ctx context.Context) ([]string, error) {
+	ids, _, err := c.ModelEffortCatalog(ctx)
+	return ids, err
+}
+
+// ModelEffortCatalog implements ModelEffortCataloger: returns every model id
+// from ListModels along with each model's advertised reasoning effort levels.
+func (c *Copilot) ModelEffortCatalog(ctx context.Context) ([]string, map[string][]string, error) {
 	models, err := c.client.ListModels(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ids := make([]string, 0, len(models))
+	efforts := make(map[string][]string, len(models))
 	for _, m := range models {
 		ids = append(ids, m.ID)
+		if len(m.SupportedReasoningEfforts) > 0 {
+			efforts[m.ID] = append([]string(nil), m.SupportedReasoningEfforts...)
+		} else if m.Capabilities.Supports != nil && m.Capabilities.Supports.ReasoningEffort != nil && !*m.Capabilities.Supports.ReasoningEffort {
+			efforts[m.ID] = []string{}
+		}
 	}
 	sort.Strings(ids)
-	return ids, nil
+	return ids, efforts, nil
 }
 
 // NewSession implements Agent.
@@ -169,6 +182,9 @@ func (c *Copilot) NewSession(ctx context.Context, opts SessionOpts) (Session, er
 		WorkingDirectory: opts.WorkDir,
 		Events:           copilot.SessionEventOptions{Streaming: &streaming},
 		Permissions:      copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
+	}
+	if opts.Effort != "" {
+		cfg.Inference.ReasoningEffort = opts.Effort
 	}
 	if len(opts.SystemHints) > 0 {
 		cfg.SystemMessage = &copilot.SystemMessageConfig{
@@ -270,6 +286,7 @@ func (c *Copilot) createOrResume(ctx context.Context, cfg *copilot.CreateSession
 // belongs here too.
 func resumeConfigFrom(cfg *copilot.CreateSessionOptions) *copilot.ResumeSessionOptions {
 	return &copilot.ResumeSessionOptions{
+		Inference:        cfg.Inference,
 		Model:            cfg.Model,
 		WorkingDirectory: cfg.WorkingDirectory,
 		Events:           cfg.Events,
@@ -587,6 +604,22 @@ func (s *copilotSession) Events() <-chan Event { return s.events }
 // SessionID implements Identified: the CLI's session id, under which it
 // keeps the full event log (~/.copilot/session-state/<id>/events.jsonl).
 func (s *copilotSession) SessionID() string { return s.sdk.SessionID }
+
+// SetEffort implements EffortSetter: updates the live session's reasoning
+// effort via session.model.setReasoningEffort. Clearing back to the model
+// default asks the engine to restart & resume with ReasoningEffort unset.
+func (s *copilotSession) SetEffort(ctx context.Context, effort string) error {
+	if effort == "" {
+		return ErrEffortNeedsRestart
+	}
+	if s.sdk == nil || s.sdk.RPC == nil || s.sdk.RPC.Model == nil {
+		return ErrEffortNeedsRestart
+	}
+	_, err := s.sdk.RPC.Model.SetReasoningEffort(ctx, &copilotrpc.ModelSetReasoningEffortRequest{
+		ReasoningEffort: effort,
+	})
+	return err
+}
 
 // forward is the only writer to s.events: it relays raw events until
 // the session stops, then closes the stream. Concentrating ownership in

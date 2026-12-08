@@ -54,6 +54,13 @@ func (m *Shell) webFill(d *sessionForm, req webapi.CreateSessionRequest) string 
 		}
 		d.sessionBackend, d.sessionModel = req.Backend, strings.TrimSpace(req.Model)
 	}
+	if strings.TrimSpace(req.Effort) != "" {
+		norm, problem := m.checkSessionEffortPick(d.sessionBackend, d.sessionModel, req.Effort)
+		if problem != "" {
+			return problem
+		}
+		d.sessionEffort = norm
+	}
 	text := strings.TrimSpace(req.Title)
 	var body []string
 	if s := strings.TrimSpace(req.Description); s != "" {

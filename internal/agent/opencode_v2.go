@@ -217,10 +217,11 @@ func (s *opencodeSession) postTurnV2(t *ocTurn, msg string, imgs []Image) error 
 	srv := s.srv
 	s.mu.Lock()
 	bind := !s.modelBound
+	effort := s.effort
 	s.mu.Unlock()
 	if bind {
 		provider, model, _ := strings.Cut(s.model, "/")
-		if err := srv.setModelV2(t.ctx, id, provider, model); err != nil {
+		if err := srv.setModelV2(t.ctx, id, provider, model, effort); err != nil {
 			return err
 		}
 		s.mu.Lock()
@@ -613,10 +614,18 @@ func readV2(resp *http.Response, what, sessionID string, ok ...int) ([]byte, err
 
 func v2Session(id string) string { return "/api/session/" + url.PathEscape(id) }
 
-// createV2 opens a 2.x session on the model and returns its id.
-func (o opencodeServer) createV2(ctx context.Context, provider, model string) (string, error) {
+func ocModelRefV2(provider, model, variant string) map[string]string {
+	m := map[string]string{"providerID": provider, "id": model}
+	if variant != "" {
+		m["variant"] = variant
+	}
+	return m
+}
+
+// createV2 opens a 2.x session on the model (and optional variant) and returns its id.
+func (o opencodeServer) createV2(ctx context.Context, provider, model, variant string) (string, error) {
 	resp, err := o.do(ctx, http.MethodPost, "/api/session", map[string]any{
-		"model": map[string]string{"providerID": provider, "id": model},
+		"model": ocModelRefV2(provider, model, variant),
 	})
 	if err != nil {
 		return "", err
@@ -636,10 +645,10 @@ func (o opencodeServer) createV2(ctx context.Context, provider, model string) (s
 	return out.Data.ID, nil
 }
 
-// setModelV2 puts a 2.x session on the model.
-func (o opencodeServer) setModelV2(ctx context.Context, id, provider, model string) error {
+// setModelV2 puts a 2.x session on the model and optional variant.
+func (o opencodeServer) setModelV2(ctx context.Context, id, provider, model, variant string) error {
 	resp, err := o.do(ctx, http.MethodPost, v2Session(id)+"/model", map[string]any{
-		"model": map[string]string{"providerID": provider, "id": model},
+		"model": ocModelRefV2(provider, model, variant),
 	})
 	if err != nil {
 		return err
@@ -847,4 +856,7 @@ type ocV2Model struct {
 	Limit      struct {
 		Context int64 `json:"context"`
 	} `json:"limit"`
+	Variants []struct {
+		ID string `json:"id"`
+	} `json:"variants"`
 }

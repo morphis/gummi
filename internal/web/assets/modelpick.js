@@ -227,3 +227,49 @@ export function pairField ({ catalog, value = {}, testid, blank, note, onchange 
   draw()
   return { el: btn, value: () => ({ ...cur }) }
 }
+
+const EFFORT_HINTS = {
+  none: 'disable reasoning',
+  minimal: 'minimal reasoning',
+  low: 'faster, lighter reasoning',
+  medium: 'balanced reasoning',
+  high: 'deeper reasoning',
+  xhigh: 'extra-high reasoning',
+  max: 'maximum reasoning'
+}
+
+// openEffortPicker opens a popover beside anchor listing the model's default
+// plus every supported reasoning effort level.
+export function openEffortPicker (anchor, { levels = [], current = '', model = '', onPick, note = '' }) {
+  const list = h('div', { class: 'mlist', role: 'listbox', 'aria-label': 'Reasoning effort' })
+  const head = model ? h('div', { class: 'mgh' }, `Effort · ${model}`) : h('div', { class: 'mgh' }, 'Reasoning effort')
+  const foot = note ? h('div', { class: 'mfoot-s' }, note) : null
+  const el = h('div', { class: 'mpick', role: 'dialog', 'aria-label': 'Choose reasoning effort', testid: 'effort-picker' },
+    head, list, foot)
+
+  const pick = (val) => { closePop(); onPick(val) }
+  const cur = String(current || '').trim().toLowerCase()
+  const rowEl = (val, label, sub, testid) => h('button', {
+    class: ['mrow', cur === val && 'on'],
+    type: 'button', role: 'option', testid,
+    'aria-selected': String(cur === val),
+    onclick: () => pick(val)
+  }, h('span', { class: 'mono m' }, label), h('span', { class: 'sub' }, sub))
+
+  if (!levels.length) {
+    list.append(h('div', { class: 'mempty' }, 'This model does not support configurable reasoning effort.'))
+  } else {
+    list.append(rowEl('', 'default', 'model default', 'effort-default'))
+    for (const lvl of levels) {
+      list.append(rowEl(lvl, lvl, EFFORT_HINTS[lvl] || '', `effort-${lvl}`))
+    }
+  }
+  list.addEventListener('keydown', (e) => {
+    const rows = [...list.querySelectorAll('.mrow')]
+    const i = rows.indexOf(document.activeElement)
+    if (e.key === 'ArrowDown' && rows.length) { e.preventDefault(); rows[Math.min(rows.length - 1, Math.max(0, i + 1))].focus() }
+    if (e.key === 'ArrowUp' && rows.length) { e.preventDefault(); rows[Math.max(0, i - 1)].focus() }
+  })
+  openPop('effort', anchor, el)
+  ;(list.querySelector('.mrow.on') || list.querySelector('.mrow'))?.focus()
+}

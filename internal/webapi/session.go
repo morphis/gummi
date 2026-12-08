@@ -144,6 +144,9 @@ const (
 	// ActionNeedsModel: a session's agent and model (ActionRequest.Backend
 	// and ActionRequest.Model), picked from Form.Sessions or typed.
 	ActionNeedsModel ActionNeeds = "model"
+	// ActionNeedsEffort: a session's reasoning effort (ActionRequest.Effort),
+	// picked from the selected model's supported effort levels or "default".
+	ActionNeedsEffort ActionNeeds = "effort"
 	// ActionNeedsSchedule: a heartbeat for this session. The page opens its
 	// schedule form aimed at the session and writes through /api/schedules;
 	// the action itself takes no request.
@@ -333,6 +336,9 @@ type ActionRequest struct {
 	// a session runs on from its next turn.
 	Backend string `json:"backend,omitempty"`
 	Model   string `json:"model,omitempty"`
+	// Effort is the effort switch's answer: the reasoning effort level for
+	// the selected model, or "" / "default" to reset to the model's default.
+	Effort string `json:"effort,omitempty"`
 	// Against is the pinned decision's Against.Token as the page showed
 	// it: an action is refused with 409 "moved" if the session moved since.
 	// On a session that pins a decision it is required, except for the
@@ -351,5 +357,5 @@ type ActionRequest struct {
 // without one. An action that is also one of the pinned decision's
 // options is never independent.
 var DecisionIndependentActions = []string{
-	"envelope", "duplicate", "delete", "model", "rename", "allow-sessions",
+	"envelope", "duplicate", "delete", "model", "effort", "rename", "allow-sessions",
 }

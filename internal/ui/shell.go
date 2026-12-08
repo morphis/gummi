@@ -69,6 +69,7 @@ type Shell struct {
 	draftEnvSet    bool
 	draftBackend   string
 	draftModel     string
+	draftEffort    string
 	draftText      string
 	// Split-pane focus & appearance state.
 	railFocused  bool
@@ -1299,6 +1300,9 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modelCatalog = &sm
 		if mp, ok := m.Overlay.Top().(*modelPickerDialog); ok {
 			mp.models = sm
+		}
+		if ep, ok := m.Overlay.Top().(*effortPickerDialog); ok {
+			ep.models = sm
 		}
 		return m, nil
 

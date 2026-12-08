@@ -79,6 +79,7 @@ func (m *Shell) webSessionModels() webapi.SessionModels {
 			Models:     pinnedFirst(m.engine, name, suggest[name]),
 			NeedsModel: needs, Hint: hint, Pattern: pattern,
 			Images: caps.Images,
+			Effort: caps.Effort,
 		})
 	}
 	var named []domain.Session
@@ -147,6 +148,7 @@ func mergeSessionCatalogWithin(ctx context.Context, eng *engine.Engine, sm *weba
 				// the contract spells an empty list as [], not null
 				a.Models = []string{}
 			}
+			a.ModelEfforts = eng.SessionModelEffortsMap(ctx, a.Name)
 		}()
 	}
 	wg.Wait()
@@ -159,7 +161,56 @@ func (m *Shell) webSessionOf(f domain.Session) *webapi.SessionModel {
 		return nil
 	}
 	b, model := m.engine.SessionModel(f)
-	return &webapi.SessionModel{Backend: b, Model: model}
+	return &webapi.SessionModel{Backend: b, Model: model, Effort: m.engine.SessionEffort(f)}
+}
+
+// checkSessionEffortPick validates rawEffort for (backend, model), returning
+// the normalized effort ("" for model default) and any user-facing refusal.
+func (m *Shell) checkSessionEffortPick(backend, model, rawEffort string) (string, string) {
+	if m.engine != nil {
+		norm, err := m.engine.CheckSessionEffort(backend, model, rawEffort)
+		if err != nil {
+			return "", err.Error()
+		}
+		return norm, ""
+	}
+	var models webapi.SessionModels
+	if m.modelCatalog != nil {
+		models = *m.modelCatalog
+	}
+	levels, known, supported := effortLevelsFor(models, backend, model)
+	norm, isReset, err := agent.NormalizeEffort(rawEffort, levels...)
+	if err != nil {
+		return "", err.Error()
+	}
+	if isReset {
+		return "", ""
+	}
+	if known && !supported {
+		return "", "this model does not support configurable reasoning effort"
+	}
+	if err := agent.CheckEffort(norm, levels, known); err != nil {
+		return "", err.Error()
+	}
+	return norm, ""
+}
+
+// switchSessionEffort changes a freeform session's reasoning effort off the
+// UI loop, in local or remote attached mode.
+func (m *Shell) switchSessionEffort(id domain.SessionID, effort string) tea.Cmd {
+	name := m.sessionName(id)
+	lbl := agent.EffortLabel(effort)
+	if m.remote != nil {
+		return m.remoteRunAction(id, "effort", webapi.ActionRequest{Effort: effort}, name+" effort set to "+lbl)
+	}
+	eng := m.engine
+	return func() tea.Msg {
+		norm, err := eng.SwitchSessionEffort(context.Background(), id, effort)
+		if err != nil {
+			return noticeMsg{text: sanitize(err.Error()), isErr: true, id: id}
+		}
+		return sessionSwitchedMsg{id: id, text: name + " effort set to " + agent.EffortLabel(norm)}
+	}
 }
 
 // checkSessionPick refuses a backend/model pair before anything is minted

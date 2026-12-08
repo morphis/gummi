@@ -254,6 +254,8 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.stepSession(1)
 	case "alt+m", "f4":
 		return m.openModelPicker()
+	case "alt+e":
+		return m.openEffortPicker()
 	case "alt+b", "f5":
 		return m.workspaceVerb("u")
 	case "alt+s", "f8":
@@ -318,6 +320,10 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		m.threadScroll = 0 // jump to the latest on send, as the pane did
+		if r.F.IsFreeform() && strings.EqualFold(text, "/effort") {
+			m.threadInput.Reset()
+			return m.openEffortPicker()
+		}
 		return m.submitThreadLine(r, text)
 	}
 	if m.threadFreeForm {
@@ -1032,7 +1038,12 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 	}
 
 	_, _, shortModel := m.sessionModelDisplay(r.F)
-	left := s.ModelDot.Render("■") + " " + s.Subtle.Render(shortModel)
+	_, _, curEffort := m.sessionModelTriple(r.F)
+	chip := shortModel
+	if curEffort != "" {
+		chip += " · " + curEffort
+	}
+	left := s.ModelDot.Render("■") + " " + s.Subtle.Render(chip)
 	if !m.compactMode() {
 		left += " " + s.Faint.Render("alt+m")
 	}

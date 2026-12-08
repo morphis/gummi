@@ -223,6 +223,10 @@ func sessionActionsFor(in nextInput, r sessionRow) []sessionAction {
 			freeform && in.stage == domain.StageOpen && in.agentWired,
 		},
 		{
+			"effort", "", "effort", "set reasoning effort for this session's model", false,
+			freeform && in.stage == domain.StageOpen && in.agentWired,
+		},
+		{
 			// the id and the dialog it opens (envelope.go) both keep the old
 			// name internally; the label and why are the only parts a reader
 			// sees.

@@ -18,13 +18,15 @@ import { $, h, clear, icon, isMobile, cr, money, modelName, dollarsInput, parseD
 import { get, post, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
-import { openPop, closePop, popKind, openModelPicker as openPairPicker } from './modelpick.js?v=__ASSET_V__'
+import { openPop, closePop, popKind, openModelPicker as openPairPicker, openEffortPicker as openEffortPop } from './modelpick.js?v=__ASSET_V__'
 
 let ctx = {}
 let form = null // webapi.Form: the draft's choices and the picker's catalog
 let formLoad = null // the /api/form fetch in flight, for a send that cannot wait on nothing
 
 const BUDGETS = [500, 1500, 5000, 0]
+const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+const KNOWN_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 export function initSession (c) {
   ctx = c
@@ -83,7 +85,7 @@ export async function newSession (seed = '') {
   // would start the session uncapped
   const draftOf = (f) => {
     const d = f?.models?.default || {}
-    return { envelope: f ? (f.envelope || 0) : null, backend: d.backend || '', model: d.model || '' }
+    return { envelope: f ? (f.envelope || 0) : null, backend: d.backend || '', model: d.model || '', effort: d.effort || '' }
   }
   set({
     sel: null,
@@ -107,7 +109,7 @@ export async function newSession (seed = '') {
 // pickedOnly is what a person changed in a draft before its defaults came.
 function pickedOnly (d) {
   const out = {}
-  for (const k of ['backend', 'model']) if (d[k]) out[k] = d[k]
+  for (const k of ['backend', 'model', 'effort']) if (d[k]) out[k] = d[k]
   if (d.envelope != null) out.envelope = d.envelope
   return out
 }
@@ -129,6 +131,7 @@ export async function startSession (text, atts = []) {
     if (d.envelope == null) throw new Error('The workspace’s default budget did not load. Set a budget beside the composer, then send again.')
   }
   const req = { kind: 'freeform', description: text, backend: d.backend, model: d.model, envelope: d.envelope }
+  if (d.effort) req.effort = d.effort
   if (atts.length) req.attachments = atts
   const c = await post('/api/sessions', req)
   set({ sessionDraft: null })
@@ -242,6 +245,21 @@ function sessionPair () {
   return null
 }
 
+function effortInfoFor (p) {
+  if (!p) return { supported: false, levels: [], known: true }
+  const backend = p.backend || form?.models?.default?.backend || ''
+  const model = p.model || (backend === form?.models?.default?.backend ? (form?.models?.default?.model || '') : '')
+  const ag = (form?.models?.agents || []).find((a) => a.name === backend)
+  if (ag) {
+    if (ag.effort === false) return { supported: false, levels: [], known: true }
+    if (ag.modelEfforts && model && Object.prototype.hasOwnProperty.call(ag.modelEfforts, model)) {
+      const lvls = ag.modelEfforts[model] || []
+      return { supported: lvls.length > 0, levels: lvls, known: true }
+    }
+  }
+  return { supported: true, levels: DEFAULT_EFFORTS, known: false }
+}
+
 function render () {
   const slot = $('#composer-model')
   const row = $('#composer-draft')
@@ -258,6 +276,17 @@ function render () {
       onclick: () => (popKind() === 'model' ? closePop() : openPicker(btn))
     }, h('i', { class: 'lg', 'aria-hidden': 'true' }), h('span', { class: 'm' }, (isMobile() ? modelName(p.model).split('/').pop() : modelName(p.model)) || p.backend || 'agent'), h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')), icon('chev'))
     slot.append(btn)
+    const canEffort = state.sessionDraft || state.session?.actions?.some(a => a.id === 'effort')
+    const eff = effortInfoFor(p)
+    if (canEffort && eff.supported) {
+      const ebtn = h('button', {
+        class: 'mbtn ebtn', type: 'button', testid: 'effort-picker-btn',
+        title: 'Reasoning effort for the selected model (/effort)',
+        'aria-haspopup': 'dialog', 'aria-expanded': 'false',
+        onclick: () => (popKind() === 'effort' ? closePop() : openEffort(ebtn))
+      }, h('span', { class: p.effort ? 'm' : 'a' }, p.effort || 'Effort'), icon('chev'))
+      slot.append(ebtn)
+    }
   }
   const d = state.sessionDraft
   if (!d || isMobile()) return
@@ -301,6 +330,64 @@ export function openModelPicker () {
   if (btn) openPicker(btn)
 }
 
+export function openEffortPicker () {
+  const btn = document.querySelector('[data-testid=effort-picker-btn]') || document.querySelector('[data-testid=model-picker-btn]')
+  if (btn) openEffort(btn)
+}
+
+async function openEffort (anchor) {
+  if (!form) await loadForm()
+  const p = sessionPair() || {}
+  const info = effortInfoFor(p)
+  openEffortPop(anchor, {
+    levels: info.levels,
+    current: p.effort || '',
+    model: modelName(p.model) || p.backend || '',
+    onPick: chooseEffort,
+    note: state.sessionDraft
+      ? 'Controls reasoning effort for the selected model.'
+      : 'Changes reasoning effort for this session while keeping the conversation intact.'
+  })
+}
+
+export function setDraftEffort (raw) {
+  const d = state.sessionDraft
+  if (!d) return { err: 'No draft open.' }
+  const v = String(raw || '').trim().toLowerCase()
+  if (!v || ['default', 'auto', 'clear', 'reset'].includes(v)) {
+    set({ sessionDraft: { ...d, effort: '' } })
+    toast('New session effort reset to default')
+    return { ok: true }
+  }
+  const info = effortInfoFor(d)
+  if (info.known && !info.supported) return { err: 'This model does not support configurable reasoning effort.' }
+  if (info.known && !info.levels.includes(v)) return { err: `Effort "${v}" is not supported by this model (supported: ${info.levels.join(', ')}, or default).` }
+  if (!info.known && !KNOWN_EFFORTS.includes(v)) return { err: `Unknown effort "${v}" (try ${DEFAULT_EFFORTS.join(', ')}, or default).` }
+  set({ sessionDraft: { ...d, effort: v } })
+  toast(`New session effort set to ${v}`)
+  return { ok: true }
+}
+
+async function chooseEffort (effort) {
+  closePop()
+  if (state.sessionDraft) {
+    set({ sessionDraft: { ...state.sessionDraft, effort } })
+    toast(`New session effort set to ${effort || 'default'}`)
+    return
+  }
+  const id = state.sel
+  if (!id) return
+  try {
+    const c = await post(sessionPath(id, 'actions/effort'), { effort })
+    if (c && state.sel === id) set({ session: c })
+    toast(`${sessionName(id)} effort set to ${effort || 'default'}`)
+    ctx.refresh?.(id)
+  } catch (err) {
+    const e = err.data || {}
+    toast(e.error === 'busy' ? 'The session is mid-turn — change effort once this turn ends.' : (e.error || err.message), { err: true })
+  }
+}
+
 async function openPicker (anchor) {
   if (!form) await loadForm()
   openPairPicker(anchor, {
@@ -319,7 +406,12 @@ async function openPicker (anchor) {
 async function choose (backend, model) {
   closePop()
   if (state.sessionDraft) {
-    set({ sessionDraft: { ...state.sessionDraft, backend, model } })
+    const next = { ...state.sessionDraft, backend, model }
+    if (next.effort) {
+      const info = effortInfoFor(next)
+      if (info.known && (!info.supported || !info.levels.includes(next.effort))) next.effort = ''
+    }
+    set({ sessionDraft: next })
     return
   }
   const id = state.sel

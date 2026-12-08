@@ -208,6 +208,8 @@ func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "alt+m", "f4":
 		return m.openModelPicker()
+	case "alt+e":
+		return m.openEffortPicker()
 	case "alt+b", "f5":
 		m.openDraftBudgetDialog()
 		return nil
@@ -303,6 +305,7 @@ func (m *Shell) submitDraft(text string) tea.Cmd {
 		Envelope:       &env,
 		SessionBackend: m.draftBackend,
 		SessionModel:   m.draftModel,
+		SessionEffort:  m.draftEffort,
 	})
 }
 
@@ -374,7 +377,11 @@ func (m *Shell) draftView(w, h int) string {
 			tStyled = ansi.Truncate(tStyled, tRoom, "…")
 			gap := max(inner-ansi.StringWidth(tStyled)-ansi.StringWidth(bRight), 1)
 			line1 := tStyled + strings.Repeat(" ", gap) + bRight
-			line2 := s.Muted.Render("in "+repo) + s.Faint.Render(" · ") + s.Muted.Render(fullModel) + " " + s.Faint.Render("(alt+m to switch)")
+			modelLine := fullModel
+			if m.draftEffort != "" {
+				modelLine += " · " + m.draftEffort
+			}
+			line2 := s.Muted.Render("in "+repo) + s.Faint.Render(" · ") + s.Muted.Render(modelLine) + " " + s.Faint.Render("(alt+m to switch)")
 			head = append(head,
 				s.FillPanel(sidePad+line1, w),
 				s.FillPanel(sidePad+ansi.Truncate(line2, inner, "…"), w),
@@ -387,7 +394,11 @@ func (m *Shell) draftView(w, h int) string {
 	}
 
 	// Build framed composer footer.
-	modelSeg := s.ModelDot.Render("■") + " " + s.Subtle.Render(shortModel) + " " + s.Faint.Render("alt+m")
+	chip := shortModel
+	if m.draftEffort != "" {
+		chip += " · " + m.draftEffort
+	}
+	modelSeg := s.ModelDot.Render("■") + " " + s.Subtle.Render(chip) + " " + s.Faint.Render("alt+m")
 	compLeft := modelSeg
 	budgetSeg := ""
 	if !compact {

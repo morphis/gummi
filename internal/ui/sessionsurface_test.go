@@ -20,7 +20,7 @@ import (
 // action.
 var runnableIDs = map[string]bool{
 	expandID: true, "topup": true, "duplicate": true, "wait": true, "settle": true,
-	"newbug": true, "model": true, "objective": true, "heartbeat": true,
+	"newbug": true, "model": true, "effort": true, "objective": true, "heartbeat": true,
 	"prlink": true, "prcreate": true, "push": true, "prready": true, "prdraft": true,
 	"prunlink": true, "prpull": true, "prchecks": true,
 }

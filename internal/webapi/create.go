@@ -15,11 +15,13 @@ type CreateSessionRequest struct {
 	OneLiner string `json:"oneLiner,omitempty"`
 	// Envelope is the credit budget; nil takes the workspace's default.
 	Envelope *int `json:"envelope,omitempty"`
-	// Backend and Model are the agent and model a session (a freeform
-	// session) runs on, picked in its draft's composer (DESIGN §19.8). Both
-	// empty runs it on the workspace's default.
+	// Backend, Model and Effort are the agent, model and reasoning effort a
+	// session (a freeform session) runs on, picked in its draft's composer
+	// (DESIGN §19.8). Empty backend/model runs it on the workspace's default;
+	// empty effort runs on the model's default.
 	Backend string `json:"backend,omitempty"`
 	Model   string `json:"model,omitempty"`
+	Effort  string `json:"effort,omitempty"`
 	// Attachments are the ids of images (already uploaded via POST
 	// /api/attachments) to link into the session's opening turn, stored
 	// by reference.
@@ -52,10 +54,12 @@ type SessionModels struct {
 	Recent []SessionModel `json:"recent"`
 }
 
-// SessionModel is one agent-and-model pair a session runs on.
+// SessionModel is one agent-and-model pair (and optional reasoning effort)
+// a session runs on.
 type SessionModel struct {
 	Backend string `json:"backend"`
 	Model   string `json:"model"`
+	Effort  string `json:"effort,omitempty"`
 }
 
 // SessionAgent is one agent in the picker.
@@ -84,4 +88,12 @@ type SessionAgent struct {
 	// answer Composer.Images reports for a session whose session is open. A
 	// session draft's composer reads it for the agent its pair names.
 	Images bool `json:"images,omitempty"`
+	// Effort is whether the agent supports configurable reasoning effort
+	// (agent.Capabilities.Effort).
+	Effort bool `json:"effort,omitempty"`
+	// ModelEfforts maps each catalog model id to the reasoning effort levels
+	// that model advertises (e.g. ["low", "medium", "high", "xhigh", "max"]).
+	// A key with an empty slice indicates the model explicitly does not
+	// support configurable effort. Absent keys fall back to the default set.
+	ModelEfforts map[string][]string `json:"modelEfforts,omitempty"`
 }

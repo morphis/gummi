@@ -20,7 +20,7 @@ import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { answer, openDecision, wordsOption, highlight, enterSays, sentence, togglePick, NONE } from './decision.js?v=__ASSET_V__'
 import { openActions } from './head.js?v=__ASSET_V__'
-import { newSession, startSession, draftTakesImages } from './session.js?v=__ASSET_V__'
+import { newSession, startSession, draftTakesImages, openEffortPicker, setDraftEffort } from './session.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
 import { sendOut, sendTaken, sendFailed } from './selection.js?v=__ASSET_V__'
 
@@ -270,6 +270,7 @@ function renderCompletions (c) {
   const box = $('#composer-complete')
   const draft = state.draft || ''
   if (c) offered = c.completions || []
+  else if (/^\/effort\s+\S*$/i.test(draft)) offered = offered.filter((o) => o.text.toLowerCase().startsWith(draft.toLowerCase()))
   else if (/^\/\S*$/.test(draft)) offered = offered.filter((o) => o.text.toLowerCase().startsWith(draft.toLowerCase()))
   else if (/(^|\s)@\S*$/.test(draft)) {
     const w = draft.match(/@(\S*)$/)[1].toLowerCase()
@@ -366,6 +367,15 @@ function placeholder () {
 
 async function submitDraft (text, atts = []) {
   if (!text || sending) return
+  if (/^\/effort(?:\s+.*)?$/i.test(text)) {
+    const arg = text.replace(/^\/effort/i, '').trim()
+    if (!arg) { clearComposer(); openEffortPicker(); return }
+    const res = setDraftEffort(arg)
+    if (res.err) { setNote(res.err, 'err'); return }
+    clearComposer()
+    setNote('')
+    return
+  }
   if (state.conn !== 'live') { toast('Messages wait until the workspace reconnects'); return }
   sending = true
   renderSays()
@@ -407,6 +417,12 @@ async function submit ({ asLine = false, confirm = '' } = {}) {
   // the button's own rule: no session on screen (deleted, or not loaded
   // yet), nothing to send it to — the line stays where it is
   if (!text || !state.sel || !state.session) return
+  if (/^\/effort$/i.test(text) && state.session?.actions?.some(a => a.id === 'effort')) {
+    clearComposer()
+    setNote('')
+    openEffortPicker()
+    return
+  }
   // enter on a line typed while the last one is still on its way: it goes
   // once that one has answered, rather than being dropped
   if (sending) { again = true; return }

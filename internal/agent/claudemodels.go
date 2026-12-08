@@ -41,19 +41,29 @@ const claudeListModelsID = "gummi-list-models-1"
 // probe path rebinds it in tests instead of spawning anything.
 var ClaudeModelCatalog = claudeModelCatalog
 
+// ClaudeModelEffortCatalog returns both the model ids and each model's
+// supported reasoning effort levels reported by the claude CLI's list_models
+// control request. A variable so engine tests can rebind it without spawning.
+var ClaudeModelEffortCatalog = claudeModelEffortCatalog
+
 func claudeModelCatalog(ctx context.Context, bin string) ([]string, error) {
+	ids, _, err := ClaudeModelEffortCatalog(ctx, bin)
+	return ids, err
+}
+
+func claudeModelEffortCatalog(ctx context.Context, bin string) ([]string, map[string][]string, error) {
 	if bin == "" {
 		bin = "claude"
 	}
 	resolved, err := exec.LookPath(bin)
 	if err != nil {
-		return nil, fmt.Errorf("claude binary %q not found: %w", bin, err)
+		return nil, nil, fmt.Errorf("claude binary %q not found: %w", bin, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, claudeModelsTimeout)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "gummi-claude-probe-*")
 	if err != nil {
-		return nil, fmt.Errorf("claude catalog: %w", err)
+		return nil, nil, fmt.Errorf("claude catalog: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
@@ -67,14 +77,14 @@ func claudeModelCatalog(ctx context.Context, bin string) ([]string, error) {
 	cmd.WaitDelay = 3 * time.Second
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, fmt.Errorf("claude catalog: %w", err)
+		return nil, nil, fmt.Errorf("claude catalog: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, fmt.Errorf("claude catalog: %w", err)
+		return nil, nil, fmt.Errorf("claude catalog: %w", err)
 	}
 	if err := childproc.Start(cmd); err != nil {
-		return nil, fmt.Errorf("claude catalog: starting claude: %w", err)
+		return nil, nil, fmt.Errorf("claude catalog: starting claude: %w", err)
 	}
 	defer func() {
 		cancel()
@@ -87,31 +97,31 @@ func claudeModelCatalog(ctx context.Context, bin string) ([]string, error) {
 		"request":    map[string]string{"subtype": "list_models"},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("claude catalog: %w", err)
+		return nil, nil, fmt.Errorf("claude catalog: %w", err)
 	}
 	if _, err := stdin.Write(append(req, '\n')); err != nil {
-		return nil, fmt.Errorf("claude catalog: asking claude: %w", err)
+		return nil, nil, fmt.Errorf("claude catalog: asking claude: %w", err)
 	}
 
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
-		ids, done, err := parseClaudeModelList(sc.Bytes())
+		ids, efforts, done, err := parseClaudeModelListWithEfforts(sc.Bytes())
 		if err != nil {
-			return nil, fmt.Errorf("claude catalog: %w", err)
+			return nil, nil, fmt.Errorf("claude catalog: %w", err)
 		}
 		if !done {
 			continue
 		}
 		if len(ids) == 0 {
-			return nil, errors.New("claude catalog: the CLI answered with no models")
+			return nil, nil, errors.New("claude catalog: the CLI answered with no models")
 		}
-		return ids, nil
+		return ids, efforts, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("claude catalog: %w", err)
+		return nil, nil, fmt.Errorf("claude catalog: %w", err)
 	}
-	return nil, errors.New("claude catalog: the CLI closed its output without answering")
+	return nil, nil, errors.New("claude catalog: the CLI closed its output without answering")
 }
 
 // parseClaudeModelList reads one stdout frame of the stream-json child. It
@@ -124,9 +134,14 @@ func claudeModelCatalog(ctx context.Context, bin string) ([]string, error) {
 // an answer and is skipped (done false, nil error). An error response is
 // returned as an error.
 func parseClaudeModelList(line []byte) (ids []string, done bool, err error) {
+	ids, _, done, err = parseClaudeModelListWithEfforts(line)
+	return ids, done, err
+}
+
+func parseClaudeModelListWithEfforts(line []byte) (ids []string, efforts map[string][]string, done bool, err error) {
 	line = bytes.TrimSpace(line)
 	if len(line) == 0 {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	var frame struct {
 		Type     string `json:"type"`
@@ -139,41 +154,57 @@ func parseClaudeModelList(line []byte) (ids []string, done bool, err error) {
 					Value string `json:"value"`
 					// ResolvedModel stays raw: a wrong-typed field must not
 					// reject the whole answer, only the id it would have named.
-					ResolvedModel json.RawMessage `json:"resolvedModel"`
+					ResolvedModel         json.RawMessage `json:"resolvedModel"`
+					SupportsEffort        *bool           `json:"supportsEffort"`
+					SupportedEffortLevels []string        `json:"supportedEffortLevels"`
 				} `json:"models"`
 			} `json:"response"`
 		} `json:"response"`
 	}
 	if err := json.Unmarshal(line, &frame); err != nil {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	if frame.Type != "control_response" || frame.Response.RequestID != claudeListModelsID {
-		return nil, false, nil
+		return nil, nil, false, nil
 	}
 	if frame.Response.Subtype != "success" {
-		return nil, true, fmt.Errorf("the CLI refused list_models: %s", frame.Response.Error)
+		return nil, nil, true, fmt.Errorf("the CLI refused list_models: %s", frame.Response.Error)
 	}
 	seen := make(map[string]bool)
-	add := func(id string) {
-		if id == "" || seen[id] {
+	efforts = make(map[string][]string)
+	add := func(id string, supports *bool, levels []string) {
+		if id == "" {
 			return
 		}
-		seen[id] = true
-		ids = append(ids, id)
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+		if _, exists := efforts[id]; exists {
+			return
+		}
+		if supports != nil && !*supports {
+			efforts[id] = []string{}
+		} else if len(levels) > 0 {
+			efforts[id] = append([]string(nil), levels...)
+		}
 	}
 	for _, m := range frame.Response.Response.Models {
 		if m.Value == "" || m.Value == "default" {
 			continue
 		}
-		add(m.Value)
+		add(m.Value, m.SupportsEffort, m.SupportedEffortLevels)
 		var resolved string
 		// A null or non-string resolvedModel decodes to "" and is skipped.
 		if json.Unmarshal(m.ResolvedModel, &resolved) != nil {
 			continue
 		}
 		if resolved != m.Value && resolved != "default" {
-			add(resolved)
+			add(resolved, m.SupportsEffort, m.SupportedEffortLevels)
 		}
 	}
-	return ids, true, nil
+	if len(efforts) == 0 {
+		efforts = nil
+	}
+	return ids, efforts, true, nil
 }

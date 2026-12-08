@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
@@ -135,6 +136,19 @@ func (m *Shell) refreshCompletions(r *sessionRow) tea.Cmd {
 	m.comp.touched = false
 
 	trimmedLeft := strings.TrimLeft(text, " \t\n")
+	if arg, ok := effortArgPrefix(text); ok {
+		m.comp.seq++
+		seq := m.comp.seq
+		local := m.effortArgCompletions(r, arg)
+		if r != nil && m.remote != nil {
+			m.comp.items = mergeFilteredCompletions(local, m.comp.items, "/effort "+arg)
+			m.clampCompletionCursor()
+			return m.fetchRemoteCompletionsCmd(seq, sessID, text)
+		}
+		m.comp.items = local
+		m.clampCompletionCursor()
+		return nil
+	}
 	if word, ok := strings.CutPrefix(trimmedLeft, "/"); ok && !strings.ContainsAny(word, " \t\n") {
 		m.comp.seq++
 		seq := m.comp.seq
@@ -247,6 +261,7 @@ func draftSlashCompletions(word string) []webapi.Completion {
 	lower := strings.ToLower(word)
 	builtins := []webapi.Completion{
 		{Text: "/model ", Detail: "pick agent and model for this session", Group: "session"},
+		{Text: "/effort ", Detail: "pick reasoning effort for this model", Group: "session"},
 		{Text: "/budget ", Detail: "set dollar budget for this session", Group: "session"},
 		{Text: "/spend ", Detail: "open workspace spend overview", Group: "session"},
 		{Text: "/focus ", Detail: "toggle focus mode (hide/show rail)", Group: "session"},
@@ -444,6 +459,28 @@ func (m *Shell) runDraftSlashBuiltin(text string) (tea.Cmd, bool) {
 		m.threadInput.Reset()
 		m.draftText = ""
 		return m.openModelPicker(), true
+	case "effort":
+		m.threadInput.Reset()
+		m.draftText = ""
+		if len(fields) == 1 {
+			return m.openEffortPicker(), true
+		}
+		curB, curM := m.draftBackend, m.draftModel
+		if curB == "" && curM == "" {
+			if m.remote != nil {
+				curB, curM = m.remote.defaultAgent.Backend, m.remote.defaultAgent.Model
+			} else if m.engine != nil {
+				curB, curM = m.engine.DefaultChoice()
+			}
+		}
+		norm, problem := m.checkSessionEffortPick(curB, curM, strings.Join(fields[1:], " "))
+		if problem != "" {
+			m.notice = noticeMsg{text: problem, isErr: true}
+			return nil, true
+		}
+		m.draftEffort = norm
+		m.notice = noticeMsg{text: "new session effort set to " + agent.EffortLabel(norm)}
+		return nil, true
 	case "budget":
 		m.threadInput.Reset()
 		m.draftText = ""

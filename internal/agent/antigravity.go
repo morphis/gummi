@@ -87,7 +87,7 @@ func (a *Antigravity) Name() string { return "antigravity" }
 func (a *Antigravity) Capabilities() Capabilities {
 	return Capabilities{
 		Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true,
-		WriteCage: WriteCageCwd, Images: true, SkillDirs: true,
+		WriteCage: WriteCageCwd, Images: true, SkillDirs: true, Effort: true,
 	}
 }
 
@@ -100,9 +100,25 @@ func (a *Antigravity) ModelCatalog(ctx context.Context) ([]string, error) {
 	return AntigravityModelCatalog(ctx, a.bin)
 }
 
+// ModelEffortCatalog implements ModelEffortCataloger.
+func (a *Antigravity) ModelEffortCatalog(ctx context.Context) ([]string, map[string][]string, error) {
+	return AntigravityModelEffortCatalog(ctx, a.bin)
+}
+
 // AntigravityModelCatalog lists the model ids `agy models` prints, one
 // "<id>\t<name>" row each. bin "" is "agy".
-func AntigravityModelCatalog(ctx context.Context, bin string) ([]string, error) {
+var AntigravityModelCatalog = antigravityModelCatalog
+
+// AntigravityModelEffortCatalog lists the model ids `agy models` prints along
+// with each model's available effort levels inferred from sibling suffixes.
+var AntigravityModelEffortCatalog = antigravityModelEffortCatalog
+
+func antigravityModelCatalog(ctx context.Context, bin string) ([]string, error) {
+	ids, _, err := AntigravityModelEffortCatalog(ctx, bin)
+	return ids, err
+}
+
+func antigravityModelEffortCatalog(ctx context.Context, bin string) ([]string, map[string][]string, error) {
 	if bin == "" {
 		bin = "agy"
 	}
@@ -110,12 +126,18 @@ func AntigravityModelCatalog(ctx context.Context, bin string) ([]string, error) 
 	childproc.Group(cmd)
 	out, err := childproc.Output(cmd)
 	if err != nil {
-		return nil, fmt.Errorf("agy models: %w", err)
+		return nil, nil, fmt.Errorf("agy models: %w", err)
 	}
-	return parseAgyModels(string(out)), nil
+	ids, efforts := parseAgyModelsWithEfforts(string(out))
+	return ids, efforts, nil
 }
 
 func parseAgyModels(out string) []string {
+	ids, _ := parseAgyModelsWithEfforts(out)
+	return ids
+}
+
+func parseAgyModelsWithEfforts(out string) ([]string, map[string][]string) {
 	var ids []string
 	for line := range strings.Lines(out) {
 		id, _, ok := strings.Cut(line, "\t")
@@ -123,7 +145,41 @@ func parseAgyModels(out string) []string {
 			ids = append(ids, id)
 		}
 	}
-	return ids
+	if len(ids) == 0 {
+		return ids, nil
+	}
+	// Group models that share a base prefix and differ only by a trailing
+	// effort suffix (e.g. gemini-4-neon-low/medium/high/xhigh).
+	familyLevels := map[string][]string{}
+	modelFamily := map[string]string{}
+	for _, id := range ids {
+		for _, lvl := range DefaultEffortLevels {
+			if base, ok := strings.CutSuffix(id, "-"+lvl); ok && base != "" {
+				modelFamily[id] = base
+				if !slices.Contains(familyLevels[base], lvl) {
+					familyLevels[base] = append(familyLevels[base], lvl)
+				}
+				break
+			}
+		}
+	}
+	efforts := make(map[string][]string, len(ids))
+	for _, id := range ids {
+		base := modelFamily[id]
+		if base == "" {
+			efforts[id] = []string{}
+			continue
+		}
+		// Preserve canonical low→high order.
+		var ordered []string
+		for _, lvl := range DefaultEffortLevels {
+			if slices.Contains(familyLevels[base], lvl) {
+				ordered = append(ordered, lvl)
+			}
+		}
+		efforts[id] = ordered
+	}
+	return ids, efforts
 }
 
 // Close implements Agent: end every live session.
@@ -287,9 +343,26 @@ func (s *agySession) open(ctx context.Context, opts SessionOpts, mcp []agyMCPSer
 		}
 		model = opts.Model
 	}
+	defaultEffort := ""
+	for _, opt := range opened.ConfigOptions {
+		if opt.ID == "thought_level" {
+			defaultEffort = opt.CurrentValue
+			break
+		}
+	}
+	if opts.Effort != "" && opts.Effort != defaultEffort {
+		if _, err := s.call(ctx, "session/set_config_option", map[string]any{
+			"sessionId": opened.SessionID,
+			"configId":  "thought_level",
+			"value":     opts.Effort,
+		}); err != nil {
+			return fmt.Errorf("session/set_config_option thought_level=%q: %w", opts.Effort, err)
+		}
+	}
 	s.mu.Lock()
 	s.sessionID = opened.SessionID
 	s.model = model
+	s.defaultEffort = defaultEffort
 	s.mu.Unlock()
 	return nil
 }
@@ -316,6 +389,11 @@ type agyEnvVar struct {
 	Value string `json:"value"`
 }
 
+type agyConfigOption struct {
+	ID           string `json:"id"`
+	CurrentValue string `json:"currentValue"`
+}
+
 type agySessionResult struct {
 	SessionID string `json:"sessionId"`
 	Models    struct {
@@ -324,6 +402,7 @@ type agySessionResult struct {
 			ModelID string `json:"modelId"`
 		} `json:"availableModels"`
 	} `json:"models"`
+	ConfigOptions []agyConfigOption `json:"configOptions"`
 }
 
 // agyMessage is any JSON-RPC line: a response (ID with Result or Error),
@@ -403,16 +482,17 @@ type agySession struct {
 	waitOnce  sync.Once
 	waitErr   error
 
-	mu          sync.Mutex
-	nextID      int
-	calls       map[string]chan agyResponse // our requests awaiting agy's response, by id
-	sessionID   string
-	promptID    string // the in-flight session/prompt's request id
-	model       string
-	commands    []string
-	inTurn      bool
-	interrupted bool
-	hadIdle     bool
+	mu            sync.Mutex
+	nextID        int
+	calls         map[string]chan agyResponse // our requests awaiting agy's response, by id
+	sessionID     string
+	promptID      string // the in-flight session/prompt's request id
+	model         string
+	defaultEffort string
+	commands      []string
+	inTurn        bool
+	interrupted   bool
+	hadIdle       bool
 
 	// owned by the read goroutine
 	reply     strings.Builder // the assistant text since the last message boundary
@@ -425,6 +505,31 @@ func (s *agySession) SessionID() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.sessionID
+}
+
+// SetEffort implements EffortSetter: updates the live ACP session's
+// thought_level config option.
+func (s *agySession) SetEffort(ctx context.Context, effort string) error {
+	s.mu.Lock()
+	if s.stopping() {
+		s.mu.Unlock()
+		return errors.New("antigravity session closed")
+	}
+	sid := s.sessionID
+	target := effort
+	if target == "" {
+		target = s.defaultEffort
+	}
+	s.mu.Unlock()
+	if sid == "" || target == "" {
+		return ErrEffortNeedsRestart
+	}
+	_, err := s.call(ctx, "session/set_config_option", map[string]any{
+		"sessionId": sid,
+		"configId":  "thought_level",
+		"value":     target,
+	})
+	return err
 }
 
 // SlashCommands implements Commander: the commands agy last listed.

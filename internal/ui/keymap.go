@@ -101,6 +101,7 @@ func (m *Shell) draftBindings() []binding {
 		return []binding{
 			{key: "alt+1..3", label: "starter", help: "start from a suggested prompt", bar: true},
 			{key: "alt+m", label: "model", help: "pick agent and model", bar: true},
+			{key: "alt+e", label: "effort", help: "set reasoning effort"},
 			{key: "alt+b", label: "budget", help: "set session budget", bar: true},
 			{key: "ctrl+k", label: "palette", help: "open command palette", bar: true},
 			{key: m.helpKeyHint(), label: "help", help: "this table", bar: true},
@@ -114,6 +115,7 @@ func (m *Shell) draftBindings() []binding {
 	return []binding{
 		{key: m.stepSessionKeyHint(), label: "sessions", help: "jump into existing sessions", bar: true},
 		{key: "alt+m", label: "model", help: "pick agent and model", bar: true},
+		{key: "alt+e", label: "effort", help: "set reasoning effort"},
 		{key: "alt+b", label: "budget", help: "set session budget", bar: true},
 		{key: m.focusKeyHint(), label: "focus", help: "toggle session rail (focus mode)", bar: true},
 		{key: "ctrl+k", label: "palette", help: "open command palette"},

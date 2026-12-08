@@ -70,7 +70,7 @@ func (o *Opencode) Name() string { return "opencode" }
 // reports per-step token/cost usage on its event bus, aborts a turn on
 // request, and reaches gummi's tools via its MCP child.
 func (o *Opencode) Capabilities() Capabilities {
-	return Capabilities{Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, ReadOnlyEnforce: true, WriteCage: WriteCagePaths, Images: true, Compact: true, SkillDirs: true}
+	return Capabilities{Resume: true, UsageEvents: true, Interrupt: true, MCPTools: true, ReadOnlyEnforce: true, WriteCage: WriteCagePaths, Images: true, Compact: true, SkillDirs: true, Effort: true}
 }
 
 // CreditRate implements Agent. opencode reports its own USD cost per step
@@ -85,6 +85,12 @@ func (o *Opencode) CreditRate(string) float64 { return 0 }
 // per cache miss, not per render.
 func (o *Opencode) ModelCatalog(ctx context.Context) ([]string, error) {
 	return OpencodeModelCatalog(ctx, o.bin)
+}
+
+// ModelEffortCatalog implements ModelEffortCataloger: returns both the
+// provider/model pairs and each model's advertised variant/effort levels.
+func (o *Opencode) ModelEffortCatalog(ctx context.Context) ([]string, map[string][]string, error) {
+	return OpencodeModelEffortCatalog(ctx, o.bin)
 }
 
 // NewSession implements Agent. It spawns the session's server — the
@@ -196,6 +202,7 @@ func (o *Opencode) NewSession(_ context.Context, opts SessionOpts) (Session, err
 		resumed:        opts.ResumeID != "",
 		workdir:        opts.WorkDir,
 		model:          opts.Model,
+		effort:         opts.Effort,
 		hints:          opts.SystemHints,
 		mcpSock:        opts.MCPSockPath,
 		outputTokenMax: opts.OutputTokenMax,
@@ -286,6 +293,7 @@ type opencodeSession struct {
 	o              *Opencode
 	workdir        string
 	model          string
+	effort         string
 	hints          []string
 	mcpSock        string // opts.MCPSockPath (exported to the child when set)
 	outputTokenMax int    // >0 → export OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX
@@ -646,7 +654,10 @@ func (s *opencodeSession) sessionForTurn(ctx context.Context) (string, error) {
 	var err error
 	if s.srv.v2 {
 		provider, model, _ := strings.Cut(s.model, "/")
-		created, err = s.srv.createV2(ctx, provider, model)
+		s.mu.Lock()
+		effort := s.effort
+		s.mu.Unlock()
+		created, err = s.srv.createV2(ctx, provider, model, effort)
 	} else {
 		created, err = s.srv.create(ctx)
 	}
@@ -702,7 +713,38 @@ func (s *opencodeSession) promptBody(msg string, imgs []Image) map[string]any {
 	if len(s.hints) > 0 {
 		body["system"] = strings.Join(s.hints, "\n\n")
 	}
+	s.mu.Lock()
+	effort := s.effort
+	s.mu.Unlock()
+	if effort != "" {
+		body["variant"] = effort
+	}
 	return body
+}
+
+// SetEffort implements EffortSetter: updates the reasoning variant used for
+// subsequent turns, and on opencode 2.x updates the live session's model ref.
+func (s *opencodeSession) SetEffort(ctx context.Context, effort string) error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return errors.New("opencode session closed")
+	}
+	prev := s.effort
+	s.effort = effort
+	sid := s.sessionID
+	bound := s.modelBound
+	s.mu.Unlock()
+	if s.srv.v2 && sid != "" && bound {
+		provider, model, _ := strings.Cut(s.model, "/")
+		if err := s.srv.setModelV2(ctx, sid, provider, model, effort); err != nil {
+			s.mu.Lock()
+			s.effort = prev
+			s.mu.Unlock()
+			return err
+		}
+	}
+	return nil
 }
 
 // filePart turns an attachment into the message part opencode's prompt

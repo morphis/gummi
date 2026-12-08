@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	stack_pos       INTEGER NOT NULL DEFAULT 0,
 	session_backend TEXT NOT NULL DEFAULT '',
 	session_model   TEXT NOT NULL DEFAULT '',
+	session_effort  TEXT NOT NULL DEFAULT '',
 	main_checkout   INTEGER NOT NULL DEFAULT 0,
 	home            INTEGER NOT NULL DEFAULT 0,
 	verified_rev    TEXT NOT NULL DEFAULT '',
@@ -1089,6 +1090,9 @@ var migrations = []string{
 	// A person's standing allowance for an agent to start sessions in
 	// their repositories (DESIGN §29). 0 on every row from before.
 	`ALTER TABLE sessions ADD COLUMN may_start_sessions INTEGER NOT NULL DEFAULT 0`,
+	// The reasoning effort chosen for this session's model. Empty is the
+	// model's own default, which is every row written before the column existed.
+	`ALTER TABLE sessions ADD COLUMN session_effort TEXT NOT NULL DEFAULT ''`,
 }
 
 // Close releases the database.
@@ -1148,11 +1152,11 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 			found_by,
 			research_mode,
 			base, branch_scheme, branch, stack_id, stack_pos,
-			session_backend, session_model, main_checkout, home,
+			session_backend, session_model, session_effort, main_checkout, home,
 			parent_id,
 			crew_of, crew_seq, crew_node,
 			may_start_sessions)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		string(f.ID), f.Num, f.Title, f.OneLiner, f.Slug, string(f.Stage),
 		// the two false values are skip_brainstorm/skip_plan: vestigial
 		false, false, "",
@@ -1168,7 +1172,7 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 		string(f.FoundBy),
 		"",                // research_mode is vestigial
 		"", "", "", "", 0, // base, branch_scheme, branch, stack_id, stack_pos are vestigial
-		f.SessionBackend, f.SessionModel, false, false, // main_checkout, home are vestigial
+		f.SessionBackend, f.SessionModel, f.SessionEffort, false, false, // main_checkout, home are vestigial
 		// delegate_budget/delegate_all are vestigial: delegation is gone
 		string(f.ParentID),
 		string(f.Child.Of), f.Child.Seq, f.Child.Node,
@@ -1205,7 +1209,7 @@ const sessionCols = `id, num, title, one_liner, slug, stage,
 	found_by,
 	research_mode,
 	base, branch_scheme, branch, stack_id, stack_pos,
-	session_backend, session_model, main_checkout, home,
+	session_backend, session_model, session_effort, main_checkout, home,
 	parent_id,
 	crew_of, crew_seq, crew_node`
 
@@ -1243,7 +1247,7 @@ func scanSession(r rowScanner) (domain.Session, error) {
 		&foundBy,
 		&mode,
 		&base, &branchScheme, &branch, &stackID, &stackPos,
-		&f.SessionBackend, &f.SessionModel, &mainCheckout, &home,
+		&f.SessionBackend, &f.SessionModel, &f.SessionEffort, &mainCheckout, &home,
 		&parentID,
 		&crewOf, &f.Child.Seq, &f.Child.Node)
 	if err != nil {
@@ -1645,10 +1649,10 @@ func (s *Store) UpdateSession(ctx context.Context, f *domain.Session) error {
 	now := time.Now().UTC()
 	_, err = s.db.ExecContext(ctx, `
 		UPDATE sessions SET title=?, one_liner=?, slug=?,
-			budget_envelope=?, session_backend=?, session_model=?, updated_at=?
+			budget_envelope=?, session_backend=?, session_model=?, session_effort=?, updated_at=?
 		WHERE id=?`,
 		f.Title, f.OneLiner, f.Slug,
-		f.Budget.Envelope, f.SessionBackend, f.SessionModel,
+		f.Budget.Envelope, f.SessionBackend, f.SessionModel, f.SessionEffort,
 		now.Format(timeFmt), string(f.ID))
 	if err != nil {
 		return fmt.Errorf("updating %s: %w", f.ID, err)

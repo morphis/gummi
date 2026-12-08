@@ -349,6 +349,11 @@ func (m *Shell) openModelPicker() tea.Cmd {
 				}
 			}
 			m.draftBackend, m.draftModel = backend, strings.TrimSpace(model)
+			if m.draftEffort != "" {
+				if _, problem := m.checkSessionEffortPick(m.draftBackend, m.draftModel, m.draftEffort); problem != "" {
+					m.draftEffort = ""
+				}
+			}
 			_, full, _ := formatModelDisplay(m.draftBackend, m.draftModel)
 			m.notice = noticeMsg{text: "new session model set to " + full}
 			return nil
