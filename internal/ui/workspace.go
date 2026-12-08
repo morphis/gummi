@@ -292,8 +292,6 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	switch {
 	case isNeeds:
 		return s.NeedsBand(line, w, selected)
-	case isRun:
-		return s.RunBand(line, w, selected)
 	case selected:
 		return s.Band(line, w, paneFocused)
 	default:

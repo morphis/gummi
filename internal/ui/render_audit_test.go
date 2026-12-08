@@ -265,9 +265,50 @@ func TestActiveSessionRunningIndicators(t *testing.T) {
 	if !strings.Contains(plain, m.spinner()+" 1 running") {
 		t.Errorf("top bar missing animated running count pill")
 	}
-	// Verify InfoSoft tint is present on the rendered frame (RunBand / Sending strip).
+	// Verify InfoSoft tint is present on the rendered frame (Sending strip).
 	infoOpen := ansi.Style{}.BackgroundColor(m.styles.Theme.InfoSoft).String()
 	if !strings.Contains(v, infoOpen) {
 		t.Errorf("running session frame missing InfoSoft highlight %q", infoOpen)
+	}
+}
+
+// TestRailSelectedDistinctFromRunning verifies that when multiple sessions are
+// running in the rail, only the selected session carries the left accent bar
+// ("▎") and selection band, while unselected running sessions stay on BgBase
+// instead of painting a competing blue rectangle.
+func TestRailSelectedDistinctFromRunning(t *testing.T) {
+	m := populatedShell(120, 34)
+	m.openSession()
+	m.inbox = newInbox(m.now)
+	if len(m.rows) < 2 {
+		t.Fatalf("need at least 2 rows, got %d", len(m.rows))
+	}
+	m.turnSending = map[domain.SessionID]string{
+		m.rows[0].F.ID: "first running",
+		m.rows[1].F.ID: "second running",
+	}
+	m.sel = 0
+
+	selLines := m.railLines(0, true, 30)
+	unselLines := m.railLines(1, false, 30)
+
+	bandOpen := ansi.Style{}.BackgroundColor(m.styles.Theme.AccentSoft).String()
+	baseOpen := ansi.Style{}.BackgroundColor(m.styles.Theme.BgBase).String()
+	infoOpen := ansi.Style{}.BackgroundColor(m.styles.Theme.InfoSoft).String()
+
+	if !strings.Contains(ansi.Strip(selLines[0]), "▎") {
+		t.Errorf("selected running rail row missing left selection bar: %q", ansi.Strip(selLines[0]))
+	}
+	if !strings.Contains(selLines[0], bandOpen) {
+		t.Errorf("selected running rail row missing AccentSoft selection band")
+	}
+	if strings.Contains(ansi.Strip(unselLines[0]), "▎") {
+		t.Errorf("unselected running rail row must not show selection bar: %q", ansi.Strip(unselLines[0]))
+	}
+	if strings.Contains(unselLines[0], infoOpen) || strings.Contains(unselLines[0], bandOpen) {
+		t.Errorf("unselected running rail row should not paint a blue/selection background band")
+	}
+	if !strings.Contains(unselLines[0], baseOpen) {
+		t.Errorf("unselected running rail row missing BgBase fill")
 	}
 }

@@ -66,7 +66,7 @@ func (m *Shell) railView(w, h int) string {
 	var top []string
 	newLeft := " " + s.AccentBold.Render("+") + " " + s.Subtle.Render("New session")
 	if m.draftActive {
-		newLeft = " " + s.AccentBold.Render("+") + " " + s.Base.Bold(true).Render("New session")
+		newLeft = s.AccentBold.Render("▎") + s.AccentBold.Render("+") + " " + s.Base.Bold(true).Render("New session")
 	}
 	newRight := s.Faint.Render("n") + " "
 	gap := max(inner-ansi.StringWidth(newLeft)-ansi.StringWidth(newRight), 1)
@@ -299,11 +299,15 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 		mark = s.Faint.Render("○")
 	}
 
-	lead := " " + mark + " "
-	subIndent := "   "
+	gutter := " "
+	if selected {
+		gutter = s.AccentBold.Render("▎")
+	}
+	lead := gutter + mark + " "
+	subIndent := gutter + "  "
 	if nested {
-		lead = "  " + s.Faint.Render("└") + " " + mark + " "
-		subIndent = "     "
+		lead = gutter + " " + s.Faint.Render("└") + " " + mark + " "
+		subIndent = gutter + "    "
 	}
 
 	age := compactAge(m.now(), wr.ActiveAt)
@@ -313,10 +317,10 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 	}
 
 	titleStyle := s.SessionTitle
-	if isDone {
-		titleStyle = s.Muted
-	} else if selected || isRun {
+	if selected {
 		titleStyle = s.Base.Bold(true)
+	} else if isDone {
+		titleStyle = s.Muted
 	}
 	titleW := max(inner-ansi.StringWidth(lead)-ansi.StringWidth(right), 4)
 	title := titleStyle.Render(ansi.Truncate(sanitize(r.F.Title), titleW, "…"))
@@ -352,7 +356,7 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 		if selected && !isNeeds && !isRun {
 			subStyle = s.BandTextDim
 		}
-		subW := max(inner-len(subIndent)-1, 4)
+		subW := max(inner-ansi.StringWidth(subIndent)-1, 4)
 		rawLines = append(rawLines, subIndent+subStyle.Render(ansi.Truncate(sanitize(oneLineText(sub)), subW, "…")))
 	}
 
@@ -362,8 +366,6 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 		switch {
 		case isNeeds:
 			painted = s.NeedsBand(l, inner, selected)
-		case isRun:
-			painted = s.RunBand(l, inner, selected)
 		case selected:
 			painted = s.Band(l, inner, m.railFocused || !m.draftActive)
 		default:

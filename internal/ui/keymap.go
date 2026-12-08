@@ -91,6 +91,7 @@ func (m *Shell) helpOverlay() *helpDialog {
 			[2]string{"ctrl+↑↓", "previous / next session (replaces alt+j/k)"},
 			[2]string{"ctrl+\\", "switch focus between rail and composer"},
 			[2]string{"f1/f4/f5/f8", "help · model · budget · stop turn"},
+			[2]string{"/mouse", "mouse reporting starts off in Zellij for text selection; toggle here"},
 		)
 	}
 	return &helpDialog{title: "keys · " + name, rows: rows}

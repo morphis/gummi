@@ -130,7 +130,7 @@ func New(t Theme) *Styles {
 	needsBg := t.WarningSoft
 	needsSelBg := band
 	if needsBg != nil && band != nil {
-		needsSelBg = lipgloss.Blend1D(4, needsBg, band)[1]
+		needsSelBg = lipgloss.Blend1D(4, needsBg, band)[2]
 	}
 	runBg := t.InfoSoft
 	runSelBg := band

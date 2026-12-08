@@ -144,13 +144,11 @@ func openWorkspace(o workspaceOpts) (_ *workspaceHost, err error) {
 }
 
 // configureTerminalModes applies terminal-specific toggles shared by the
-// standalone TUI and attached-to-web TUI: GUMMI_MOUSE=off disables cell-motion
-// mouse reporting, and $ZELLIJ / $ZELLIJ_SESSION_NAME (or GUMMI_ZELLIJ) switches
-// displayed key hints to Zellij-safe chords.
+// standalone TUI and attached-to-web TUI: $ZELLIJ / $ZELLIJ_SESSION_NAME (or
+// GUMMI_ZELLIJ) switches displayed key hints to Zellij-safe chords and pauses
+// mouse reporting by default so native click-drag text selection works inside
+// Zellij. GUMMI_MOUSE=on|off overrides mouse reporting explicitly.
 func configureTerminalModes(shell *ui.Shell) {
-	if strings.EqualFold(os.Getenv("GUMMI_MOUSE"), "off") {
-		shell.SetMouse(false)
-	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("GUMMI_ZELLIJ"))) {
 	case "on", "1", "true":
 		shell.SetZellij(true)
@@ -159,6 +157,19 @@ func configureTerminalModes(shell *ui.Shell) {
 	case "":
 		if os.Getenv("ZELLIJ") != "" || os.Getenv("ZELLIJ_SESSION_NAME") != "" {
 			shell.SetZellij(true)
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GUMMI_MOUSE"))) {
+	case "off", "0", "false":
+		shell.SetMouse(false)
+	case "on", "1", "true":
+		shell.SetMouse(true)
+	case "":
+		// Inside Zellij, cell-motion mouse reporting hijacks click-drag text
+		// selection; leave it off by default so selecting text works natively
+		// (users can still opt in with GUMMI_MOUSE=on or /mouse).
+		if shell.Zellij() {
+			shell.SetMouse(false)
 		}
 	}
 }

@@ -140,9 +140,30 @@ func TestConfigureTerminalModes(t *testing.T) {
 	sh2 := ui.NewShell(theme.GummiDark(), "v0-test")
 	configureTerminalModes(sh2)
 	if !sh2.MouseEnabled() {
-		t.Error("mouse reporting should default on")
+		t.Error("mouse reporting should default on outside Zellij")
 	}
 	if sh2.Zellij() {
 		t.Error("GUMMI_ZELLIJ=off did not override ZELLIJ env")
+	}
+
+	// Inside Zellij with GUMMI_MOUSE unset, mouse reporting starts paused so
+	// native click-drag text selection works without gummi intercepting drags.
+	t.Setenv("GUMMI_MOUSE", "")
+	t.Setenv("GUMMI_ZELLIJ", "")
+	sh3 := ui.NewShell(theme.GummiDark(), "v0-test")
+	configureTerminalModes(sh3)
+	if !sh3.Zellij() {
+		t.Error("ZELLIJ env did not enable Zellij mode")
+	}
+	if sh3.MouseEnabled() {
+		t.Error("mouse reporting should default off inside Zellij for text selection")
+	}
+
+	// Explicit GUMMI_MOUSE=on opts back into mouse reporting inside Zellij.
+	t.Setenv("GUMMI_MOUSE", "on")
+	sh4 := ui.NewShell(theme.GummiDark(), "v0-test")
+	configureTerminalModes(sh4)
+	if !sh4.MouseEnabled() {
+		t.Error("GUMMI_MOUSE=on did not enable mouse reporting inside Zellij")
 	}
 }
