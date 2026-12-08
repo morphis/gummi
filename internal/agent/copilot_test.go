@@ -5,12 +5,14 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	copilot "github.com/github/copilot-sdk/go"
-	copilotrpc "github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	copilotrpc "github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
 // findCopilot locates the CLI so the test can drive it; it skips the
@@ -525,36 +527,36 @@ func TestCopilotToolOverridesBuiltIn(t *testing.T) {
 func TestCopilotResumeConfigCarriesTheCreateConfig(t *testing.T) {
 	streaming := true
 	credits := 42.0
-	cfg := &copilot.SessionConfig{
-		Model:               "gpt-x",
-		WorkingDirectory:    "/w/FD-001",
-		Streaming:           &streaming,
-		SystemMessage:       &copilot.SystemMessageConfig{Content: "stage contract"},
-		Tools:               []copilot.Tool{{Name: "ask_user"}},
-		OnPermissionRequest: copilot.PermissionHandler.ApproveAll,
-		SessionLimits:       &copilotrpc.SessionLimitsConfig{MaxAiCredits: &credits},
-		SkillDirectories:    []string{"/pack/a-skill"},
+	cfg := &copilot.CreateSessionOptions{
+		Model:            "gpt-x",
+		WorkingDirectory: "/w/FD-001",
+		Events:           copilot.SessionEventOptions{Streaming: &streaming},
+		SystemMessage:    &copilot.SystemMessageConfig{Content: "stage contract"},
+		Tools:            copilot.SessionToolOptions{Definitions: []copilot.Tool{{Name: "ask_user"}}},
+		Permissions:      copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
+		Execution:        copilot.SessionExecutionOptions{Limits: &copilotrpc.SessionLimitsConfig{MaxAiCredits: &credits}},
+		Skills:           copilot.SessionSkillOptions{Directories: []string{"/pack/a-skill"}},
 	}
 	rc := resumeConfigFrom(cfg)
 	if rc.Model != cfg.Model || rc.WorkingDirectory != cfg.WorkingDirectory {
 		t.Errorf("model/cwd not carried: %+v", rc)
 	}
-	if rc.Streaming == nil || !*rc.Streaming {
+	if rc.Events.Streaming == nil || !*rc.Events.Streaming {
 		t.Error("streaming not carried: a resumed session would look frozen")
 	}
 	if rc.SystemMessage == nil || rc.SystemMessage.Content != "stage contract" {
 		t.Error("system message not carried: the resumed session has no stage contract")
 	}
-	if len(rc.Tools) != 1 || rc.Tools[0].Name != "ask_user" {
+	if len(rc.Tools.Definitions) != 1 || rc.Tools.Definitions[0].Name != "ask_user" {
 		t.Error("client tools not carried: the resumed session cannot reach gummi's tools")
 	}
-	if rc.OnPermissionRequest == nil {
+	if rc.Permissions.OnRequest == nil {
 		t.Error("permission handler not carried: the resumed session would stall on approvals")
 	}
-	if rc.SessionLimits == nil {
+	if rc.Execution.Limits == nil {
 		t.Error("session limits not carried: the credit backstop is gone")
 	}
-	if len(rc.SkillDirectories) != 1 {
+	if len(rc.Skills.Directories) != 1 {
 		t.Error("skill directories not carried: a resumed session loses the skill pack")
 	}
 }
@@ -564,18 +566,142 @@ func TestCopilotResumeConfigCarriesTheCreateConfig(t *testing.T) {
 // consulted before any connection is needed).
 func visionModelClient(models map[string]bool) *Copilot {
 	client := copilot.NewClient(&copilot.ClientOptions{
-		OnListModels: func(context.Context) ([]copilot.ModelInfo, error) {
-			infos := make([]copilot.ModelInfo, 0, len(models))
-			for id, vision := range models {
-				infos = append(infos, copilot.ModelInfo{
-					ID:           id,
-					Capabilities: copilot.ModelCapabilities{Supports: copilot.ModelSupports{Vision: vision}},
-				})
-			}
-			return infos, nil
+		Mode: copilot.ModeCodingAgent,
+		Models: copilot.ClientModelOptions{
+			OnListModels: func(context.Context) ([]copilot.Model, error) {
+				infos := make([]copilot.Model, 0, len(models))
+				for id, vision := range models {
+					v := vision
+					infos = append(infos, copilot.Model{
+						ID: id,
+						Capabilities: copilot.ModelCapabilities{
+							Supports: &copilot.ModelCapabilitiesSupports{Vision: &v},
+						},
+					})
+				}
+				return infos, nil
+			},
 		},
 	})
 	return &Copilot{client: client}
+}
+
+// TestResolveCopilotCLIPath verifies binary path resolution for the v2 SDK:
+// explicit CLIPath wins, then COPILOT_CLI_PATH from the effective env, then
+// "copilot" on PATH (v2 otherwise requires an embedded runtime bundle).
+func TestResolveCopilotCLIPath(t *testing.T) {
+	t.Setenv("COPILOT_CLI_PATH", "/env/copilot")
+	if got := resolveCopilotCLIPath(CopilotOptions{CLIPath: "/opt/copilot"}); got != "/opt/copilot" {
+		t.Errorf("explicit CLIPath = %q, want /opt/copilot", got)
+	}
+	if got := resolveCopilotCLIPath(CopilotOptions{}); got != "/env/copilot" {
+		t.Errorf("inherited COPILOT_CLI_PATH = %q, want /env/copilot", got)
+	}
+	if got := resolveCopilotCLIPath(CopilotOptions{Env: []string{"COPILOT_CLI_PATH=/custom/copilot"}}); got != "/custom/copilot" {
+		t.Errorf("custom env COPILOT_CLI_PATH = %q, want /custom/copilot", got)
+	}
+	if got := resolveCopilotCLIPath(CopilotOptions{Env: []string{"PATH=/usr/bin"}}); got != "copilot" {
+		t.Errorf("custom env without COPILOT_CLI_PATH = %q, want copilot", got)
+	}
+	t.Setenv("COPILOT_CLI_PATH", "")
+	if got := resolveCopilotCLIPath(CopilotOptions{}); got != "copilot" {
+		t.Errorf("empty fallback = %q, want copilot", got)
+	}
+}
+
+// TestCopilotSupportsImagesNilCapabilities verifies that a model with omitted
+// capabilities.supports or vision fields is treated as non-vision without panicking.
+func TestCopilotSupportsImagesNilCapabilities(t *testing.T) {
+	client := copilot.NewClient(&copilot.ClientOptions{
+		Mode: copilot.ModeCodingAgent,
+		Models: copilot.ClientModelOptions{
+			OnListModels: func(context.Context) ([]copilot.Model, error) {
+				return []copilot.Model{
+					{ID: "no-supports"},
+					{ID: "nil-vision", Capabilities: copilot.ModelCapabilities{Supports: &copilot.ModelCapabilitiesSupports{}}},
+				}, nil
+			},
+		},
+	})
+	c := &Copilot{client: client}
+	for _, id := range []string{"no-supports", "nil-vision"} {
+		ok, err := c.SupportsImages(context.Background(), id)
+		if err != nil || ok {
+			t.Errorf("SupportsImages(%q) = (%v, %v), want (false, nil)", id, ok, err)
+		}
+	}
+}
+
+// TestCopilotStartsOverStdioProtocolV4 exercises NewCopilot end-to-end with
+// no explicit CLIPath (matching cmd/gummi): it must resolve "copilot" from
+// PATH, spawn it over stdio rather than requiring an embedded runtime, and
+// complete a protocol v4 connect handshake.
+func TestCopilotStartsOverStdioProtocolV4(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skipf("python3 not available: %v", err)
+	}
+	dir := t.TempDir()
+	fakeCLI := filepath.Join(dir, "copilot")
+	script := `#!/usr/bin/env python3
+import json, sys
+
+def read_msg():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        if line in (b"\r\n", b"\n"):
+            break
+        k, _, v = line.decode("ascii").partition(":")
+        headers[k.strip().lower()] = v.strip()
+    n = int(headers.get("content-length", "0"))
+    if n <= 0:
+        return None
+    return json.loads(sys.stdin.buffer.read(n).decode("utf-8"))
+
+def write_msg(obj):
+    data = json.dumps(obj).encode("utf-8")
+    sys.stdout.buffer.write(f"Content-Length: {len(data)}\r\n\r\n".encode("ascii") + data)
+    sys.stdout.buffer.flush()
+
+while True:
+    msg = read_msg()
+    if msg is None:
+        break
+    method = msg.get("method")
+    if method == "connect":
+        write_msg({"jsonrpc": "2.0", "id": msg["id"], "result": {"ok": True, "protocolVersion": 4, "version": "fake"}})
+    elif method == "models.list":
+        write_msg({"jsonrpc": "2.0", "id": msg["id"], "result": {"models": [{"id": "gpt-5", "name": "GPT-5", "capabilities": {"supports": {"vision": True}}}]}})
+    elif "id" in msg:
+        write_msg({"jsonrpc": "2.0", "id": msg["id"], "result": {}})
+`
+	if err := os.WriteFile(fakeCLI, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COPILOT_CLI_PATH", "")
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ag, err := NewCopilot(ctx, CopilotOptions{LogLevel: "error"})
+	if err != nil {
+		t.Fatalf("NewCopilot failed: %v", err)
+	}
+	defer ag.Close()
+
+	ids, err := ag.ModelCatalog(ctx)
+	if err != nil {
+		t.Fatalf("ModelCatalog failed: %v", err)
+	}
+	if !slices.Equal(ids, []string{"gpt-5"}) {
+		t.Errorf("ModelCatalog = %v, want [gpt-5]", ids)
+	}
+	vision, err := ag.SupportsImages(ctx, "gpt-5")
+	if err != nil || !vision {
+		t.Errorf("SupportsImages(gpt-5) = (%v, %v), want (true, nil)", vision, err)
+	}
 }
 
 // TestCopilotSendTurnAttachments asserts that a turn's images become one

@@ -39,7 +39,7 @@ func TestEveryBackendEnvironmentCarriesTheSessionMarker(t *testing.T) {
 	assign := regexp.MustCompile(`\bEnv(\s*=|,.*=|:)\s`)
 	passed := map[string]bool{
 		"opencode_client.go: cmd.Env = env": true, // serveOpencode's callers: childEnvFor, envWithout
-		"copilot.go: Env:        opts.Env,": true, // empty inherits; see below
+		"copilot.go: Env:  opts.Env,":       true, // empty inherits; see below
 		// the ACP mcpServers entry's variables, which agy adds to its own
 		// (inherited) environment for the `gummi __mcp` child
 		`antigravity.go: Env:  []agyEnvVar{{Name: "GUMMI_MCP_SOCK", Value: opts.MCPSockPath}},`: true,

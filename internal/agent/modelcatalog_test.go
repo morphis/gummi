@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	copilot "github.com/github/copilot-sdk/go"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
 )
 
 // TestOpencodeModelCatalogRefusesFailure: a binary that is not there at
@@ -49,8 +49,11 @@ func TestCopilotModelCatalog(t *testing.T) {
 // no catalog — the picker keeps its suggestions and typed entry.
 func TestCopilotModelCatalogReportsFailure(t *testing.T) {
 	client := copilot.NewClient(&copilot.ClientOptions{
-		OnListModels: func(context.Context) ([]copilot.ModelInfo, error) {
-			return nil, errors.New("CLI is not connected")
+		Mode: copilot.ModeCodingAgent,
+		Models: copilot.ClientModelOptions{
+			OnListModels: func(context.Context) ([]copilot.Model, error) {
+				return nil, errors.New("CLI is not connected")
+			},
 		},
 	})
 	c := &Copilot{client: client}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -12,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	copilot "github.com/github/copilot-sdk/go"
-	copilotrpc "github.com/github/copilot-sdk/go/rpc"
+	copilot "github.com/microsoft/copilot-sdk/go/v2"
+	copilotrpc "github.com/microsoft/copilot-sdk/go/v2/rpc"
 )
 
 // cliMinCredits is the CLI's minimum accepted session credit cap; below
@@ -47,17 +48,42 @@ type CopilotOptions struct {
 	Env []string
 }
 
+// resolveCopilotCLIPath returns the copilot binary path to spawn: an
+// explicit CLIPath first, then COPILOT_CLI_PATH from the effective
+// environment, and finally "copilot" on PATH. The v2 SDK defaults an
+// empty Path to an embedded runtime bundle rather than PATH lookup, so
+// gummi supplies the "copilot" fallback explicitly.
+func resolveCopilotCLIPath(opts CopilotOptions) string {
+	if opts.CLIPath != "" {
+		return opts.CLIPath
+	}
+	if opts.Env != nil {
+		for i := len(opts.Env) - 1; i >= 0; i-- {
+			if k, v, ok := strings.Cut(opts.Env[i], "="); ok && k == "COPILOT_CLI_PATH" {
+				if v != "" {
+					return v
+				}
+				break
+			}
+		}
+	} else if p := os.Getenv("COPILOT_CLI_PATH"); p != "" {
+		return p
+	}
+	return "copilot"
+}
+
 // NewCopilot starts the CLI server and returns a ready Agent. The
 // caller must Close it to stop the process.
 func NewCopilot(ctx context.Context, opts CopilotOptions) (*Copilot, error) {
-	var conn copilot.RuntimeConnection
-	if opts.CLIPath != "" {
-		conn = copilot.StdioConnection{Path: opts.CLIPath}
-	}
 	client := copilot.NewClient(&copilot.ClientOptions{
-		Connection: conn,
-		LogLevel:   opts.LogLevel,
-		Env:        opts.Env,
+		Mode: copilot.ModeCodingAgent,
+		Runtime: copilot.SpawnedStdioConnection{
+			Path: resolveCopilotCLIPath(opts),
+			Env:  opts.Env,
+		},
+		Observability: copilot.ClientObservabilityOptions{
+			LogLevel: opts.LogLevel,
+		},
 	})
 	if err := client.Start(ctx); err != nil {
 		return nil, fmt.Errorf("starting copilot CLI: %w", err)
@@ -90,7 +116,7 @@ func (c *Copilot) SupportsImages(ctx context.Context, model string) (bool, error
 	}
 	for _, m := range models {
 		if m.ID == model {
-			return m.Capabilities.Supports.Vision, nil
+			return m.Capabilities.Supports != nil && m.Capabilities.Supports.Vision != nil && *m.Capabilities.Supports.Vision, nil
 		}
 	}
 	return false, fmt.Errorf("copilot: model %q not in the CLI's model list", model)
@@ -138,10 +164,11 @@ func (c *Copilot) NewSession(ctx context.Context, opts SessionOpts) (Session, er
 	// events never arrive — sessions would look frozen until the first
 	// complete message.
 	streaming := true
-	cfg := &copilot.SessionConfig{
+	cfg := &copilot.CreateSessionOptions{
 		Model:            opts.Model,
 		WorkingDirectory: opts.WorkDir,
-		Streaming:        &streaming,
+		Events:           copilot.SessionEventOptions{Streaming: &streaming},
+		Permissions:      copilot.SessionPermissionOptions{OnRequest: copilot.PermissionHandler.ApproveAll},
 	}
 	if len(opts.SystemHints) > 0 {
 		cfg.SystemMessage = &copilot.SystemMessageConfig{
@@ -151,16 +178,15 @@ func (c *Copilot) NewSession(ctx context.Context, opts SessionOpts) (Session, er
 	// The workspace skill pack (DESIGN §23.2). The SDK field is additive:
 	// what the CLI discovers itself still loads beside it.
 	if len(opts.SkillDirs) > 0 {
-		cfg.SkillDirectories = opts.SkillDirs
+		cfg.Skills.Directories = opts.SkillDirs
 	}
-	cfg.OnPermissionRequest = copilot.PermissionHandler.ApproveAll
 	// The CLI enforces a floor on its own session cap (currently 30
 	// credits); below that floor, the orchestrator enforces the budget
 	// itself. So only pass the CLI cap when it clears the floor — it's an
 	// extra backstop.
 	if opts.MaxCredits >= cliMinCredits {
 		credits := opts.MaxCredits
-		cfg.SessionLimits = &copilot.SessionLimitsConfig{MaxAiCredits: &credits}
+		cfg.Execution.Limits = &copilot.SessionLimitsConfig{MaxAiCredits: &credits}
 	}
 
 	cs := &copilotSession{
@@ -183,7 +209,7 @@ func (c *Copilot) NewSession(ctx context.Context, opts SessionOpts) (Session, er
 	// handler runs on the SDK's goroutine; blocking it holds the model's
 	// turn open (what ask_user needs) without spending tokens.
 	for _, td := range opts.Tools {
-		cfg.Tools = append(cfg.Tools, copilotTool(td, cs.toolHandler(td.Name)))
+		cfg.Tools.Definitions = append(cfg.Tools.Definitions, copilotTool(td, cs.toolHandler(td.Name)))
 	}
 
 	sess, err := c.createOrResume(ctx, cfg, opts.ResumeID)
@@ -224,9 +250,9 @@ func (c *Copilot) NewSession(ctx context.Context, opts SessionOpts) (Session, er
 // any error — a conversation that was deleted, a server that does not have
 // it, an older CLI — falls through to a fresh session. The cost of being
 // wrong is the tool calls this was trying to save, not the stage.
-func (c *Copilot) createOrResume(ctx context.Context, cfg *copilot.SessionConfig, resumeID string) (*copilot.Session, error) {
+func (c *Copilot) createOrResume(ctx context.Context, cfg *copilot.CreateSessionOptions, resumeID string) (*copilot.Session, error) {
 	if resumeID != "" {
-		if sess, err := c.client.ResumeSessionWithOptions(ctx, resumeID, resumeConfigFrom(cfg)); err == nil {
+		if sess, err := c.client.ResumeSession(ctx, resumeID, resumeConfigFrom(cfg)); err == nil {
 			return sess, nil
 		}
 	}
@@ -242,17 +268,17 @@ func (c *Copilot) createOrResume(ctx context.Context, cfg *copilot.SessionConfig
 // stage contract, without Streaming the session looks frozen. Every field
 // NewSession sets on the create path is set here, and a field added there
 // belongs here too.
-func resumeConfigFrom(cfg *copilot.SessionConfig) *copilot.ResumeSessionConfig {
-	return &copilot.ResumeSessionConfig{
-		Model:               cfg.Model,
-		WorkingDirectory:    cfg.WorkingDirectory,
-		Streaming:           cfg.Streaming,
-		SystemMessage:       cfg.SystemMessage,
-		Tools:               cfg.Tools,
-		OnPermissionRequest: cfg.OnPermissionRequest,
-		SessionLimits:       cfg.SessionLimits,
+func resumeConfigFrom(cfg *copilot.CreateSessionOptions) *copilot.ResumeSessionOptions {
+	return &copilot.ResumeSessionOptions{
+		Model:            cfg.Model,
+		WorkingDirectory: cfg.WorkingDirectory,
+		Events:           cfg.Events,
+		SystemMessage:    cfg.SystemMessage,
+		Tools:            cfg.Tools,
+		Permissions:      cfg.Permissions,
+		Execution:        cfg.Execution,
 		// The pack a resumed conversation keeps reading (DESIGN §23.2).
-		SkillDirectories: cfg.SkillDirectories,
+		Skills: cfg.Skills,
 	}
 }
 
