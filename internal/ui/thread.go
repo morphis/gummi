@@ -43,6 +43,8 @@ type threadScrollCacheKey struct {
 	compItems     int
 	histSearch    bool
 	attachCount   int
+	todoRows      int
+	todoFolded    bool
 }
 
 func (m *Shell) threadInnerWidth(w int) int {
@@ -74,6 +76,8 @@ func (m *Shell) currentThreadScrollKey(r sessionRow, w, h int, hasDecision bool)
 		compItems:     len(m.comp.items),
 		histSearch:    m.histSearch.active,
 		attachCount:   len(m.threadAttachments[r.F.ID]),
+		todoRows:      m.todoRows,
+		todoFolded:    m.todoCollapsed,
 	}
 }
 
@@ -256,6 +260,10 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	}
 	if !measure {
 		m.todoShown = todoStrip
+		m.todoRows = 0
+		if todoStrip {
+			m.todoRows = len(strip)
+		}
 	}
 
 	// --- decision: amber-framed card pinned directly above the composer ---

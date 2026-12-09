@@ -158,6 +158,7 @@ type Shell struct {
 	// stored-history parse.
 	todoCollapsed bool
 	todoShown     bool
+	todoRows      int // rows the last render gave the panel; part of the scroll-cache key
 	todoLive      []threadfold.Todo
 	todoBusy      bool
 	todoMemo      todoCache

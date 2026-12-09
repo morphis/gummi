@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -189,5 +190,64 @@ func TestHistoryActivityLineShowsTodoSummary(t *testing.T) {
 	got := ansi.Strip(strings.Join(lines, "\n"))
 	if !strings.Contains(got, "updated todos · 1/2 done") || strings.Contains(got, `{"todos"`) {
 		t.Errorf("activity line = %q", got)
+	}
+}
+
+// TestTodoPanelKeepsThreadEndVisible: the scroll bound is cached per page
+// shape, and the panel (shown, folded, absent) changes the body's window; the
+// last line of the thread must stay at the bottom, with nothing scrolled past
+// it, in every state.
+func TestTodoPanelKeepsThreadEndVisible(t *testing.T) {
+	list := `{"todos":[{"content":"alpha","status":"in_progress"},{"content":"beta","status":"pending"},{"content":"gamma","status":"pending"}]}`
+	const w, h = 100, 30
+	m := freeformShell(t, w, h, true)
+	id := m.rows[m.sel].F.ID
+	pl, _ := json.Marshal(state.ToolPayload{Label: "TodoWrite  x", Tool: "TodoWrite", Input: json.RawMessage(list)})
+	evs := []state.SessionEvent{{Session: id, Kind: state.EventStageEnter, At: fixedTime}}
+	for i := 0; i < 60; i++ {
+		evs = append(evs, state.SessionEvent{
+			Session: id, Kind: state.EventMessage, At: fixedTime,
+			Payload: fmt.Sprintf(`{"author":"assistant","content":"thread line %02d"}`, i),
+		})
+	}
+	evs = append(evs, state.SessionEvent{Session: id, Kind: state.EventTool, Status: state.StatusOK, At: fixedTime, Payload: string(pl)},
+		state.SessionEvent{Session: id, Kind: state.EventMessage, At: fixedTime, Payload: `{"author":"assistant","content":"the very last line"}`})
+	m.sessionEvents = map[domain.SessionID][]state.SessionEvent{id: evs}
+
+	check := func(name string) {
+		t.Helper()
+		m.threadScroll = 0
+		view := ansi.Strip(m.threadView(w, h))
+		if !strings.Contains(view, "the very last line") {
+			t.Errorf("%s: last line not visible at scroll 0:\n%s", name, view)
+		}
+		// scroll all the way up and back: the clamp must be exact
+		max := m.maxThreadScroll(w, h)
+		m.threadScroll = max
+		up := ansi.Strip(m.threadView(w, h))
+		if strings.Contains(up, "the very last line") && max > 0 && !strings.Contains(up, "thread line 59") {
+			t.Logf("%s: still at end when fully scrolled up?", name)
+		}
+		m.threadScroll = 0
+		if again := m.maxThreadScroll(w, h); again != max {
+			t.Errorf("%s: max changed %d -> %d", name, max, again)
+		}
+	}
+	m.threadView(w, h)
+	if !m.todoShown {
+		t.Fatal("panel not shown")
+	}
+	shownMax := m.maxThreadScroll(w, h)
+	check("shown")
+	m.toggleTodos()
+	// no render in between: the cached bound must not be the shown panel's
+	foldedMax := m.maxThreadScroll(w, h)
+	check("folded")
+	if foldedMax >= shownMax {
+		t.Errorf("folding the panel frees body rows: max scroll %d should be below %d", foldedMax, shownMax)
+	}
+	m.toggleTodos()
+	if got := m.maxThreadScroll(w, h); got != shownMax {
+		t.Errorf("unfolded max %d, want %d", got, shownMax)
 	}
 }
