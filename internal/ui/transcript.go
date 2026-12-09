@@ -171,8 +171,16 @@ func renderProseWithCode(s *theme.Styles, text string, w int) []string {
 	codeW := max(w-4, 8)
 	proseW := max(w-2, 8)
 
-	for _, line := range rawLines {
+	for li := 0; li < len(rawLines); li++ {
+		line := rawLines[li]
 		trimmed := strings.TrimSpace(line)
+		if !inCode {
+			if tbl, next, ok := mdTableAt(rawLines, li); ok {
+				out = append(out, renderMDTable(s, tbl, w)...)
+				li = next - 1
+				continue
+			}
+		}
 		if strings.HasPrefix(trimmed, "```") {
 			inCode = !inCode
 			continue
