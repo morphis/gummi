@@ -1100,14 +1100,6 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 	if !m.compactMode() {
 		left += " " + s.Faint.Render("alt+m")
 	}
-	if busy {
-		runBadge := s.Info.Bold(true).Render(m.spinner() + " Running")
-		if m.compactMode() {
-			left = runBadge
-		} else {
-			left = runBadge + s.Faint.Render(" · ") + left
-		}
-	}
 
 	var right string
 	switch {
@@ -1135,14 +1127,15 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 	if hs := m.historySearchLines(s, w); len(hs) > 0 {
 		lines = append(lines, hs...)
 	}
-	lines = append(lines, m.framedComposerLines(s, w, h, focused, busy, left, right)...)
+	lines = append(lines, m.framedComposerLines(s, w, h, focused, left, right)...)
 	return strings.Join(lines, "\n")
 }
 
 // framedComposerLines draws the rounded composer frame on BgPanel (matching
-// gummi web's panel-colored composer card), tinting the border to Info while
-// the session is actively running and AccentLine when focused.
-func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused, busy bool, footLeft, footRight string) []string {
+// gummi web's panel-colored composer card), tinting the border AccentLine when
+// focused. A running turn does not tint it: the thread's working strip already
+// says so.
+func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused bool, footLeft, footRight string) []string {
 	innerW := max(w-2, 10)
 	// Ultra-short terminals (<11 rows): drop box frame to save vertical rows.
 	effH := h
@@ -1153,9 +1146,6 @@ func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused, busy boo
 		m.threadInput.SetWidth(max(w-2, 8))
 		raw := strings.Split(m.threadInput.View(), "\n")
 		barStyle := s.AccentBold
-		if busy {
-			barStyle = s.Info.Bold(true)
-		}
 		for i := range raw {
 			raw[i] = barStyle.Render("┃") + " " + raw[i]
 		}
@@ -1163,9 +1153,7 @@ func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused, busy boo
 	}
 	m.threadInput.SetWidth(max(innerW-2, 8))
 	bdrCol := s.Theme.Border
-	if busy {
-		bdrCol = s.Theme.Info
-	} else if focused {
+	if focused {
 		bdrCol = s.Theme.AccentLine
 	}
 	bdr := s.Base.Foreground(bdrCol)

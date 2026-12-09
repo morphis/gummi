@@ -261,8 +261,6 @@ func renderRailGroupHeader(s *theme.Styles, g priorityGroup, label string, count
 	switch g {
 	case prioNeeds:
 		style = s.Warning.Bold(true)
-	case prioRunning:
-		style = s.Info.Bold(true)
 	}
 	left := " " + style.Render(label)
 	right := ""
@@ -339,7 +337,6 @@ func (m *Shell) railLines(idx int, selected bool, inner int) []string {
 		if sub == "" {
 			sub = m.sessionBusyWord(r)
 		}
-		subStyle = s.Info
 	case wr.Status == webapi.StatusWatching:
 		sub = "◎ watching"
 	case wr.Schedule != nil && !isDone:

@@ -223,7 +223,7 @@ func (m *Shell) cachedTranscriptLines(id domain.SessionID, s *theme.Styles, snap
 			if blockIdx < len(m.tcache.trBlocks) && m.tcache.trBlocks[blockIdx].sig == sig {
 				blkLines = m.tcache.trBlocks[blockIdx].lines
 			} else {
-				blkLines = renderActivityBlock(s, run, live, w, showOutput, toggleKey)
+				blkLines = renderActivityBlock(s, run, w, showOutput, toggleKey)
 				if blockIdx < len(m.tcache.trBlocks) {
 					m.tcache.trBlocks[blockIdx] = cachedTranscriptBlock{sig: sig, lines: blkLines}
 				} else {

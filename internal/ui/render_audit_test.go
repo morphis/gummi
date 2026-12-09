@@ -256,11 +256,19 @@ func TestActiveSessionRunningIndicators(t *testing.T) {
 
 	v := m.View().Content
 	plain := ansi.Strip(v)
-	if !strings.Contains(plain, m.spinner()+" Running") {
-		t.Errorf("running session view missing animated %q badge", m.spinner()+" Running")
+	// One animated cue per place: the top bar's count, the rail row's mark
+	// and the thread's strip. The header and composer name the state still.
+	if strings.Contains(plain, m.spinner()+" Running") {
+		t.Errorf("running session view still animates a %q badge:\n%s", m.spinner()+" Running", plain)
 	}
-	if !strings.Contains(plain, "■ Stop") {
-		t.Errorf("running session composer missing Stop cue:\n%s", plain)
+	if !strings.Contains(plain, "● Running") {
+		t.Errorf("running session header missing its still %q tag:\n%s", "● Running", plain)
+	}
+	if n := strings.Count(plain, m.spinner()); n != 3 {
+		t.Errorf("running session view has %d spinners, want 3 (top bar, rail, strip):\n%s", n, plain)
+	}
+	if n := strings.Count(plain, "Stop"); n != 1 || !strings.Contains(plain, "■ Stop") {
+		t.Errorf("running session view should offer Stop once, in the composer; got %d:\n%s", n, plain)
 	}
 	if !strings.Contains(plain, m.spinner()+" 1 running") {
 		t.Errorf("top bar missing animated running count pill")

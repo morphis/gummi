@@ -49,7 +49,7 @@ func transcriptLinesOptKey(s *theme.Styles, snap engine.Snapshot, w int, showOut
 				j++
 			}
 			run := snap.Transcript[i:j]
-			lines = append(lines, renderActivityBlock(s, run, snap.Busy && j == len(snap.Transcript), w, showOutput, toggleKey)...)
+			lines = append(lines, renderActivityBlock(s, run, w, showOutput, toggleKey)...)
 			i = j - 1
 			continue
 		}
@@ -63,14 +63,14 @@ func transcriptLinesOptKey(s *theme.Styles, snap engine.Snapshot, w int, showOut
 	return lines
 }
 
-func renderActivityBlock(s *theme.Styles, run []engine.Message, live bool, w int, showOutput bool, toggleKey string) []string {
+func renderActivityBlock(s *theme.Styles, run []engine.Message, w int, showOutput bool, toggleKey string) []string {
 	if !showOutput {
 		if line := activityBoxLineWithKey(s, run, w, toggleKey); line != "" {
 			return []string{line, ""}
 		}
 		return nil
 	}
-	out := expandedActivityBoxWithKey(s, run, live, w, toggleKey)
+	out := expandedActivityBoxWithKey(s, run, w, toggleKey)
 	return append(out, "")
 }
 
@@ -848,7 +848,7 @@ func activityBoxLineWithKey(s *theme.Styles, run []engine.Message, w int, toggle
 
 // expandedActivityBoxWithKey renders an expanded run of tool calls & thoughts
 // inside a clean framed surface ("▾ Live activity · 4 tool calls   alt+o collapse").
-func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, live bool, w int, toggleKey string) []string {
+func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, w int, toggleKey string) []string {
 	var calls int
 	for _, msg := range run {
 		if msg.Author == engine.AuthorTool {
@@ -863,9 +863,6 @@ func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, live bool
 	}
 
 	title := "Activity"
-	if live {
-		title = "Live activity"
-	}
 	hLeft := " ▾ " + s.Subtle.Bold(true).Render(title)
 	if calls > 0 {
 		hLeft += s.Faint.Render(" · ") + s.Muted.Render(fmt.Sprintf("%d tool call%s", calls, plural(calls)))

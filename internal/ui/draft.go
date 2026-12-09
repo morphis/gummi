@@ -417,7 +417,7 @@ func (m *Shell) draftView(w, h int) string {
 	if compact {
 		m.threadInput.Placeholder = "What should it do? First line is title…"
 	}
-	compLines := m.framedComposerLines(s, inner, h, !m.railFocused && m.threadInput.Focused(), false, compLeft, compRight)
+	compLines := m.framedComposerLines(s, inner, h, !m.railFocused && m.threadInput.Focused(), compLeft, compRight)
 	popupBudget := max(h-len(head)-len(compLines)-2, 4)
 	popup := m.completionBlock(s, inner, popupBudget)
 	foot := make([]string, 0, len(popup)+len(compLines)+1)

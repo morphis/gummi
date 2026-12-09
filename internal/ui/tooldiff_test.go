@@ -149,20 +149,19 @@ func TestToolDiffLinesCapAndNarrowWidth(t *testing.T) {
 				ToolInput:  input,
 				At:         time.Unix(100, 0),
 			}
-			// Test both expanded settled and expanded live step list.
-			for _, live := range []bool{false, true} {
-				lines := expandedActivityBoxWithKey(s, []engine.Message{msg}, live, w, "alt+o")
+			{
+				lines := expandedActivityBoxWithKey(s, []engine.Message{msg}, w, "alt+o")
 				joined := stripANSI(strings.Join(lines, "\n"))
 				if !strings.Contains(joined, "… 8 more lines · alt+o") {
-					t.Errorf("theme=%s w=%d live=%v missing cap footer:\n%s", name, w, live, joined)
+					t.Errorf("theme=%s w=%d missing cap footer:\n%s", name, w, joined)
 				}
 				if !strings.Contains(joined, "+ var veryLong") {
-					t.Errorf("theme=%s w=%d live=%v missing addition line:\n%s", name, w, live, joined)
+					t.Errorf("theme=%s w=%d missing addition line:\n%s", name, w, joined)
 				}
 				for idx, l := range lines {
 					if lw := ansi.StringWidth(l); lw > w {
-						t.Errorf("theme=%s w=%d live=%v line %d overflowed: width=%d > %d: %q",
-							name, w, live, idx, lw, w, stripANSI(l))
+						t.Errorf("theme=%s w=%d line %d overflowed: width=%d > %d: %q",
+							name, w, idx, lw, w, stripANSI(l))
 					}
 				}
 			}

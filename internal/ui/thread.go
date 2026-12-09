@@ -577,7 +577,7 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 	case webapi.StatusNeeds:
 		statusTag = s.TagNeeds.Render("● Needs you")
 	case webapi.StatusRunning:
-		statusTag = s.TagRun.Render(m.spinner() + " Running")
+		statusTag = s.TagRun.Render("● Running")
 	case webapi.StatusWatching:
 		statusTag = s.TagRun.Render("◎ Watching")
 	case webapi.StatusDone:
@@ -641,11 +641,6 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 
 	// Line 2: Status tag · #num · Model · started HH:MM · parent/child count.
 	meta := []string{statusTag + " " + s.Faint.Render(f.ID.Ref())}
-	if wr.Status == webapi.StatusRunning {
-		if sec := m.runningElapsedSeconds(r); sec >= 1 {
-			meta = append(meta, s.Info.Render(formatDurationCompact(sec)))
-		}
-	}
 	if f.IsFreeform() && fullModel != "" {
 		meta = append(meta, s.Muted.Render(fullModel))
 	}
@@ -893,8 +888,9 @@ func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Sna
 }
 
 // liveWorkingLine renders a full-width InfoSoft-tinted live status strip
-// ("▎ ⣾ Working… · Bash git status · 14s · ~$0.31 this turn   alt+s stop")
-// so an active turn is immediately unmistakable in the thread.
+// ("▎ ⣾ Working… · Bash git status · 14s"). It is the session page's one
+// animated busy cue and its one clock: the header names the status without
+// motion, and Stop lives only in the composer, beside where the person types.
 func (m *Shell) liveWorkingLine(s *theme.Styles, snap engine.Snapshot, w int) string {
 	parts := []string{s.Info.Bold(true).Render(m.spinner() + " Working…")}
 	if tool := activeToolSummary(snap); tool != "" {
@@ -905,15 +901,7 @@ func (m *Shell) liveWorkingLine(s *theme.Styles, snap engine.Snapshot, w int) st
 			parts = append(parts, s.Subtle.Render(formatDurationCompact(sec)))
 		}
 	}
-	if snap.Spend.Credits > 0 {
-		parts = append(parts, s.Muted.Render("~"+domain.FormatDollars(snap.Spend.Credits)+" this turn"))
-	}
 	left := s.Info.Bold(true).Render("▎") + " " + strings.Join(parts, s.Faint.Render(" · "))
-	right := s.Muted.Render(m.stopKeyHint()+" stop") + " "
-	if w > 0 && ansi.StringWidth(left)+ansi.StringWidth(right)+2 <= w {
-		gap := max(w-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
-		return s.Fill(left+strings.Repeat(" ", gap)+right, w, s.Theme.InfoSoft)
-	}
 	return s.Fill(ansi.Truncate(left, max(w, 8), "…"), w, s.Theme.InfoSoft)
 }
 
@@ -931,25 +919,6 @@ func activeToolSummary(snap engine.Snapshot) string {
 		}
 	}
 	return ""
-}
-
-func (m *Shell) runningElapsedSeconds(r sessionRow) int {
-	if m.remote != nil {
-		if snap, ok := m.remoteSessionSnap(r.F.ID); ok {
-			if start := turnStartTime(snap); !start.IsZero() {
-				return int(m.now().Sub(start).Seconds())
-			}
-		}
-		return 0
-	}
-	if m.engine != nil {
-		if ff := m.engine.Freeform(r.F.ID); ff != nil {
-			if start := ff.LastTurnStart(); !start.IsZero() {
-				return int(m.now().Sub(start).Seconds())
-			}
-		}
-	}
-	return 0
 }
 
 func turnStartTime(snap engine.Snapshot) time.Time {

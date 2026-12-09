@@ -2148,9 +2148,6 @@ func (m *Shell) headerBarView(w int) string {
 		} else if r, ok := m.selected(); ok {
 			left = " " + s.Muted.Render("‹ esc ") + s.TopBrand.Render(sanitize(r.F.Title))
 			var rParts []string
-			if m.sessionBusy(r) {
-				rParts = append(rParts, s.TopRun.Render(m.spinner()+" Running"))
-			}
 			if n := m.inbox.len(); n > 0 {
 				rParts = append(rParts, s.TopNeeds.Render("● "+strconv.Itoa(n)))
 			}
