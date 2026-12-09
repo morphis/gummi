@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,9 +140,11 @@ type Message struct {
 	Streaming bool // true while assistant text is still arriving
 
 	// AuthorTool entries only: the call's outcome once the backend
-	// reports it, and the captured output (bounded at the adapter).
+	// reports it, the captured output (bounded at the adapter), and a
+	// bounded copy of the call's structured JSON input arguments.
 	ToolStatus ToolStatus
 	ToolOutput string
+	ToolInput  json.RawMessage
 
 	// Tool and Detail are the call taken apart — the backend's name for
 	// the tool, and the salient argument the activity line shows after
@@ -607,12 +610,17 @@ func (s *Conversation) appendActivity(tool string) {
 
 // appendToolCall records an agent tool invocation, keeping the backend
 // call id so a later resolveToolResult can attach the outcome — and the
-// tool's name and argument apart from the rendered line, so the durable
-// log can record what was called rather than only how it was shown.
-func (s *Conversation) appendToolCall(callID, parent, line, tool, detail string) {
+// tool's name, argument, and bounded JSON input apart from the rendered line,
+// so faces and the durable log can interpret what was called rather than only
+// how it was shown.
+func (s *Conversation) appendToolCall(callID, parent, line, tool, detail string, input json.RawMessage) {
+	var in json.RawMessage
+	if len(input) > 0 {
+		in = append(json.RawMessage(nil), input...)
+	}
 	s.appendTool(Message{
 		Author: AuthorTool, Content: line,
-		Tool: tool, Detail: detail, CallID: callID, Parent: parent, pending: callID != "",
+		Tool: tool, Detail: detail, ToolInput: in, CallID: callID, Parent: parent, pending: callID != "",
 	})
 }
 

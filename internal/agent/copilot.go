@@ -651,7 +651,13 @@ func (s *copilotSession) onEvent(ev copilot.SessionEvent) {
 		out = Event{Kind: EventReasoningDelta, Text: d.DeltaContent}
 	case *copilot.ToolExecutionStartData:
 		args, _ := d.Arguments.(map[string]any)
-		s.emit(Event{Kind: EventToolCall, Tool: d.ToolName, Detail: toolDetail(s.workdir, args), CallID: d.ToolCallID})
+		s.emit(Event{
+			Kind:   EventToolCall,
+			Tool:   d.ToolName,
+			Detail: toolDetail(s.workdir, args),
+			Input:  boundToolInput(args),
+			CallID: d.ToolCallID,
+		})
 		return
 	case *copilot.ToolExecutionCompleteData:
 		out = Event{Kind: EventToolResult, CallID: d.ToolCallID, Result: toolResult(d)}

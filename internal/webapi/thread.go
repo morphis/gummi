@@ -1,6 +1,9 @@
 package webapi
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Thread is GET /api/sessions/{id}/thread?after=<seq>: the session's folded
 // conversation, oldest first. With after set, only items whose Seq is newer
@@ -87,6 +90,8 @@ type ToolCall struct {
 	// empty for the agent's own calls. The page draws a subagent's calls
 	// apart from the agent's.
 	Parent string `json:"parent,omitempty"`
+	// Input is a bounded copy of the tool call's structured JSON arguments.
+	Input json.RawMessage `json:"input,omitempty"`
 }
 
 // Live is GET /api/sessions/{id}/live: what is happening on the session right

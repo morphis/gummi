@@ -147,10 +147,12 @@ func activityBlockSig(run []engine.Message, live bool) transcriptBlockSig {
 		// Mix content length + bounded sample + timestamps (minute/second precision).
 		ch := quickStringHash(msg.Content)
 		oh := quickStringHash(msg.ToolOutput)
-		var buf [24]byte
+		ih := quickStringHash(string(msg.ToolInput))
+		var buf [32]byte
 		binary.LittleEndian.PutUint64(buf[0:8], ch)
 		binary.LittleEndian.PutUint64(buf[8:16], oh)
-		binary.LittleEndian.PutUint64(buf[16:24], uint64(msg.At.Unix())) //nolint:gosec // timestamp hash mixing
+		binary.LittleEndian.PutUint64(buf[16:24], ih)
+		binary.LittleEndian.PutUint64(buf[24:32], uint64(msg.At.Unix())) //nolint:gosec // timestamp hash mixing
 		_, _ = h.Write(buf[:])
 	}
 	return transcriptBlockSig{

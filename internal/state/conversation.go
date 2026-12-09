@@ -25,10 +25,12 @@ type AttachmentRef struct {
 type ConversationMessage struct {
 	Author  string // "user" | "assistant" | "system" | "tool"
 	Content string
-	// Tool-authored turns only: the call's outcome ("", "ok", "fail")
-	// and its captured output, so the evidence survives a restart.
+	// Tool-authored turns only: the call's outcome ("", "ok", "fail"),
+	// its captured output, and its bounded JSON input arguments, so the
+	// evidence survives a restart.
 	ToolStatus string
 	ToolOutput string
+	ToolInput  json.RawMessage
 	// AnsweredBy carries the ask-answerer stamp on a user-authored turn
 	// that is the echo of an ask_user answer rather than a typed message
 	// ("autopilot" when the unattended loop answered its own question).
@@ -150,9 +152,9 @@ func (s *Store) SaveConversation(ctx context.Context, snap ConversationSnapshot)
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO conversation_messages (session_id, ord, author, content, tool_status, tool_output, answered_by, images, at, by_actor)
-			VALUES (?,?,?,?,?,?,?,?,?,?)`,
-			string(snap.Session), i, m.Author, m.Content, m.ToolStatus, m.ToolOutput, m.AnsweredBy, images, formatAt(m.At), m.By); err != nil {
+			`INSERT INTO conversation_messages (session_id, ord, author, content, tool_status, tool_output, tool_input, answered_by, images, at, by_actor)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+			string(snap.Session), i, m.Author, m.Content, m.ToolStatus, m.ToolOutput, string(m.ToolInput), m.AnsweredBy, images, formatAt(m.At), m.By); err != nil {
 			return err
 		}
 	}
@@ -211,7 +213,7 @@ func (s *Store) LoadConversations(ctx context.Context) ([]ConversationSnapshot, 
 
 func (s *Store) loadMessages(ctx context.Context, id domain.SessionID) ([]ConversationMessage, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT author, content, tool_status, tool_output, answered_by, images, at, by_actor
+		`SELECT author, content, tool_status, tool_output, tool_input, answered_by, images, at, by_actor
 		FROM conversation_messages WHERE session_id = ? ORDER BY ord`, string(id))
 	if err != nil {
 		return nil, err
@@ -220,9 +222,12 @@ func (s *Store) loadMessages(ctx context.Context, id domain.SessionID) ([]Conver
 	var out []ConversationMessage
 	for rows.Next() {
 		var m ConversationMessage
-		var images, at string
-		if err := rows.Scan(&m.Author, &m.Content, &m.ToolStatus, &m.ToolOutput, &m.AnsweredBy, &images, &at, &m.By); err != nil {
+		var toolInput, images, at string
+		if err := rows.Scan(&m.Author, &m.Content, &m.ToolStatus, &m.ToolOutput, &toolInput, &m.AnsweredBy, &images, &at, &m.By); err != nil {
 			return nil, err
+		}
+		if toolInput != "" {
+			m.ToolInput = json.RawMessage(toolInput)
 		}
 		if at != "" {
 			m.At, _ = time.Parse(timeFmt, at) // an unreadable stamp reads as none, as on a legacy row

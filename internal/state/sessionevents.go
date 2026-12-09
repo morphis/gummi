@@ -314,6 +314,10 @@ type ToolPayload struct {
 	// is the only one that can be large and the only one that stops
 	// mattering once a call has gone by without failing.
 	Detail string `json:"detail,omitempty"`
+	// Input is a bounded copy of the tool call's structured JSON arguments
+	// (e.g. Edit/Write/TodoWrite payloads). Dropped alongside Detail by the
+	// retention sweep once a stage is no longer live.
+	Input json.RawMessage `json:"input,omitempty"`
 	// Call is the backend's tool-call id, correlating an EventToolResult
 	// to the EventTool it settles. Empty on a call gummi ran itself,
 	// whose outcome was known when it was recorded and needs no second row.
@@ -666,13 +670,14 @@ func (s *Store) pruneStageDetail(ctx context.Context, id domain.SessionID, stage
 			return err
 		}
 		var p ToolPayload
-		if json.Unmarshal([]byte(payload), &p) != nil || p.Detail == "" {
+		if json.Unmarshal([]byte(payload), &p) != nil || (p.Detail == "" && len(p.Input) == 0) {
 			continue
 		}
 		if status == StatusFail || failed[p.Call] {
 			continue
 		}
 		p.Detail = ""
+		p.Input = nil
 		next, err := json.Marshal(p)
 		if err != nil {
 			continue

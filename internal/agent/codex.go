@@ -439,6 +439,7 @@ type codexFileChange struct {
 	Kind struct {
 		Type string `json:"type"`
 	} `json:"kind"`
+	Diff string `json:"diff,omitempty"`
 }
 
 type codexMCPResult struct {
@@ -849,7 +850,13 @@ func (s *codexSession) mapItemStarted(it *codexItem) []Event {
 		return nil
 	}
 	s.toolsStarted[it.ID] = true
-	return append(s.flushReply(), Event{Kind: EventToolCall, Tool: name, Detail: detail, CallID: it.ID})
+	return append(s.flushReply(), Event{
+		Kind:   EventToolCall,
+		Tool:   name,
+		Detail: detail,
+		Input:  codexToolInput(it),
+		CallID: it.ID,
+	})
 }
 
 func (s *codexSession) mapItemCompleted(it *codexItem) []Event {
@@ -892,7 +899,27 @@ func (s *codexSession) mapItemCompleted(it *codexItem) []Event {
 	if started {
 		return []Event{res}
 	}
-	return append(s.flushReply(), Event{Kind: EventToolCall, Tool: name, Detail: detail, CallID: it.ID}, res)
+	return append(s.flushReply(), Event{
+		Kind:   EventToolCall,
+		Tool:   name,
+		Detail: detail,
+		Input:  codexToolInput(it),
+		CallID: it.ID,
+	}, res)
+}
+
+func codexToolInput(it *codexItem) json.RawMessage {
+	switch it.Type {
+	case "fileChange":
+		if len(it.Changes) == 0 {
+			return nil
+		}
+		return boundToolInput(map[string]any{"changes": it.Changes})
+	case "mcpToolCall":
+		return boundToolInputRaw(it.Arguments)
+	default:
+		return nil
+	}
 }
 
 func (s *codexSession) toolCallMeta(it *codexItem) (name, detail string, ok bool) {

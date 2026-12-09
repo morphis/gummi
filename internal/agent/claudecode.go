@@ -1013,7 +1013,14 @@ func (s *claudeSession) mapAssistant(raw json.RawMessage, parent string) []Event
 					}
 					s.toolNames[b.ID] = b.Name
 				}
-				out = append(out, Event{Kind: EventToolCall, Tool: b.Name, Detail: toolDetail(s.workdir, b.Input), CallID: b.ID, Parent: parent})
+				out = append(out, Event{
+					Kind:   EventToolCall,
+					Tool:   b.Name,
+					Detail: toolDetail(s.workdir, b.Input),
+					Input:  boundToolInput(b.Input),
+					CallID: b.ID,
+					Parent: parent,
+				})
 			}
 		}
 	}

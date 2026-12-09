@@ -1692,7 +1692,13 @@ func (s *opencodeSession) toolCallEvents(e *ocEvent, msg ocMsgText) []Event {
 	if detail == "" {
 		detail = collapseDetail(s.workdir, e.Part.State.Title)
 	}
-	out = append(out, Event{Kind: EventToolCall, Tool: e.Part.Tool, Detail: detail, CallID: e.Part.CallID})
+	out = append(out, Event{
+		Kind:   EventToolCall,
+		Tool:   e.Part.Tool,
+		Detail: detail,
+		Input:  boundToolInput(e.Part.State.Input),
+		CallID: e.Part.CallID,
+	})
 	return out
 }
 

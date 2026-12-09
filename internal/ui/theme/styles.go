@@ -92,6 +92,11 @@ type Styles struct {
 	CodeKw      lipgloss.Style
 	CodeStr     lipgloss.Style
 	CodeFn      lipgloss.Style
+	DiffHeader  lipgloss.Style
+	DiffHunk    lipgloss.Style
+	DiffAdd     lipgloss.Style
+	DiffDel     lipgloss.Style
+	DiffCtx     lipgloss.Style
 	ModelDot    lipgloss.Style
 	ComposerCTA lipgloss.Style
 
@@ -227,6 +232,11 @@ func New(t Theme) *Styles {
 		CodeKw:      base.Foreground(t.Accent),
 		CodeStr:     base.Foreground(t.Success),
 		CodeFn:      base.Foreground(t.Info),
+		DiffHeader:  base.Foreground(t.FgMuted).Bold(true),
+		DiffHunk:    base.Foreground(t.Info),
+		DiffAdd:     lipgloss.NewStyle().Foreground(t.Success).Background(t.SuccessSoft),
+		DiffDel:     lipgloss.NewStyle().Foreground(t.Error).Background(t.ErrorSoft),
+		DiffCtx:     base.Foreground(t.FgMuted),
 		ModelDot:    base.Foreground(lipgloss.Color("#D97757")),
 		ComposerCTA: base.Foreground(t.Accent).Bold(true),
 

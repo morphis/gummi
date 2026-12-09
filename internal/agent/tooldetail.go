@@ -1,6 +1,41 @@
 package agent
 
-import "strings"
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+)
+
+// ToolInputCap is the maximum byte size of a tool call's structured JSON
+// input carried on Event.Input. Payloads over this cap are dropped rather
+// than truncated so Input is always either nil or valid JSON.
+const ToolInputCap = 64 * 1024
+
+// boundToolInput marshals args to compact JSON, returning nil if args is
+// empty or exceeds ToolInputCap.
+func boundToolInput(args map[string]any) json.RawMessage {
+	if len(args) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(args)
+	if err != nil || len(b) == 0 || len(b) > ToolInputCap {
+		return nil
+	}
+	return json.RawMessage(b)
+}
+
+// boundToolInputRaw validates and bounds an already-encoded JSON payload,
+// returning nil if empty, null, invalid JSON, or over ToolInputCap.
+func boundToolInputRaw(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || len(trimmed) > ToolInputCap {
+		return nil
+	}
+	if !json.Valid(trimmed) {
+		return nil
+	}
+	return append(json.RawMessage(nil), trimmed...)
+}
 
 // detailKeys is the priority order in which a tool call's arguments are
 // probed for the one value worth showing on an activity line: command

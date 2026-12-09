@@ -1344,7 +1344,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		// row is the only place a freeform session's conversation lives.
 		e.persist(sess)
 	case agent.EventToolCall:
-		sess.appendToolCall(ev.CallID, ev.Parent, toolLine(ev), ev.Tool, ev.Detail)
+		sess.appendToolCall(ev.CallID, ev.Parent, toolLine(ev), ev.Tool, ev.Detail, ev.Input)
 		e.noteSkillUse(ff.id, ev.Tool, ev.Detail, time.Now())
 	case agent.EventToolResult:
 		if ev.Result != nil {
@@ -1478,7 +1478,7 @@ func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Conversat
 	if tc == nil {
 		return
 	}
-	sess.appendToolCall(tc.ID, "", tc.Name, tc.Name, "")
+	sess.appendToolCall(tc.ID, "", tc.Name, tc.Name, "", nil)
 	if isAgentTool(tc.Name) {
 		// starting a session spawns its backend and closing one removes
 		// its tree: off the pump, so no other event of the session waits
@@ -1562,6 +1562,7 @@ func restoredFreeformSession(f domain.Session, snap state.ConversationSnapshot) 
 		sess.transcript = append(sess.transcript, Message{
 			Author: Author(m.Author), Content: m.Content,
 			ToolStatus: ToolStatus(m.ToolStatus), ToolOutput: m.ToolOutput,
+			ToolInput:  m.ToolInput,
 			AnsweredBy: m.AnsweredBy,
 			Images:     engineImages(m.Images),
 			At:         m.At, By: m.By,

@@ -857,6 +857,7 @@ func webToolToMessage(tc webapi.ToolCall, at time.Time) engine.Message {
 		Content:    content,
 		Tool:       tc.Tool,
 		Detail:     tc.Detail,
+		ToolInput:  tc.Input,
 		ToolStatus: status,
 		ToolOutput: tc.Output,
 		Parent:     tc.Parent,

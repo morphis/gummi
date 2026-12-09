@@ -736,6 +736,7 @@ func webToolCallToThreadfold(tc webapi.ToolCall) threadfold.ToolCall {
 		MS:     tc.Ms,
 		Output: tc.Output,
 		Parent: tc.Parent,
+		Input:  tc.Input,
 	}
 }
 
@@ -777,6 +778,9 @@ func historyItemLines(s *theme.Styles, it threadfold.Item, w int, showOutput boo
 		var out []string
 		for _, c := range it.Tools {
 			out = append(out, "  "+subagentIndent(s, c.Parent)+eventMarker(s, c.Status)+toolLineView(s, c.Label, max(w-6-subagentIndentW(c.Parent), 8)))
+			if showOutput {
+				out = append(out, toolDiffLines(s, c.Tool, c.Detail, c.Label, c.Input, c.Parent, w, "")...)
+			}
 			if c.Output != "" {
 				status := engine.ToolPending
 				switch c.Status {

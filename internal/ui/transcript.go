@@ -667,6 +667,9 @@ func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, live bool
 		row := " " + subagentIndent(s, msg.Parent) + toolMarker(s, msg.Tool, msg.ToolStatus) +
 			toolLineView(s, sanitize(msg.Content), max(innerW-5-subagentIndentW(msg.Parent), 8))
 		out = append(out, wrapRow(row))
+		for _, dl := range toolDiffLines(s, msg.Tool, msg.Detail, msg.Content, msg.ToolInput, msg.Parent, innerW, toggleKey) {
+			out = append(out, wrapRow(dl))
+		}
 		for _, ol := range toolOutputLines(s, msg.ToolStatus, msg.ToolOutput, innerW, true) {
 			out = append(out, wrapRow(ol))
 		}
@@ -748,7 +751,10 @@ func isActivityMsg(msg engine.Message) bool {
 	return msg.Author == engine.AuthorTool || msg.Author == engine.AuthorThinking
 }
 
-const failTailLines = 8
+const (
+	failTailLines     = 8
+	expandedOutputCap = 24
+)
 
 func toolOutputLines(s *theme.Styles, status engine.ToolStatus, output string, w int, showOutput bool) []string {
 	output = strings.TrimRight(output, "\r\n")
@@ -759,12 +765,34 @@ func toolOutputLines(s *theme.Styles, status engine.ToolStatus, output string, w
 		return nil
 	}
 	body := strings.Split(wrapText(sanitize(output), max(w-8, 8)), "\n")
-	if !showOutput && len(body) > failTailLines {
-		body = append([]string{"…"}, body[len(body)-failTailLines:]...)
+	style := s.Subtle
+	if status == engine.ToolFail {
+		style = s.Error
 	}
-	out := make([]string, 0, len(body))
+	var prefix, suffix string
+	switch {
+	case !showOutput && len(body) > failTailLines:
+		prefix = "…"
+		body = body[len(body)-failTailLines:]
+	case showOutput && len(body) > expandedOutputCap:
+		more := len(body) - expandedOutputCap
+		if status == engine.ToolFail {
+			prefix = fmt.Sprintf("… %d earlier line%s", more, plural(more))
+			body = body[len(body)-expandedOutputCap:]
+		} else {
+			suffix = fmt.Sprintf("… %d more line%s", more, plural(more))
+			body = body[:expandedOutputCap]
+		}
+	}
+	out := make([]string, 0, len(body)+2)
+	if prefix != "" {
+		out = append(out, "      "+s.Faint.Render(prefix))
+	}
 	for _, l := range body {
-		out = append(out, "      "+s.Faint.Render(l))
+		out = append(out, "      "+style.Render(l))
+	}
+	if suffix != "" {
+		out = append(out, "      "+s.Faint.Render(suffix))
 	}
 	return out
 }

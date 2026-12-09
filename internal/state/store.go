@@ -1093,6 +1093,9 @@ var migrations = []string{
 	// The reasoning effort chosen for this session's model. Empty is the
 	// model's own default, which is every row written before the column existed.
 	`ALTER TABLE sessions ADD COLUMN session_effort TEXT NOT NULL DEFAULT ''`,
+	// Bounded JSON tool-call input arguments for tool-authored transcript rows.
+	// Empty on every row from before and on non-tool rows.
+	`ALTER TABLE conversation_messages ADD COLUMN tool_input TEXT NOT NULL DEFAULT ''`,
 }
 
 // Close releases the database.

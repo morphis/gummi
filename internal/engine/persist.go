@@ -94,6 +94,7 @@ func (e *Engine) saveLocked(s *Conversation) {
 		rec.Transcript = append(rec.Transcript, state.ConversationMessage{
 			Author: string(m.Author), Content: m.Content,
 			ToolStatus: string(m.ToolStatus), ToolOutput: m.ToolOutput,
+			ToolInput: m.ToolInput,
 			// the ask-answerer stamp rides the round trip: an echo
 			// skipped here but unstamped after restore would be
 			// mirrored by the first post-restore save, reintroducing

@@ -775,7 +775,13 @@ func (s *agySession) mapUpdate(u *agyUpdate) []Event {
 		}
 	case "tool_call":
 		out := s.flushReply()
-		return append(out, Event{Kind: EventToolCall, Tool: cmpOr(u.Name, u.Title), Detail: s.toolDetail(u), CallID: u.ToolCallID})
+		return append(out, Event{
+			Kind:   EventToolCall,
+			Tool:   cmpOr(u.Name, u.Title),
+			Detail: s.toolDetail(u),
+			Input:  boundToolInput(u.RawInput),
+			CallID: u.ToolCallID,
+		})
 	case "tool_call_update":
 		if (u.Status != "completed" && u.Status != "failed") || s.toolsDone[u.ToolCallID] {
 			return nil
