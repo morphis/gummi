@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
 
@@ -39,10 +40,10 @@ const (
 // compact unified diffs. It returns nil for non-edit tools (including
 // TodoWrite, Bash, Read) and for empty or malformed inputs.
 func buildToolDiff(tool, detail string, input json.RawMessage) []diffFile {
-	if len(input) == 0 {
+	if len(input) == 0 || !agent.KeepsToolInput(tool) {
 		return nil
 	}
-	norm := strings.ToLower(strings.TrimSpace(plainToolNames(tool)))
+	norm := agent.NormalizeToolName(tool)
 	var args map[string]any
 	if err := json.Unmarshal(input, &args); err != nil || len(args) == 0 {
 		return nil
@@ -56,6 +57,8 @@ func buildToolDiff(tool, detail string, input json.RawMessage) []diffFile {
 		return buildMultiEditDiff(args, detail)
 	case "write", "write_file", "write_to_file", "create", "create_file":
 		return buildWriteDiff(args, detail)
+	case "notebookedit", "notebook_edit":
+		return buildNotebookEditDiff(args, detail)
 	case "patch", "apply_patch", "file change", "filechange":
 		return buildPatchDiff(args, detail)
 	default:
@@ -135,6 +138,26 @@ func buildWriteDiff(args map[string]any, fallbackPath string) []diffFile {
 		lines = append(lines, diffLine{kind: diffAdd, text: l})
 	}
 	path := firstString(args, "file_path", "filePath", "path", "file")
+	if path == "" {
+		path = fallbackPath
+	}
+	return []diffFile{{path: path, lines: lines}}
+}
+
+func buildNotebookEditDiff(args map[string]any, fallbackPath string) []diffFile {
+	newSrc, ok := firstStringOK(args, "new_source", "newSource", "content")
+	if !ok {
+		return nil
+	}
+	rawLines := splitDiffLines(newSrc)
+	if len(rawLines) == 0 {
+		return nil
+	}
+	lines := make([]diffLine, 0, len(rawLines))
+	for _, l := range rawLines {
+		lines = append(lines, diffLine{kind: diffAdd, text: l})
+	}
+	path := firstString(args, "notebook_path", "notebookPath", "file_path", "path")
 	if path == "" {
 		path = fallbackPath
 	}

@@ -8,15 +8,44 @@ import (
 	copilot "github.com/microsoft/copilot-sdk/go/v2"
 )
 
+func TestKeepsToolInput(t *testing.T) {
+	keep := []string{
+		"Edit", "MultiEdit", "Write", "NotebookEdit", "TodoWrite",
+		"edit", "write", "patch", "apply_patch", "todowrite",
+		"file change", "fileChange", "update_plan", "gummi.apply_patch",
+		"mcp__fs__edit_file", "replace_string_in_file", "create_file",
+	}
+	for _, name := range keep {
+		if !KeepsToolInput(name) {
+			t.Errorf("KeepsToolInput(%q) = false, want true", name)
+		}
+	}
+	drop := []string{
+		"Bash", "Read", "Grep", "Glob", "Agent", "Monitor", "WebFetch",
+		"bash", "read", "grep", "command", "gummi.memory_read", "",
+	}
+	for _, name := range drop {
+		if KeepsToolInput(name) {
+			t.Errorf("KeepsToolInput(%q) = true, want false", name)
+		}
+	}
+}
+
 func TestBoundToolInput(t *testing.T) {
-	if got := boundToolInput(nil); got != nil {
+	if got := boundToolInput("Edit", nil); got != nil {
 		t.Errorf("nil map = %q, want nil", got)
 	}
-	if got := boundToolInput(map[string]any{}); got != nil {
+	if got := boundToolInput("Edit", map[string]any{}); got != nil {
 		t.Errorf("empty map = %q, want nil", got)
 	}
+	if got := boundToolInput("Bash", map[string]any{"command": "go test ./..."}); got != nil {
+		t.Errorf("Bash input = %q, want nil", got)
+	}
+	if got := boundToolInput("Read", map[string]any{"file_path": "a.go"}); got != nil {
+		t.Errorf("Read input = %q, want nil", got)
+	}
 
-	got := boundToolInput(map[string]any{"file_path": "a.go", "old_string": "foo", "new_string": "bar"})
+	got := boundToolInput("Edit", map[string]any{"file_path": "a.go", "old_string": "foo", "new_string": "bar"})
 	if !json.Valid(got) {
 		t.Fatalf("got invalid JSON: %q", got)
 	}
@@ -26,26 +55,29 @@ func TestBoundToolInput(t *testing.T) {
 	}
 
 	// Oversized input is dropped rather than truncated into invalid JSON.
-	huge := boundToolInput(map[string]any{"content": strings.Repeat("x", ToolInputCap+100)})
+	huge := boundToolInput("Write", map[string]any{"content": strings.Repeat("x", ToolInputCap+100)})
 	if huge != nil {
 		t.Errorf("oversized input = %d bytes, want nil", len(huge))
 	}
 }
 
 func TestBoundToolInputRaw(t *testing.T) {
-	if got := boundToolInputRaw(nil); got != nil {
+	if got := boundToolInputRaw("apply_patch", nil); got != nil {
 		t.Errorf("nil = %q, want nil", got)
 	}
-	if got := boundToolInputRaw(json.RawMessage("null")); got != nil {
+	if got := boundToolInputRaw("apply_patch", json.RawMessage("null")); got != nil {
 		t.Errorf("null = %q, want nil", got)
 	}
-	if got := boundToolInputRaw(json.RawMessage("{invalid")); got != nil {
+	if got := boundToolInputRaw("apply_patch", json.RawMessage("{invalid")); got != nil {
 		t.Errorf("invalid = %q, want nil", got)
 	}
-	if got := boundToolInputRaw(json.RawMessage(`{"a":"` + strings.Repeat("z", ToolInputCap+10) + `"}`)); got != nil {
+	if got := boundToolInputRaw("apply_patch", json.RawMessage(`{"a":"`+strings.Repeat("z", ToolInputCap+10)+`"}`)); got != nil {
 		t.Errorf("oversized = %d bytes, want nil", len(got))
 	}
-	valid := boundToolInputRaw(json.RawMessage(`  {"path":"x.go"}  `))
+	if got := boundToolInputRaw("gummi.memory_read", json.RawMessage(`{"path":"memory"}`)); got != nil {
+		t.Errorf("non-allowlisted raw = %q, want nil", got)
+	}
+	valid := boundToolInputRaw("apply_patch", json.RawMessage(`  {"path":"x.go"}  `))
 	if string(valid) != `{"path":"x.go"}` {
 		t.Errorf("valid = %q, want trimmed json", valid)
 	}
@@ -60,12 +92,14 @@ func TestClaudeAdapterToolInput(t *testing.T) {
 			{"type":"tool_use","id":"t2","name":"MultiEdit","input":{"file_path":"/repo/b.go","edits":[{"old_string":"1","new_string":"2"}]}},
 			{"type":"tool_use","id":"t3","name":"Write","input":{"file_path":"/repo/c.go","content":"package c\n"}},
 			{"type":"tool_use","id":"t4","name":"TodoWrite","input":{"todos":[{"id":"1","content":"Ship diffs","status":"in_progress"}]}},
-			{"type":"tool_use","id":"t5","name":"Write","input":{"file_path":"/repo/big.txt","content":"` + strings.Repeat("a", ToolInputCap+100) + `"}}
+			{"type":"tool_use","id":"t5","name":"Write","input":{"file_path":"/repo/big.txt","content":"` + strings.Repeat("a", ToolInputCap+100) + `"}},
+			{"type":"tool_use","id":"t6","name":"Bash","input":{"command":"go test ./..."}},
+			{"type":"tool_use","id":"t7","name":"Read","input":{"file_path":"/repo/a.go"}}
 		]
 	}`)
 	evs := s.mapAssistant(raw, "")
-	if len(evs) != 5 {
-		t.Fatalf("got %d events, want 5", len(evs))
+	if len(evs) != 7 {
+		t.Fatalf("got %d events, want 7", len(evs))
 	}
 	for i := 0; i < 4; i++ {
 		if evs[i].Kind != EventToolCall {
@@ -89,6 +123,13 @@ func TestClaudeAdapterToolInput(t *testing.T) {
 	// Oversized Write drops Input but keeps Tool and Detail.
 	if evs[4].Tool != "Write" || evs[4].Detail != "big.txt" || evs[4].Input != nil {
 		t.Errorf("oversized Write = Tool=%q Detail=%q InputLen=%d", evs[4].Tool, evs[4].Detail, len(evs[4].Input))
+	}
+	// Bash and Read drop Input while keeping Tool and Detail.
+	if evs[5].Tool != "Bash" || evs[5].Detail != "go test ./..." || evs[5].Input != nil {
+		t.Errorf("Bash = Tool=%q Detail=%q Input=%q, want nil Input", evs[5].Tool, evs[5].Detail, evs[5].Input)
+	}
+	if evs[6].Tool != "Read" || evs[6].Detail != "a.go" || evs[6].Input != nil {
+		t.Errorf("Read = Tool=%q Detail=%q Input=%q, want nil Input", evs[6].Tool, evs[6].Detail, evs[6].Input)
 	}
 }
 

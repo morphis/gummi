@@ -775,11 +775,12 @@ func (s *agySession) mapUpdate(u *agyUpdate) []Event {
 		}
 	case "tool_call":
 		out := s.flushReply()
+		toolName := cmpOr(u.Name, u.Title)
 		return append(out, Event{
 			Kind:   EventToolCall,
-			Tool:   cmpOr(u.Name, u.Title),
+			Tool:   toolName,
 			Detail: s.toolDetail(u),
-			Input:  boundToolInput(u.RawInput),
+			Input:  boundToolInput(toolName, u.RawInput),
 			CallID: u.ToolCallID,
 		})
 	case "tool_call_update":

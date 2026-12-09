@@ -655,7 +655,7 @@ func (s *copilotSession) onEvent(ev copilot.SessionEvent) {
 			Kind:   EventToolCall,
 			Tool:   d.ToolName,
 			Detail: toolDetail(s.workdir, args),
-			Input:  boundToolInput(args),
+			Input:  boundToolInput(d.ToolName, args),
 			CallID: d.ToolCallID,
 		})
 		return

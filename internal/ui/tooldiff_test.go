@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
@@ -226,5 +227,48 @@ func TestToolOutputReadableAndCapped(t *testing.T) {
 	wantFail := "      " + s.Error.Render("boom")
 	if len(failGot) != 1 || failGot[0] != wantFail {
 		t.Errorf("fail output = %q, want Error (%q)", failGot, wantFail)
+	}
+}
+
+func TestToolDiffNamesMatchKeepsToolInput(t *testing.T) {
+	editIn := json.RawMessage(`{"file_path":"a.go","old_string":"a","new_string":"b"}`)
+	multiIn := json.RawMessage(`{"file_path":"a.go","edits":[{"old_string":"a","new_string":"b"}]}`)
+	writeIn := json.RawMessage(`{"file_path":"a.go","content":"hi\n"}`)
+	nbIn := json.RawMessage(`{"notebook_path":"nb.ipynb","new_source":"print(1)\n"}`)
+	patchIn := json.RawMessage(`{"patchText":"*** Begin Patch\n*** Update File: a.go\n@@\n-a\n+b\n*** End Patch\n"}`)
+
+	cases := []struct {
+		tool  string
+		input json.RawMessage
+	}{
+		{"Edit", editIn},
+		{"edit_file", editIn},
+		{"replace_string_in_file", editIn},
+		{"replace_file_content", editIn},
+		{"str_replace", editIn},
+		{"str_replace_editor", editIn},
+		{"str_replace_based_edit_tool", editIn},
+		{"MultiEdit", multiIn},
+		{"multi_edit", multiIn},
+		{"multi_replace_file_content", multiIn},
+		{"Write", writeIn},
+		{"write_file", writeIn},
+		{"write_to_file", writeIn},
+		{"create", writeIn},
+		{"create_file", writeIn},
+		{"NotebookEdit", nbIn},
+		{"notebook_edit", nbIn},
+		{"patch", patchIn},
+		{"apply_patch", patchIn},
+		{"file change", patchIn},
+		{"fileChange", patchIn},
+	}
+	for _, tc := range cases {
+		if !agent.KeepsToolInput(tc.tool) {
+			t.Errorf("agent.KeepsToolInput(%q) = false, want true", tc.tool)
+		}
+		if got := buildToolDiff(tc.tool, "", tc.input); len(got) == 0 {
+			t.Errorf("buildToolDiff(%q) returned empty diff", tc.tool)
+		}
 	}
 }

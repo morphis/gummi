@@ -1696,7 +1696,7 @@ func (s *opencodeSession) toolCallEvents(e *ocEvent, msg ocMsgText) []Event {
 		Kind:   EventToolCall,
 		Tool:   e.Part.Tool,
 		Detail: detail,
-		Input:  boundToolInput(e.Part.State.Input),
+		Input:  boundToolInput(e.Part.Tool, e.Part.State.Input),
 		CallID: e.Part.CallID,
 	})
 	return out

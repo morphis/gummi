@@ -854,7 +854,7 @@ func (s *codexSession) mapItemStarted(it *codexItem) []Event {
 		Kind:   EventToolCall,
 		Tool:   name,
 		Detail: detail,
-		Input:  codexToolInput(it),
+		Input:  codexToolInput(name, it),
 		CallID: it.ID,
 	})
 }
@@ -903,20 +903,20 @@ func (s *codexSession) mapItemCompleted(it *codexItem) []Event {
 		Kind:   EventToolCall,
 		Tool:   name,
 		Detail: detail,
-		Input:  codexToolInput(it),
+		Input:  codexToolInput(name, it),
 		CallID: it.ID,
 	}, res)
 }
 
-func codexToolInput(it *codexItem) json.RawMessage {
+func codexToolInput(tool string, it *codexItem) json.RawMessage {
 	switch it.Type {
 	case "fileChange":
 		if len(it.Changes) == 0 {
 			return nil
 		}
-		return boundToolInput(map[string]any{"changes": it.Changes})
+		return boundToolInput(tool, map[string]any{"changes": it.Changes})
 	case "mcpToolCall":
-		return boundToolInputRaw(it.Arguments)
+		return boundToolInputRaw(tool, it.Arguments)
 	default:
 		return nil
 	}

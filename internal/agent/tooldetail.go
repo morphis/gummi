@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"regexp"
 	"strings"
 )
 
@@ -11,10 +12,46 @@ import (
 // than truncated so Input is always either nil or valid JSON.
 const ToolInputCap = 64 * 1024
 
-// boundToolInput marshals args to compact JSON, returning nil if args is
-// empty or exceeds ToolInputCap.
-func boundToolInput(args map[string]any) json.RawMessage {
-	if len(args) == 0 {
+var mcpToolPrefix = regexp.MustCompile(`\bmcp__[A-Za-z0-9_.-]+?__`)
+
+// NormalizeToolName strips any MCP server prefix (mcp__<srv>__) or dotted
+// server qualifier (<srv>.<tool>), trims whitespace, and lowercases the name.
+func NormalizeToolName(tool string) string {
+	s := strings.TrimSpace(tool)
+	if strings.Contains(s, "mcp__") {
+		s = mcpToolPrefix.ReplaceAllString(s, "")
+	}
+	if i := strings.LastIndexByte(s, '.'); i >= 0 && i+1 < len(s) {
+		s = s[i+1:]
+	}
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+// KeepsToolInput reports whether gummi should retain a bounded copy of a tool
+// call's structured JSON arguments on Event.Input. Only tools whose structured
+// input is interpreted by a face (inline edit/write/patch diffs and todo/plan
+// panels) are kept; read-only and shell tools (Bash, Read, Grep, etc.) drop
+// Input so transcripts, SQLite, and web payloads stay lean.
+func KeepsToolInput(tool string) bool {
+	switch NormalizeToolName(tool) {
+	case "edit", "edit_file", "replace_string_in_file", "replace_file_content",
+		"str_replace", "str_replace_editor", "str_replace_based_edit_tool",
+		"multiedit", "multi_edit", "multi_replace_file_content",
+		"write", "write_file", "write_to_file", "create", "create_file",
+		"notebookedit", "notebook_edit",
+		"patch", "apply_patch", "file change", "filechange",
+		"todowrite", "todo_write", "update_plan":
+		return true
+	default:
+		return false
+	}
+}
+
+// boundToolInput marshals args to compact JSON when tool is in KeepsToolInput,
+// returning nil if tool is excluded, args is empty, or the JSON exceeds
+// ToolInputCap.
+func boundToolInput(tool string, args map[string]any) json.RawMessage {
+	if !KeepsToolInput(tool) || len(args) == 0 {
 		return nil
 	}
 	b, err := json.Marshal(args)
@@ -24,9 +61,13 @@ func boundToolInput(args map[string]any) json.RawMessage {
 	return json.RawMessage(b)
 }
 
-// boundToolInputRaw validates and bounds an already-encoded JSON payload,
-// returning nil if empty, null, invalid JSON, or over ToolInputCap.
-func boundToolInputRaw(raw json.RawMessage) json.RawMessage {
+// boundToolInputRaw validates and bounds an already-encoded JSON payload when
+// tool is in KeepsToolInput, returning nil if excluded, empty, null, invalid
+// JSON, or over ToolInputCap.
+func boundToolInputRaw(tool string, raw json.RawMessage) json.RawMessage {
+	if !KeepsToolInput(tool) {
+		return nil
+	}
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || len(trimmed) > ToolInputCap {
 		return nil

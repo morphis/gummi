@@ -615,7 +615,7 @@ func (s *Conversation) appendActivity(tool string) {
 // how it was shown.
 func (s *Conversation) appendToolCall(callID, parent, line, tool, detail string, input json.RawMessage) {
 	var in json.RawMessage
-	if len(input) > 0 {
+	if len(input) > 0 && agent.KeepsToolInput(tool) {
 		in = append(json.RawMessage(nil), input...)
 	}
 	s.appendTool(Message{

@@ -1017,7 +1017,7 @@ func (s *claudeSession) mapAssistant(raw json.RawMessage, parent string) []Event
 					Kind:   EventToolCall,
 					Tool:   b.Name,
 					Detail: toolDetail(s.workdir, b.Input),
-					Input:  boundToolInput(b.Input),
+					Input:  boundToolInput(b.Name, b.Input),
 					CallID: b.ID,
 					Parent: parent,
 				})
