@@ -80,6 +80,7 @@ func (m *Shell) helpOverlay() *helpDialog {
 		[2]string{"", "— MOUSE —"},
 		[2]string{"wheel", "scroll thread, session rail, or open overlay"},
 		[2]string{"click", "open session, toggle activity, pick option, click pills"},
+		[2]string{"drag", "select thread text; copied on release"},
 		[2]string{"shift+drag", "select & copy terminal text natively (ctrl+k toggles mouse)"},
 	)
 	if m.zellij {

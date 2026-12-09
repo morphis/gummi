@@ -97,6 +97,8 @@ type Shell struct {
 	hist              composerHistory
 	histSearch        historySearch
 	find              threadFind
+	tsel              threadSel  // mouse drag selection in the thread body
+	tgeom             threadGeom // where the last render put the body rows
 	threadAttachments map[domain.SessionID][]engine.AttachmentRef
 	// openOnLoad is a session to land on once the next row load arrives,
 	// empty when the cursor simply stays where it was. A session minted by a
@@ -1043,7 +1045,7 @@ func (m *Shell) isNoOpViewMsg(msg tea.Msg) bool {
 	case storeTickMsg:
 		return true
 	case tea.MouseMotionMsg, tea.MouseReleaseMsg:
-		return !m.Overlay.HasDialogs()
+		return !m.Overlay.HasDialogs() && !m.tsel.active
 	}
 	return false
 }
@@ -1057,6 +1059,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.clearThreadSel()
 		// BG-057: a width change rewraps the thread body, so the row
 		// threadScroll counts back from no longer names the same content.
 		// Captured before the resize is applied, using threadTopEvent as
@@ -1405,6 +1408,9 @@ func (m *Shell) quitCmd() tea.Cmd {
 //	tier 3  everything below — the active surface's own verbs.
 func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
+	if m.tsel.shown || m.tsel.active {
+		m.clearThreadSel()
+	}
 	if cmd, ok := m.handleFindKey(msg); ok {
 		return cmd
 	}
@@ -1795,7 +1801,8 @@ func (m *Shell) View() tea.View {
 	v.WindowTitle = "gummi"
 	// Cell-motion mouse reporting enables click-to-focus, session/option
 	// selection, and wheel scrolling without flooding hover events.
-	// Holding Shift while dragging still uses the terminal's native text
+	// Dragging in the thread body selects and copies (threadselect.go);
+	// holding Shift while dragging still uses the terminal's native text
 	// selection; GUMMI_MOUSE=off or the palette toggle turns reporting off.
 	if m.mouseEnabled && !m.headless {
 		v.MouseMode = tea.MouseModeCellMotion

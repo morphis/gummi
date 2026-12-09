@@ -217,6 +217,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	body = trimTrailingBlankBodyRows(body)
 	if !measure {
 		m.applyFind(s, f.ID, body)
+		m.applyThreadSel(f.ID, body)
 	}
 
 	if !measure {
@@ -329,6 +330,10 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 	composed, lay := composeThread(s, head, headMin, body, paintBodyRow, decision, decisionMin, strip, foot, footMin, composeH, m.threadScroll, inner, w, sidePad)
 	if !measure && h > 0 {
 		colX := m.mainOriginX + len(sidePad)
+		m.tgeom = threadGeom{
+			ok: true, session: f.ID, x: colX, y: m.mainOriginY + lay.bodyY,
+			start: lay.bodyStart, n: lay.bodyN, inner: inner, body: body,
+		}
 		// Session header hits (actions ⋯ + budget on line 0 right, model on line 1).
 		if lay.headN > 0 {
 			if !m.compactMode() {
@@ -385,17 +390,22 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 }
 
 type threadLayout struct {
-	headN    int
-	winY     int
-	winN     int
-	decY     int
-	decN     int
-	decLead  int
-	stripY   int
-	stripN   int
-	footY    int
-	footN    int
-	footLead int
+	headN int
+	winY  int
+	winN  int
+	// body rows inside the window: screen row of the first, its body
+	// index, and how many (the window may carry scroll notes around them)
+	bodyY     int
+	bodyStart int
+	bodyN     int
+	decY      int
+	decN      int
+	decLead   int
+	stripY    int
+	stripN    int
+	footY     int
+	footN     int
+	footLead  int
 }
 
 func bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin []string, bodyLen, h int) int {
@@ -473,6 +483,7 @@ func composeThread(s *theme.Styles, head, headMin []string, body []bodyRow, pain
 	}
 
 	var window []string
+	bodyLead, bodyStart, bodyN := 0, 0, len(body)
 	if len(body) > remaining && remaining >= 2 {
 		budget := remaining - 2
 		up = clamp(up, 0, len(body)-budget)
@@ -485,6 +496,7 @@ func composeThread(s *theme.Styles, head, headMin []string, body []bodyRow, pain
 			}
 			return s.FillPanel(sidePad+ansi.Truncate(note, inner, "…"), fullW)
 		}
+		bodyLead, bodyStart, bodyN = 1, start, budget
 		window = make([]string, 0, budget+2)
 		window = append(window, mark("↑", "pgup", start))
 		for _, br := range body[start:end] {
@@ -494,6 +506,7 @@ func composeThread(s *theme.Styles, head, headMin []string, body []bodyRow, pain
 	} else if len(body) > remaining {
 		up = clamp(up, 0, len(body)-remaining)
 		end := len(body) - up
+		bodyStart, bodyN = end-remaining, remaining
 		window = paintSlice(body[end-remaining : end])
 	} else {
 		window = paintSlice(body)
@@ -514,17 +527,20 @@ func composeThread(s *theme.Styles, head, headMin []string, body []bodyRow, pain
 	footY := len(out) - lead
 	out = append(out, foot[lead:]...)
 	return out, threadLayout{
-		headN:    len(head),
-		winY:     winY,
-		winN:     len(window),
-		decY:     decY,
-		decN:     len(decision),
-		decLead:  decLead,
-		stripY:   stripY,
-		stripN:   len(strip),
-		footY:    footY,
-		footN:    len(foot),
-		footLead: lead,
+		headN:     len(head),
+		winY:      winY,
+		winN:      len(window),
+		bodyY:     winY + bodyLead,
+		bodyStart: bodyStart,
+		bodyN:     bodyN,
+		decY:      decY,
+		decN:      len(decision),
+		decLead:   decLead,
+		stripY:    stripY,
+		stripN:    len(strip),
+		footY:     footY,
+		footN:     len(foot),
+		footLead:  lead,
 	}
 }
 

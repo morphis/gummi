@@ -47,6 +47,7 @@ type uiHits struct {
 }
 
 func (m *Shell) resetHits() {
+	m.tgeom.ok = false
 	m.hits.regions = m.hits.regions[:0]
 	m.hits.compPopup = uv.Rectangle{}
 	m.hits.railBodyH = 0
@@ -77,7 +78,7 @@ func (m *Shell) MouseEnabled() bool { return m.mouseEnabled }
 func (m *Shell) toggleMouse() {
 	m.mouseEnabled = !m.mouseEnabled
 	if m.mouseEnabled {
-		m.notice = noticeMsg{text: "mouse support enabled (hold Shift while dragging to select text)"}
+		m.notice = noticeMsg{text: "mouse support enabled — drag in the thread to copy text"}
 	} else {
 		m.notice = noticeMsg{text: "mouse support paused — drag to select text; toggle back via ctrl+k"}
 	}
@@ -103,6 +104,9 @@ func (m *Shell) scrollRailBy(delta int) {
 // thread, draft starters, decision cards, completion popups, and headers.
 func (m *Shell) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	if consumed, cmd := m.Overlay.HandleMouse(msg); consumed {
+		return cmd
+	}
+	if cmd, ok := m.threadSelMouse(msg); ok {
 		return cmd
 	}
 	ev := msg.Mouse()
