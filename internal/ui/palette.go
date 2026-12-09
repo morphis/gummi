@@ -402,12 +402,18 @@ func (m *Shell) openPalette(initialFilter string) {
 				})
 			}
 			items = append(items,
-				paletteItem{section: sec, glyph: "⌕", tone: "muted", label: "Search conversation", key: "ctrl+f",
-					search: "search find conversation thread text match", run: func() tea.Cmd { m.startFind(); return nil }},
-				paletteItem{section: sec, glyph: "⧉", tone: "muted", label: "Copy last agent message", key: "alt+y",
-					search: "copy clipboard last agent message osc52", run: func() tea.Cmd { return m.copyLastAgent() }},
-				paletteItem{section: sec, glyph: "⧉", tone: "muted", label: "Select message or code block to copy", key: "alt+c",
-					search: "copy select code block message clipboard", run: func() tea.Cmd { m.startSelect(); return nil }},
+				paletteItem{
+					section: sec, glyph: "⌕", tone: "muted", label: "Search conversation", key: "ctrl+f",
+					search: "search find conversation thread text match", run: func() tea.Cmd { m.startFind(); return nil },
+				},
+				paletteItem{
+					section: sec, glyph: "⧉", tone: "muted", label: "Copy last agent message", key: "alt+y",
+					search: "copy clipboard last agent message osc52", run: func() tea.Cmd { return m.copyLastAgent() },
+				},
+				paletteItem{
+					section: sec, glyph: "⧉", tone: "muted", label: "Select message or code block to copy", key: "alt+c",
+					search: "copy select code block message clipboard", run: func() tea.Cmd { m.startSelect(); return nil },
+				},
 			)
 		}
 	}
