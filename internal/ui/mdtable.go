@@ -220,14 +220,7 @@ func tableColumnWidths(t mdTable, budget int) []int {
 func renderSpanRow(s *theme.Styles, row []inlineSpan, bold bool) string {
 	var b strings.Builder
 	for _, sp := range row {
-		switch {
-		case sp.kind == spanCode:
-			b.WriteString(s.CodeInline.Render(sp.text))
-		case sp.kind == spanBold || bold:
-			b.WriteString(s.Base.Bold(true).Render(sp.text))
-		default:
-			b.WriteString(s.Subtle.Render(sp.text))
-		}
+		b.WriteString(renderSpan(s, sp, bold))
 	}
 	return b.String()
 }

@@ -196,9 +196,95 @@ func renderProseWithCode(s *theme.Styles, text string, w int) []string {
 			}
 			continue
 		}
+		// A paragraph's source lines are one line of prose (CommonMark
+		// soft breaks, as the web page reads them): a model that hard-wraps
+		// its text at 70-odd columns must not come out ragged at another
+		// width. A line ending in two spaces or a backslash is a hard break.
+		for li+1 < len(rawLines) && !isHardBreak(line) && !startsBlock(line) && continuesParagraph(rawLines, li+1) {
+			li++
+			next := strings.TrimSpace(rawLines[li])
+			if q, ok := quoteBody(next); ok && isQuote(line) {
+				next = q
+			}
+			line = strings.TrimRight(line, " ") + " " + next
+		}
+		line = strings.TrimSuffix(strings.TrimRight(line, " "), "\\")
 		out = append(out, renderProseLine(s, line, proseW)...)
 	}
 	return out
+}
+
+// isHardBreak reports whether a prose line ends in a markdown hard line
+// break: two or more trailing spaces, or a backslash.
+func isHardBreak(line string) bool {
+	return strings.HasSuffix(line, "  ") || strings.HasSuffix(line, "\\")
+}
+
+// isQuote reports whether a line is a blockquote line ("> text").
+func isQuote(line string) bool {
+	_, ok := quoteBody(strings.TrimSpace(line))
+	return ok
+}
+
+// quoteBody is a trimmed blockquote line's text after its ">" marker.
+func quoteBody(trimmed string) (string, bool) {
+	if !strings.HasPrefix(trimmed, ">") {
+		return "", false
+	}
+	return strings.TrimSpace(trimmed[1:]), true
+}
+
+// startsBlock reports whether a line is a block of its own that nothing
+// joins onto: a heading or a horizontal rule.
+func startsBlock(line string) bool {
+	if _, ok := stripMarkdownHeading(line); ok {
+		return true
+	}
+	return isRule(strings.TrimSpace(line))
+}
+
+// isRule reports whether a trimmed line is a markdown thematic break.
+func isRule(t string) bool {
+	if len(t) < 3 {
+		return false
+	}
+	c := t[0]
+	if c != '-' && c != '*' && c != '_' {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(t); i++ {
+		switch t[i] {
+		case c:
+			n++
+		case ' ':
+		default:
+			return false
+		}
+	}
+	return n >= 3
+}
+
+// continuesParagraph reports whether lines[i] continues the paragraph on
+// the line before it rather than starting a block of its own: not blank,
+// not a fence, table, heading, rule or list item, and not a blockquote
+// after a line that is not one.
+func continuesParagraph(lines []string, i int) bool {
+	line := lines[i]
+	t := strings.TrimSpace(line)
+	if t == "" || strings.HasPrefix(t, "```") || startsBlock(line) {
+		return false
+	}
+	if _, _, ok := mdTableAt(lines, i); ok {
+		return false
+	}
+	if _, marker, _ := splitListPrefix(line, len(line)); marker != "" {
+		return false
+	}
+	if isQuote(line) && !isQuote(lines[i-1]) {
+		return false
+	}
+	return true
 }
 
 type inlineKind int
@@ -207,7 +293,25 @@ const (
 	spanPlain inlineKind = iota
 	spanBold
 	spanCode
+	spanItalic
+	spanStrike
 )
+
+// renderSpan styles one inline span; bold renders every span bold (a
+// table's header row).
+func renderSpan(s *theme.Styles, sp inlineSpan, bold bool) string {
+	switch {
+	case sp.kind == spanCode:
+		return s.CodeInline.Render(sp.text)
+	case sp.kind == spanBold || bold:
+		return s.Base.Bold(true).Render(sp.text)
+	case sp.kind == spanItalic:
+		return s.Subtle.Italic(true).Render(sp.text)
+	case sp.kind == spanStrike:
+		return s.Subtle.Strikethrough(true).Render(sp.text)
+	}
+	return s.Subtle.Render(sp.text)
+}
 
 type inlineSpan struct {
 	kind inlineKind
@@ -226,10 +330,18 @@ func renderProseLine(s *theme.Styles, line string, proseW int) []string {
 		return out
 	}
 
-	// Preserve leading indentation and bullet/numbered list hanging indent.
+	if isRule(strings.TrimSpace(line)) {
+		return []string{"  " + s.Border.Render(strings.Repeat("─", max(proseW-2, 3)))}
+	}
+
+	// Preserve leading indentation and bullet/numbered list hanging indent;
+	// a blockquote carries its bar on every row it wraps to.
 	indent, marker, body := splitListPrefix(line, max(proseW/3, 0))
 	firstPrefix := indent + marker
 	contPrefix := strings.Repeat(" ", ansi.StringWidth(firstPrefix))
+	if q, ok := quoteBody(strings.TrimSpace(line)); ok && marker == "" {
+		firstPrefix, contPrefix, body = indent+"│ ", indent+"│ ", q
+	}
 	firstW := max(proseW-ansi.StringWidth(firstPrefix), 8)
 	contW := max(proseW-ansi.StringWidth(contPrefix), 8)
 
@@ -247,14 +359,7 @@ func renderProseLine(s *theme.Styles, line string, proseW int) []string {
 			b.WriteString(s.Subtle.Render(pre))
 		}
 		for _, sp := range row {
-			switch sp.kind {
-			case spanCode:
-				b.WriteString(s.CodeInline.Render(sp.text))
-			case spanBold:
-				b.WriteString(s.Base.Bold(true).Render(sp.text))
-			default:
-				b.WriteString(s.Subtle.Render(sp.text))
-			}
+			b.WriteString(renderSpan(s, sp, false))
 		}
 		out = append(out, b.String())
 	}
@@ -328,24 +433,143 @@ func parseInlineSpans(line string) []inlineSpan {
 				continue
 			}
 		}
-		if i+1 < n && line[i] == '*' && line[i+1] == '*' {
-			end := strings.Index(line[i+2:], "**")
-			// Don't cross backticks inside a bold span; keep inner code intact.
-			if end > 0 && !strings.ContainsRune(line[i+2:i+2+end], '`') {
-				appendSpan(spanBold, line[i+2:i+2+end])
+		if i+1 < n && (line[i] == '*' || line[i] == '_' || line[i] == '~') && line[i+1] == line[i] {
+			delim := line[i : i+2]
+			kind := spanBold
+			if delim == "~~" {
+				kind = spanStrike
+			}
+			end := strings.Index(line[i+2:], delim)
+			inner := line[i+2 : i+2+max(end, 0)]
+			// Don't cross backticks inside a span; keep inner code intact.
+			if end > 0 && !strings.ContainsRune(inner, '`') && (delim != "__" || wordEdge(line, i, i+2+end+2)) {
+				appendSpan(kind, inner)
 				i = i + 2 + end + 2
+				continue
+			}
+		}
+		if line[i] == '*' || line[i] == '_' {
+			if end, ok := emphasisEnd(line, i); ok {
+				appendSpan(spanItalic, line[i+1:end])
+				i = end + 1
+				continue
+			}
+		}
+		if line[i] == '[' {
+			if text, url, end, ok := markdownLink(line, i); ok {
+				appendSpan(spanPlain, text)
+				// The terminal cannot follow a link: a web address the
+				// text does not already show is kept beside it; a file
+				// path (codex names files this way) is dropped for its text.
+				if (strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://")) && text != url {
+					appendSpan(spanPlain, " ("+url+")")
+				} else if ln := linkLine(url); ln != "" && !strings.HasSuffix(text, ln) {
+					appendSpan(spanPlain, ln)
+				}
+				i = end
 				continue
 			}
 		}
 		// Consume plain text until next special marker.
 		j := i + 1
-		for j < n && line[j] != '`' && (j+1 >= n || line[j] != '*' || line[j+1] != '*') {
+		for j < n && !strings.ContainsRune("`*_~[", rune(line[j])) {
 			j++
 		}
 		appendSpan(spanPlain, line[i:j])
 		i = j
 	}
 	return spans
+}
+
+// wordEdge reports whether the run line[start:end] has no word character
+// directly outside it, so snake_case_names never read as emphasis.
+func wordEdge(line string, start, end int) bool {
+	isWord := func(b byte) bool { return b == '_' || isIdentCont(b) }
+	return (start == 0 || !isWord(line[start-1])) && (end >= len(line) || !isWord(line[end]))
+}
+
+// emphasisEnd finds the closing delimiter of a single-* or single-_
+// emphasis opened at line[i]: the text inside is non-empty, does not start
+// or end with a space, and holds no backtick; _ must sit at word edges.
+func emphasisEnd(line string, i int) (int, bool) {
+	d := line[i]
+	if i+1 >= len(line) || line[i+1] == ' ' || line[i+1] == d {
+		return 0, false
+	}
+	if d == '_' && i > 0 && isIdentCont(line[i-1]) {
+		return 0, false
+	}
+	for j := i + 1; j < len(line); j++ {
+		switch line[j] {
+		case '`':
+			return 0, false
+		case d:
+			if line[j-1] == ' ' || (j+1 < len(line) && line[j+1] == d) {
+				continue
+			}
+			if d == '_' && j+1 < len(line) && isIdentCont(line[j+1]) {
+				continue
+			}
+			return j, true
+		}
+	}
+	return 0, false
+}
+
+// linkLine is the ":N" line suffix of a file link's destination
+// (path:12, path:12:3 or path#L12), or "" when it names none.
+func linkLine(url string) string {
+	if i := strings.LastIndex(url, "#L"); i >= 0 {
+		url = url[:i] + ":" + url[i+2:]
+	}
+	i := strings.IndexByte(url, ':')
+	for i >= 0 && i+1 < len(url) && (url[i+1] < '0' || url[i+1] > '9') {
+		j := strings.IndexByte(url[i+1:], ':')
+		if j < 0 {
+			return ""
+		}
+		i += 1 + j
+	}
+	if i < 0 || i+1 >= len(url) {
+		return ""
+	}
+	end := i + 1
+	for end < len(url) && url[end] >= '0' && url[end] <= '9' {
+		end++
+	}
+	return url[i:end]
+}
+
+// markdownLink parses an inline link [text](url) at line[i]; end is the
+// index just past it. The destination may hold one level of parentheses.
+func markdownLink(line string, i int) (text, url string, end int, ok bool) {
+	close := strings.Index(line[i:], "](")
+	if close <= 1 {
+		return "", "", 0, false
+	}
+	text = line[i+1 : i+close]
+	if strings.ContainsAny(text, "[]") {
+		return "", "", 0, false
+	}
+	depth := 0
+	for j := i + close + 2; j < len(line); j++ {
+		switch line[j] {
+		case ' ':
+			return "", "", 0, false
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				url = line[i+close+2 : j]
+				if url == "" {
+					return "", "", 0, false
+				}
+				return text, url, j + 1, true
+			}
+			depth--
+		}
+	}
+	return "", "", 0, false
 }
 
 // wrapInlineSpans wraps styled inline spans into display rows of width at most
