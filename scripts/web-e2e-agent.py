@@ -41,6 +41,11 @@ unless the turn asks for something else with a keyword:
                    5000), the way a model that polls or sleeps in its shell
                    waiting for the answer does: the session runs out of
                    budget behind its question.
+    [edit-diff]    makes an Edit of greet.go (a changed line) and a Write of
+                   notes.txt (a long new file, more than 40 lines), so a test
+                   can read the diffs the page draws for them.
+    [todo]         plans with TodoWrite (three items, one done, one in
+                   progress); [todo-done] then marks all of them done.
     [watch]        starts a Monitor watch it leaves open, so the session
                    reads as watching once the turn is over.
     [call <tool> <json args>]
@@ -211,9 +216,12 @@ class Turn:
         self.beat()
         emit({"type": "reasoning", "text": text})
 
-    def tool(self, name, detail, call_id=None):
+    def tool(self, name, detail, call_id=None, tool_input=None):
         self.beat()
-        emit({"type": "tool", "name": name, "detail": detail, "id": call_id or ""})
+        frame = {"type": "tool", "name": name, "detail": detail, "id": call_id or ""}
+        if tool_input is not None:
+            frame["tool_input"] = tool_input
+        emit(frame)
 
     def tool_result(self, call_id, name, ok=True, result=""):
         emit({"type": "tool_result", "id": call_id, "name": name, "ok": ok, "result": result})
@@ -290,7 +298,7 @@ def played(turn, text):
         for i, step in enumerate(steps):
             if "tool" in step:
                 call = "p%d-%d" % (len(text), i)
-                turn.tool(step["tool"], step.get("detail", ""), call)
+                turn.tool(step["tool"], step.get("detail", ""), call, step.get("input"))
                 if step.get("hang"):
                     while True:
                         if next_frame().get("type") in ("interrupt", None):
@@ -325,6 +333,26 @@ def freeform_turn(turn, text):
         for name, args in calls:
             said.append("%s: %s" % (name, call_tool(name, args=json.loads(args)).strip()))
         turn.say("\n\n".join(said))
+        return
+    if "[edit-diff]" in text:
+        turn.tool("Edit", "greet.go", "ff-ed1", {
+            "file_path": "greet.go",
+            "old_string": "func greet() {\n\treturn \"hello\"\n}",
+            "new_string": "func greet() {\n\treturn \"hello, world\"\n}"})
+        turn.tool_result("ff-ed1", "Edit")
+        body = "".join("line %d of the new file\n" % i for i in range(1, 61))
+        turn.tool("Write", "notes.txt", "ff-ed2", {"file_path": "notes.txt", "content": body})
+        turn.tool_result("ff-ed2", "Write")
+        turn.say("Edited greet.go and wrote notes.txt.")
+        return
+    if "[todo" in text:
+        st = ("completed", "completed", "completed") if "[todo-done]" in text else ("completed", "in_progress", "pending")
+        names = ("Read the code", "Change the helper", "Run the tests")
+        turn.tool("TodoWrite", "", "ff-todo", {"todos": [
+            {"content": n, "activeForm": n.replace("Change", "Changing").replace("Run", "Running").replace("Read", "Reading"), "status": s}
+            for n, s in zip(names, st)]})
+        turn.tool_result("ff-todo", "TodoWrite")
+        turn.say("Planned.")
         return
     if "[watch]" in text:
         # a Monitor watch the turn leaves open: no result comes for it, so

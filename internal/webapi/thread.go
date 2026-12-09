@@ -92,6 +92,39 @@ type ToolCall struct {
 	Parent string `json:"parent,omitempty"`
 	// Input is a bounded copy of the tool call's structured JSON arguments.
 	Input json.RawMessage `json:"input,omitempty"`
+	// Diff is an edit / write / patch call's change as compact unified
+	// diffs, one per file, built from Input; empty for any other call.
+	Diff []DiffFile `json:"diff,omitempty"`
+}
+
+// DiffFile is one file's change in a tool call's Diff.
+type DiffFile struct {
+	Path  string     `json:"path"`
+	Lines []DiffLine `json:"lines"`
+}
+
+// DiffLine is one line of a DiffFile. Kind is "add", "del", "ctx" or
+// "hunk" (a gap between changed regions).
+type DiffLine struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+}
+
+// TodoList is the agent's latest todo / plan list, shown as a panel above
+// the composer. It is set only while there is something to show: the list
+// is not all done, or the session is busy.
+type TodoList struct {
+	Items []TodoItem `json:"items"`
+	Done  int        `json:"done"`
+	Total int        `json:"total"`
+}
+
+// TodoItem is one entry of a TodoList. Status is "pending", "active" or
+// "done"; Active is the present-tense phrasing some backends send.
+type TodoItem struct {
+	Text   string `json:"text"`
+	Active string `json:"active,omitempty"`
+	Status string `json:"status"`
 }
 
 // Live is GET /api/sessions/{id}/live: what is happening on the session right
@@ -166,6 +199,8 @@ type Conversation struct {
 	Err     string `json:"err,omitempty"`
 	// Tool is the call in flight.
 	Tool *ToolCall `json:"tool,omitempty"`
+	// Todos is the agent's latest todo / plan list, when worth showing.
+	Todos *TodoList `json:"todos,omitempty"`
 	// Spent is the session's credits so far; Model what it runs on;
 	// Context how full its window is, when the backend reports it.
 	Spent   float64       `json:"spent,omitempty"`

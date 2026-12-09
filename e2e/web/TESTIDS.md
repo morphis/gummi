@@ -217,3 +217,14 @@ Settings (`settings`): `settings-name`, `settings-save`, `settings-pair`
 (default agent and model via the shared `model-picker`), `settings-agent-save`,
 `settings-restart`, `settings-restarting`, and field help tooltips
 `settings-name-tip`, `settings-agent-tip`, `settings-restart-tip`.
+
+## Edit diffs and the todo panel
+
+| id | what |
+|---|---|
+| `tool-diff` | one file's compact diff inside an edit / write / patch step of a turn's activity (its lines carry classes `tdiff-add` / `tdiff-del` / `tdiff-ctx`) |
+| `tool-diff-more` | "Show N more lines" / "Show fewer lines" on a diff longer than 40 lines |
+| `todo-slot` | the (usually empty) slot above the composer |
+| `todo-panel` | the agent's todo list, present only while it is not all done (or the session is busy) |
+| `todo-toggle`, `todo-title` | the head that folds the list ("Todo 3/7") |
+| `todo-list`, `todo-item` | the list and each entry; `data-status` = `pending` \| `active` \| `done` |

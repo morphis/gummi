@@ -377,6 +377,15 @@ function toolRow (t, fold) {
     t.ms ? h('span', { class: 'ms' }, dur(t.ms)) : null
   ]
   const cls = ['tool', `k-${k.kind}`, t.status || null, t.parent ? 'by-sub' : null]
+  if (t.diff?.length) {
+    const d = h('details', { class: 'tcall tdiff-call' },
+      h('summary', { class: 'thead' }, ...head),
+      h('div', { class: 'tout' }, ...t.diff.map(diffView),
+        t.output ? h('pre', { class: ['tool-out', t.status === 'fail' && 'fail'], testid: 'tool-output' }, String(t.output)) : null))
+    d.open = true
+    applyFold(d, fold, true)
+    return h('li', { class: cls, testid: 'tool-row' }, d)
+  }
   if (!t.output) return h('li', { class: cls, testid: 'tool-row' }, h('div', { class: 'thead' }, ...head))
   const out = String(t.output)
   const cut = out.startsWith('…(truncated)')
@@ -389,6 +398,38 @@ function toolRow (t, fold) {
   // was asked for: shown, not folded behind its row
   applyFold(el, fold, t.status === 'fail' || /^gummi \//.test(t.tool))
   return h('li', { class: cls, testid: 'tool-row' }, el)
+}
+
+// DIFF_SHOWN is how many lines of one file's diff show before the rest
+// fold behind "Show more".
+const DIFF_SHOWN = 40
+
+// diffView is one file of an edit / write / patch call as a compact
+// unified diff: the path, then red and green lines.
+function diffView (f) {
+  const lines = f.lines || []
+  let adds = 0
+  let dels = 0
+  for (const l of lines) { if (l.kind === 'add') adds++; else if (l.kind === 'del') dels++ }
+  const body = h('div', { class: 'tdiff-body', role: 'table', 'aria-label': `Changes to ${f.path}` },
+    lines.map((l, i) => h('div', { class: ['tdiff-l', `tdiff-${l.kind}`, i >= DIFF_SHOWN && 'tdiff-late'], role: 'row' },
+      h('span', { class: 'tdiff-g', 'aria-hidden': 'true' }, l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''),
+      h('span', { class: 'tdiff-t' }, l.kind === 'hunk' ? '⋯' : (l.text || ' ')))))
+  const box = h('div', { class: 'tdiff', testid: 'tool-diff' },
+    h('div', { class: 'tdiff-head' },
+      h('span', { class: 'tdiff-path', title: f.path }, f.path),
+      h('span', { class: 'tdiff-nadd' }, `+${adds}`), h('span', { class: 'tdiff-ndel' }, `−${dels}`)),
+    body)
+  if (lines.length > DIFF_SHOWN) {
+    box.classList.add('tdiff-cut')
+    const btn = h('button', { class: 'tdiff-more', type: 'button', testid: 'tool-diff-more' }, `Show ${lines.length - DIFF_SHOWN} more lines`)
+    btn.addEventListener('click', () => {
+      const cut = box.classList.toggle('tdiff-cut')
+      btn.textContent = cut ? `Show ${lines.length - DIFF_SHOWN} more lines` : 'Show fewer lines'
+    })
+    box.append(btn)
+  }
+  return box
 }
 
 // ACTIVITY_SHOWN is how many of an activity's newest steps show before
@@ -736,7 +777,7 @@ function conversation (kind, c, role) {
   // nothing said after it yet
   const flush = (live = false) => {
     if (!run.length) return
-    const sig = `${live}:` + run.map(t => t.tool ? `${t.tool.status}|${t.tool.label}|${t.tool.ms || 0}|${(t.tool.output || '').length}` : `k|${(t.text || '').length}`).join(';')
+    const sig = `${live}:` + run.map(t => t.tool ? `${t.tool.status}|${t.tool.label}|${t.tool.ms || 0}|${(t.tool.output || '').length}|${t.tool.diff?.length || 0}` : `k|${(t.text || '').length}`).join(';')
     const key = `${kind}:act:${first + start}`
     const span = runSpan(run)
     head1(start, run[0].time)

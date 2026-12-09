@@ -154,7 +154,7 @@ func webItem(it threadfold.Item) webapi.Item {
 	}
 	for _, c := range it.Tools {
 		out.Tools = append(out.Tools, webapi.ToolCall{
-			Tool: c.Tool, Label: c.Label, Detail: c.Detail, Status: c.Status, Ms: c.MS, Output: c.Output, Parent: c.Parent, Input: c.Input,
+			Tool: c.Tool, Label: c.Label, Detail: c.Detail, Status: c.Status, Ms: c.MS, Output: c.Output, Parent: c.Parent, Input: c.Input, Diff: webDiff(c.Tool, c.Detail, c.Input),
 		})
 	}
 	return out

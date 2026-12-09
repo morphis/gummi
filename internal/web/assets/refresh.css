@@ -567,3 +567,43 @@ svg.i{display:block;flex:none}
 /* a question squeezed by many answers keeps two whole lines, not one and a sliver */
 #decision .decision > .q{min-height:calc(2lh + 20px)}
 @media (max-width:760px){ .dock-inner #decision .decision > .q{min-height:calc(2lh + 16px)} html.kb .dock-inner #decision .decision > .q{min-height:0} }
+
+/* ---- edit diffs in a turn's activity ---- */
+.tdiff{margin:4px 0 6px;border:1px solid var(--line);border-radius:8px;background:var(--sunk);overflow:hidden;font-family:var(--mono);font-size:12px}
+.tdiff-head{display:flex;gap:8px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--line);color:var(--fg2)}
+.tdiff-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+.tdiff-nadd{color:var(--add-fg)}
+.tdiff-ndel{color:var(--del-fg)}
+.tdiff-body{overflow-x:auto}
+.tdiff-l{display:flex;min-width:max-content;line-height:1.5}
+.tdiff-g{flex:none;width:18px;text-align:center;user-select:none;color:var(--fg3)}
+.tdiff-t{white-space:pre;padding-right:10px;color:var(--fg2)}
+.tdiff-add{background:color-mix(in srgb,var(--add-fg) 14%,transparent)}
+.tdiff-add .tdiff-g,.tdiff-add .tdiff-t{color:var(--add-fg)}
+.tdiff-del{background:color-mix(in srgb,var(--del-fg) 14%,transparent)}
+.tdiff-del .tdiff-g,.tdiff-del .tdiff-t{color:var(--del-fg)}
+.tdiff-hunk .tdiff-t{color:var(--fg4)}
+.tdiff-cut .tdiff-late{display:none}
+.tdiff-more{display:block;width:100%;padding:5px 8px;border-top:1px solid var(--line);font-family:var(--ui);font-size:12px;color:var(--fg3);text-align:left}
+.tdiff-more:hover{color:var(--fg)}
+.tools.activity li.tool .tdiff-head .tdiff-add,.tools.activity li.tool .tdiff-ndel{background:none}
+
+/* ---- the todo panel above the composer ---- */
+.todo-panel{border:1px solid var(--line);border-radius:10px;background:var(--sunk);font-size:13px;color:var(--fg2)}
+.todo-head{display:flex;align-items:center;gap:10px;width:100%;padding:6px 12px;text-align:left;color:var(--fg2)}
+.todo-head b{font-weight:600;color:var(--fg)}
+.todo-hint{margin-left:auto;font-size:12px;color:var(--fg4)}
+.todo-head:hover .todo-hint{color:var(--fg)}
+.todo-list{list-style:none;margin:0;padding:0 12px 8px;max-height:30vh;overflow:auto}
+.todo-item{display:flex;gap:8px;padding:2px 0;line-height:1.4}
+.todo-mark{flex:none;width:14px;text-align:center;color:var(--fg3)}
+.todo-text{min-width:0;overflow-wrap:anywhere}
+.todo-done{color:var(--fg4)}
+.todo-done .todo-text{text-decoration:line-through}
+.todo-done .todo-mark{color:var(--ok)}
+.todo-active{color:var(--fg)}
+.todo-active .todo-mark{color:var(--accent)}
+@media (max-width:760px){
+  .todo-head{min-height:44px}
+  .todo-list{max-height:22vh}
+}

@@ -20,6 +20,7 @@ import { initRail, toggleRail, visibleIds, openFilter, openMoreFrom } from './ra
 import { initHead } from './head.js?v=__ASSET_V__'
 import { initThread } from './thread.js?v=__ASSET_V__'
 import { initDecision } from './decision.js?v=__ASSET_V__'
+import { initTodoPanel } from './todopanel.js?v=__ASSET_V__'
 import { initComposer } from './composer.js?v=__ASSET_V__'
 import { initSession, newSession } from './session.js?v=__ASSET_V__'
 import { initPanel, setTab, togglePanel } from './panel.js?v=__ASSET_V__'
@@ -141,6 +142,7 @@ async function startWorkspace () {
   initHead(ctx)
   initThread(ctx)
   initDecision(ctx)
+  initTodoPanel()
   initComposer(ctx)
   initSession(ctx)
   initPanel(ctx)

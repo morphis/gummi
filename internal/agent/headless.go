@@ -40,7 +40,10 @@ import (
 //	{"type":"message","text":"…"}   → EventMessage
 //	{"type":"tool","name":"…","detail":"…"} → EventToolCall (detail optional:
 //	                                  the salient argument, e.g. command or path;
-//	                                  id optional, pairs it with its result)
+//	                                  id optional, pairs it with its result;
+//	                                  tool_input optional: the call's JSON
+//	                                  arguments, kept for edit/write/patch
+//	                                  and todo tools only)
 //	{"type":"tool_result","id":"…","name":"…","ok":B,"result":"…"} → EventToolResult
 //	                                  (ok defaults to true)
 //	{"type":"context","tokens":T,"limit":L} → EventContext (limit 0 = unknown)
@@ -367,21 +370,23 @@ func (s *headlessSession) read(stdout io.Reader) {
 
 // headlessEvent is the agent → gummi frame.
 type headlessEvent struct {
-	Type    string          `json:"type"`
-	Text    string          `json:"text"`
-	Name    string          `json:"name"`
-	Detail  string          `json:"detail"` // tool: salient argument (optional)
-	Message string          `json:"message"`
-	Credits float64         `json:"credits"`
-	Input   int64           `json:"input"`
-	Output  int64           `json:"output"`
-	Model   string          `json:"model"`
-	ID      string          `json:"id"`     // client-tool call id (ask); tool/tool_result pairing id
-	Ask     json.RawMessage `json:"ask"`    // ask_user payload
-	OK      *bool           `json:"ok"`     // tool_result: outcome (absent means ok)
-	Result  string          `json:"result"` // tool_result: captured output
-	Tokens  int64           `json:"tokens"` // context: tokens in the window
-	Limit   int64           `json:"limit"`  // context: window size (0 = unknown)
+	Type   string `json:"type"`
+	Text   string `json:"text"`
+	Name   string `json:"name"`
+	Detail string `json:"detail"` // tool: salient argument (optional)
+	// ToolInput is the tool call's JSON arguments (optional).
+	ToolInput json.RawMessage `json:"tool_input"`
+	Message   string          `json:"message"`
+	Credits   float64         `json:"credits"`
+	Input     int64           `json:"input"`
+	Output    int64           `json:"output"`
+	Model     string          `json:"model"`
+	ID        string          `json:"id"`     // client-tool call id (ask); tool/tool_result pairing id
+	Ask       json.RawMessage `json:"ask"`    // ask_user payload
+	OK        *bool           `json:"ok"`     // tool_result: outcome (absent means ok)
+	Result    string          `json:"result"` // tool_result: captured output
+	Tokens    int64           `json:"tokens"` // context: tokens in the window
+	Limit     int64           `json:"limit"`  // context: window size (0 = unknown)
 }
 
 func decodeHeadless(line []byte) (Event, bool) {
@@ -399,7 +404,7 @@ func decodeHeadless(line []byte) (Event, bool) {
 	case "tool":
 		// the child knows its own workdir and is expected to emit short,
 		// relative details; gummi only normalizes to one bounded line.
-		return Event{Kind: EventToolCall, Tool: m.Name, Detail: collapseDetail("", m.Detail), CallID: m.ID}, true
+		return Event{Kind: EventToolCall, Tool: m.Name, Detail: collapseDetail("", m.Detail), CallID: m.ID, Input: boundToolInputRaw(m.Name, m.ToolInput)}, true
 	case "tool_result":
 		ok := m.OK == nil || *m.OK
 		return Event{Kind: EventToolResult, Tool: m.Name, CallID: m.ID, Result: &ToolResult{OK: ok, Output: boundTail(m.Result, ok)}}, true
