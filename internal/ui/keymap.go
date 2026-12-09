@@ -90,7 +90,7 @@ func (m *Shell) helpOverlay() *helpDialog {
 			[2]string{"ctrl+e/f3", "expand/collapse tool output (replaces alt+o)"},
 			[2]string{"ctrl+↑↓", "previous / next session (replaces alt+j/k)"},
 			[2]string{"ctrl+\\", "switch focus between rail and composer"},
-			[2]string{"f1/f4/f5/f8", "help · model · budget · stop turn"},
+			[2]string{"f1/f4/f5/f8/f9", "help · model · budget · stop turn · $EDITOR (replaces ctrl+g)"},
 			[2]string{"/mouse", "mouse reporting starts off in Zellij for text selection; toggle here"},
 		)
 	}
@@ -104,6 +104,7 @@ func (m *Shell) draftBindings() []binding {
 			{key: "alt+m", label: "model", help: "pick agent and model", bar: true},
 			{key: "alt+e", label: "effort", help: "set reasoning effort"},
 			{key: "alt+b", label: "budget", help: "set session budget", bar: true},
+			{key: m.editorKeyHint(), label: "editor", help: "open the composer draft in $VISUAL / $EDITOR (fallback vi)"},
 			{key: "ctrl+k", label: "palette", help: "open command palette", bar: true},
 			{key: m.helpKeyHint(), label: "help", help: "this table", bar: true},
 			{key: "ctrl+c", label: "quit", help: "quit gummi", bar: true},
@@ -119,6 +120,7 @@ func (m *Shell) draftBindings() []binding {
 		{key: "alt+e", label: "effort", help: "set reasoning effort"},
 		{key: "alt+b", label: "budget", help: "set session budget", bar: true},
 		{key: m.focusKeyHint(), label: "focus", help: "toggle session rail (focus mode)", bar: true},
+		{key: m.editorKeyHint(), label: "editor", help: "open the composer draft in $VISUAL / $EDITOR (fallback vi)"},
 		{key: "ctrl+k", label: "palette", help: "open command palette"},
 		{key: m.helpKeyHint(), label: "help", help: "this table", bar: true},
 		{key: "esc", label: escLabel, help: "move focus to the session list", bar: true},

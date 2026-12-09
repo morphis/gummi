@@ -41,6 +41,8 @@ type threadScrollCacheKey struct {
 	hasDecision   bool
 	compVisible   bool
 	compItems     int
+	histSearch    bool
+	attachCount   int
 }
 
 func (m *Shell) threadInnerWidth(w int) int {
@@ -70,6 +72,8 @@ func (m *Shell) currentThreadScrollKey(r sessionRow, w, h int, hasDecision bool)
 		hasDecision:   hasDecision,
 		compVisible:   m.completionsVisible(),
 		compItems:     len(m.comp.items),
+		histSearch:    m.histSearch.active,
+		attachCount:   len(m.threadAttachments[r.F.ID]),
 	}
 }
 

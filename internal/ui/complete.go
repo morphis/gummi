@@ -353,45 +353,42 @@ func (m *Shell) fetchFileCompletionsCmd(seq uint64, id domain.SessionID, text, d
 }
 
 // handleCompletionKey intercepts navigation/acceptance keys while the inline
-// completion popup is visible. Returns true if the key was handled.
-func (m *Shell) handleCompletionKey(key string, r *sessionRow) bool {
+// completion popup is visible. Returns (cmd, true) if the key was handled.
+func (m *Shell) handleCompletionKey(key string, r *sessionRow) (tea.Cmd, bool) {
 	if !m.completionsVisible() {
-		return false
+		return nil, false
 	}
 	switch key {
 	case "up", "ctrl+p":
 		m.comp.cursor = (m.comp.cursor - 1 + len(m.comp.items)) % len(m.comp.items)
 		m.comp.touched = true
-		return true
+		return nil, true
 	case "down", "ctrl+n":
 		m.comp.cursor = (m.comp.cursor + 1) % len(m.comp.items)
 		m.comp.touched = true
-		return true
+		return nil, true
 	case "tab":
-		m.acceptCompletion(m.comp.items[m.comp.cursor])
-		return true
+		return m.acceptCompletion(m.comp.items[m.comp.cursor]), true
 	case "esc":
 		m.comp.dismissed = true
-		return true
+		return nil, true
 	case "enter":
 		cur := m.comp.items[m.comp.cursor]
 		if strings.HasPrefix(cur.Text, "@") {
 			if m.comp.touched {
-				m.acceptCompletion(cur)
-				return true
+				return m.acceptCompletion(cur), true
 			}
 			m.resetCompletions()
-			return false
+			return nil, false
 		}
 		text := strings.TrimSpace(m.threadInput.Value())
 		if m.comp.touched || !m.isExactSlashInput(r, text) {
-			m.acceptCompletion(cur)
-			return true
+			return m.acceptCompletion(cur), true
 		}
 		m.resetCompletions()
-		return false
+		return nil, false
 	}
-	return false
+	return nil, false
 }
 
 // isExactSlashInput reports whether text is already a complete slash command
@@ -419,9 +416,26 @@ func (m *Shell) isExactSlashInput(r *sessionRow, text string) bool {
 }
 
 // acceptCompletion replaces the active "/word" or trailing "@word" in the
-// composer with c.Text and closes the popup.
-func (m *Shell) acceptCompletion(c webapi.Completion) {
+// composer with c.Text and closes the popup. When an accepted "@path" points
+// to an existing local image file on a freeform session, it attaches the image
+// as a chip instead of leaving the path in the composer.
+func (m *Shell) acceptCompletion(c webapi.Completion) tea.Cmd {
 	cur := m.threadInput.Value()
+	if strings.HasPrefix(c.Text, "@") && !m.draftActive {
+		if r, ok := m.selected(); ok && r.F.IsFreeform() {
+			if path, isImg := resolveImageMention(strings.TrimSpace(c.Text), m.ws.Root); isImg {
+				var next string
+				if idx := strings.LastIndexAny(cur, " \t\n"); idx >= 0 {
+					next = strings.TrimRight(cur[:idx+1], " \t")
+				}
+				m.threadInput.SetValue(next)
+				m.threadInput.CursorEnd()
+				m.resetCompletions()
+				m.comp.query = next
+				return m.attachImageCmd(r.F.ID, path)
+			}
+		}
+	}
 	var next string
 	if strings.HasPrefix(c.Text, "@") {
 		if idx := strings.LastIndexAny(cur, " \t\n"); idx >= 0 {
@@ -439,6 +453,7 @@ func (m *Shell) acceptCompletion(c webapi.Completion) {
 	}
 	m.resetCompletions()
 	m.comp.query = next
+	return nil
 }
 
 // runDraftSlashBuiltin handles built-in workspace slash commands submitted

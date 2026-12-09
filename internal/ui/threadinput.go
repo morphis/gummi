@@ -226,6 +226,9 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.blurThreadInput()
 		return nil
 	}
+	if m.histSearch.active {
+		return m.handleHistorySearchKey(msg)
+	}
 	// alt+o, alt+j/alt+k and pgup/pgdown all predate the chip and have to
 	// keep working over it (F6): they are a modifier chord and page keys,
 	// never text, and a pending chip used to route here first — its
@@ -267,6 +270,14 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.unqueueFreeform(r)
 	case "alt+z":
 		return m.rewindFreeform(r)
+	case "ctrl+r":
+		m.startHistorySearch(r)
+		return nil
+	case "ctrl+g", "f9":
+		return m.openComposerEditor(r.F.ID, false)
+	case "alt+x":
+		m.popThreadAttachment(r.F.ID)
+		return nil
 	case "shift+enter", "alt+enter":
 		m.threadInput.InsertString("\n")
 		return nil
@@ -275,8 +286,8 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.scrollThread(msg.String() == "pgup")
 		return nil
 	}
-	if m.handleCompletionKey(msg.String(), &r) {
-		return nil
+	if cmd, handled := m.handleCompletionKey(msg.String(), &r); handled {
+		return cmd
 	}
 	switch msg.String() {
 	case "esc":
@@ -296,7 +307,15 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "enter":
 		m.resetCompletions()
+		m.resetHistory()
 		text := strings.TrimSpace(m.threadInput.Value())
+		if text != "" && r.F.IsFreeform() {
+			cleaned, ok := m.extractInlineImageMentions(r.F.ID, text)
+			if !ok {
+				return nil
+			}
+			text = strings.TrimSpace(cleaned)
+		}
 		if text == "" {
 			if m.threadFreeForm {
 				// armed, an empty line sends nothing — the pane's own
@@ -316,6 +335,11 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			// question the reader believes they just answered.
 			if m.openDecision(r) != nil {
 				m.notice = noticeMsg{text: "the decision needs more room than this window has — make the terminal taller to answer it", isErr: true}
+				return nil
+			}
+			if r.F.IsFreeform() && len(m.threadAttachments[r.F.ID]) > 0 {
+				m.threadScroll = 0
+				return m.sendThreadMessage(r.F, "")
 			}
 			return nil
 		}
@@ -325,6 +349,10 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.openEffortPicker()
 		}
 		return m.submitThreadLine(r, text)
+	case "backspace":
+		if m.threadInput.Value() == "" && m.popThreadAttachment(r.F.ID) {
+			return nil
+		}
 	}
 	if m.threadFreeForm {
 		// armed: the line is the answer, not a picker — everything else is text
@@ -333,8 +361,9 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "up", "down":
 		// Match gummi web's composer: ↑/↓ navigate an open decision when the
-		// composer is empty (staying inside the decision), and otherwise act
-		// as ordinary textarea cursor movement — never opening a modal.
+		// composer is empty (staying inside the decision); with no open
+		// decision, recall this session's earlier user lines, and otherwise
+		// act as ordinary textarea cursor movement — never opening a modal.
 		if strings.TrimSpace(m.threadInput.Value()) == "" {
 			if d := m.visibleDecision(r); d != nil {
 				m.syncDecision(d)
@@ -345,6 +374,9 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 				m.moveDecision(d, delta)
 				return nil
 			}
+		}
+		if m.visibleDecision(r) == nil && m.handleHistoryArrow(r, msg.String() == "up") {
+			return nil
 		}
 	case "space":
 		if strings.TrimSpace(m.threadInput.Value()) == "" {
@@ -359,6 +391,10 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 					m.decisionPicked[m.decisionCursor] = !m.decisionPicked[m.decisionCursor]
 				}
 				return nil
+			}
+		} else if r.F.IsFreeform() {
+			if cmd, ok := m.tryAttachTrailingMention(r.F.ID); ok {
+				return cmd
 			}
 		}
 	case "o":
@@ -448,6 +484,16 @@ func (m *Shell) openSessionActions(r sessionRow) {
 // handleThreadPaste routes a bracketed paste into the thread input
 // (shell.go's handlePaste).
 func (m *Shell) handleThreadPaste(msg tea.PasteMsg) tea.Cmd {
+	if !m.draftActive {
+		if r, ok := m.selected(); ok && r.F.IsFreeform() {
+			if path, isImg := parseImagePastePath(msg.Content, m.ws.Root); isImg {
+				return m.attachImageCmd(r.F.ID, path)
+			}
+			if path, isImg := resolveImageMention(strings.TrimSpace(msg.Content), m.ws.Root); isImg {
+				return m.attachImageCmd(r.F.ID, path)
+			}
+		}
+	}
 	cmd := m.updateThreadInput(msg)
 	var rowPtr *sessionRow
 	if !m.draftActive {
@@ -811,6 +857,9 @@ func (m *Shell) notWiredVerb(verb, remainder string) tea.Cmd {
 func (m *Shell) sendThreadMessage(f domain.Session, text string) tea.Cmd {
 	images := m.intentImages()
 	if f.IsFreeform() {
+		if len(images) == 0 && m.engine != nil && m.remote == nil {
+			images = m.takeThreadAttachments(f.ID)
+		}
 		return m.sendFreeformTurn(f, text, images)
 	}
 	m.notice = noticeMsg{text: f.Name() + " is a retired session and cannot take messages", isErr: true, id: f.ID}
@@ -1075,7 +1124,15 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 	}
 
 	focused := m.threadInput.Focused() && !m.railFocused
-	return strings.Join(m.framedComposerLines(s, w, h, focused, busy, left, right), "\n")
+	var lines []string
+	if chips := m.attachmentChipLines(s, r.F.ID, w); len(chips) > 0 {
+		lines = append(lines, chips...)
+	}
+	if hs := m.historySearchLines(s, w); len(hs) > 0 {
+		lines = append(lines, hs...)
+	}
+	lines = append(lines, m.framedComposerLines(s, w, h, focused, busy, left, right)...)
+	return strings.Join(lines, "\n")
 }
 
 // framedComposerLines draws the rounded composer frame on BgPanel (matching
@@ -1137,6 +1194,13 @@ func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused, busy boo
 // typed (wordAim), and plain "send" when nothing consumes the words —
 // the bar may not claim enter for a choice the line is not aimed at.
 func (m *Shell) threadInputBindings() []binding {
+	if m.histSearch.active {
+		return []binding{
+			{key: "ctrl+r/↑↓", label: "next", help: "cycle through matching earlier prompts", bar: true},
+			{key: "enter", label: "select", help: "load the matched prompt into the composer without sending", bar: true, sticky: true},
+			{key: "esc", label: "cancel", help: "leave reverse search and restore the previous draft", bar: true},
+		}
+	}
 	if r, ok := m.selected(); ok {
 		if d := m.visibleDecision(r); d != nil {
 			aim := m.wordAim(d)
@@ -1250,8 +1314,16 @@ func (m *Shell) threadInputBindings() []binding {
 			}
 		}
 	}
+	hasImages := false
+	if r, ok := m.selected(); ok && len(m.threadAttachments[r.F.ID]) > 0 {
+		hasImages = true
+	}
 	bs := append(unqueue, []binding{
 		{key: "enter", label: "send", help: "send the line — a message, or route a verb command; does nothing when the line is empty", bar: true},
+		{key: "↑↓", label: "history", help: "recall earlier prompts in this session when the composer is empty"},
+		{key: "ctrl+r", label: "search", help: "reverse-search earlier prompts in this session"},
+		{key: m.editorKeyHint(), label: "editor", help: "open the composer draft in $VISUAL / $EDITOR (fallback vi)"},
+		{key: "alt+x", label: "drop image", help: "remove the last attached image chip (or backspace on empty composer)", bar: hasImages},
 		{key: "ctrl+k", label: "actions", help: "open the command palette (sessions, session actions, workspace settings)", bar: true},
 		{key: "pgup/pgdn", label: "scroll", help: "scroll the thread without leaving the line", bar: true},
 		m.threadOutputsBinding(),

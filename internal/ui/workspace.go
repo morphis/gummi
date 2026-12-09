@@ -358,6 +358,7 @@ func (m *Shell) openSession() tea.Cmd {
 	}
 	m.clearTransientNotice()
 	m.resetCompletions()
+	m.resetHistory()
 	if m.draftActive {
 		m.draftText = m.threadInput.Value()
 	}
@@ -379,6 +380,7 @@ func (m *Shell) openSession() tea.Cmd {
 func (m *Shell) leaveSession() {
 	m.clearTransientNotice()
 	m.resetCompletions()
+	m.resetHistory()
 	if r, ok := m.selected(); ok {
 		m.saveThreadDraft(r.F.ID)
 	}
@@ -454,6 +456,7 @@ func (m *Shell) jumpToSession(id domain.SessionID) tea.Cmd {
 
 func (m *Shell) arriveOnSession() tea.Cmd {
 	m.resetCompletions()
+	m.resetHistory()
 	m.actionCursor = 0
 	m.actionsExpanded = false
 	m.threadScroll = 0

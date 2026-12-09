@@ -52,3 +52,10 @@ func (m *Shell) stopKeyHint() string {
 	}
 	return "alt+s"
 }
+
+func (m *Shell) editorKeyHint() string {
+	if m.zellij {
+		return "f9"
+	}
+	return "ctrl+g"
+}

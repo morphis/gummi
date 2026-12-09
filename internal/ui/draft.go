@@ -32,6 +32,7 @@ func (m *Shell) OpenNewSession() {
 	}
 	m.clearTransientNotice()
 	m.resetCompletions()
+	m.resetHistory()
 	m.draftActive = true
 	m.sessionOpen = false
 	m.railFocused = false
@@ -202,10 +203,12 @@ func (m *Shell) draftTitle() (string, bool) {
 // handleDraftKey handles keys while the inline new-session draft thread has
 // keyboard focus.
 func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
-	if m.handleCompletionKey(msg.String(), nil) {
-		return nil
+	if cmd, handled := m.handleCompletionKey(msg.String(), nil); handled {
+		return cmd
 	}
 	switch msg.String() {
+	case "ctrl+g", "f9":
+		return m.openComposerEditor("", true)
 	case "alt+m", "f4":
 		return m.openModelPicker()
 	case "alt+e":

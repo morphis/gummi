@@ -91,6 +91,11 @@ type Shell struct {
 	// leaveSession stashes on the way out. Without this a line typed on one
 	// session was still sitting in the box on the next one (F5).
 	threadDrafts map[domain.SessionID]string
+	// Prompt history, ctrl+r reverse search, and pending TUI image attachments
+	// (composer_history.go, composer_attach.go).
+	hist              composerHistory
+	histSearch        historySearch
+	threadAttachments map[domain.SessionID][]engine.AttachmentRef
 	// openOnLoad is a session to land on once the next row load arrives,
 	// empty when the cursor simply stays where it was. A session minted by a
 	// command does not reach m.rows until that reload lands, so the act
@@ -327,15 +332,16 @@ type Shell struct {
 func NewShell(t theme.Theme, version string) *Shell {
 	styles := theme.New(t)
 	m := &Shell{
-		styles:        styles,
-		version:       version,
-		now:           time.Now,
-		turnSending:   map[domain.SessionID]string{},
-		sessionEvents: map[domain.SessionID][]state.SessionEvent{},
-		threadDrafts:  map[domain.SessionID]string{},
-		copilotHint:   true,
-		motionEnabled: true,
-		mouseEnabled:  true,
+		styles:            styles,
+		version:           version,
+		now:               time.Now,
+		turnSending:       map[domain.SessionID]string{},
+		sessionEvents:     map[domain.SessionID][]state.SessionEvent{},
+		threadDrafts:      map[domain.SessionID]string{},
+		threadAttachments: map[domain.SessionID][]engine.AttachmentRef{},
+		copilotHint:       true,
+		motionEnabled:     true,
+		mouseEnabled:      true,
 		// -1, so the first row load always measures: a zero would read as
 		// "already measured, and the answer was nothing landed".
 		// the composer is themed from the same styles as everything else
@@ -1188,6 +1194,14 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.notice = noticeMsg{text: sanitize(msg.err.Error()), isErr: true, id: msg.id}
 		}
+		return m, nil
+
+	case editorDoneMsg:
+		m.applyEditorDone(msg)
+		return m, nil
+
+	case attachmentAddedMsg:
+		m.applyAttachmentAdded(msg)
 		return m, nil
 
 	case sessionCreatedMsg:

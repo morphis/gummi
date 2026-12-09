@@ -1,0 +1,294 @@
+package ui
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/morphis/gummi/internal/attachment"
+	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/engine"
+	"github.com/morphis/gummi/internal/ui/theme"
+)
+
+// attachmentAddedMsg delivers the result of storing a local image file in
+// .gummi/attachments via internal/attachment.Store.
+type attachmentAddedMsg struct {
+	session domain.SessionID
+	name    string
+	ref     engine.AttachmentRef
+	err     error
+}
+
+func isImageExt(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp":
+		return true
+	}
+	return false
+}
+
+func resolveExistingImageFile(raw, wsRoot string) (string, bool) {
+	p := strings.TrimSpace(raw)
+	if p == "" || strings.ContainsAny(p, "\n\r") {
+		return "", false
+	}
+	if !isImageExt(p) {
+		return "", false
+	}
+	candidates := []string{p}
+	if !filepath.IsAbs(p) && wsRoot != "" {
+		candidates = append(candidates, filepath.Join(wsRoot, p))
+	}
+	for _, c := range candidates {
+		fi, err := os.Stat(c)
+		if err == nil && !fi.IsDir() {
+			return c, true
+		}
+	}
+	return "", false
+}
+
+// parseImagePastePath checks whether a bracketed paste payload is a path to an
+// existing local image file (supporting plain paths, quoted paths, file://
+// URIs, and backslash-escaped spaces).
+func parseImagePastePath(raw, wsRoot string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.ContainsAny(s, "\n\r") {
+		return "", false
+	}
+	if len(s) >= 2 && ((s[0] == '\'' && s[len(s)-1] == '\'') || (s[0] == '"' && s[len(s)-1] == '"')) {
+		s = s[1 : len(s)-1]
+	}
+	if cut, ok := strings.CutPrefix(s, "file://"); ok {
+		s = cut
+	}
+	if p, ok := resolveExistingImageFile(s, wsRoot); ok {
+		return p, true
+	}
+	if strings.Contains(s, `\ `) {
+		unescaped := strings.ReplaceAll(s, `\ `, " ")
+		if p, ok := resolveExistingImageFile(unescaped, wsRoot); ok {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// resolveImageMention checks whether a @path token refers to an existing local
+// image file.
+func resolveImageMention(token, wsRoot string) (string, bool) {
+	p, ok := strings.CutPrefix(token, "@")
+	if !ok || p == "" {
+		return "", false
+	}
+	return resolveExistingImageFile(p, wsRoot)
+}
+
+func (m *Shell) attachmentStore() *attachment.Store {
+	if m.engine != nil {
+		return m.engine.Attachments()
+	}
+	if m.ws.Root != "" {
+		return &attachment.Store{Dir: m.ws.AttachmentsDir()}
+	}
+	return nil
+}
+
+func (m *Shell) putLocalImage(store *attachment.Store, path string) (engine.AttachmentRef, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return engine.AttachmentRef{}, err
+	}
+	defer f.Close()
+	ref, err := store.Put(f, filepath.Base(path))
+	if err != nil {
+		return engine.AttachmentRef{}, err
+	}
+	return engine.AttachmentRef{
+		ID:        ref.ID,
+		Name:      ref.Name,
+		MediaType: ref.MediaType,
+		Size:      ref.Size,
+	}, nil
+}
+
+func formatAttachErr(name string, err error) string {
+	switch {
+	case errors.Is(err, attachment.ErrTooLarge):
+		return fmt.Sprintf("%s: image too large (max %d MiB)", name, attachment.MaxSize/(1024*1024))
+	case errors.Is(err, attachment.ErrNotImage):
+		return fmt.Sprintf("%s: not a valid image file", name)
+	case errors.Is(err, attachment.ErrTooMany):
+		return fmt.Sprintf("at most %d images per message", attachment.MaxPerRequest)
+	default:
+		return fmt.Sprintf("%s: %s", name, sanitize(err.Error()))
+	}
+}
+
+// attachImageCmd validates limits and returns a command that stores path in
+// the workspace's internal/attachment.Store.
+func (m *Shell) attachImageCmd(session domain.SessionID, path string) tea.Cmd {
+	if m.remote != nil {
+		m.notice = noticeMsg{text: "local image attach is not supported in remote mode", isErr: true, id: session}
+		return nil
+	}
+	store := m.attachmentStore()
+	if store == nil {
+		m.notice = noticeMsg{text: "no workspace attachment store available", isErr: true, id: session}
+		return nil
+	}
+	if len(m.threadAttachments[session]) >= attachment.MaxPerRequest {
+		m.notice = noticeMsg{text: fmt.Sprintf("at most %d images per message", attachment.MaxPerRequest), isErr: true, id: session}
+		return nil
+	}
+	name := filepath.Base(path)
+	return func() tea.Msg {
+		ref, err := m.putLocalImage(store, path)
+		return attachmentAddedMsg{session: session, name: name, ref: ref, err: err}
+	}
+}
+
+func (m *Shell) applyAttachmentAdded(msg attachmentAddedMsg) {
+	if msg.err != nil {
+		m.notice = noticeMsg{text: formatAttachErr(msg.name, msg.err), isErr: true, id: msg.session}
+		return
+	}
+	if m.threadAttachments == nil {
+		m.threadAttachments = map[domain.SessionID][]engine.AttachmentRef{}
+	}
+	cur := m.threadAttachments[msg.session]
+	if len(cur) >= attachment.MaxPerRequest {
+		m.notice = noticeMsg{text: fmt.Sprintf("at most %d images per message", attachment.MaxPerRequest), isErr: true, id: msg.session}
+		return
+	}
+	if slices.ContainsFunc(cur, func(r engine.AttachmentRef) bool { return r.ID == msg.ref.ID }) {
+		return
+	}
+	m.threadAttachments[msg.session] = append(cur, msg.ref)
+}
+
+func (m *Shell) popThreadAttachment(session domain.SessionID) bool {
+	cur := m.threadAttachments[session]
+	if len(cur) == 0 {
+		return false
+	}
+	if len(cur) == 1 {
+		delete(m.threadAttachments, session)
+	} else {
+		m.threadAttachments[session] = cur[:len(cur)-1]
+	}
+	return true
+}
+
+func (m *Shell) takeThreadAttachments(session domain.SessionID) []engine.AttachmentRef {
+	cur := m.threadAttachments[session]
+	if len(cur) == 0 {
+		return nil
+	}
+	delete(m.threadAttachments, session)
+	return cur
+}
+
+// tryAttachTrailingMention checks whether the trailing token in the composer
+// is @path pointing to an existing local image file. If so, it removes that
+// token from the composer and returns an attach command.
+func (m *Shell) tryAttachTrailingMention(session domain.SessionID) (tea.Cmd, bool) {
+	val := m.threadInput.Value()
+	trimmedRight := strings.TrimRight(val, " \t")
+	if trimmedRight == "" {
+		return nil, false
+	}
+	var prefix, token string
+	if idx := strings.LastIndexAny(trimmedRight, " \t\n"); idx >= 0 {
+		prefix = trimmedRight[:idx+1]
+		token = trimmedRight[idx+1:]
+	} else {
+		token = trimmedRight
+	}
+	path, ok := resolveImageMention(token, m.ws.Root)
+	if !ok {
+		return nil, false
+	}
+	m.threadInput.SetValue(strings.TrimRight(prefix, " \t"))
+	m.threadInput.CursorEnd()
+	m.resetCompletions()
+	return m.attachImageCmd(session, path), true
+}
+
+// extractInlineImageMentions scans text on submit for any remaining @path
+// tokens pointing to existing local image files, stores them via
+// internal/attachment.Store, appends them to the session's pending
+// attachments, and returns the text with those tokens removed.
+func (m *Shell) extractInlineImageMentions(session domain.SessionID, text string) (cleaned string, ok bool) {
+	if !strings.Contains(text, "@") || m.remote != nil {
+		return text, true
+	}
+	fields := strings.Fields(text)
+	var imagePaths []string
+	var kept []string
+	for _, tok := range fields {
+		if path, isImg := resolveImageMention(tok, m.ws.Root); isImg {
+			imagePaths = append(imagePaths, path)
+			continue
+		}
+		kept = append(kept, tok)
+	}
+	if len(imagePaths) == 0 {
+		return text, true
+	}
+	store := m.attachmentStore()
+	if store == nil {
+		m.notice = noticeMsg{text: "no workspace attachment store available", isErr: true, id: session}
+		return text, false
+	}
+	if m.threadAttachments == nil {
+		m.threadAttachments = map[domain.SessionID][]engine.AttachmentRef{}
+	}
+	cur := m.threadAttachments[session]
+	for _, path := range imagePaths {
+		if len(cur) >= attachment.MaxPerRequest {
+			m.notice = noticeMsg{text: fmt.Sprintf("at most %d images per message", attachment.MaxPerRequest), isErr: true, id: session}
+			return text, false
+		}
+		ref, err := m.putLocalImage(store, path)
+		if err != nil {
+			m.notice = noticeMsg{text: formatAttachErr(filepath.Base(path), err), isErr: true, id: session}
+			return text, false
+		}
+		if !slices.ContainsFunc(cur, func(r engine.AttachmentRef) bool { return r.ID == ref.ID }) {
+			cur = append(cur, ref)
+		}
+	}
+	m.threadAttachments[session] = cur
+	return strings.Join(kept, " "), true
+}
+
+// attachmentChipLines renders the attached image chips ("[image: name.png]")
+// shown directly above the session composer.
+func (m *Shell) attachmentChipLines(s *theme.Styles, session domain.SessionID, w int) []string {
+	refs := m.threadAttachments[session]
+	if len(refs) == 0 {
+		return nil
+	}
+	chips := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		name := sanitize(ref.Name)
+		if name == "" {
+			name = ref.ID
+		}
+		chips = append(chips, s.TagOpen.Render("[image: "+name+"]"))
+	}
+	hint := s.Faint.Render("alt+x remove")
+	line := strings.Join(chips, " ")
+	if ansi.StringWidth(line)+1+ansi.StringWidth(hint) <= w {
+		line += " " + hint
+	}
+	return []string{ansi.Truncate(line, w, "…")}
+}

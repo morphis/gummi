@@ -219,7 +219,7 @@ func (m *Shell) activateHit(hr hitRegion) tea.Cmd {
 		return nil
 	case hitCompletionItem:
 		if m.completionsVisible() && hr.index >= 0 && hr.index < len(m.comp.items) {
-			m.acceptCompletion(m.comp.items[hr.index])
+			return m.acceptCompletion(m.comp.items[hr.index])
 		}
 		return nil
 	case hitDecisionOption:
