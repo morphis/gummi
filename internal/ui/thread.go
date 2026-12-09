@@ -215,6 +215,9 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		add(threadEmptyLine(s, f))
 	}
 	body = trimTrailingBlankBodyRows(body)
+	if !measure {
+		m.applyFind(s, f.ID, body)
+	}
 
 	if !measure {
 		if m.threadBodySession == f.ID && m.threadScroll > 0 && len(body) > m.threadBodyLen {
@@ -264,6 +267,13 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		if todoStrip {
 			m.todoRows = len(strip)
 		}
+		if line := m.findLine(s, inner); line != "" {
+			strip = append([]string{paintRaw(line)}, strip...)
+			todoStrip = false
+			// The search line takes a strip row too; keep it in the
+			// scroll-cache key so the bound moves when search opens.
+			m.todoRows = len(strip)
+		}
 	}
 
 	// --- decision: amber-framed card pinned directly above the composer ---
@@ -304,6 +314,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 				}
 			}
 		}
+		m.findScroll(len(body), bodyBudget, maxUp)
 		m.threadTopEvent = -1
 		if len(body) > 0 {
 			start := (len(body) - clamp(m.threadScroll, 0, maxUp)) - bodyBudget

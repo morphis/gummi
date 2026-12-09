@@ -1198,6 +1198,9 @@ func (m *Shell) framedComposerLines(s *theme.Styles, w, h int, focused, busy boo
 // typed (wordAim), and plain "send" when nothing consumes the words —
 // the bar may not claim enter for a choice the line is not aimed at.
 func (m *Shell) threadInputBindings() []binding {
+	if m.find.mode != findOff {
+		return m.threadFindBindings()
+	}
 	if m.histSearch.active {
 		return []binding{
 			{key: "ctrl+r/↑↓", label: "next", help: "cycle through matching earlier prompts", bar: true},
@@ -1326,6 +1329,9 @@ func (m *Shell) threadInputBindings() []binding {
 		{key: "enter", label: "send", help: "send the line — a message, or route a verb command; does nothing when the line is empty", bar: true},
 		{key: "↑↓", label: "history", help: "recall earlier prompts in this session when the composer is empty"},
 		{key: "ctrl+r", label: "search", help: "reverse-search earlier prompts in this session"},
+		{key: "ctrl+f", label: "find", help: "search this conversation (n/N or enter/shift+enter step, esc closes)"},
+		{key: "alt+y", label: "copy last", help: "copy the last agent message (OSC 52, works over SSH/tmux/Zellij)"},
+		{key: "alt+c", label: "select", help: "select a message or code block to copy: j/k move, y/enter copy"},
 		{key: m.editorKeyHint(), label: "editor", help: "open the composer draft in $VISUAL / $EDITOR (fallback vi)"},
 		{key: "alt+x", label: "drop image", help: "remove the last attached image chip (or backspace on empty composer)", bar: hasImages},
 		{key: "ctrl+k", label: "actions", help: "open the command palette (sessions, session actions, workspace settings)", bar: true},

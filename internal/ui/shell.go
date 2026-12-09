@@ -96,6 +96,7 @@ type Shell struct {
 	// (composer_history.go, composer_attach.go).
 	hist              composerHistory
 	histSearch        historySearch
+	find              threadFind
 	threadAttachments map[domain.SessionID][]engine.AttachmentRef
 	// openOnLoad is a session to land on once the next row load arrives,
 	// empty when the cursor simply stays where it was. A session minted by a
@@ -1404,6 +1405,9 @@ func (m *Shell) quitCmd() tea.Cmd {
 //	tier 3  everything below — the active surface's own verbs.
 func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	key := msg.String()
+	if cmd, ok := m.handleFindKey(msg); ok {
+		return cmd
+	}
 	if key == "ctrl+k" {
 		m.openPalette("")
 		return nil

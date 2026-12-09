@@ -74,8 +74,15 @@ func TestCommandPaletteFocusModeAndThemeSwitch(t *testing.T) {
 		t.Fatal("ctrl+k did not open Command Palette")
 	}
 	out := ansi.Strip(m.View().Content)
-	if !strings.Contains(out, "Command Palette") || !strings.Contains(out, "WORKSPACE") {
+	// the list window is 18 rows, so the session's own entries (search/copy
+	// included) fill it; the WORKSPACE section is checked through a filter.
+	if !strings.Contains(out, "Command Palette") || !strings.Contains(out, "Search conversation") {
 		t.Errorf("palette view incomplete:\n%s", out)
+	}
+	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.openPalette("focus")
+	if out := ansi.Strip(m.View().Content); !strings.Contains(out, "WORKSPACE") {
+		t.Errorf("filtered palette lacks WORKSPACE:\n%s", out)
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.Overlay.HasDialogs() {

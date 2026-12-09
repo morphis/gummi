@@ -163,6 +163,9 @@ func (m *Shell) workspaceBindings() []binding {
 }
 
 func (m *Shell) sessionPageBindings() []binding {
+	if m.find.mode != findOff {
+		return m.threadFindBindings()
+	}
 	if m.threadInput.Focused() {
 		return m.withHelpKey(m.threadInputBindings())
 	}
@@ -173,6 +176,9 @@ func (m *Shell) sessionPageBindings() []binding {
 		{key: "/", label: "compose", help: "focus the composer", bar: true},
 		m.threadOutputsBinding(),
 		m.todoBinding(),
+		{key: "ctrl+f", label: "search", help: "search this conversation"},
+		{key: "alt+y", label: "copy", help: "copy the last agent message"},
+		{key: "alt+c", label: "select", help: "select a message or code block to copy"},
 		{key: "ctrl+k", label: "palette", help: "open command palette"},
 		{key: "j/k ↓↑", label: "move", help: "move the action cursor"},
 		{key: "enter", label: "run", help: "run the highlighted action"},

@@ -213,6 +213,8 @@ re-raised decision that deduped to a no-op raises nothing).
 | `GUMMI_MOTION` | `off` freezes every activity glyph and stops the clock tick |
 | `GUMMI_MOUSE` | `off` disables terminal mouse reporting (clicks & scroll wheel); on by default (`Shift+drag` keeps native text copy, and `ctrl+k` / `/mouse` toggles it live) |
 | `GUMMI_ZELLIJ` | `on` / `off` overrides Zellij-safe key hint mode (auto-enabled when `$ZELLIJ` or `$ZELLIJ_SESSION_NAME` is set; Zellij-safe chords `ctrl+]`, `ctrl+e`, `ctrl+↑↓`, `ctrl+\`, `f1`–`f8` always work) |
+
+Thread search and copy in the session page (none of these chords is claimed by Zellij, so they need no alternates): `ctrl+f` searches the conversation (`n`/`N` or `enter`/`shift+enter` step, `esc` closes), `alt+y` copies the last agent message, `alt+c` enters select mode over messages and code blocks (`j`/`k` move, `y`/`enter` copy). Copying uses OSC 52, so it works over SSH, tmux and Zellij. Each is also in the `ctrl+k` palette.
 | `GUMMI_ATTACH_CMD` | command for the workspace's raw-attach (`a`) |
 | `GUMMI_DIR` | the gummi directory itself — state, memory, skills, `config.yaml` — at any path, inside the workspace or not and under any name (`GUMMI_DIR=/data/gummi-custom`). Unset, it is `.gummi` in the workspace. With it set, the workspace is the directory you run in. Set it for every gummi command that should share the workspace |
 | `GUMMI_EVENT`, `GUMMI_SESSION`, `GUMMI_WORKSPACE` | exported to `hooks:` scripts: the event name, the session id, the workspace root |
