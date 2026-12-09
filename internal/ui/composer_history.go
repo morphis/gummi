@@ -83,6 +83,11 @@ func (m *Shell) sessionPromptHistory(id domain.SessionID) []string {
 func (m *Shell) handleHistoryArrow(r sessionRow, up bool) bool {
 	cur := m.threadInput.Value()
 	if m.hist.active && m.hist.session == r.F.ID && m.hist.idx >= 0 && m.hist.idx < len(m.hist.entries) && cur == m.hist.entries[m.hist.idx] {
+		// A multi-line recall: the arrows move the cursor through its lines
+		// and only leave the entry from its first (↑) or last (↓) row.
+		if up && !m.cursorOnFirstRow() || !up && !m.cursorOnLastRow() {
+			return false
+		}
 		if up {
 			if m.hist.idx+1 < len(m.hist.entries) {
 				m.hist.idx++
@@ -123,6 +128,18 @@ func (m *Shell) handleHistoryArrow(r sessionRow, up bool) bool {
 	m.threadInput.SetValue(entries[0])
 	m.threadInput.CursorEnd()
 	return true
+}
+
+// cursorOnFirstRow reports whether the composer's cursor is on its topmost
+// visual row (a soft-wrapped line counts by rows).
+func (m *Shell) cursorOnFirstRow() bool {
+	return m.threadInput.Line() == 0 && m.threadInput.LineInfo().RowOffset == 0
+}
+
+// cursorOnLastRow is cursorOnFirstRow's mirror for the bottom visual row.
+func (m *Shell) cursorOnLastRow() bool {
+	li := m.threadInput.LineInfo()
+	return m.threadInput.Line() == m.threadInput.LineCount()-1 && li.RowOffset >= li.Height-1
 }
 
 // startHistorySearch opens inline ctrl+r reverse search over the session's
