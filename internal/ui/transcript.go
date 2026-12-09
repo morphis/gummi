@@ -665,7 +665,7 @@ func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, live bool
 			continue
 		}
 		row := " " + subagentIndent(s, msg.Parent) + toolMarker(s, msg.Tool, msg.ToolStatus) +
-			toolLineView(s, sanitize(msg.Content), max(innerW-5-subagentIndentW(msg.Parent), 8))
+			toolLineView(s, todoCallLabel(msg.Tool, sanitize(msg.Content), msg.ToolInput), max(innerW-5-subagentIndentW(msg.Parent), 8))
 		out = append(out, wrapRow(row))
 		for _, dl := range toolDiffLines(s, msg.Tool, msg.Detail, msg.Content, msg.ToolInput, msg.Parent, innerW, toggleKey) {
 			out = append(out, wrapRow(dl))

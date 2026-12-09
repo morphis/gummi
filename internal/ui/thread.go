@@ -199,6 +199,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		blank()
 	}
 
+	m.todoLive, m.todoBusy = nil, false
 	if fl := m.freeformBlock(s, r, inner); len(fl) > 0 {
 		for _, l := range fl {
 			body = append(body, bodyRow{text: l, raw: true, eventAt: -1})
@@ -238,6 +239,23 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		for _, l := range m.completionBlock(s, inner, stripBudget) {
 			strip = append(strip, paintRaw(l))
 		}
+	}
+
+	// The todo panel rides in the strip's slot, so composeThread drops it
+	// before the composer or a decision; a completion popup outranks it.
+	todoStrip := false
+	if !measure && len(strip) == 0 && h >= todoMinHeight {
+		todos := m.sessionTodos(r, m.todoLive)
+		if todoVisible(todos, m.todoBusy) {
+			room := h - len(foot) - len(head) - 6
+			for _, l := range todoPanelLines(s, todos, m.todoCollapsed, m.todoKeyHint(), inner, min(room, todoMaxRows+1)) {
+				strip = append(strip, paintRaw(l))
+			}
+			todoStrip = len(strip) > 0
+		}
+	}
+	if !measure {
+		m.todoShown = todoStrip
 	}
 
 	// --- decision: amber-framed card pinned directly above the composer ---
@@ -322,7 +340,7 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 			}
 		}
 		// Completion popup hits.
-		if lay.stripN > 0 {
+		if lay.stripN > 0 && !todoStrip {
 			m.hits.compPopup = uv.Rect(colX, m.mainOriginY+lay.stripY, inner, lay.stripN)
 			for i, idx := range m.compRowMap {
 				if i < lay.stripN && idx >= 0 {
@@ -777,7 +795,7 @@ func historyItemLines(s *theme.Styles, it threadfold.Item, w int, showOutput boo
 	case threadfold.ItemTools:
 		var out []string
 		for _, c := range it.Tools {
-			out = append(out, "  "+subagentIndent(s, c.Parent)+eventMarker(s, c.Status)+toolLineView(s, c.Label, max(w-6-subagentIndentW(c.Parent), 8)))
+			out = append(out, "  "+subagentIndent(s, c.Parent)+eventMarker(s, c.Status)+toolLineView(s, todoCallLabel(c.Tool, c.Label, c.Input), max(w-6-subagentIndentW(c.Parent), 8)))
 			if showOutput {
 				out = append(out, toolDiffLines(s, c.Tool, c.Detail, c.Label, c.Input, c.Parent, w, "")...)
 			}
@@ -831,6 +849,7 @@ func (m *Shell) freeformBlock(s *theme.Styles, r sessionRow, w int) []string {
 }
 
 func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Snapshot, w int, sending string) []string {
+	m.todoLive, m.todoBusy = liveTodos(snap.Transcript), snap.Busy
 	lines := m.cachedTranscriptLines(r.F.ID, s, snap, w, m.threadOutputs, m.now(), false, m.outputsKeyHint())
 	if snap.Err != nil {
 		for _, l := range strings.Split(wrapError(snap.Err.Error(), max(w-4, 8)), "\n") {

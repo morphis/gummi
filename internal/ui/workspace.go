@@ -528,6 +528,9 @@ func (m *Shell) sessionListKey(key string) (tea.Cmd, bool) {
 	case "alt+o", "ctrl+e", "f3":
 		m.threadOutputs = !m.threadOutputs
 		return nil, true
+	case "alt+t", "f10":
+		m.toggleTodos()
+		return nil, true
 	case "enter":
 		if a, ok := m.sessionActions().Selected(); ok {
 			m.clearTransientNotice()

@@ -248,6 +248,10 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.threadOutputs = !m.threadOutputs
 		return nil
 	}
+	if msg.String() == "alt+t" || msg.String() == "f10" {
+		m.toggleTodos()
+		return nil
+	}
 	// alt+j/alt+k (and Zellij-safe ctrl+up/down, f6/f7) step between sessions
 	// without leaving the composer.
 	switch msg.String() {
@@ -1217,7 +1221,7 @@ func (m *Shell) threadInputBindings() []binding {
 					// other way around.
 					{key: "enter", label: "answer", help: "your line is the answer — empty sends nothing", bar: true, sticky: true},
 					{key: "pgup/pgdn", label: "scroll", help: "scroll the history above the pinned decision", bar: true},
-					m.threadOutputsBinding(),
+					m.threadOutputsBinding(), m.todoBinding(),
 					{key: m.stepSessionKeyHint(), label: "prev/next", help: "next / previous session without leaving the page"},
 					{key: "esc", label: "picker", help: "drop the free-form channel — the decision's own keys come back (the draft is kept)", bar: true},
 				}
@@ -1284,7 +1288,7 @@ func (m *Shell) threadInputBindings() []binding {
 				// one is open
 				bs = append(bs, binding{key: "o", label: "own answer", help: "type your own answer — the digits stop picking while it's armed", bar: true})
 			}
-			bs = append(bs, m.threadOutputsBinding(),
+			bs = append(bs, m.threadOutputsBinding(), m.todoBinding(),
 				binding{key: m.stepSessionKeyHint(), label: "prev/next", help: "next / previous session without leaving the page"})
 			// esc stays last: the status bar drops hints from the
 			// second-to-last backwards precisely so the surface's escape
@@ -1326,7 +1330,7 @@ func (m *Shell) threadInputBindings() []binding {
 		{key: "alt+x", label: "drop image", help: "remove the last attached image chip (or backspace on empty composer)", bar: hasImages},
 		{key: "ctrl+k", label: "actions", help: "open the command palette (sessions, session actions, workspace settings)", bar: true},
 		{key: "pgup/pgdn", label: "scroll", help: "scroll the thread without leaving the line", bar: true},
-		m.threadOutputsBinding(),
+		m.threadOutputsBinding(), m.todoBinding(),
 		{key: m.stepSessionKeyHint(), label: "prev/next", help: "next / previous session without leaving the page"},
 	}...)
 	// esc last, for the reason the decision table gives above: the bar

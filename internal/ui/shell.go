@@ -21,6 +21,7 @@ import (
 	"github.com/morphis/gummi/internal/fleetrun"
 	"github.com/morphis/gummi/internal/notify"
 	"github.com/morphis/gummi/internal/state"
+	"github.com/morphis/gummi/internal/threadfold"
 	"github.com/morphis/gummi/internal/ui/layout"
 	"github.com/morphis/gummi/internal/ui/overlay"
 	"github.com/morphis/gummi/internal/ui/statusbar"
@@ -151,6 +152,15 @@ type Shell struct {
 	// (alt+o); failures always show their tail either way. Sticky, like
 	// the chat pane's toggle was.
 	threadOutputs bool
+	// todoCollapsed folds the agent's todo panel to its header (alt+t);
+	// todoShown is whether the last render drew one; todoLive is the list
+	// the last render read from the live transcript; todoMemo caches the
+	// stored-history parse.
+	todoCollapsed bool
+	todoShown     bool
+	todoLive      []threadfold.Todo
+	todoBusy      bool
+	todoMemo      todoCache
 	// threadFreeForm arms the composer as the open ask's free-form answer
 	// channel — the chat pane's 'o' channel, inherited now that the pane
 	// is gone. While armed, the decision's picker keys stand down so a
