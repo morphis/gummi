@@ -566,6 +566,21 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 		if ansi.StringWidth(left)+ansi.StringWidth(right)+1 > inner {
 			return []string{ansi.Truncate(left, inner, "…")}
 		}
+		if ctx := m.liveSessionContext(f.ID); ctx.Tokens > 0 {
+			var avail int
+			if right != "" {
+				avail = inner - ansi.StringWidth(left) - ansi.StringWidth(right) - 3
+			} else {
+				avail = inner - ansi.StringWidth(left) - 1
+			}
+			if meter := fitHeaderContextMeter(s, ctx, avail); meter != "" {
+				if right != "" {
+					right = meter + "  " + right
+				} else {
+					right = meter
+				}
+			}
+		}
 		gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 		return []string{left + strings.Repeat(" ", gap) + right}
 	}
@@ -605,6 +620,13 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 		meta = append(meta, s.Faint.Render("read-only"))
 	}
 	line2 := strings.Join(meta, s.Faint.Render(" · "))
+	if ctx := m.liveSessionContext(f.ID); ctx.Tokens > 0 {
+		avail := inner - ansi.StringWidth(line2) - 2
+		if meter := fitHeaderContextMeter(s, ctx, avail); meter != "" {
+			gap2 := max(inner-ansi.StringWidth(line2)-ansi.StringWidth(meter), 2)
+			line2 += strings.Repeat(" ", gap2) + meter
+		}
+	}
 	return []string{line1, line2}
 }
 
@@ -811,11 +833,11 @@ func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Sna
 	if sending != "" && !delivered(snap, sending) {
 		lines = append(lines, m.askingLines(s, sending, w)...)
 	}
-	// Live working strip with elapsed time, live turn spend, and context %.
+	// Live working strip with elapsed time and live turn spend.
 	if snap.Auditing && !snap.Busy {
 		lines = append(lines, s.Fill(s.Info.Bold(true).Render("▎")+" "+s.Info.Bold(true).Render(m.spinner()+" "+engine.ObjectiveAuditing+"…"), w, s.Theme.InfoSoft))
 	} else if snap.Busy {
-		lines = append(lines, m.liveWorkingLine(s, r, snap, w))
+		lines = append(lines, m.liveWorkingLine(s, snap, w))
 	}
 	if q := queuedLines(s, snap.Queued, w); len(q) > 0 {
 		lines = append(lines, "")
@@ -825,9 +847,9 @@ func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Sna
 }
 
 // liveWorkingLine renders a full-width InfoSoft-tinted live status strip
-// ("▎ ⣾ Working… · Bash git status · 14s · ~$0.31 this turn · ctx 38%   alt+s stop")
+// ("▎ ⣾ Working… · Bash git status · 14s · ~$0.31 this turn   alt+s stop")
 // so an active turn is immediately unmistakable in the thread.
-func (m *Shell) liveWorkingLine(s *theme.Styles, r sessionRow, snap engine.Snapshot, w int) string {
+func (m *Shell) liveWorkingLine(s *theme.Styles, snap engine.Snapshot, w int) string {
 	parts := []string{s.Info.Bold(true).Render(m.spinner() + " Working…")}
 	if tool := activeToolSummary(snap); tool != "" {
 		parts = append(parts, s.Subtle.Render(ansi.Truncate(sanitize(tool), max(w/3, 14), "…")))
@@ -839,10 +861,6 @@ func (m *Shell) liveWorkingLine(s *theme.Styles, r sessionRow, snap engine.Snaps
 	}
 	if snap.Spend.Credits > 0 {
 		parts = append(parts, s.Muted.Render("~"+domain.FormatDollars(snap.Spend.Credits)+" this turn"))
-	}
-	if ctx := m.liveSessionContext(r.F.ID); ctx.Tokens > 0 && ctx.Limit > 0 {
-		pct := min(int((ctx.Tokens*100)/ctx.Limit), 100)
-		parts = append(parts, s.Muted.Render(fmt.Sprintf("ctx %d%%", pct)))
 	}
 	left := s.Info.Bold(true).Render("▎") + " " + strings.Join(parts, s.Faint.Render(" · "))
 	right := s.Muted.Render(m.stopKeyHint()+" stop") + " "

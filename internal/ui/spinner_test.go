@@ -125,7 +125,7 @@ func TestSpinnerAnimatesLocalBusySession(t *testing.T) {
 	}
 
 	snap := eng.Freeform(sessionID).Snapshot()
-	before := m.liveWorkingLine(m.styles, m.rows[0], snap, 80)
+	before := m.liveWorkingLine(m.styles, snap, 80)
 	if !strings.Contains(before, "Working…") || !strings.Contains(before, spinnerFrames[0]) {
 		t.Fatalf("initial Working line = %q, want %q and Working…", before, spinnerFrames[0])
 	}
@@ -134,7 +134,7 @@ func TestSpinnerAnimatesLocalBusySession(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("spinner tick did not reschedule while local session is busy")
 	}
-	after := m.liveWorkingLine(m.styles, m.rows[0], snap, 80)
+	after := m.liveWorkingLine(m.styles, snap, 80)
 	if after == before || !strings.Contains(after, spinnerFrames[1]) {
 		t.Errorf("Working line after tick = %q, want frame advanced to %q", after, spinnerFrames[1])
 	}
