@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"mime"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -101,6 +104,36 @@ func (m *Shell) attachmentStore() *attachment.Store {
 	return nil
 }
 
+// remoteUploadTimeout bounds one image upload to a gummi web host.
+const remoteUploadTimeout = 60 * time.Second
+
+// uploadRemoteImage sends the local image at path through the web API the
+// browser uses (POST /api/attachments), so the host stores it and a later
+// send can name its id.
+func (m *Shell) uploadRemoteImage(path string) (engine.AttachmentRef, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return engine.AttachmentRef{}, err
+	}
+	defer f.Close()
+	ctx, cancel := context.WithTimeout(m.remote.ctx, remoteUploadTimeout)
+	defer cancel()
+	ref, err := m.remote.client.PutAttachment(ctx, f, filepath.Base(path), mime.TypeByExtension(strings.ToLower(filepath.Ext(path))))
+	if err != nil {
+		return engine.AttachmentRef{}, err
+	}
+	return engine.AttachmentRef{ID: ref.ID, Name: ref.Name, MediaType: ref.MediaType, Size: ref.Size}, nil
+}
+
+// putImage stores the image at path wherever this shell's attachments live:
+// the host's store when attached to a running gummi web, else the local one.
+func (m *Shell) putImage(store *attachment.Store, path string) (engine.AttachmentRef, error) {
+	if m.remote != nil {
+		return m.uploadRemoteImage(path)
+	}
+	return m.putLocalImage(store, path)
+}
+
 func (m *Shell) putLocalImage(store *attachment.Store, path string) (engine.AttachmentRef, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -135,12 +168,8 @@ func formatAttachErr(name string, err error) string {
 // attachImageCmd validates limits and returns a command that stores path in
 // the workspace's internal/attachment.Store.
 func (m *Shell) attachImageCmd(session domain.SessionID, path string) tea.Cmd {
-	if m.remote != nil {
-		m.notice = noticeMsg{text: "local image attach is not supported in remote mode", isErr: true, id: session}
-		return nil
-	}
 	store := m.attachmentStore()
-	if store == nil {
+	if store == nil && m.remote == nil {
 		m.notice = noticeMsg{text: "no workspace attachment store available", isErr: true, id: session}
 		return nil
 	}
@@ -150,7 +179,7 @@ func (m *Shell) attachImageCmd(session domain.SessionID, path string) tea.Cmd {
 	}
 	name := filepath.Base(path)
 	return func() tea.Msg {
-		ref, err := m.putLocalImage(store, path)
+		ref, err := m.putImage(store, path)
 		return attachmentAddedMsg{session: session, name: name, ref: ref, err: err}
 	}
 }
@@ -227,7 +256,7 @@ func (m *Shell) tryAttachTrailingMention(session domain.SessionID) (tea.Cmd, boo
 // internal/attachment.Store, appends them to the session's pending
 // attachments, and returns the text with those tokens removed.
 func (m *Shell) extractInlineImageMentions(session domain.SessionID, text string) (cleaned string, ok bool) {
-	if !strings.Contains(text, "@") || m.remote != nil {
+	if !strings.Contains(text, "@") {
 		return text, true
 	}
 	fields := strings.Fields(text)
@@ -244,7 +273,7 @@ func (m *Shell) extractInlineImageMentions(session domain.SessionID, text string
 		return text, true
 	}
 	store := m.attachmentStore()
-	if store == nil {
+	if store == nil && m.remote == nil {
 		m.notice = noticeMsg{text: "no workspace attachment store available", isErr: true, id: session}
 		return text, false
 	}
@@ -257,7 +286,7 @@ func (m *Shell) extractInlineImageMentions(session domain.SessionID, text string
 			m.notice = noticeMsg{text: fmt.Sprintf("at most %d images per message", attachment.MaxPerRequest), isErr: true, id: session}
 			return text, false
 		}
-		ref, err := m.putLocalImage(store, path)
+		ref, err := m.putImage(store, path)
 		if err != nil {
 			m.notice = noticeMsg{text: formatAttachErr(filepath.Base(path), err), isErr: true, id: session}
 			return text, false

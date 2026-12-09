@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,5 +136,46 @@ func TestClientPairAndSSE(t *testing.T) {
 	ev3, err := stream.Next()
 	if err != nil || !ev3.Resync {
 		t.Fatalf("ev3 = (%+v, %v), want resync", ev3, err)
+	}
+}
+
+func TestClientPutAttachment(t *testing.T) {
+	var gotBody []byte
+	var gotName, gotType, gotOrigin string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/attachments", func(w http.ResponseWriter, r *http.Request) {
+		gotBody, _ = io.ReadAll(r.Body)
+		gotName, gotType, gotOrigin = r.Header.Get("X-Filename"), r.Header.Get("Content-Type"), r.Header.Get("Origin")
+		if r.ContentLength != int64(len(gotBody)) {
+			t.Errorf("ContentLength %d, body %d", r.ContentLength, len(gotBody))
+		}
+		if string(gotBody) == "toolarge" {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_ = json.NewEncoder(w).Encode(webapi.Error{Error: "images are limited to 5 MB"})
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(webapi.AttachmentRef{ID: "ab12ef34", Name: "my shot.png", MediaType: "image/png", Size: int64(len(gotBody))})
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	c, err := New(Config{Addr: strings.TrimPrefix(ts.URL, "http://"), HTTPClient: ts.Client(), StreamClient: ts.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := c.PutAttachment(context.Background(), strings.NewReader("PNGDATA"), "my shot.png", "image/png")
+	if err != nil {
+		t.Fatalf("PutAttachment: %v", err)
+	}
+	if ref.ID != "ab12ef34" || string(gotBody) != "PNGDATA" || gotType != "image/png" || gotOrigin == "" {
+		t.Errorf("ref %+v body %q type %q origin %q", ref, gotBody, gotType, gotOrigin)
+	}
+	if name, _ := url.QueryUnescape(gotName); name != "my shot.png" {
+		t.Errorf("X-Filename %q does not decode to the name", gotName)
+	}
+	_, err = c.PutAttachment(context.Background(), strings.NewReader("toolarge"), "x.png", "")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusRequestEntityTooLarge || err.Error() != "images are limited to 5 MB" {
+		t.Errorf("oversize err = %v", err)
 	}
 }

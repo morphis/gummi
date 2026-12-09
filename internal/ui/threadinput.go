@@ -861,7 +861,7 @@ func (m *Shell) notWiredVerb(verb, remainder string) tea.Cmd {
 func (m *Shell) sendThreadMessage(f domain.Session, text string) tea.Cmd {
 	images := m.intentImages()
 	if f.IsFreeform() {
-		if len(images) == 0 && m.engine != nil && m.remote == nil {
+		if len(images) == 0 && (m.engine != nil || m.remote != nil) {
 			images = m.takeThreadAttachments(f.ID)
 		}
 		return m.sendFreeformTurn(f, text, images)
@@ -879,7 +879,7 @@ func (m *Shell) sendThreadMessage(f domain.Session, text string) tea.Cmd {
 // nothing visible.
 func (m *Shell) sendFreeformTurn(f domain.Session, text string, images []engine.AttachmentRef) tea.Cmd {
 	if m.remote != nil {
-		return m.remoteSendLine(f, text)
+		return m.remoteSendLine(f, text, images)
 	}
 	if m.engine == nil {
 		m.notice = noticeMsg{text: m.noAgent(" (set a model/provider to enable agents)")}

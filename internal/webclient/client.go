@@ -219,6 +219,37 @@ func (c *Client) doJSON(ctx context.Context, method, path string, in, out any) e
 	return nil
 }
 
+// doRaw sends a prepared request and decodes the JSON answer the way doJSON
+// does, for the calls whose body is not JSON.
+func doRaw[T any](c *Client, req *http.Request) (T, error) {
+	var out T
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return out, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	for _, ck := range res.Cookies() {
+		if ck.Name == cookieName && ck.Value != "" {
+			c.SetToken(ck.Value)
+		}
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	if err != nil {
+		return out, err
+	}
+	if res.StatusCode >= 400 {
+		var apiErr webapi.Error
+		if json.Unmarshal(raw, &apiErr) != nil {
+			apiErr.Error = strings.TrimSpace(string(raw))
+		}
+		return out, &APIError{Status: res.StatusCode, Body: apiErr}
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("decoding %s %s: %w", req.Method, req.URL.Path, err)
+	}
+	return out, nil
+}
+
 // Identity queries GET /api/identity.
 func (c *Client) Identity(ctx context.Context) (webapi.Identity, error) {
 	var out webapi.Identity
@@ -348,6 +379,31 @@ func (c *Client) Send(ctx context.Context, id string, req webapi.SendRequest) (w
 	var out webapi.SendResponse
 	err := c.doJSON(ctx, http.MethodPost, "/api/sessions/"+url.PathEscape(id)+"/send", req, &out)
 	return out, err
+}
+
+// PutAttachment uploads one image (POST /api/attachments): the raw bytes as
+// the body, the file's name percent-encoded in X-Filename, the way the page
+// does. The server sniffs the type, so contentType is display only. The
+// reference it returns is what a later Send or CreateSession names.
+func (c *Client) PutAttachment(ctx context.Context, body io.Reader, name, contentType string) (webapi.AttachmentRef, error) {
+	// a little over the server's 5 MB cap: enough for it to refuse the file
+	// itself, with its own message, rather than see a silently cut one
+	data, err := io.ReadAll(io.LimitReader(body, 6<<20))
+	if err != nil {
+		return webapi.AttachmentRef{}, err
+	}
+	req, err := c.newRequest(ctx, http.MethodPost, "/api/attachments", nil)
+	if err != nil {
+		return webapi.AttachmentRef{}, err
+	}
+	req.Body = io.NopCloser(bytes.NewReader(data))
+	req.ContentLength = int64(len(data))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("X-Filename", url.QueryEscape(name))
+	return doRaw[webapi.AttachmentRef](c, req)
 }
 
 // Composer classifies text and returns slash/file completions for session id

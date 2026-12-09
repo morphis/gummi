@@ -1033,7 +1033,7 @@ func (m *Shell) proseAnswersAsk() bool {
 func (m *Shell) answerAskWith(r sessionRow, text string) tea.Cmd {
 	if m.remote != nil {
 		m.threadFreeForm = false
-		return m.remoteSendLine(r.F, text)
+		return m.remoteSendLine(r.F, text, nil)
 	}
 	sess := liveConversationFor(m.engine, r)
 	if sess == nil {

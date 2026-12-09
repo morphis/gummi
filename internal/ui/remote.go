@@ -1019,7 +1019,7 @@ func (m *Shell) remoteCreateSession(res formResult, open bool) tea.Cmd {
 	}
 }
 
-func (m *Shell) remoteSendLine(f domain.Session, text string) tea.Cmd {
+func (m *Shell) remoteSendLine(f domain.Session, text string, images []engine.AttachmentRef) tea.Cmd {
 	m.threadInput.Reset()
 	if m.turnSending == nil {
 		m.turnSending = map[domain.SessionID]string{}
@@ -1029,10 +1029,15 @@ func (m *Shell) remoteSendLine(f domain.Session, text string) tea.Cmd {
 	ctx := m.remote.ctx
 	id := f.ID
 	against := m.remoteAgainstToken(id)
+	var attachments []string
+	for _, im := range images {
+		attachments = append(attachments, im.ID)
+	}
 	return func() tea.Msg {
 		_, err := client.Send(ctx, string(id), webapi.SendRequest{
-			Text:    text,
-			Against: against,
+			Text:        text,
+			Against:     against,
+			Attachments: attachments,
 		})
 		if err != nil {
 			var apiErr *webclient.APIError
@@ -1048,7 +1053,7 @@ func (m *Shell) remoteSendLine(f domain.Session, text string) tea.Cmd {
 func (m *Shell) remoteAnswerAsk(id domain.SessionID, optionID, words string) tea.Cmd {
 	d := m.remoteDecision(id)
 	if d == nil {
-		return m.remoteSendLine(domain.Session{ID: id, Kind: domain.KindFreeform}, words)
+		return m.remoteSendLine(domain.Session{ID: id, Kind: domain.KindFreeform}, words, nil)
 	}
 	client := m.remote.client
 	ctx := m.remote.ctx
