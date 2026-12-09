@@ -226,5 +226,6 @@ Settings (`settings`): `settings-name`, `settings-save`, `settings-pair`
 | `tool-diff-more` | "Show N more lines" / "Show fewer lines" on a diff longer than 40 lines |
 | `todo-slot` | the (usually empty) slot above the composer |
 | `todo-panel` | the agent's todo list, present only while it is not all done (or the session is busy) |
-| `todo-toggle`, `todo-title` | the head that folds the list ("Todo 3/7") |
+| `todo-toggle`, `todo-title` | the head that folds the list ("Todo 3/7"); a phone starts folded |
+| `todo-now` | folded head's "· ▸ <step>": the in-progress item, else the next pending one |
 | `todo-list`, `todo-item` | the list and each entry; `data-status` = `pending` \| `active` \| `done` |

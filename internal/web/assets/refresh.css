@@ -607,3 +607,6 @@ svg.i{display:block;flex:none}
   .todo-head{min-height:44px}
   .todo-list{max-height:22vh}
 }
+.todo-now{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2)}
+.todo-head b{flex:none}
+.todo-hint{flex:none}

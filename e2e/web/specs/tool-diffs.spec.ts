@@ -30,6 +30,9 @@ test('an edit and a write show as diffs in the activity, the long one folded', a
 
   const activity = page.getByTestId('activity').last();
   await activity.locator(':scope > summary').click();
+  // an open head has no dangling separator after its last segment
+  const head = (await activity.locator(':scope > summary').innerText()).trim();
+  expect(head).not.toMatch(/[·•]\s*$/);
   const diffs = activity.getByTestId('tool-diff');
   await expect(diffs).toHaveCount(2);
 
@@ -71,6 +74,20 @@ test('the agent’s todo list is a panel above the composer that folds and ends'
   await expect(panel).toBeVisible();
   await expect(page.getByTestId('todo-title')).toHaveText('Todo 1/3');
   const items = page.getByTestId('todo-item');
+  // a phone starts folded to one line naming the step in progress; a
+  // desktop starts open
+  const phone = (page.viewportSize()?.width ?? 1280) <= 760;
+  if (phone) {
+    await expect(items).toHaveCount(0);
+    await expect(page.getByTestId('todo-now')).toHaveText('· ▸ Changing the helper');
+    const h = (await panel.boundingBox())!.height;
+    expect(h).toBeLessThan(70);
+    await page.screenshot({ path: info.outputPath(`todo-folded-${info.project.name}.png`) });
+    await page.getByTestId('todo-toggle').click();
+    await expect(page.getByTestId('todo-now')).toHaveCount(0);
+  } else {
+    await expect(page.getByTestId('todo-now')).toHaveCount(0);
+  }
   await expect(items).toHaveCount(3);
   await expect(items.nth(0)).toHaveAttribute('data-status', 'done');
   await expect(items.nth(1)).toHaveAttribute('data-status', 'active');
@@ -86,6 +103,7 @@ test('the agent’s todo list is a panel above the composer that folds and ends'
   await page.getByTestId('todo-toggle').click();
   await expect(page.getByTestId('todo-list')).toHaveCount(0);
   await expect(page.getByTestId('todo-title')).toHaveText('Todo 1/3');
+  await expect(page.getByTestId('todo-now')).toContainText('Changing the helper');
   await page.getByTestId('todo-toggle').click();
   await expect(page.getByTestId('todo-item')).toHaveCount(3);
 

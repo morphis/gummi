@@ -304,7 +304,7 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
 .tools summary .fails{color:var(--err)}
 .tools summary .watching{color:var(--accent)}
 .tools summary .last{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tools[open] summary .last{display:none}
+.tools[open] summary .last,.tools[open] summary .act-sep-last{display:none}
 .tools ol{margin:0;padding:4px 10px 8px 28px;border-top:1px solid var(--line);font-family:var(--mono);font-size:12px;color:var(--fg2)}
 .tools li{padding:2px 0;overflow-wrap:anywhere}
 .tools li span{color:var(--fg3)}

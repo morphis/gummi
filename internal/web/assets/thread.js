@@ -485,7 +485,7 @@ export function activity (items, fold, live = false, ms = 0) {
     list.prepend(more)
   }
   const el = h('details', { class: ['tools activity', live && 'livelist'], testid: 'activity' },
-    h('summary', null, icon('right'), h('span', { class: 'x' }, parts.flatMap((p, i) => i ? [' · ', p] : [p]))),
+    h('summary', null, icon('right'), h('span', { class: 'x' }, parts.flatMap((p, i) => i ? [h('span', { class: p.classList?.contains('last') ? 'act-sep act-sep-last' : 'act-sep' }, ' · '), p] : [p]))),
     h('div', { class: 'body' }, list))
   applyFold(el, fold, live || watching || !!inFlight)
   return el
