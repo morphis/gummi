@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/threadfold"
 )
@@ -249,5 +250,62 @@ func TestTodoPanelKeepsThreadEndVisible(t *testing.T) {
 	m.toggleTodos()
 	if got := m.maxThreadScroll(w, h); got != shownMax {
 		t.Errorf("unfolded max %d, want %d", got, shownMax)
+	}
+}
+
+func todoToolMsg(tool, input string, status engine.ToolStatus) engine.Message {
+	return engine.Message{Author: engine.AuthorTool, Tool: tool, Content: tool, ToolInput: json.RawMessage(input), ToolStatus: status}
+}
+
+// TestTodoPanelFollowsALiveRemoteTurn: a todo call that lands, or is
+// rewritten, while the turn is still running must reach the panel on the next
+// frame — for a remote attach, whose snapshot the TUI replaces on every live
+// update, and for both claude's TodoWrite and codex's update_plan.
+func TestTodoPanelFollowsALiveRemoteTurn(t *testing.T) {
+	m := buildPerfShell(2, 2, false, false)
+	id := m.rows[0].F.ID
+	snap := m.remote.snaps[id]
+	if !snap.Busy {
+		t.Fatal("fixture session is not running")
+	}
+	base := len(snap.Transcript)
+	put := func(msgs ...engine.Message) {
+		s := m.remote.snaps[id]
+		s.Transcript = append(append([]engine.Message(nil), s.Transcript[:base]...), msgs...)
+		m.remote.snaps[id] = s
+	}
+	view := func() string { return ansi.Strip(m.threadView(100, 35)) }
+
+	if v := view(); strings.Contains(v, "Todo ") {
+		t.Fatalf("panel drawn before any todo call:\n%s", v)
+	}
+	put(todoToolMsg("TodoWrite", `{"todos":[{"content":"alpha","status":"in_progress","activeForm":"Doing alpha"},{"content":"beta","status":"pending"}]}`, engine.ToolPending))
+	v := view()
+	for _, want := range []string{"Todo 0/2", "▸ Doing alpha", "○ beta"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("first todo call: missing %q:\n%s", want, v)
+		}
+	}
+	// the same call, rewritten in place at the same length (alpha done)
+	put(todoToolMsg("TodoWrite", `{"todos":[{"content":"alpha","status":"completed"},{"content":"beta","status":"in_progress","activeForm":"Doing beta"}]}`, engine.ToolOK))
+	v = view()
+	for _, want := range []string{"Todo 1/2", "✓ alpha", "▸ Doing beta"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("rewritten todo call: missing %q:\n%s", want, v)
+		}
+	}
+	// a later codex plan replaces it
+	put(todoToolMsg("TodoWrite", `{"todos":[{"content":"alpha","status":"completed"}]}`, engine.ToolOK),
+		todoToolMsg("update_plan", `{"plan":[{"step":"ship","status":"in_progress"},{"step":"tell","status":"pending"},{"step":"rest","status":"pending"}]}`, engine.ToolPending))
+	v = view()
+	if !strings.Contains(v, "Todo 0/3") || !strings.Contains(v, "▸ ship") || strings.Contains(v, "Doing beta") {
+		t.Errorf("update_plan did not replace the list:\n%s", v)
+	}
+	// the turn ends with unfinished items: the panel stays
+	s := m.remote.snaps[id]
+	s.Busy = false
+	m.remote.snaps[id] = s
+	if v = view(); !strings.Contains(v, "Todo 0/3") {
+		t.Errorf("unfinished list vanished at turn end:\n%s", v)
 	}
 }
