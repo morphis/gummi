@@ -573,7 +573,11 @@ than they keep and an operator routing a role deserves the real shape:
   reports the tier per role per profile as `write-cage:<profile>`, so the
   choice is visible before a role is routed rather than after a run goes
   wrong.
-- **No backend confines shell commands, on either tier.** A bash policy is
+- **No backend confines shell commands, on either tier — except codex.**
+  codex has its own process sandbox; gummi asks for `workspace-write` by
+  default (shell and writes held to the working directory, network off)
+  and `danger-full-access` when `codex.sandbox` says so, for a gummi
+  whose container is the boundary. For the rest: a bash policy is
   command-string based rather than path based, so a real shell cage needs
   process-level confinement, which gummi does not do (scoped out of
   FD-014, and still out). This is the gap that let a weak model on the

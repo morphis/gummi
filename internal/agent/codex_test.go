@@ -179,7 +179,7 @@ func newFakeCodex(t *testing.T) (ag *Codex, logPath, argvLogPath, binPath string
 	t.Setenv("CODEX_LOG", logPath)
 	t.Setenv("CODEX_ARGV_LOG", argvLogPath)
 	binPath = writeFakeClaude(t, fakeCodexScript)
-	ag, err := NewCodex(binPath)
+	ag, err := NewCodex(binPath, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,6 +298,36 @@ func TestCodexTurn(t *testing.T) {
 	}
 	if p["developerInstructions"] != "be brief\n\nbe kind" {
 		t.Errorf("developerInstructions = %v", p["developerInstructions"])
+	}
+}
+
+// TestCodexSandboxMode: the mode NewCodex was given reaches codex on both
+// thread/resume and thread/start, so a config of danger-full-access turns
+// codex's sandbox off for resumed sessions too.
+func TestCodexSandboxMode(t *testing.T) {
+	ag, logPath, _, binPath := newFakeCodex(t)
+	if ag.sandbox != "workspace-write" {
+		t.Errorf("default sandbox = %q, want workspace-write", ag.sandbox)
+	}
+	full, err := NewCodex(binPath, "danger-full-access")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = full.Close() })
+	if _, err := full.NewSession(context.Background(), SessionOpts{WorkDir: t.TempDir(), ResumeID: "known"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := full.NewSession(context.Background(), SessionOpts{WorkDir: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"thread/resume", "thread/start"} {
+		got := codexReceived(t, logPath, method)
+		if len(got) != 1 {
+			t.Fatalf("%s sent %d times, want 1", method, len(got))
+		}
+		if p := got[0]["params"].(map[string]any); p["sandbox"] != "danger-full-access" {
+			t.Errorf("%s sandbox = %v, want danger-full-access", method, p["sandbox"])
+		}
 	}
 }
 

@@ -246,6 +246,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		instructions = cfg.Instructions
 		curator = cfg.Curator
 		triage = cfg.TriageOn()
+		codexSandbox = cfg.CodexSandbox()
 	}
 	backend, model := defaultAgent(def)
 	pinned := explicitAgent(def)
@@ -386,6 +387,11 @@ func startDefaultAdapter(backend string, pinned bool, start func(string) (agent.
 	return backend, nil, err
 }
 
+// codexSandbox is the codex sandbox mode startAdapter hands the codex
+// adapter: config's codex.sandbox, set by engineFromEnv before any adapter
+// starts; workspace-write until then.
+var codexSandbox = config.CodexSandboxWorkspaceWrite
+
 // startAdapter starts one named backend. Command lines for headless are
 // split on spaces (operator config, not untrusted input); use a wrapper
 // script for arguments containing spaces.
@@ -398,7 +404,7 @@ func startAdapter(name string) (agent.Agent, error) {
 	case "antigravity":
 		return agent.NewAntigravity(os.Getenv("GUMMI_ANTIGRAVITY_BIN"))
 	case "codex":
-		return agent.NewCodex(os.Getenv("GUMMI_CODEX_BIN"))
+		return agent.NewCodex(os.Getenv("GUMMI_CODEX_BIN"), codexSandbox)
 	case "headless":
 		return agent.NewHeadless(strings.Fields(os.Getenv("GUMMI_AGENT_CMD")))
 	case "copilot":

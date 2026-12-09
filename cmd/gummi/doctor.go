@@ -676,6 +676,8 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 		switch key {
 		case "instructions":
 			value = strings.Join(cfg.Instructions, ", ")
+		case "codex.sandbox":
+			value = cfg.CodexSandbox()
 		}
 		if value == "" {
 			value = "(unset)"
@@ -685,6 +687,7 @@ func configLayeringChecks(cfg config.Config, sources map[string]string, userPath
 	}
 
 	render("instructions")
+	render("codex.sandbox")
 
 	for _, inst := range cfg.Instructions {
 		var status, detail string

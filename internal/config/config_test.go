@@ -436,3 +436,50 @@ func TestTriageIsOnUnlessOff(t *testing.T) {
 		t.Errorf("Load(triage: sometimes) = %v", err)
 	}
 }
+
+func TestCodexSandbox(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	if got := (Config{}).CodexSandbox(); got != CodexSandboxWorkspaceWrite {
+		t.Errorf("default = %q, want workspace-write", got)
+	}
+
+	full := write("full.yaml", "codex:\n  sandbox: danger-full-access\n")
+	c, err := Load(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.CodexSandbox(); got != CodexSandboxDangerFullAccess {
+		t.Errorf("sandbox = %q, want danger-full-access", got)
+	}
+
+	if _, err := Load(write("bad.yaml", "codex:\n  sandbox: read-only\n")); err == nil ||
+		!strings.Contains(err.Error(), "codex.sandbox") {
+		t.Errorf("read-only: err = %v, want a codex.sandbox error", err)
+	}
+
+	// The workspace wins over the user config; an unset workspace leaves the user's.
+	ws := write("ws.yaml", "codex:\n  sandbox: workspace-write\n")
+	empty := write("empty.yaml", "triage: on\n")
+	merged, sources, err := LoadLayered(full, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.CodexSandbox() != CodexSandboxWorkspaceWrite || sources["codex.sandbox"] != ws {
+		t.Errorf("ws over user: %q from %q", merged.CodexSandbox(), sources["codex.sandbox"])
+	}
+	merged, sources, err = LoadLayered(full, empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.CodexSandbox() != CodexSandboxDangerFullAccess || sources["codex.sandbox"] != full {
+		t.Errorf("user only: %q from %q", merged.CodexSandbox(), sources["codex.sandbox"])
+	}
+}

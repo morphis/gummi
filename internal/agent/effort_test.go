@@ -221,7 +221,7 @@ for line in sys.stdin:
 		t.Fatalf("catalog = (%v, %v)", ids, efforts)
 	}
 
-	cx, err := NewCodex(bin)
+	cx, err := NewCodex(bin, "")
 	if err != nil {
 		t.Fatal(err)
 	}

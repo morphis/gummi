@@ -52,13 +52,17 @@ const codexModelsTimeout = 30 * time.Second
 //   - compaction: thread/compact/start (Compactor);
 //   - images: localImage items in turn/start input (ImageSender);
 //   - approvals: approvalPolicy="never", plus defensive auto-accept for any
-//     server-initiated approval request.
+//     server-initiated approval request;
+//   - sandbox: the mode NewCodex was given, on thread/start and
+//     thread/resume — "workspace-write" by default, "danger-full-access"
+//     when the person's config turns codex's own sandbox off.
 //
 // What it does not do: ReadOnly sessions are refused (ReadOnlyEnforce is
 // false), file tools are reported as WriteCageCwd, and SkillDirs is false
 // because codex discovers skills only from fixed `.agents/skills` trees.
 type Codex struct {
-	bin string
+	bin     string
+	sandbox string
 
 	mu       sync.Mutex
 	sessions []*codexSession
@@ -66,8 +70,12 @@ type Codex struct {
 }
 
 // NewCodex returns an Agent that drives the codex binary (default "codex",
-// found on PATH). It fails fast when the binary is missing.
-func NewCodex(bin string) (*Codex, error) {
+// found on PATH), asking codex for the given sandbox mode on every thread
+// (empty is "workspace-write"). It fails fast when the binary is missing.
+func NewCodex(bin, sandbox string) (*Codex, error) {
+	if sandbox == "" {
+		sandbox = "workspace-write"
+	}
 	if bin == "" {
 		bin = "codex"
 	}
@@ -75,7 +83,7 @@ func NewCodex(bin string) (*Codex, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codex binary %q not found: %w", bin, err)
 	}
-	return &Codex{bin: resolved}, nil
+	return &Codex{bin: resolved, sandbox: sandbox}, nil
 }
 
 // Name implements Agent.
@@ -235,6 +243,7 @@ func (c *Codex) NewSession(ctx context.Context, opts SessionOpts) (Session, erro
 	if err != nil {
 		return nil, err
 	}
+	s.sandbox = c.sandbox
 
 	hctx, hcancel := context.WithTimeout(ctx, codexHandshakeTimeout)
 	defer hcancel()
@@ -316,7 +325,7 @@ func (s *codexSession) open(ctx context.Context, opts SessionOpts) error {
 	params := map[string]any{
 		"cwd":            opts.WorkDir,
 		"approvalPolicy": "never",
-		"sandbox":        "workspace-write",
+		"sandbox":        s.sandbox,
 	}
 	if opts.Model != "" {
 		params["model"] = opts.Model
@@ -471,6 +480,7 @@ type codexItem struct {
 }
 
 type codexSession struct {
+	sandbox string // codex sandbox mode sent on thread/start and thread/resume
 	cmd     *exec.Cmd
 	cancel  context.CancelFunc
 	stdin   io.WriteCloser

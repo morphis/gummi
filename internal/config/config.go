@@ -33,6 +33,8 @@ type Config struct {
 	// default, empty) or "off". The read runs on the session's own model
 	// and is charged to the session.
 	Triage string `yaml:"triage"`
+	// Codex holds settings for the codex backend alone.
+	Codex *Codex `yaml:"codex"`
 	// Instructions is a list of extra instruction-file paths that are
 	// appended to the workspace environment note, in user-then-workspace
 	// order. Every entry must be an absolute path; Load rejects relative or
@@ -54,6 +56,31 @@ type Config struct {
 	// job that distils what sessions recorded into the workspace's skill
 	// pack. Absent, nothing curates and nothing spends. Workspace-only.
 	Curator *Curator `yaml:"curator"`
+}
+
+// Codex is the codex backend's configuration.
+type Codex struct {
+	// Sandbox is the codex sandbox mode gummi asks for on every thread:
+	// "workspace-write" (the default, empty) confines codex's shell and
+	// file writes to the session's working directory with the network
+	// off; "danger-full-access" turns codex's sandbox off, for a gummi
+	// that already runs inside a container or VM of its own.
+	Sandbox string `yaml:"sandbox"`
+}
+
+// Codex sandbox modes gummi accepts in codex.sandbox.
+const (
+	CodexSandboxWorkspaceWrite   = "workspace-write"
+	CodexSandboxDangerFullAccess = "danger-full-access"
+)
+
+// CodexSandbox returns the codex sandbox mode to use: the configured one,
+// or workspace-write when none is set.
+func (c Config) CodexSandbox() string {
+	if c.Codex == nil || c.Codex.Sandbox == "" {
+		return CodexSandboxWorkspaceWrite
+	}
+	return c.Codex.Sandbox
 }
 
 // Curator is the skill curator's configuration. Its budget is its own:
@@ -174,6 +201,14 @@ func Load(path string) (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("%s: triage must be \"on\" or \"off\", got %q", path, c.Triage)
 	}
+	if c.Codex != nil {
+		switch c.Codex.Sandbox {
+		case "", CodexSandboxWorkspaceWrite, CodexSandboxDangerFullAccess:
+		default:
+			return Config{}, fmt.Errorf("%s: codex.sandbox must be %q or %q, got %q",
+				path, CodexSandboxWorkspaceWrite, CodexSandboxDangerFullAccess, c.Codex.Sandbox)
+		}
+	}
 	if err := CheckAgent(c.Agent); err != nil {
 		return Config{}, fmt.Errorf("%s: agent: %w", path, err)
 	}
@@ -281,6 +316,16 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["triage"] = "default"
 	}
 
+	if ws.Codex != nil && ws.Codex.Sandbox != "" {
+		merged.Codex = ws.Codex
+		sources["codex.sandbox"] = workspacePath
+	} else if user.Codex != nil && user.Codex.Sandbox != "" {
+		merged.Codex = user.Codex
+		sources["codex.sandbox"] = userPath
+	} else {
+		sources["codex.sandbox"] = "default"
+	}
+
 	if ws.Agent != nil {
 		merged.Agent = ws.Agent
 		sources["agent"] = workspacePath
@@ -334,6 +379,14 @@ const Template = `# gummi configuration. See docs/CONFIGURATION.md.
 # agent:
 #   backend: claude
 #   model: claude-sonnet-5-5
+
+# codex: — settings for the codex backend. sandbox is the codex sandbox mode
+# gummi asks for: workspace-write (the default) keeps codex's shell and file
+# writes inside the session's working directory with the network off;
+# danger-full-access turns codex's sandbox off, for a gummi that already
+# runs inside a container or VM. The workspace wins over the user config.
+# codex:
+#   sandbox: workspace-write
 
 # instructions: — a list of absolute paths to extra instruction files that
 # are appended to the workspace environment note, in user-then-workspace

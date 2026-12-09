@@ -62,6 +62,8 @@ the model picker switches one mid-conversation.
   not money, so spend is priced at the default token rate. It cannot run
   a read-only session, its file tools are reported as uncaged, and
   gummi's workspace skill pack does not reach it (`SkillDirs` is false).
+  Unlike the others its shell is sandboxed: gummi asks codex for
+  `workspace-write` unless `codex.sandbox` says `danger-full-access`.
 - **headless**: a generic subprocess adapter for any agent binary speaking
   a small stdio JSON protocol. It is what gummi's own TUI and browser
   tests drive, not a supported agent. `GUMMI_AGENT_CMD` is its command line. The
@@ -106,7 +108,8 @@ Scaffolded on first run. Every key is optional.
 | `name` | what this gummi instance is called: shown in the TUI's status bar and the web page's header and tab title, so several workspaces running side by side can be told apart. One line, at most 40 characters; empty means unnamed. Workspace-only: a `name` in the user config is an error. Settings on the web page writes it |
 | `permissions` | ignored: guarded permission mode is gone; sessions always run allow-all. An existing config that has it still loads |
 | `agent` | the workspace's default agent: `backend` (`copilot`, `claude`, `opencode`, `antigravity`, `codex`, `headless`) and `model` (forwarded verbatim; empty is the model the first-run setup would preselect for the backend, which gummi pins on each session as it starts and shows by name — gummi never runs a session on an agent's unnamed default). The first-run setup writes it and settings on the web page change it. `GUMMI_AGENT` and `GUMMI_MODEL` win over it |
-| `sandbox` | ignored: the sandbox mode is gone. Nothing confines a session but its backend's own file-tool policy (the `write-cage` line of `gummi doctor`), and no backend confines the shell. An existing config that has it still loads |
+| `sandbox` | ignored: the sandbox mode is gone. Nothing confines a session but its backend's own file-tool policy (the `write-cage` line of `gummi doctor`), and no backend but codex (`codex.sandbox`) confines the shell. An existing config that has it still loads |
+| `codex` | settings for the codex backend. `sandbox` is the codex sandbox mode gummi asks for on every thread: `workspace-write` (default) keeps codex's shell commands and file writes inside the session's working directory, with the network off; `danger-full-access` turns codex's own sandbox off, so codex reaches the whole system like the other backends — for a gummi that already runs inside a container or VM. Workspace wins over user. `gummi doctor` shows it as `config:codex.sandbox`. A running codex session keeps the mode it started with until gummi restarts |
 | `triage` | `on` (default) or `off`: whether a session's first request is read by a cheap one-shot, before its agent hears it, for a name for the session (its title). Runs on the session's own agent and model and is charged to it |
 | `coauthors` | ignored: the co-author hook is gone. An existing config that has it still loads |
 | `checks` | ignored: nothing has read it since the workflow was retired. an existing config that has it still loads |
