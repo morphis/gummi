@@ -773,9 +773,10 @@ func activityBoxLine(s *theme.Styles, run []engine.Message, w int) string {
 
 func activityBoxLineWithKey(s *theme.Styles, run []engine.Message, w int, toggleKey string) string {
 	var calls, fails, thoughts int
-	var inFlight string
+	var inFlight, inFlightSkill string
 	var watching bool
 	var firstAt, lastAt time.Time
+	skills := runSkills(run)
 	for _, msg := range run {
 		if !msg.At.IsZero() {
 			if firstAt.IsZero() || msg.At.Before(firstAt) {
@@ -798,6 +799,7 @@ func activityBoxLineWithKey(s *theme.Styles, run []engine.Message, w int, toggle
 					watching = true
 				} else {
 					inFlight = msg.Content
+					inFlightSkill = threadfold.SkillCallFromLabel(msg.Tool, msg.Detail, sanitize(msg.Content))
 				}
 			}
 		}
@@ -817,11 +819,16 @@ func activityBoxLineWithKey(s *theme.Styles, run []engine.Message, w int, toggle
 	if fails > 0 {
 		parts = append(parts, s.Error.Render(fmt.Sprintf("%d failed", fails)))
 	}
+	if len(skills) > 0 {
+		parts = append(parts, s.Info.Render("✦ "+threadfold.FormatSkills(skills)))
+	}
 	if thoughts > 0 && calls == 0 {
 		parts = append(parts, s.Muted.Render(fmt.Sprintf("%d thought%s", thoughts, plural(thoughts))))
 	}
 	if watching {
 		parts = append(parts, s.Info.Render("watching"))
+	} else if inFlightSkill != "" {
+		parts = append(parts, skillToolLineView(s, inFlightSkill, max(w-32, 12)))
 	} else if inFlight != "" {
 		parts = append(parts, toolLineView(s, sanitize(inFlight), max(w-32, 12)))
 	}
@@ -862,10 +869,14 @@ func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, w int, to
 		return "  " + bdr.Render("│") + s.FillSunk(str, innerW) + bdr.Render("│")
 	}
 
+	skills := runSkills(run)
 	title := "Activity"
 	hLeft := " ▾ " + s.Subtle.Bold(true).Render(title)
 	if calls > 0 {
 		hLeft += s.Faint.Render(" · ") + s.Muted.Render(fmt.Sprintf("%d tool call%s", calls, plural(calls)))
+	}
+	if len(skills) > 0 {
+		hLeft += s.Faint.Render(" · ") + s.Info.Render("✦ "+threadfold.FormatSkills(skills))
 	}
 	if toggleKey == "" {
 		toggleKey = "alt+o"
@@ -893,8 +904,14 @@ func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, w int, to
 			}
 			continue
 		}
-		row := " " + subagentIndent(s, msg.Parent) + toolMarker(s, msg.Tool, msg.ToolStatus) +
-			toolLineView(s, todoCallLabel(msg.Tool, sanitize(msg.Content), msg.ToolInput), max(innerW-5-subagentIndentW(msg.Parent), 8))
+		lineW := max(innerW-5-subagentIndentW(msg.Parent), 8)
+		var lineView string
+		if sk := threadfold.SkillCallFromLabel(msg.Tool, msg.Detail, sanitize(msg.Content)); sk != "" {
+			lineView = skillToolLineView(s, sk, lineW)
+		} else {
+			lineView = toolLineView(s, todoCallLabel(msg.Tool, sanitize(msg.Content), msg.ToolInput), lineW)
+		}
+		row := " " + subagentIndent(s, msg.Parent) + toolMarker(s, msg.Tool, msg.ToolStatus) + lineView
 		out = append(out, wrapRow(row))
 		for _, dl := range toolDiffLines(s, msg.Tool, msg.Detail, msg.Content, msg.ToolInput, msg.Parent, innerW, toggleKey) {
 			out = append(out, wrapRow(dl))
@@ -1052,6 +1069,27 @@ func toolMarker(s *theme.Styles, tool string, st engine.ToolStatus) string {
 		}
 		return s.Faint.Render("· ")
 	}
+}
+
+func runSkills(run []engine.Message) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, msg := range run {
+		if msg.Author != engine.AuthorTool {
+			continue
+		}
+		sk := threadfold.SkillCallFromLabel(msg.Tool, msg.Detail, sanitize(msg.Content))
+		if sk == "" || seen[sk] {
+			continue
+		}
+		seen[sk] = true
+		out = append(out, sk)
+	}
+	return out
+}
+
+func skillToolLineView(s *theme.Styles, skill string, width int) string {
+	return ansi.Truncate(s.Info.Render("✦ skill")+"  "+s.Muted.Render(skill), width, "…")
 }
 
 func toolLineView(s *theme.Styles, content string, width int) string {

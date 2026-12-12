@@ -574,7 +574,9 @@ func checkName(p state.ToolPayload, _ state.SessionEvent) (string, bool) {
 // isSkill and isSubagent name the two kinds of delegation. Both are
 // matched on the tool's name as the backend gave it, case-insensitively,
 // because every backend spells its own.
-func isSkill(t ToolUse) bool { return strings.EqualFold(t.Name, "skill") }
+func isSkill(t ToolUse) bool {
+	return strings.EqualFold(t.Name, "skill") || strings.EqualFold(t.Name, "skill_read")
+}
 
 // isSubagent matches the delegation tools by exact name — Claude Code's
 // task/agent — never by substring: an MCP tool

@@ -351,7 +351,8 @@ const TOOL_KIND = [
   [/^(bash|shell|exec|run|command|terminal)/i, 'shell', '›_', 'Ran'],
   [/^(web|fetch|http|browse)/i, 'web', '⇄', 'Fetched'],
   [/^(todo|task)/i, 'task', '☐', 'Updated tasks'],
-  [/^(ask|question)/i, 'ask', '?', 'Asked']
+  [/^(ask|question)/i, 'ask', '?', 'Asked'],
+  [/^skill(_read)?$/i, 'skill', '✦', 'Used skill']
 ]
 function toolKind (tool) {
   const t = String(tool || '')
@@ -366,13 +367,16 @@ function toolRow (t, fold) {
   const label = String(t.label || '').replace(/\s+/g, ' ').trim()
   const named = label.startsWith(t.tool + ' ') || label === t.tool
   const rest = named ? label.slice(t.tool.length).trim() : label
-  const target = rest === t.detail || rest.includes(t.detail || '\0') ? rest : [rest, t.detail].filter(Boolean).join(' ')
-  const k = /^gummi \//.test(t.tool) ? { kind: 'gummi', mark: 'g', verb: t.tool.slice(6) } : toolKind(t.tool)
+  const rawTarget = rest === t.detail || rest.includes(t.detail || '\0') ? rest : [rest, t.detail].filter(Boolean).join(' ')
+  const k = t.skill
+    ? { kind: 'skill', mark: '✦', verb: 'Used skill' }
+    : /^gummi \//.test(t.tool) ? { kind: 'gummi', mark: 'g', verb: t.tool.slice(6) } : toolKind(t.tool)
+  const target = t.skill || rawTarget
   const head = [
     t.parent ? h('span', { class: 'sub', title: 'by a subagent' }, '↳') : null,
     h('span', { class: 'mark', 'aria-hidden': 'true' }, k.mark),
-    h('b', null, k.kind === 'other' ? t.tool : t.status === 'running' ? ({ Ran: 'Running', Read: 'Reading', Edited: 'Editing', Searched: 'Searching', Fetched: 'Fetching' }[k.verb] || k.verb) : k.verb),
-    h('span', { class: 'target', title: target }, target),
+    h('b', null, k.kind === 'other' ? t.tool : t.status === 'running' ? ({ Ran: 'Running', Read: 'Reading', Edited: 'Editing', Searched: 'Searching', Fetched: 'Fetching', 'Used skill': 'Using skill' }[k.verb] || k.verb) : k.verb),
+    h('span', { class: 'target', title: rawTarget || target }, target),
     t.status === 'running' ? h('span', { class: 'spinner sm' }) : null,
     t.ms ? h('span', { class: 'ms' }, dur(t.ms)) : null
   ]
@@ -454,10 +458,18 @@ export function activity (items, fold, live = false, ms = 0) {
   // doesn't spin: there, but not "busy", so a reply stays obviously safe
   // to send.
   const watching = calls.some(t => t.status === 'watching')
+  const skills = []
+  for (const c of calls) {
+    if (c.skill && !skills.includes(c.skill)) skills.push(c.skill)
+  }
   const took = ms || calls.reduce((n, t) => n + (t.ms || 0), 0)
   const parts = [h('b', null, live ? 'Working' : took > 0 ? `Worked for ${dur(took)}` : 'Worked')]
   if (calls.length) parts.push(plural(calls.length, 'tool call'))
   if (fails) parts.push(h('span', { class: 'fails' }, `${fails} failed`))
+  if (skills.length) {
+    const skText = skills.length <= 2 ? skills.join(', ') : `${skills.slice(0, 2).join(', ')} +${skills.length - 2}`
+    parts.push(h('span', { class: 'act-skills', testid: 'activity-skills', title: skills.join(', ') }, `✦ ${skText}`))
+  }
   if (thoughts && !calls.length) parts.push(plural(thoughts, 'thought'))
   if (watching) parts.push(h('span', { class: 'watching' }, 'watching'))
   else if (!inFlight && calls.length) parts.push(h('span', { class: 'last', testid: 'activity-last' }, didLast(calls)))
@@ -502,13 +514,14 @@ function runSpan (run) {
 // README.md, doc.go".
 function didLast (calls) {
   const t = calls[calls.length - 1]
+  if (t.skill) return `used skill ${t.skill}`
   const kind = toolKind(t.tool).kind
   const word = { shell: 'ran', read: 'read', edit: 'edited', search: 'searched' }[kind]
   const what = (c) => String(c.detail || String(c.label || '').replace(c.tool, '')).replace(/\s+/g, ' ').trim()
   if (!word) return lastStep(t)
   if (kind === 'read') {
     const same = []
-    for (let i = calls.length - 1; i >= 0 && toolKind(calls[i].tool).kind === 'read' && same.length < 3; i--) {
+    for (let i = calls.length - 1; i >= 0 && !calls[i].skill && toolKind(calls[i].tool).kind === 'read' && same.length < 3; i--) {
       const name = what(calls[i])
       if (!same.includes(name)) same.unshift(name)
     }
@@ -520,6 +533,7 @@ function didLast (calls) {
 // lastStep is a call in the words its row uses: the verb and what it
 // touched.
 function lastStep (t) {
+  if (t.skill) return `used skill ${t.skill}`
   const label = String(t.label || '').replace(/\s+/g, ' ').trim()
   const rest = label.startsWith(t.tool + ' ') || label === t.tool ? label.slice(t.tool.length).trim() : label
   const k = /^gummi \//.test(t.tool) ? { kind: 'gummi', verb: t.tool.slice(6) } : toolKind(t.tool)
@@ -593,7 +607,8 @@ function talk (key, c, { role, busy, own = false }) {
   if (own && c.queued?.length) parts.push(cached(`${key}:queued`, JSON.stringify(c.queued), () => queued(state.sel, c.queued)))
   const stepping = c.busy && !c.streaming && c.tool && c.turns?.some(t => t.tool?.status === 'running')
   if (c.busy && !stepping) {
-    const words = [c.verb || 'thinking', c.tool ? String(c.tool.label || c.tool.tool).replace(/\s+/g, ' ') : null].filter(Boolean).join(' · ')
+    const toolText = c.tool ? (c.tool.skill ? `using skill ${c.tool.skill}` : String(c.tool.label || c.tool.tool).replace(/\s+/g, ' ')) : null
+    const words = [c.verb || 'thinking', toolText].filter(Boolean).join(' · ')
     const ctx = c.context?.limit ? `${Math.round(100 * c.context.tokens / c.context.limit)}% context` : null
     parts.push(busyLine(busy, `${key}:busy`, words, [c.spent ? cr(c.spent) : null, ctx].filter(Boolean).join(' · ') || null))
   }
@@ -777,7 +792,7 @@ function conversation (kind, c, role) {
   // nothing said after it yet
   const flush = (live = false) => {
     if (!run.length) return
-    const sig = `${live}:` + run.map(t => t.tool ? `${t.tool.status}|${t.tool.label}|${t.tool.ms || 0}|${(t.tool.output || '').length}|${t.tool.diff?.length || 0}` : `k|${(t.text || '').length}`).join(';')
+    const sig = `${live}:` + run.map(t => t.tool ? `${t.tool.status}|${t.tool.label}|${t.tool.skill || ''}|${t.tool.ms || 0}|${(t.tool.output || '').length}|${t.tool.diff?.length || 0}` : `k|${(t.text || '').length}`).join(';')
     const key = `${kind}:act:${first + start}`
     const span = runSpan(run)
     head1(start, run[0].time)

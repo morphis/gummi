@@ -90,6 +90,9 @@ type ToolCall struct {
 	// empty for the agent's own calls. The page draws a subagent's calls
 	// apart from the agent's.
 	Parent string `json:"parent,omitempty"`
+	// Skill names the skill this call invoked or read (Skill, skill_read,
+	// or a SKILL.md file read); empty for ordinary tool calls.
+	Skill string `json:"skill,omitempty"`
 	// Input is a bounded copy of the tool call's structured JSON arguments.
 	Input json.RawMessage `json:"input,omitempty"`
 	// Diff is an edit / write / patch call's change as compact unified

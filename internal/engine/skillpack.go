@@ -113,8 +113,9 @@ const packNamespace = "gummi-skills"
 
 // packSkillPathRE matches a read of a pack skill's SKILL.md through the
 // places delivery puts it: the materialized revision (its prefixed copy is
-// what copilot and opencode read) and claude's generated plugin.
-var packSkillPathRE = regexp.MustCompile(`(?:^|/)(?:skillpacks/[0-9a-f]{7,64}/(?:\.prefixed/gummi-)?|gummi-skills/skills/)([a-z0-9][a-z0-9-]{0,63})/SKILL\.md$`)
+// what copilot and opencode read), claude's generated plugin, and
+// antigravity's temporary .agents/skills directory.
+var packSkillPathRE = regexp.MustCompile(`(?:^|/)(?:skillpacks/[0-9a-f]{7,64}/(?:\.prefixed/gummi-)?|gummi-skills/skills/|gummi-agy-skills-[^/]+/\.agents/skills/gummi-)([a-z0-9][a-z0-9-]{0,63})/SKILL\.md$`)
 
 // skillCalled names the pack skill a tool call used, or "", and whether
 // the call was a view: a backend's skill invocation, or (a view) a read of

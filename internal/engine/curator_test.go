@@ -265,6 +265,7 @@ func TestSkillCalled(t *testing.T) {
 		{"view", "/w/.gummi/state/skillpacks/0123abcd/make-test/SKILL.md", "make-test", true},
 		{"view", "/w/.gummi/state/skillpacks/0123abcd/.prefixed/gummi-make-test/SKILL.md", "make-test", true},
 		{"Read", "/tmp/gummi-claude-skills-1/gummi-skills/skills/make-test/SKILL.md", "make-test", true},
+		{"read_file", "/tmp/gummi-agy-skills-760447649/.agents/skills/gummi-make-test/SKILL.md", "make-test", true},
 		{"read_file", ".gemini/config/skills/make-test/SKILL.md", "", false},
 		{"Read", "docs/make-test/SKILL.md", "", false},
 		{"Bash", "make test", "", false},

@@ -95,7 +95,7 @@ var detailKeys = []string{
 	"command", "cmd",
 	"file_path", "filePath", "path", "file",
 	"pattern", "query", "url",
-	"skill", "subagent_type",
+	"skill", "subagent_type", "name",
 	"description", "prompt",
 }
 

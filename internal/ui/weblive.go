@@ -223,7 +223,7 @@ func webToolCall(msg engine.Message, inflight bool) webapi.ToolCall {
 		t, d, _ := strings.Cut(label, "  ")
 		tool, detail = strings.TrimSpace(t), strings.TrimSpace(d)
 	}
-	c := webapi.ToolCall{Tool: tool, Label: label, Detail: detail, Parent: msg.Parent, Input: msg.ToolInput, Diff: webDiff(msg.Tool, detail, msg.ToolInput)}
+	c := webapi.ToolCall{Tool: tool, Label: label, Detail: detail, Parent: msg.Parent, Skill: threadfold.SkillCall(tool, detail), Input: msg.ToolInput, Diff: webDiff(msg.Tool, detail, msg.ToolInput)}
 	if !msg.At.IsZero() && msg.DoneAt.After(msg.At) {
 		c.Ms = msg.DoneAt.Sub(msg.At).Milliseconds()
 	}

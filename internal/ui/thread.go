@@ -776,6 +776,10 @@ func webToolCallToThreadfold(tc webapi.ToolCall) threadfold.ToolCall {
 	case "fail":
 		st = state.StatusFail
 	}
+	skill := tc.Skill
+	if skill == "" {
+		skill = threadfold.SkillCallFromLabel(tc.Tool, tc.Detail, tc.Label)
+	}
 	return threadfold.ToolCall{
 		Tool:   tc.Tool,
 		Label:  tc.Label,
@@ -784,6 +788,7 @@ func webToolCallToThreadfold(tc webapi.ToolCall) threadfold.ToolCall {
 		MS:     tc.Ms,
 		Output: tc.Output,
 		Parent: tc.Parent,
+		Skill:  skill,
 		Input:  tc.Input,
 	}
 }
@@ -825,7 +830,18 @@ func historyItemLines(s *theme.Styles, it threadfold.Item, w int, showOutput boo
 	case threadfold.ItemTools:
 		var out []string
 		for _, c := range it.Tools {
-			out = append(out, "  "+subagentIndent(s, c.Parent)+eventMarker(s, c.Status)+toolLineView(s, todoCallLabel(c.Tool, c.Label, c.Input), max(w-6-subagentIndentW(c.Parent), 8)))
+			lineW := max(w-6-subagentIndentW(c.Parent), 8)
+			sk := c.Skill
+			if sk == "" {
+				sk = threadfold.SkillCallFromLabel(c.Tool, c.Detail, c.Label)
+			}
+			var lineView string
+			if sk != "" {
+				lineView = skillToolLineView(s, sk, lineW)
+			} else {
+				lineView = toolLineView(s, todoCallLabel(c.Tool, c.Label, c.Input), lineW)
+			}
+			out = append(out, "  "+subagentIndent(s, c.Parent)+eventMarker(s, c.Status)+lineView)
 			if showOutput {
 				out = append(out, toolDiffLines(s, c.Tool, c.Detail, c.Label, c.Input, c.Parent, w, "")...)
 			}

@@ -84,6 +84,9 @@ type ToolCall struct {
 	Parent string `json:"parent,omitempty"`
 	// Input is a bounded copy of the tool call's structured JSON arguments.
 	Input json.RawMessage `json:"input,omitempty"`
+	// Skill names the skill this call invoked or read, when it is a skill
+	// call (Skill, skill_read, or reading a SKILL.md); empty otherwise.
+	Skill string `json:"skill,omitempty"`
 }
 
 // Items folds a session's event log into the items a page draws, oldest
@@ -208,7 +211,7 @@ func toolCall(p state.ToolPayload, ev state.SessionEvent) ToolCall {
 			detail = strings.TrimSpace(d)
 		}
 	}
-	c := ToolCall{Tool: tool, Label: label, Detail: detail, Status: ev.Status, MS: p.MS, Parent: p.Parent, Input: p.Input}
+	c := ToolCall{Tool: tool, Label: label, Detail: detail, Status: ev.Status, MS: p.MS, Parent: p.Parent, Input: p.Input, Skill: SkillCall(tool, detail)}
 	if ev.Status == state.StatusFail {
 		c.Output = Sanitize(ev.Output)
 	} else if ev.Status == "" && WatchTool(tool) {

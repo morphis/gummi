@@ -1018,6 +1018,8 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
 .tools.activity .thead .ms{margin-left:auto;flex:none;color:var(--fg3);font-family:var(--mono);font-size:11px}
 .tools.activity li.fail .thead b,.tools.activity li.fail .mark{color:var(--err)}
 .tools.activity li.running .thead b{color:var(--accent)}
+.tools.activity li.k-skill .mark{color:var(--accent)}
+.tools.activity summary .act-skills{color:var(--accent);font-weight:500}
 .tools.activity .tout{margin:2px 0 6px 26px}
 .tools.activity .tbar{display:flex;gap:8px;justify-content:flex-end;font-size:11px;color:var(--fg3)}
 .tools.activity .tbar .copy{opacity:1}
