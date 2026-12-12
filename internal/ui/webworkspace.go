@@ -31,6 +31,12 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 		Viewers: []webapi.Viewer{},
 		Rows:    make([]webapi.Row, 0, len(m.rows)),
 	}
+	if m.transcribe.Enabled() {
+		b.Transcribe = &webapi.TranscribeMeta{
+			Language: m.transcribe.Language,
+			Mode:     m.transcribe.EffectiveMode(),
+		}
+	}
 	if m.today.measured && m.today.day == m.now().Format(time.DateOnly) {
 		b.Today.Spent = m.today.credits
 		b.Week.Spent = m.today.week
@@ -312,7 +318,8 @@ func (m *Shell) WebSettings() webapi.Settings {
 	b, model := m.agentDefault()
 	return webapi.Settings{
 		Name: m.name, Repo: filepath.Base(m.ws.Root), MaxName: config.MaxNameLen,
-		Agent: webapi.SessionModel{Backend: b, Model: model},
+		Agent:      webapi.SessionModel{Backend: b, Model: model},
+		Transcribe: m.transcribeSettings(),
 	}
 }
 
@@ -359,4 +366,38 @@ func (b *Bridge) SetSettings(ctx context.Context, req webapi.SettingsRequest) (w
 		return webapi.Settings{}, refused
 	}
 	return b.Settings(ctx)
+}
+
+// SetTranscribe is PUT /api/settings/transcribe: writes the voice
+// transcription config to the workspace's config.yaml.
+func (b *Bridge) SetTranscribe(ctx context.Context, req webapi.TranscribeRequest) (webapi.Settings, error) {
+	var refused error
+	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if err := m.setTranscribe(req); err != nil {
+			refused = webErr(WebBadRequest, "%s", err.Error())
+		}
+		return nil
+	}); err != nil {
+		return webapi.Settings{}, err
+	}
+	if refused != nil {
+		return webapi.Settings{}, refused
+	}
+	return b.Settings(ctx)
+}
+
+// TranscribeConfig returns a copy of the active layered transcription config
+// for server-side proxying (never exposed to browser clients).
+func (b *Bridge) TranscribeConfig(ctx context.Context) (*config.Transcribe, error) {
+	var out *config.Transcribe
+	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if m.transcribe != nil {
+			cp := m.transcribe.Normalized()
+			out = &cp
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

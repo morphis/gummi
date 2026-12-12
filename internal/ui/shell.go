@@ -15,6 +15,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/firstrun"
@@ -55,6 +56,9 @@ type Shell struct {
 	// name is what this instance is called (config.yaml's name), "" when
 	// unnamed.
 	name string
+	// transcribe is the layered voice-transcription config, cached at Attach
+	// and updated by setTranscribe so WebWorkspace does no disk IO.
+	transcribe *config.Transcribe
 
 	rows []sessionRow
 	// children are an old database's hidden child sessions of the sessions on
@@ -377,6 +381,7 @@ func NewShell(t theme.Theme, version string) *Shell {
 func (m *Shell) Attach(store *state.Store, ws state.Workspace) {
 	m.store, m.ws = store, ws
 	m.loadName()
+	m.loadTranscribe()
 }
 
 // rowIndex is the index of session id in m.rows, -1 when it is not loaded.

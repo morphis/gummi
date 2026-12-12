@@ -56,6 +56,9 @@ type Config struct {
 	// job that distils what sessions recorded into the workspace's skill
 	// pack. Absent, nothing curates and nothing spends. Workspace-only.
 	Curator *Curator `yaml:"curator"`
+	// Transcribe configures a speech-to-text endpoint (such as Puder) for
+	// voice dictation in the web composer. Workspace overrides user config.
+	Transcribe *Transcribe `yaml:"transcribe"`
 }
 
 // Codex is the codex backend's configuration.
@@ -212,6 +215,9 @@ func Load(path string) (Config, error) {
 	if err := CheckAgent(c.Agent); err != nil {
 		return Config{}, fmt.Errorf("%s: agent: %w", path, err)
 	}
+	if err := CheckTranscribe(c.Transcribe); err != nil {
+		return Config{}, fmt.Errorf("%s: transcribe: %w", path, err)
+	}
 	for i, inst := range c.Instructions {
 		if inst == "" {
 			return Config{}, fmt.Errorf("%s: instructions: entry %d is empty", path, i)
@@ -334,6 +340,16 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 		sources["agent"] = userPath
 	} else {
 		sources["agent"] = "default"
+	}
+
+	if ws.Transcribe != nil {
+		merged.Transcribe = ws.Transcribe
+		sources["transcribe"] = workspacePath
+	} else if user.Transcribe != nil {
+		merged.Transcribe = user.Transcribe
+		sources["transcribe"] = userPath
+	} else {
+		sources["transcribe"] = "default"
 	}
 
 	merged.Instructions = make([]string, 0, len(user.Instructions)+len(ws.Instructions))

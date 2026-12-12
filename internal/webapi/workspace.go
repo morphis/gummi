@@ -24,6 +24,17 @@ type Workspace struct {
 	// opens GET /api/events?since=<it> and is told only what changed after
 	// the read, rather than refetching everything it just read.
 	EventID string `json:"eventId,omitempty"`
+	// Transcribe is set when a speech-to-text endpoint is configured for
+	// voice dictation in the web composer.
+	Transcribe *TranscribeMeta `json:"transcribe,omitempty"`
+}
+
+// TranscribeMeta is the public summary of voice transcription carried on
+// Workspace so the composer can show the microphone button and language/mode
+// badge without exposing credentials.
+type TranscribeMeta struct {
+	Language string `json:"language,omitempty"`
+	Mode     string `json:"mode,omitempty"`
 }
 
 // Today is the header's spend line.
@@ -160,6 +171,40 @@ type Settings struct {
 	// Agent is the agent and model a new session runs on when nothing is
 	// picked: the workspace's default (config.yaml's agent block).
 	Agent SessionModel `json:"agent"`
+	// Transcribe is the workspace's voice transcription configuration
+	// (without the raw API key).
+	Transcribe *TranscribeSettings `json:"transcribe,omitempty"`
+}
+
+// TranscribeSettings is the voice transcription section of GET/PUT settings.
+// The API key itself is never returned; HasAPIKey and EnvAPIKey tell the page
+// whether a key is already configured in config.yaml or the environment.
+type TranscribeSettings struct {
+	Enabled   bool   `json:"enabled"`
+	URL       string `json:"url,omitempty"`
+	HasAPIKey bool   `json:"hasApiKey,omitempty"`
+	EnvAPIKey bool   `json:"envApiKey,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Language  string `json:"language,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+}
+
+// TranscribeRequest is PUT /api/settings/transcribe's body.
+type TranscribeRequest struct {
+	URL      string `json:"url"`
+	APIKey   string `json:"apiKey,omitempty"`
+	ClearKey bool   `json:"clearKey,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Language string `json:"language,omitempty"`
+	Mode     string `json:"mode,omitempty"`
+}
+
+// TranscribeTestResult is POST /api/settings/transcribe/test's answer.
+type TranscribeTestResult struct {
+	OK     bool     `json:"ok"`
+	Model  string   `json:"model,omitempty"`
+	Models []string `json:"models,omitempty"`
+	Error  string   `json:"error,omitempty"`
 }
 
 // AgentRequest is PUT /api/settings/agent's body: the workspace's default

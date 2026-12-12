@@ -234,6 +234,34 @@ svg.i{display:block;flex:none}
 .composer .enter{margin-left:auto;font-size:12px;color:var(--fg4);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden}
 .composer .send{height:32px;width:32px;flex:none;padding:0;border-radius:9px;display:grid;place-items:center;background:var(--accent);color:var(--accent-fg);border:0;margin:0}
 .composer .send svg.i{width:16px;height:16px;stroke-width:2.2}
+.composer .mic{height:32px;width:32px;flex:none;padding:0;border-radius:9px;display:grid;place-items:center;color:var(--fg3);border:1px solid transparent;transition:background .12s,color .12s}
+.composer .mic:hover{background:var(--hover);color:var(--fg)}
+.composer .mic svg.i{width:16px;height:16px}
+.composer .mic.connecting{color:var(--accent);background:var(--accent-soft)}
+.composer.recording{border-color:color-mix(in srgb,var(--err) 55%,var(--line2));box-shadow:0 0 0 3px color-mix(in srgb,var(--err) 11%,transparent),var(--shadow-s)}
+.composer.finalizing{border-color:var(--accent-line);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent),var(--shadow-s)}
+.composer.recording textarea{min-height:36px;padding-bottom:4px}
+.composer .partial-line{display:flex;align-items:baseline;gap:7px;padding:0 14px 8px;font-size:13.5px;line-height:1.45;color:var(--fg3)}
+.composer .partial-line .ptag{flex:none;font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--err);background:color-mix(in srgb,var(--err) 10%,transparent);padding:1px 6px;border-radius:99px}
+.composer .partial-line .ptext{font-style:italic;color:var(--fg3);min-width:0;word-break:break-word}
+.composer .partial-line .pcur{display:inline-block;width:2px;height:13px;background:var(--err);margin-left:2px;vertical-align:-2px;border-radius:1px;opacity:.75}
+.composer .rec-bar{display:flex;align-items:center;gap:10px;padding:6px 8px 8px 12px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--sunk) 55%,var(--panel));border-radius:0 0 13px 13px}
+.composer .rec-bar.fin{background:color-mix(in srgb,var(--accent-soft) 50%,var(--panel))}
+.composer .rec-dot{width:8px;height:8px;border-radius:50%;background:var(--err);box-shadow:0 0 0 3px color-mix(in srgb,var(--err) 22%,transparent);flex:none}
+.composer .rec-wave{display:flex;align-items:center;gap:2.5px;height:20px;padding:0 2px}
+.composer .rec-wave i{display:block;width:2.5px;height:5px;border-radius:99px;background:var(--err);opacity:.85;transition:height 60ms linear}
+.composer .rec-time{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--fg2);font-weight:500;white-space:nowrap}
+.composer .rec-meta{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:99px;border:1px solid var(--line);background:var(--panel);font-size:11.5px;color:var(--fg3);font-family:var(--mono);white-space:nowrap}
+.composer .rec-actions{margin-left:auto;display:flex;align-items:center;gap:6px}
+.composer .rec-cancel{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:8px;font-size:12.5px;font-weight:500;color:var(--fg3);border:1px solid transparent}
+.composer .rec-cancel:hover{background:var(--hover);color:var(--fg)}
+.composer .rec-cancel svg.i{width:15px;height:15px;display:none}
+.composer .rec-done{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:8px;font-size:12.5px;font-weight:600;background:var(--err);color:var(--on-err)}
+.composer .rec-done svg.i{width:13px;height:13px;fill:currentColor;stroke:none}
+.composer .rec-send{height:30px;width:30px;flex:none;border-radius:8px;display:grid;place-items:center;background:var(--accent);color:var(--accent-fg)}
+.composer .rec-send svg.i{width:15px;height:15px;stroke-width:2.2}
+.composer .fin-spin{width:13px;height:13px;border-radius:50%;border:2px solid var(--accent-line);border-top-color:var(--accent);animation:spin 1s linear infinite;flex:none}
+.composer .fin-label{font-size:12.5px;color:var(--fg2);font-weight:500}
 
 /* ---------- the terminal beside the thread ---------- */
 .right .tabs{display:none !important}
@@ -456,7 +484,17 @@ svg.i{display:block;flex:none}
   #app .composer .mbtn .m{overflow:hidden;text-overflow:ellipsis;min-width:0}
   #app .composer .mbtn .lg{flex:none}
   #app .composer .enter{display:none}
+  #app .composer .mic{width:36px;height:36px;min-width:36px;min-height:36px;flex:none;border:0;border-radius:50%;margin-left:auto}
+  #app .composer .mic[hidden]{display:none}
   #app .composer .send{width:36px;height:36px;min-width:36px;min-height:36px;flex:none;border-radius:50%;border:0;margin-left:auto}
+  #app .composer .mic:not([hidden]) + .send{margin-left:0}
+  #app .composer .rec-bar{padding:6px 8px 8px 10px;gap:8px;border-radius:0 0 19px 19px}
+  #app .composer .rec-cancel{width:34px;height:34px;padding:0;border-radius:50%;justify-content:center;background:var(--sunk);color:var(--fg2)}
+  #app .composer .rec-cancel svg.i{display:block}
+  #app .composer .rec-cancel .lbl{display:none}
+  #app .composer .rec-done{width:34px;height:34px;padding:0;border-radius:50%;justify-content:center}
+  #app .composer .rec-done .lbl{display:none}
+  #app .composer .rec-send{width:34px;height:34px;border-radius:50%}
 }
 #decision .decision .opt .l .d,.mdec .opt .l .d{display:block;margin:0;text-align:left;justify-self:start;padding:0}
 .activity.livelist .tool.running .thead b{color:var(--fg)}

@@ -96,7 +96,9 @@ const ICONS = {
   chevron: '<path d="M7 10l5 5 5-5"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
   unpair: '<path d="M15 7h3a4 4 0 0 1 0 8h-3M9 17H6a4 4 0 0 1 0-8h3M4 4l16 16"/>',
-  download: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>'
+  download: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>'
 }
 
 export function icon (name) {

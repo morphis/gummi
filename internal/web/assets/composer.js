@@ -23,6 +23,7 @@ import { openActions } from './head.js?v=__ASSET_V__'
 import { newSession, startSession, draftTakesImages, openEffortPicker, setDraftEffort } from './session.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
 import { sendOut, sendTaken, sendFailed } from './selection.js?v=__ASSET_V__'
+import { initTranscribe, isDictating } from './transcribe.js?v=__ASSET_V__'
 
 let classify = true // POST …/composer is answered by this server
 let said = null // { id, text, says, route } for the open session
@@ -57,7 +58,12 @@ export function initComposer (ctx) {
     renderSays()
   })
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); return }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      if (isDictating()) return
+      e.preventDefault()
+      submit()
+      return
+    }
     if (offered.length && !$('#composer-complete').hidden) {
       if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); complete(offered[pick]); return }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -119,6 +125,11 @@ export function initComposer (ctx) {
   ctx.submitLine = () => submit({ asLine: true })
   renderSays()
   renderAttachButton()
+  initTranscribe({
+    setText: (text) => restore(text),
+    setNote: (text, tone) => setNote(text, tone),
+    submit: () => submit()
+  })
 }
 
 export function clearComposer () {

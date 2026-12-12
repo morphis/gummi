@@ -34,7 +34,7 @@ registerView('settings', {
   title: 'Settings',
   css: 'views/settings.css',
   mount (body, ctx) {
-    const v = { cur: null, err: null, saving: false, alive: true }
+    const v = { cur: null, err: null, saving: false, testing: false, testRes: null, alive: true }
     body.classList.add('vsettings')
 
     async function load () {
@@ -94,6 +94,126 @@ registerView('settings', {
             h('button', { type: 'submit', class: 'btn primary', testid: 'settings-agent-save', disabled: v.saving }, 'Save'))))
     }
 
+    async function saveTranscribe (req) {
+      v.saving = true
+      v.err = null
+      v.testRes = null
+      draw()
+      try {
+        v.cur = await ctx.api.put('/api/settings/transcribe', req)
+        ctx.refreshWorkspace?.()
+        ctx.toast?.(v.cur.transcribe?.enabled ? 'Voice transcription saved' : 'Voice transcription turned off')
+      } catch (err) { v.err = err }
+      v.saving = false
+      if (v.alive) draw()
+    }
+
+    async function testTranscribe (req) {
+      v.testing = true
+      v.testRes = null
+      draw()
+      try {
+        v.testRes = await ctx.api.post('/api/settings/transcribe/test', req)
+      } catch (err) {
+        v.testRes = { ok: false, error: err?.message || 'Test failed' }
+      }
+      v.testing = false
+      if (v.alive) draw()
+    }
+
+    function drawTranscribe () {
+      const cur = v.cur.transcribe || {}
+      const urlIn = h('input', {
+        type: 'url',
+        testid: 'settings-transcribe-url',
+        value: cur.url || '',
+        placeholder: 'https://skoll.mab.systems',
+        autocomplete: 'off'
+      })
+      const keyPlaceholder = cur.hasApiKey
+        ? '•••••••• (saved in config; leave blank to keep)'
+        : (cur.envApiKey ? 'Using PUDER_API_KEY from environment' : 'Optional bearer token (or set PUDER_API_KEY)')
+      const keyIn = h('input', {
+        type: 'password',
+        testid: 'settings-transcribe-key',
+        value: '',
+        placeholder: keyPlaceholder,
+        autocomplete: 'new-password'
+      })
+      const modelIn = h('input', {
+        type: 'text',
+        testid: 'settings-transcribe-model',
+        value: cur.model || '',
+        placeholder: 'cohere-transcribe-2-nano (optional)',
+        autocomplete: 'off'
+      })
+      const langIn = h('input', {
+        type: 'text',
+        testid: 'settings-transcribe-lang',
+        value: cur.language || '',
+        placeholder: 'en (leave blank for auto)',
+        autocomplete: 'off'
+      })
+      const modeSel = h('select', { testid: 'settings-transcribe-mode' },
+        h('option', { value: 'clean', selected: (cur.mode || 'clean') === 'clean' }, 'Clean (punctuated)'),
+        h('option', { value: 'verbatim', selected: cur.mode === 'verbatim' }, 'Verbatim')
+      )
+
+      const readReq = () => ({
+        url: urlIn.value.trim(),
+        apiKey: keyIn.value.trim(),
+        model: modelIn.value.trim(),
+        language: langIn.value.trim(),
+        mode: modeSel.value
+      })
+
+      let statusEl = null
+      if (v.testRes) {
+        statusEl = v.testRes.ok
+          ? h('span', { class: 'vtstatus ok', testid: 'settings-transcribe-status' },
+            h('i'),
+            v.testRes.model ? `Connected · ${v.testRes.model}` : 'Connected')
+          : h('span', { class: 'vtstatus err', testid: 'settings-transcribe-status' },
+            h('i'),
+            v.testRes.error || 'Connection failed')
+      }
+
+      const clearBtn = cur.hasApiKey
+        ? h('button', {
+            type: 'button',
+            class: 'btn',
+            testid: 'settings-transcribe-clear-key',
+            disabled: v.saving || v.testing,
+            onclick: () => saveTranscribe({ ...readReq(), apiKey: '', clearKey: true })
+          }, 'Clear key')
+        : null
+
+      return h('section', { class: 'vcreds' },
+        h('div', { class: 'vhead' }, h('b', null, 'Voice transcription'),
+          tip('Connect an OpenAI-compatible Realtime transcription server (such as Puder) to enable microphone dictation in the composer. Requests are proxied through gummi so the API key never reaches the browser. Clear the URL to turn it off.', 'settings-transcribe-tip')),
+        h('form', {
+          class: 'vform',
+          onsubmit: (e) => { e.preventDefault(); saveTranscribe(readReq()) }
+        },
+          field('Endpoint URL', urlIn),
+          field('API key', keyIn),
+          h('div', { class: 'vtgrid' },
+            field('Model', modelIn),
+            field('Language', langIn),
+            field('Transcript mode', modeSel)),
+          h('div', { class: 'vrow vtfoot' },
+            h('button', { type: 'submit', class: 'btn primary', testid: 'settings-transcribe-save', disabled: v.saving || v.testing }, 'Save'),
+            h('button', {
+              type: 'button',
+              class: 'btn',
+              testid: 'settings-transcribe-test',
+              disabled: v.saving || v.testing,
+              onclick: () => testTranscribe(readReq())
+            }, v.testing ? 'Testing…' : 'Test connection'),
+            clearBtn,
+            statusEl)))
+    }
+
     async function restart () {
       if (!window.confirm('Restart gummi? Running sessions keep their conversation and resume on their next turn.')) return
       v.saving = true
@@ -117,7 +237,7 @@ registerView('settings', {
         tipField('Instance name', 'Shown in this header, the browser tab and the terminal’s status bar. Leave empty for none.', input, 'settings-name-tip'),
         h('div', { class: 'vrow' },
           h('button', { type: 'submit', class: 'btn primary', testid: 'settings-save', disabled: v.saving }, 'Save')))
-      body.append(form, drawAgent(), drawRestart())
+      body.append(form, drawAgent(), drawTranscribe(), drawRestart())
     }
 
     load()

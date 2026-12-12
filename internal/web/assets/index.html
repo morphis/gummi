@@ -86,14 +86,17 @@
           <div class="complete" id="composer-complete" data-testid="composer-complete" role="listbox" aria-label="Commands" hidden></div>
           <div class="chips" id="composer-chips" data-testid="composer-chips" hidden></div>
           <textarea id="composer-input" data-testid="composer-input" rows="1" placeholder="Message the agent, or type a command"></textarea>
+          <div class="partial-line" id="composer-partial" data-testid="composer-partial" aria-live="polite" hidden></div>
           <input type="file" id="composer-file" data-testid="composer-file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" multiple hidden>
           <div class="bar">
             <button class="attach" id="composer-attach" data-testid="composer-attach" type="button" title="Attach an image" aria-label="Attach an image" hidden></button>
             <span class="mslot" id="composer-model" data-testid="composer-model"></span>
             <span class="enter" id="hints" data-testid="composer-hints"></span>
             <b class="sr-only" id="enter-says" data-testid="composer-says" aria-live="polite">sends your message</b>
+            <button class="mic" id="composer-mic" data-testid="composer-mic" type="button" title="Dictate (Alt+M)" aria-label="Dictate" hidden></button>
             <button class="send" id="send" data-testid="composer-send" type="button" title="Send" aria-label="Send"></button>
           </div>
+          <div class="rec-bar" id="composer-rec" data-testid="composer-rec" hidden></div>
           <div class="cnote" id="composer-note" data-testid="composer-note" role="status" hidden></div>
         </div>
       </div></div>

@@ -19,6 +19,7 @@ package web
 //	routes_system.go       doctor, restart and the workspace's settings
 //	routes_push.go         Web Push subscriptions
 //	routes_attachments.go  image upload and serve
+//	routes_transcribe.go   voice transcription proxy (Puder / OpenAI Realtime)
 //
 // Register authenticated routes with s.api and the few that answer without
 // a cookie with s.public. Every write passes the same-origin check in
@@ -38,4 +39,5 @@ func (s *Server) routes() {
 	s.systemRoutes()
 	s.pushRoutes()
 	s.attachmentRoutes()
+	s.transcribeRoutes()
 }
