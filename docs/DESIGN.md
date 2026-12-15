@@ -2257,6 +2257,24 @@ Decided in the design interview (2026-07-03):
     mcp_servers.gummi=…`. It refuses read-only sessions, reports
     `WriteCageCwd`, and leaves `SkillDirs` false because codex scans
     only fixed `.agents/skills` trees. This **amends decision 27**.
+40. **Channels — Slack-like shared rooms for parallel agent threads**,
+    decided 2026-12-15 (§34). A **channel** (`#slug`) groups parallel
+    freeform sessions (`FF-*`) around a shared flat chat stream, standing
+    instructions, channel-scoped memory (`.gummi/memory/channels/<slug>.md`),
+    optional default agent/model, optional routines, and one budget pool.
+    Every thread in a channel is an ordinary `KindFreeform` session bound to
+    a root channel message — no second session engine, no per-thread sandbox
+    (gummi already runs in its sandbox). On the web face (`gummi web`),
+    Channels sit above Direct sessions in the left rail; a channel opens as
+    a flat, full-width Slack-like stream with a right-hand sidebar that swaps
+    between an active **Thread** (same flat layout, no bubbles), the
+    **Threads** directory, and **Channel Info**; phones navigate these as
+    full pages. Creating a channel takes only a name and an optional brief.
+    Gummi's two invariants stay intact: money (a sibling thread's envelope is
+    carved from the channel pool and never past it; only the person raises
+    the pool or enables auto-spawn) and the person's say (`ask_user` surfaces
+    inline in the thread and bumps the channel's needs-you cue). This
+    **amends §33.1**.
 
 Still open:
 
@@ -8952,5 +8970,100 @@ already-paired browser) and saves its device token in
 `$XDG_CONFIG_HOME/gummi/tui-tokens.json` (mode `0600`) for silent reconnection
 on later runs. When no `gummi web` host is running, `gummi` launches standalone
 as before.
+
+## 34. Channels — Slack-like shared rooms for parallel agent threads
+
+*Decided 2026-12-15 (decision 40). Amends §33.1.*
+
+### 34.1 Mental model
+
+A **channel** (`#slug`) is a Slack-like room in the workspace for running many
+parallel coding-agent threads around one shared goal (for example `#perf` or
+`#triage`), without needing per-thread cloud sandboxes — gummi already runs in
+its own sandbox.
+
+- **Every thread is an ordinary `KindFreeform` session.** A channel message
+  that invokes an agent (`@agent`, `@claude`, `@codex`, `@opencode`, `@agy`,
+  or a routine/sibling spawn) mints a normal `FF-*` session linked to that
+  message (`sessions.channel_id`, `sessions.root_message_id`). All session
+  machinery — `freeformsession.go`, `threadfold`, `sessionrun`, `fleetrun`,
+  `ask_user`, attachments, and spend accounting — is reused unchanged.
+- **Plain chat coexists with agent threads.** Posting a message in a channel
+  without mentioning an agent records a normal chat message in the stream
+  without spawning a session. Mentioning an agent starts a thread under that
+  message; replying inside an existing thread steers its session directly
+  without re-mentioning.
+- **Channel scope.** A channel carries:
+  - `slug` (unique lowercase identifier, e.g. `perf`), `topic` (one-line
+    description), and `instructions` (standing brief inlined into every
+    thread's system prompt);
+  - **Channel memory** at `.gummi/memory/channels/<slug>.md`, readable and
+    writable by every thread in the channel (`memory_read`/`memory_write`
+    with `which: "channel"`);
+  - **Default agent & model** (`default_backend`, `default_model`,
+    `default_effort`), resolving as `thread override → channel default →
+    workspace default`;
+  - **Budget pool & guardrails** (`pool_cents`, `default_envelope_cents`,
+    `auto_spawn`, `max_concurrent`): sibling threads carve their envelope from
+    the channel pool; only the person raises the pool or enables `auto_spawn`.
+
+### 34.2 Storage (`internal/state`)
+
+Two new tables and minimal nullable columns on existing tables:
+
+- `channels(id, slug, topic, instructions, pool_cents, default_envelope_cents, auto_spawn, max_concurrent, default_backend, default_model, default_effort, created_at, updated_at, archived_at)`
+- `channel_messages(id, channel_id, author_type, author_name, session_id, body, attachments, created_at)` — chronological top-level stream items (`human`, `agent`, `routine`). When `session_id` is non-empty, that message is the root of a thread session (or an attributed `channel_post` from a thread).
+- On `sessions`: `channel_id TEXT NOT NULL DEFAULT ''` and `root_message_id TEXT NOT NULL DEFAULT ''`.
+- On `schedules`: `channel_id TEXT NOT NULL DEFAULT ''` so channel-bound routines post into their channel.
+
+### 34.3 Agent MCP tools (`internal/engine`)
+
+When a session has a non-empty `ChannelID`, its MCP server exposes four
+channel tools in addition to the standard freeform tools:
+
+1. `channel_read(limit?, include_threads?)` — reads recent top-level messages
+   and active/open threads in the same channel so parallel threads avoid
+   duplicating work.
+2. `channel_post(text)` — posts a top-level update into the channel stream,
+   attributed to the calling thread.
+3. `channel_open_thread(message, prompt?, envelope?, backend?, model?)` —
+   posts a top-level message and mints a sibling `FF-*` thread session under
+   it, carving `envelope` from the channel pool (refused when `auto_spawn` is
+   off or the pool is exhausted).
+4. `channel_thread_read(session, turns?)` — read-only view of a sibling
+   thread's recent turns in the same channel.
+
+Additionally, `memory_read` / `memory_write` accept `which: "channel"` for
+channel sessions, and `schedule_propose` binds proposed routines to the
+session's `channel_id` (still stored OFF until the person enables them).
+
+### 34.4 Web UI (`gummi web`, `internal/web`)
+
+Channels use a pure Slack-like layout built on gummi's existing design tokens:
+
+- **Left rail:** A compact **Channels** section (`#perf`, `#triage`, `+`)
+  sits above **Direct sessions** (sessions with empty `channel_id`). Each
+  channel shows at most one cue: an amber count when any thread needs the
+  person, otherwise a blue count of running threads.
+- **Main channel stream:** Full-width, flat, borderless messages with grouped
+  consecutive messages from the same author, casual human chat, `@agent`
+  thread starters, routine posts, and lightweight Slack-style `N replies`
+  links with status (`Working` / `Needs your call`).
+- **Right sidebar (on demand):** Swaps cleanly between:
+  1. **Thread** — the active thread's `FF-*` session in the exact same flat
+     message layout (no chat bubbles), with inline `ask_user` decision block,
+     live working bar + `Stop`, and reply composer with model picker;
+  2. **Threads** — searchable/filterable directory (`All` · `Needs you` ·
+     `Working`) for managing dozens of parallel threads;
+  3. **Channel Info** — standing instructions, default agent & model picker,
+     channel pool / default envelope / `auto_spawn` / `max_concurrent`,
+     channel memory preview & editor, and channel routines.
+- **New Channel page:** Full page (desktop and phone alike, never a dialog)
+  asking only for **Name** (`#slug`) and an optional **Brief**; all operational
+  settings start from sensible defaults and live in **Info**.
+- **Phone (`≤ 760px`):** Channels list, Channel stream, Thread, Threads
+  directory, Channel Info, and New Channel are real full-screen pages with
+  back navigation.
+
 
 

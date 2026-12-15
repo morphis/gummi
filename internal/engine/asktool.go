@@ -210,6 +210,8 @@ func (e *Engine) handleClientTool(s *Conversation, tc *agent.ToolCall) {
 	case scheduleProposeToolName, sessionStartToolName, sessionListToolName, sessionStatusToolName,
 		sessionSendToolName, sessionStopToolName, sessionCloseToolName, sessionAnswerToolName, sessionEscalateToolName:
 		e.handleAgentTool(s, tc)
+	case channelReadToolName, channelPostToolName, channelOpenThreadToolName, channelThreadReadToolName:
+		e.handleChannelTool(s, tc)
 	case skillReadTool, skillManageTool:
 		e.handleSkillTool(s, tc)
 	default:

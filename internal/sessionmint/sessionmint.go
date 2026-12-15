@@ -59,6 +59,10 @@ type Input struct {
 	// FoundBy records the session that filed this one: a finished session whose
 	// follow-up this is. Provenance only — it blocks and schedules nothing.
 	FoundBy domain.SessionID
+	// ChannelID and RootMessageID link a thread session to its channel and root
+	// channel message (DESIGN §34).
+	ChannelID     domain.ChannelID
+	RootMessageID int64
 }
 
 // Mint validates in, mints the next sequence number, builds the
@@ -91,7 +95,9 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 		Budget:         domain.Budget{Envelope: in.Envelope},
 		SessionBackend: in.SessionBackend, SessionModel: in.SessionModel, SessionEffort: in.SessionEffort,
 		ExternalRef: in.ExternalRef, CreatedAt: now, UpdatedAt: now,
-		FoundBy: in.FoundBy,
+		FoundBy:       in.FoundBy,
+		ChannelID:     in.ChannelID,
+		RootMessageID: in.RootMessageID,
 	}
 	// A session has no artifact to seed: its description is the opening
 	// turn of its session and its thread is the record.

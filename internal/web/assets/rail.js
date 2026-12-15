@@ -32,11 +32,15 @@ const groupOf = (status) => GROUPS.find(g => g[2].includes(status))
 
 let selectSession = () => {}
 let openNew = () => {}
+let openChan = () => {}
+let openNewChan = () => {}
 let more = () => {}
 
-export function initRail ({ select, unpair, newSession, palette }) {
+export function initRail ({ select, unpair, newSession, palette, openChannel, openNewChannel }) {
   selectSession = select
   openNew = newSession
+  openChan = openChannel || (() => {})
+  openNewChan = openNewChannel || (() => {})
   $('#filter-icon').replaceWith(icon('search'))
   $('#filter-menu').append(icon('funnel'))
   $('#filter-menu').addEventListener('click', openFilters)
@@ -61,6 +65,10 @@ export function initRail ({ select, unpair, newSession, palette }) {
       renderRail()
       return
     }
+    const chNew = e.target.closest('[data-new-channel]')
+    if (chNew) { openNewChan(); return }
+    const ch = e.target.closest('[data-channel]')
+    if (ch) { openChan(ch.dataset.channel); return }
     const r = e.target.closest('[data-id]')
     if (r) selectSession(r.dataset.id)
   })
@@ -77,7 +85,7 @@ export function initRail ({ select, unpair, newSession, palette }) {
   renderFoot()
   $('#ws-menu').addEventListener('click', () => openMore($('#ws-menu'), unpair))
   more = (anchor, up) => openMore(anchor, unpair, up)
-  on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'page'], renderRail)
+  on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'page', 'channel'], renderRail)
   on(['workspace', 'sel'], renderStrip)
   on(['workspace'], renderSpend)
   on(['workspace'], retickMenu)
@@ -273,12 +281,45 @@ function renderRail () {
     box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     return
   }
-  const fams = families(vis)
+  const channels = state.workspace.channels || []
+  const chSec = h('section', { class: 'ch-rail-group', testid: 'rail-channels', 'aria-label': 'Channels' },
+    h('div', { class: 'ch-rail-sec' },
+      h('span', null, 'Channels'),
+      h('button', {
+        class: ['ch-rail-add', state.page === 'channel' && state.channel === '__new__' && 'ch-on'],
+        type: 'button',
+        title: 'New channel',
+        'aria-label': 'New channel',
+        testid: 'rail-new-channel',
+        data: { newChannel: '1' }
+      }, '+')),
+    channels.map(c => {
+      const sel = state.page === 'channel' && state.channel === c.id
+      const cue = c.needs > 0
+        ? h('span', { class: 'ch-rail-badge ch-needs' }, String(c.needs))
+        : c.running > 0
+          ? h('span', { class: 'ch-rail-badge ch-run' }, String(c.running))
+          : null
+      return h('button', {
+        class: ['ch-rail-row', sel && 'ch-sel', (c.needs > 0 || c.running > 0) && 'ch-unread'],
+        type: 'button',
+        data: { channel: c.id },
+        testid: `rail-channel-${c.id}`,
+        'aria-current': sel ? 'page' : null
+      },
+      h('span', { class: 'ch-rail-hash' }, '#'),
+      h('span', { class: 'ch-rail-lbl' }, c.id),
+      cue)
+    }))
+  box.append(chSec)
+
+  const directVis = vis.filter(r => !r.channelId)
+  const fams = families(directVis)
   // a session an agent started stands under the agent's row; one that needs
   // the person is in Needs you as well
   const nested = new Set([...fams.values()].flat().filter(r => r.status !== 'needs').map(r => r.id))
   for (const [k, label, statuses] of GROUPS) {
-    let list = vis.filter(r => statuses.includes(r.status) && !nested.has(r.id))
+    let list = directVis.filter(r => statuses.includes(r.status) && !nested.has(r.id))
     if (!list.length) continue
     // closed sessions read newest first: only a couple show
     if (k === 'done') list.sort((a, b) => String(b.activeAt || '').localeCompare(String(a.activeAt || '')))
@@ -296,8 +337,9 @@ function renderRail () {
       h('div', { class: 'rows' }, list.map(r => famEl(r, fams.get(r.id), k === 'needs' && isMobile()))),
       folds ? h('button', { class: 'more-done', testid: `rail-more-${k}`, type: 'button' }, label2) : null))
   }
+  const directAll = all.filter(r => !r.channelId)
   if (!box.querySelector('[data-id]')) {
-    box.append(h('div', { class: 'empty', testid: 'rail-empty' }, all.length
+    box.append(h('div', { class: 'empty', testid: 'rail-empty' }, directAll.length
       ? h('span', null, 'No sessions match.', h('br'), h('button', { class: 'link clear-filters', type: 'button', testid: 'rail-empty-clear' }, 'Clear filters'))
       : h('span', null, h('b', null, 'No sessions yet'), h('br'), 'Start a session: say what you want done, and an agent works on it in this workspace.')))
   }

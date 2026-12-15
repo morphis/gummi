@@ -34,6 +34,7 @@ func (s *Server) routes() {
 	s.termRoutes()
 	s.createRoutes()
 	s.scheduleRoutes()
+	s.channelRoutes()
 	s.curatorRoutes()
 	s.firstRunRoutes()
 	s.systemRoutes()

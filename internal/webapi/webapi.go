@@ -53,6 +53,9 @@ const (
 	// names refetches GET /api/identity. It is the one event a device still
 	// waiting is sent, and only about itself.
 	ChangePairing ChangeKind = "pairing"
+	// ChangeChannel: a channel's messages, threads, or info moved (ID is the
+	// channel slug). Refetch GET /api/channels/{id}.
+	ChangeChannel ChangeKind = "channel"
 )
 
 // EventResync is the event a reconnecting page gets instead of the events
@@ -113,7 +116,7 @@ type Change struct {
 // Toasts never coalesce with each other, since each says something.
 func (c Change) Key() string {
 	switch c.Kind {
-	case ChangeSession, ChangeLive, ChangePairing:
+	case ChangeSession, ChangeLive, ChangePairing, ChangeChannel:
 		return string(c.Kind) + ":" + c.ID
 	case ChangeToast:
 		return ""

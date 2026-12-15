@@ -94,7 +94,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 	delegate_all    INTEGER NOT NULL DEFAULT 0,
 	crew_of         TEXT NOT NULL DEFAULT '',
 	crew_seq        INTEGER NOT NULL DEFAULT 0,
-	crew_node       TEXT NOT NULL DEFAULT ''
+	crew_node       TEXT NOT NULL DEFAULT '',
+	channel_id      TEXT NOT NULL DEFAULT '',
+	root_message_id INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS sessions_external_ref ON sessions(external_ref);
 -- A crew (DESIGN §24) and its nodes, retired by workflows (§25.2): kept so
@@ -1096,6 +1098,39 @@ var migrations = []string{
 	// Bounded JSON tool-call input arguments for tool-authored transcript rows.
 	// Empty on every row from before and on non-tool rows.
 	`ALTER TABLE conversation_messages ADD COLUMN tool_input TEXT NOT NULL DEFAULT ''`,
+	// Channels (DESIGN §34): shared Slack-like rooms grouping parallel freeform
+	// thread sessions and channel-bound schedules.
+	`CREATE TABLE IF NOT EXISTS channels (
+		id                     TEXT PRIMARY KEY,
+		topic                  TEXT NOT NULL DEFAULT '',
+		instructions           TEXT NOT NULL DEFAULT '',
+		pool_cents             INTEGER NOT NULL DEFAULT 5000,
+		default_envelope_cents INTEGER NOT NULL DEFAULT 800,
+		auto_spawn             INTEGER NOT NULL DEFAULT 1,
+		max_concurrent         INTEGER NOT NULL DEFAULT 6,
+		default_backend        TEXT NOT NULL DEFAULT '',
+		default_model          TEXT NOT NULL DEFAULT '',
+		default_effort         TEXT NOT NULL DEFAULT '',
+		created_at             TEXT NOT NULL,
+		updated_at             TEXT NOT NULL,
+		archived_at            TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS channel_messages (
+		id             INTEGER PRIMARY KEY AUTOINCREMENT,
+		channel_id     TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+		author_type    TEXT NOT NULL DEFAULT 'human',
+		author_name    TEXT NOT NULL DEFAULT '',
+		session_id     TEXT NOT NULL DEFAULT '',
+		is_thread_root INTEGER NOT NULL DEFAULT 0,
+		body           TEXT NOT NULL DEFAULT '',
+		attachments    TEXT NOT NULL DEFAULT '[]',
+		created_at     TEXT NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS channel_messages_chan ON channel_messages(channel_id, id)`,
+	`ALTER TABLE sessions ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE sessions ADD COLUMN root_message_id INTEGER NOT NULL DEFAULT 0`,
+	`CREATE INDEX IF NOT EXISTS sessions_channel ON sessions(channel_id)`,
+	`ALTER TABLE schedules ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`,
 }
 
 // Close releases the database.
@@ -1158,8 +1193,9 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 			session_backend, session_model, session_effort, main_checkout, home,
 			parent_id,
 			crew_of, crew_seq, crew_node,
-			may_start_sessions)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			may_start_sessions,
+			channel_id, root_message_id)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		string(f.ID), f.Num, f.Title, f.OneLiner, f.Slug, string(f.Stage),
 		// the two false values are skip_brainstorm/skip_plan: vestigial
 		false, false, "",
@@ -1183,7 +1219,8 @@ func (s *Store) insertSession(ctx context.Context, db execer, f *domain.Session)
 		// person's allowance is on by default, and theirs to take back
 		// (SetMayStartSessions); its children's envelopes still come out
 		// of its own
-		f.IsFreeform() && !f.IsChild())
+		f.IsFreeform() && !f.IsChild(),
+		string(f.ChannelID), f.RootMessageID)
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", f.ID, err)
 	}
@@ -1214,7 +1251,8 @@ const sessionCols = `id, num, title, one_liner, slug, stage,
 	base, branch_scheme, branch, stack_id, stack_pos,
 	session_backend, session_model, session_effort, main_checkout, home,
 	parent_id,
-	crew_of, crew_seq, crew_node`
+	crew_of, crew_seq, crew_node,
+	channel_id, root_message_id`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -1222,7 +1260,7 @@ func scanSession(r rowScanner) (domain.Session, error) {
 	var f domain.Session
 	var id, stage, created, updated, kind, verified, handedOff string
 	var foundBy string
-	var parentID, crewOf string
+	var parentID, crewOf, channelID string
 	// The five skip_* columns are vestigial: SkipFlags went with the
 	// three-graph era (there is one graph and nothing left to skip), but
 	// the columns stay so an older gummi can still read the database and
@@ -1252,10 +1290,12 @@ func scanSession(r rowScanner) (domain.Session, error) {
 		&base, &branchScheme, &branch, &stackID, &stackPos,
 		&f.SessionBackend, &f.SessionModel, &f.SessionEffort, &mainCheckout, &home,
 		&parentID,
-		&crewOf, &f.Child.Seq, &f.Child.Node)
+		&crewOf, &f.Child.Seq, &f.Child.Node,
+		&channelID, &f.RootMessageID)
 	if err != nil {
 		return f, err
 	}
+	f.ChannelID = domain.ChannelID(channelID)
 	f.ParentID = domain.SessionID(parentID)
 	f.Child.Of = domain.SessionID(crewOf)
 	f.FoundBy = domain.SessionID(foundBy)

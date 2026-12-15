@@ -20,6 +20,8 @@ type Workspace struct {
 	// Rows is every session, in the TUI workspace's order. The page groups them
 	// by Status; it does not reorder within a group.
 	Rows []Row `json:"rows"`
+	// Channels is every non-archived channel in the workspace (DESIGN §34).
+	Channels []ChannelSummary `json:"channels,omitempty"`
 	// EventID is the event stream's last id as this read began: a page
 	// opens GET /api/events?since=<it> and is told only what changed after
 	// the read, rather than refetching everything it just read.
@@ -72,8 +74,9 @@ const (
 
 // Row is one session on the rail.
 type Row struct {
-	ID   string `json:"id"`
-	Kind string `json:"kind"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	ChannelID string `json:"channelId,omitempty"`
 	// Type is what kind of session this is in a person's words (Feature, Bug,
 	// Research, Goal, Session, Agent): what the page says beside the title.
 	// Kind stays the machine's word — a session and an agent share one.
