@@ -254,7 +254,7 @@ async function startWorkspace () {
 async function offerFirstRun () {
   try {
     const wizard = await get('/api/firstrun')
-    if (wizard.pending) openView('firstrun', { wizard })
+    if (wizard.pending && !state.page) openView('firstrun', { wizard })
   } catch (err) {
     console.error(err)
   }

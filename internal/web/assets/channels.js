@@ -1,7 +1,7 @@
 // channels.js — Slack-like channels for parallel agent threads (DESIGN §34).
-// Renders inside #chview when state.page === 'channel': either the minimal
-// New Channel page (state.channel === '__new__') or a channel's flat chat
-// stream beside an optional right sidebar (Thread, Threads directory, or Info).
+// Uses persistent DOM shells for the channel stream and thread sidebar so live
+// SSE updates and mobile virtual-keyboard resizes NEVER destroy the focused
+// composer <textarea> or reset the user's scroll position.
 
 import { $, h, clear, ago, isMobile, ref } from './dom.js?v=__ASSET_V__'
 import { get, post, patch, del, sessionPath } from './api.js?v=__ASSET_V__'
@@ -15,14 +15,71 @@ let ctx = {}
 let formCatalog = null
 let threadFilter = 'all' // all | needs | running
 let draftModel = { backend: '', model: '', effort: '' }
-let channelDraft = ''
-let threadDraft = ''
 let loadSeq = 0
 let threadSeq = 0
+let lastMobile = isMobile()
+
+// Persistent mounted DOM references so data updates patch content in-place
+// without tearing down focused inputs or scroll containers.
+const dom = {
+  mode: '', // '' | 'new' | 'channel'
+  channelId: '',
+  // Channel center shell
+  center: null,
+  headTitle: null,
+  headTopic: null,
+  btnThreads: null,
+  btnInfo: null,
+  infoPool: null,
+  stream: null,
+  toBottom: null,
+  composerInput: null,
+  composerModel: null,
+  composerSend: null,
+  // Right sidebar container & persistent thread shell
+  sideMode: '', // '' | 'thread' | 'threads' | 'info'
+  sideThreadId: '',
+  sideEl: null,
+  threadTitleSub: null,
+  threadStream: null,
+  threadToBottom: null,
+  threadWorking: null,
+  threadInput: null,
+  threadSend: null,
+  threadHint: null,
+  // Threads list container (inside sideEl when sideMode === 'threads')
+  threadsList: null,
+  threadsSub: null,
+  threadsFilterBar: null
+}
+
+function autoGrow (ta) {
+  if (!ta) return
+  ta.style.height = 'auto'
+  ta.style.height = Math.min(ta.scrollHeight, 128) + 'px'
+}
+
+function isNearBottom (el, threshold = 64) {
+  if (!el) return true
+  return (el.scrollHeight - el.scrollTop - el.clientHeight) <= threshold
+}
+
+function scrollToBottom (el, smooth = false) {
+  if (!el) return
+  el.dataset.pinBottom = '1'
+  try {
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  } catch {
+    el.scrollTop = el.scrollHeight
+  }
+}
 
 export function initChannels (c) {
   ctx = c
-  on(['page', 'channel', 'channelData', 'channelSide', 'channelThread', 'channelThreadData'], render)
+  on(['page', 'channel', 'channelSide', 'channelThread'], syncLayout)
+  on(['channelData'], updateChannelContent)
+  on(['channelThreadData'], updateThreadContent)
+
   on(['page', 'channel'], () => {
     const active = state.page === 'channel'
     $('#app').classList.toggle('on-channel', active)
@@ -37,12 +94,22 @@ export function initChannels (c) {
       loadChannel(state.channel)
     }
   })
+
   on(['channelThread'], () => {
     if (state.page === 'channel' && state.channelThread) {
       loadThread(state.channelThread)
     }
   })
-  window.addEventListener('resize', () => { if (state.page === 'channel') render() })
+
+  // CRITICAL FOR MOBILE: only re-sync layout when crossing the 760px
+  // mobile/desktop breakpoint — NEVER on vertical virtual-keyboard resizes!
+  window.addEventListener('resize', () => {
+    const nowMobile = isMobile()
+    if (nowMobile !== lastMobile) {
+      lastMobile = nowMobile
+      if (state.page === 'channel') syncMobilePaneVisibility()
+    }
+  })
 }
 
 function syncHash (next) {
@@ -157,99 +224,258 @@ function formatBody (text) {
   return frag
 }
 
-function render () {
-  const root = $('#chview')
-  if (!root || state.page !== 'channel') return
-  clear(root)
-  if (state.channel === '__new__') {
-    root.append(renderNewChannel())
-    return
-  }
-  const ch = state.channelData
-  if (!ch || ch.id !== state.channel) {
-    root.append(h('div', { class: 'ch-loading' }, h('span', { class: 'spinner' }), 'Opening channel…'))
-    return
-  }
-  const mobile = isMobile()
-  const sideOpen = !!state.channelSide
-  if (!mobile || !sideOpen) {
-    root.append(renderChannelStream(ch))
-  }
-  if (sideOpen) {
-    root.append(renderSidebar(ch))
-  }
+function resetMounted () {
+  dom.mode = ''
+  dom.channelId = ''
+  dom.center = null
+  dom.sideMode = ''
+  dom.sideThreadId = ''
+  dom.sideEl = null
 }
 
-function renderNewChannel () {
-  const nameInput = h('input', {
-    id: 'ch-new-name',
-    testid: 'channel-new-name',
-    placeholder: 'perf',
-    autocomplete: 'off',
-    required: true
-  })
-  const briefInput = h('textarea', {
-    id: 'ch-new-brief',
-    testid: 'channel-new-brief',
-    class: 'ch-textarea',
-    placeholder: 'What is this channel for? Agents read this in every thread.'
-  })
-  const submitBtn = h('button', { class: 'ch-btn-pri', type: 'submit', testid: 'channel-new-submit' }, 'Create')
+// syncLayout mounts or switches top-level shells ONLY when navigation changes
+// (channel switched, new-channel opened, sidebar opened/closed/switched).
+// Data updates NEVER call syncLayout to rebuild existing composers.
+function syncLayout () {
+  const root = $('#chview')
+  if (!root || state.page !== 'channel') return
 
-  const form = h('form', {
-    class: 'ch-form',
-    onsubmit: async (e) => {
-      e.preventDefault()
-      const name = nameInput.value.trim()
-      if (!name) { nameInput.focus(); return }
-      submitBtn.disabled = true
-      try {
-        const created = await post('/api/channels', { name, brief: briefInput.value.trim() })
-        await ctx.refreshWorkspace?.()
-        set({ channelData: created })
-        openChannel(created.id)
-      } catch (err) {
-        toast(err.message, { err: true })
-        submitBtn.disabled = false
+  if (state.channel === '__new__') {
+    if (dom.mode !== 'new') {
+      clear(root)
+      resetMounted()
+      dom.mode = 'new'
+      root.append(buildNewChannelPage())
+    }
+    return
+  }
+
+  // Mount persistent channel center shell once per channel ID
+  if (dom.mode !== 'channel' || dom.channelId !== state.channel) {
+    clear(root)
+    resetMounted()
+    dom.mode = 'channel'
+    dom.channelId = state.channel
+    mountChannelShell(root, state.channel)
+  }
+
+  // Sync right sidebar (none | thread | threads | info)
+  const wantSide = state.channelSide || ''
+  const wantThread = wantSide === 'thread' ? (state.channelThread || '') : ''
+  const sideChanged = dom.sideMode !== wantSide || (wantSide === 'thread' && dom.sideThreadId !== wantThread)
+
+  if (sideChanged) {
+    if (dom.sideEl) {
+      dom.sideEl.remove()
+      dom.sideEl = null
+    }
+    dom.sideMode = wantSide
+    dom.sideThreadId = wantThread
+    dom.threadStream = null
+    dom.threadInput = null
+    dom.threadsList = null
+
+    if (wantSide === 'thread' && wantThread) {
+      dom.sideEl = buildThreadShell(state.channel, wantThread)
+      root.append(dom.sideEl)
+    } else if (wantSide === 'threads') {
+      dom.sideEl = buildThreadsShell(state.channel)
+      root.append(dom.sideEl)
+    } else if (wantSide === 'info') {
+      const ch = state.channelData
+      if (ch && ch.id === state.channel) {
+        dom.sideEl = buildInfoSidebar(ch)
+        root.append(dom.sideEl)
       }
     }
-  },
-  h('h2', null, 'Create a channel'),
-  h('div', { class: 'ch-field' },
-    h('label', { htmlFor: 'ch-new-name' }, 'Name'),
-    h('div', { class: 'ch-input-wrap' }, h('span', { class: 'ch-pre' }, '#'), nameInput)),
-  h('div', { class: 'ch-field' },
-    h('label', { htmlFor: 'ch-new-brief' }, 'Brief ', h('span', { class: 'ch-opt' }, 'optional')),
-    briefInput),
-  h('div', { class: 'ch-form-foot' },
-    h('span', { class: 'ch-note' }, 'Budget & routines can be set later in Info.'),
-    h('div', { class: 'ch-form-actions' },
-      h('button', {
-        class: 'ch-btn-sec',
-        type: 'button',
-        testid: 'channel-new-cancel',
-        onclick: () => set({ page: null, channel: null, view: 'sessions' })
-      }, 'Cancel'),
-      submitBtn)))
+  }
 
-  requestAnimationFrame(() => nameInput.focus())
+  syncHeaderButtons()
+  syncMobilePaneVisibility()
+  updateChannelContent()
+  if (dom.sideMode === 'thread') updateThreadContent()
+}
 
-  return h('div', { class: 'ch-new-page', testid: 'channel-new-page' },
+function syncMobilePaneVisibility () {
+  if (dom.mode !== 'channel' || !dom.center) return
+  const mobile = isMobile()
+  const sideOpen = !!dom.sideEl
+  dom.center.hidden = mobile && sideOpen
+  if (dom.sideEl) dom.sideEl.hidden = false
+}
+
+function syncHeaderButtons () {
+  if (!dom.btnThreads || !dom.btnInfo) return
+  dom.btnThreads.classList.toggle('ch-on', state.channelSide === 'threads')
+  dom.btnInfo.classList.toggle('ch-on', state.channelSide === 'info')
+}
+
+function mountChannelShell (root, channelId) {
+  dom.headTitle = h('h1', null, h('span', null, '#'), channelId)
+  dom.headTopic = h('span', { class: 'ch-topic', hidden: true })
+  dom.infoPool = h('span', { class: 'mono' }, '')
+  dom.btnThreads = h('button', {
+    class: 'ch-hbtn',
+    type: 'button',
+    testid: 'channel-btn-threads',
+    onclick: () => set({ channelSide: state.channelSide === 'threads' ? null : 'threads' })
+  }, 'Threads')
+  dom.btnInfo = h('button', {
+    class: 'ch-hbtn',
+    type: 'button',
+    testid: 'channel-btn-info',
+    onclick: () => set({ channelSide: state.channelSide === 'info' ? null : 'info' })
+  }, 'Info', dom.infoPool)
+
+  dom.stream = h('div', { class: 'ch-stream', testid: 'channel-stream' })
+  dom.toBottom = h('button', {
+    class: 'ch-to-bottom',
+    type: 'button',
+    title: 'Jump to latest',
+    'aria-label': 'Jump to latest',
+    hidden: true,
+    onclick: () => scrollToBottom(dom.stream, true)
+  }, '↓')
+  dom.stream.addEventListener('scroll', () => {
+    const near = isNearBottom(dom.stream, 100)
+    dom.toBottom.hidden = near
+    if (!near && dom.stream.dataset.pinBottom !== '1') return
+    if (near) delete dom.stream.dataset.pinBottom
+  }, { passive: true })
+  dom.stream.addEventListener('wheel', () => { delete dom.stream.dataset.pinBottom }, { passive: true })
+  dom.stream.addEventListener('touchstart', () => { delete dom.stream.dataset.pinBottom }, { passive: true })
+
+  dom.composerInput = h('textarea', {
+    rows: '1',
+    testid: 'channel-composer-input',
+    placeholder: `Message #${channelId}  (use @agent to start a thread)`,
+    oninput: () => autoGrow(dom.composerInput)
+  })
+  dom.composerSend = h('button', { class: 'ch-send', type: 'button', testid: 'channel-composer-send' }, 'Send')
+  dom.composerModel = h('button', {
+    class: 'ch-model-btn',
+    type: 'button',
+    testid: 'channel-composer-model',
+    title: 'Choose agent & model for new thread',
+    onclick: async () => {
+      const cat = await ensureCatalog()
+      if (!cat?.models) { toast('Model catalog unavailable'); return }
+      const ch = state.channelData
+      openModelPicker(dom.composerModel, {
+        catalog: cat.models,
+        current: {
+          backend: draftModel.backend || ch?.defaultBackend || '',
+          model: draftModel.model || ch?.defaultModel || ''
+        },
+        blank: { label: ch?.defaultModel ? `Channel default (${ch.defaultModel})` : 'Workspace default' },
+        onPick: (backend, model) => {
+          draftModel = { backend: backend || '', model: model || '', effort: '' }
+          updateChannelComposerModel()
+        }
+      })
+    }
+  }, 'Default model')
+
+  const doSend = async () => {
+    const body = dom.composerInput.value.trim()
+    if (!body) return
+    dom.composerSend.disabled = true
+    try {
+      const resp = await post(`/api/channels/${encodeURIComponent(channelId)}/messages`, {
+        body,
+        backend: draftModel.backend,
+        model: draftModel.model,
+        effort: draftModel.effort
+      })
+      dom.composerInput.value = ''
+      autoGrow(dom.composerInput)
+      await loadChannel(channelId)
+      scrollToBottom(dom.stream, true)
+      if (resp.thread) {
+        set({ channelSide: 'thread', channelThread: resp.thread.sessionId })
+      }
+    } catch (err) {
+      toast(err.message, { err: true })
+    } finally {
+      dom.composerSend.disabled = false
+    }
+  }
+  dom.composerSend.addEventListener('click', doSend)
+  dom.composerInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !isMobile()) { e.preventDefault(); doSend() }
+  })
+
+  const streamWrap = h('div', { class: 'ch-stream-wrap' }, dom.stream, dom.toBottom)
+
+  dom.center = h('div', { class: 'ch-center', testid: 'channel-center' },
     h('div', { class: 'ch-head' },
       h('button', {
         class: 'ch-back',
         type: 'button',
+        testid: 'channel-back',
+        'aria-label': 'Back to channels',
         onclick: () => set({ page: null, channel: null, view: 'sessions' })
-      }, '← Channels'),
-      h('h1', null, 'New channel')),
-    h('div', { class: 'ch-new-body' }, form))
+      }, '←'),
+      dom.headTitle,
+      dom.headTopic,
+      h('div', { class: 'ch-head-actions' }, dom.btnThreads, dom.btnInfo)),
+    streamWrap,
+    h('div', { class: 'ch-dock' },
+      h('div', { class: 'ch-box' },
+        dom.composerInput,
+        h('div', { class: 'ch-bar' },
+          h('button', {
+            class: 'ch-icon',
+            type: 'button',
+            title: 'Mention @agent',
+            onclick: () => {
+              const v = dom.composerInput.value
+              dom.composerInput.value = (v ? v + ' ' : '') + '@agent '
+              autoGrow(dom.composerInput)
+              dom.composerInput.focus()
+            }
+          }, '@'),
+          dom.composerModel,
+          h('span', { class: 'ch-hint' }, 'Enter to send'),
+          dom.composerSend))))
+
+  root.append(dom.center)
 }
 
-function renderChannelStream (ch) {
+function updateChannelComposerModel () {
+  if (!dom.composerModel) return
+  const ch = state.channelData
+  dom.composerModel.textContent = draftModel.model || ch?.defaultModel || 'Default model'
+}
+
+// updateChannelContent patches ONLY the channel stream, header metadata, and
+// threads list in-place — never touching the composer <textarea>.
+function updateChannelContent () {
+  if (dom.mode !== 'channel' || !dom.stream) return
+  const ch = state.channelData
+  if (!ch || ch.id !== dom.channelId) {
+    if (!dom.stream.childElementCount) {
+      dom.stream.append(h('div', { class: 'ch-loading' }, h('span', { class: 'spinner' }), 'Opening channel…'))
+    }
+    return
+  }
+
+  // Update header topic & pool
+  dom.headTopic.textContent = ch.topic || ''
+  dom.headTopic.hidden = !ch.topic
+  const poolLabel = ch.pool > 0 ? ` · ${fmtMoney(ch.spent)} / ${fmtMoney(ch.pool)}` : (ch.spent > 0 ? ` · ${fmtMoney(ch.spent)}` : '')
+  dom.infoPool.textContent = poolLabel
+  updateChannelComposerModel()
+
+  // Preserve scroll position unless user was already at the bottom or stream was empty
+  const wasEmpty = !dom.stream.querySelector('.ch-msg')
+  const stickBottom = wasEmpty || dom.stream.dataset.pinBottom === '1' || isNearBottom(dom.stream)
+  const prevTop = dom.stream.scrollTop
+
+  clear(dom.stream)
   const msgs = ch.messages || []
-  const stream = h('div', { class: 'ch-stream', testid: 'channel-stream' })
   if (!msgs.length) {
-    stream.append(h('div', { class: 'ch-empty', testid: 'channel-empty' },
+    dom.stream.append(h('div', { class: 'ch-empty', testid: 'channel-empty' },
       h('h3', null, `#${ch.id}`),
       ch.instructions ? h('p', { class: 'ch-empty-brief' }, ch.instructions) : null,
       h('p', null, 'Post a message to chat, or mention ', h('code', null, '@agent'), ' to start a thread session.')))
@@ -261,7 +487,7 @@ function renderChannelStream (ch) {
       if (day && day !== prevDay) {
         prevDay = day
         prevAuthor = ''
-        stream.append(h('div', { class: 'ch-day' }, day))
+        dom.stream.append(h('div', { class: 'ch-day' }, day))
       }
       const grouped = !m.isThreadRoot && m.authorType === 'human' && prevAuthor === `${m.authorType}:${m.authorName}`
       prevAuthor = m.isThreadRoot ? '' : `${m.authorType}:${m.authorName}`
@@ -289,7 +515,7 @@ function renderChannelStream (ch) {
         t.lastReplyAt ? h('span', { class: 'ch-tlink-meta' }, `· ${ago(t.lastReplyAt)}`) : null)
       }
 
-      stream.append(h('div', {
+      dom.stream.append(h('div', {
         class: ['ch-msg', grouped && 'ch-grouped', selected && 'ch-selected'],
         testid: `channel-msg-${m.id}`
       },
@@ -305,116 +531,240 @@ function renderChannelStream (ch) {
     }
   }
 
-  requestAnimationFrame(() => { stream.scrollTop = stream.scrollHeight })
+  if (stickBottom) {
+    requestAnimationFrame(() => scrollToBottom(dom.stream, false))
+  } else {
+    dom.stream.scrollTop = prevTop
+  }
 
-  const ta = h('textarea', {
-    rows: '1',
-    testid: 'channel-composer-input',
-    placeholder: `Message #${ch.id}  (use @agent to start a thread)`,
-    value: channelDraft,
-    oninput: (e) => { channelDraft = e.target.value }
-  })
-  const sendBtn = h('button', { class: 'ch-send', type: 'button', testid: 'channel-composer-send' }, 'Send')
-  const modelLabel = draftModel.model || ch.defaultModel || 'Default model'
-  const modelBtn = h('button', {
-    class: 'ch-model-btn',
+  // If Info panel was waiting for initial channelData, mount it now
+  if (dom.sideMode === 'info' && !dom.sideEl) {
+    dom.sideEl = buildInfoSidebar(ch)
+    $('#chview').append(dom.sideEl)
+    syncMobilePaneVisibility()
+  }
+
+  // If Threads directory is open, refresh its list in-place
+  if (dom.sideMode === 'threads' && dom.threadsList) {
+    updateThreadsList(ch)
+  }
+}
+
+function buildThreadShell (channelId, sid) {
+  dom.threadTitleSub = h('span', { class: 'ch-shead-sub' }, `#${channelId} · ${ref(sid)}`)
+  dom.threadStream = h('div', { class: 'ch-stream', testid: 'channel-thread-stream' })
+  dom.threadToBottom = h('button', {
+    class: 'ch-to-bottom',
     type: 'button',
-    testid: 'channel-composer-model',
-    title: 'Choose agent & model for new thread',
-    onclick: async () => {
-      const cat = await ensureCatalog()
-      if (!cat?.models) { toast('Model catalog unavailable'); return }
-      openModelPicker(modelBtn, {
-        catalog: cat.models,
-        current: {
-          backend: draftModel.backend || ch.defaultBackend || '',
-          model: draftModel.model || ch.defaultModel || ''
-        },
-        blank: { label: ch.defaultModel ? `Channel default (${ch.defaultModel})` : 'Workspace default' },
-        onPick: (backend, model) => {
-          draftModel = { backend: backend || '', model: model || '', effort: '' }
-          render()
-        }
-      })
-    }
-  }, modelLabel)
+    title: 'Jump to latest',
+    'aria-label': 'Jump to latest',
+    hidden: true,
+    onclick: () => scrollToBottom(dom.threadStream, true)
+  }, '↓')
+  dom.threadStream.addEventListener('scroll', () => {
+    const near = isNearBottom(dom.threadStream, 100)
+    dom.threadToBottom.hidden = near
+    if (near) delete dom.threadStream.dataset.pinBottom
+  }, { passive: true })
+  dom.threadStream.addEventListener('wheel', () => { delete dom.threadStream.dataset.pinBottom }, { passive: true })
+  dom.threadStream.addEventListener('touchstart', () => { delete dom.threadStream.dataset.pinBottom }, { passive: true })
 
-  const doSend = async () => {
-    const body = ta.value.trim()
-    if (!body) return
-    sendBtn.disabled = true
+  dom.threadWorking = h('div', { class: 'ch-working-slot' })
+
+  dom.threadInput = h('textarea', {
+    rows: '1',
+    testid: 'channel-thread-input',
+    placeholder: 'Reply in thread…',
+    oninput: () => autoGrow(dom.threadInput)
+  })
+  dom.threadSend = h('button', { class: 'ch-send', type: 'button', testid: 'channel-thread-send' }, 'Reply')
+  dom.threadHint = h('span', { class: 'ch-hint' }, `Steers ${ref(sid)}`)
+
+  const doReply = async () => {
+    const text = dom.threadInput.value.trim()
+    if (!text) return
+    dom.threadSend.disabled = true
     try {
-      const resp = await post(`/api/channels/${encodeURIComponent(ch.id)}/messages`, {
-        body,
-        backend: draftModel.backend,
-        model: draftModel.model,
-        effort: draftModel.effort
-      })
-      channelDraft = ''
-      ta.value = ''
-      await loadChannel(ch.id)
-      if (resp.thread) {
-        set({ channelSide: 'thread', channelThread: resp.thread.sessionId })
-      }
+      await post(sessionPath(sid, '/send'), { text })
+      dom.threadInput.value = ''
+      autoGrow(dom.threadInput)
+      await loadThread(sid)
+      scrollToBottom(dom.threadStream, true)
+      await loadChannel(channelId)
     } catch (err) {
       toast(err.message, { err: true })
     } finally {
-      sendBtn.disabled = false
+      dom.threadSend.disabled = false
     }
   }
-  sendBtn.addEventListener('click', doSend)
-  ta.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend() }
+  dom.threadSend.addEventListener('click', doReply)
+  dom.threadInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !isMobile()) { e.preventDefault(); doReply() }
   })
 
-  const poolLabel = ch.pool > 0 ? `${fmtMoney(ch.spent)} / ${fmtMoney(ch.pool)}` : fmtMoney(ch.spent)
+  const streamWrap = h('div', { class: 'ch-stream-wrap' }, dom.threadStream, dom.threadToBottom)
 
-  return h('div', { class: 'ch-center', testid: 'channel-center' },
-    h('div', { class: 'ch-head' },
+  return h('aside', { class: 'ch-side ch-side-thread ch-slide-in', testid: 'channel-side-thread' },
+    h('div', { class: 'ch-shead' },
       h('button', {
         class: 'ch-back',
         type: 'button',
-        testid: 'channel-back',
-        onclick: () => set({ page: null, channel: null, view: 'sessions' })
-      }, '←'),
-      h('h1', null, h('span', null, '#'), ch.id),
-      ch.topic ? h('span', { class: 'ch-topic' }, ch.topic) : null,
-      h('div', { class: 'ch-head-actions' },
+        testid: 'channel-thread-back',
+        onclick: () => set({ channelSide: null, channelThread: null })
+      }, `← #${channelId}`),
+      h('h2', null, 'Thread'),
+      dom.threadTitleSub,
+      h('div', { class: 'ch-shead-right' },
         h('button', {
-          class: ['ch-hbtn', state.channelSide === 'threads' && 'ch-on'],
+          class: 'ch-hbtn ch-close-desk',
           type: 'button',
-          testid: 'channel-btn-threads',
-          onclick: () => set({ channelSide: state.channelSide === 'threads' ? null : 'threads' })
-        }, 'Threads'),
-        h('button', {
-          class: ['ch-hbtn', state.channelSide === 'info' && 'ch-on'],
-          type: 'button',
-          testid: 'channel-btn-info',
-          onclick: () => set({ channelSide: state.channelSide === 'info' ? null : 'info' })
-        }, 'Info · ', h('span', { class: 'mono' }, poolLabel)))),
-    stream,
+          testid: 'channel-thread-close',
+          onclick: () => set({ channelSide: null, channelThread: null })
+        }, '✕'))),
+    streamWrap,
+    dom.threadWorking,
     h('div', { class: 'ch-dock' },
       h('div', { class: 'ch-box' },
-        ta,
+        dom.threadInput,
         h('div', { class: 'ch-bar' },
-          h('button', {
-            class: 'ch-icon',
-            type: 'button',
-            title: 'Mention @agent',
-            onclick: () => { ta.value = (ta.value ? ta.value + ' ' : '') + '@agent '; ta.focus() }
-          }, '@'),
-          modelBtn,
-          h('span', { class: 'ch-hint' }, 'Enter to send'),
-          sendBtn))))
+          dom.threadHint,
+          dom.threadSend))))
 }
 
-function renderSidebar (ch) {
-  if (state.channelSide === 'threads') return renderThreadsSidebar(ch)
-  if (state.channelSide === 'info') return renderInfoSidebar(ch)
-  return renderThreadSidebar(ch)
+// updateThreadContent patches ONLY the thread messages and working bar in-place,
+// leaving dom.threadInput completely untouched so mobile keyboards stay open.
+function updateThreadContent () {
+  if (dom.sideMode !== 'thread' || !dom.threadStream) return
+  const sid = dom.sideThreadId
+  const td = state.channelThreadData
+  const sess = td?.session
+  const live = td?.live
+  const ff = live?.freeform || td?.thread?.live?.freeform
+  const turns = ff?.turns || []
+
+  const wasEmpty = !dom.threadStream.querySelector('.ch-msg')
+  const stickBottom = wasEmpty || dom.threadStream.dataset.pinBottom === '1' || isNearBottom(dom.threadStream)
+  const prevTop = dom.threadStream.scrollTop
+
+  clear(dom.threadStream)
+  if (!sess || sess.id !== sid) {
+    dom.threadStream.append(h('div', { class: 'ch-loading' }, h('span', { class: 'spinner' }), 'Loading thread…'))
+  } else {
+    for (const t of turns) {
+      if (t.author === 'tool' || t.author === 'thinking') continue
+      if (t.author === 'gummi') {
+        if (!t.text) continue
+        dom.threadStream.append(h('div', { class: 'ch-msg ch-grouped' },
+          h('div'),
+          h('div', { class: 'ch-body ch-note' }, t.text)))
+        continue
+      }
+      const isUser = t.author === 'you'
+      const name = isUser ? (t.by || 'You') : 'Agent'
+      const bodyEl = h('div', { class: 'ch-p' })
+      if (isUser) bodyEl.append(formatBody(t.text || ''))
+      else bodyEl.append(markdown(t.text || ''))
+      dom.threadStream.append(h('div', { class: 'ch-msg' },
+        h('div', { class: ['ch-av', isUser ? 'ch-av-h' : 'ch-av-a'] }, isUser ? initials(name) : 'A'),
+        h('div', { class: 'ch-body' },
+          h('div', { class: 'ch-mhead' },
+            h('span', { class: 'ch-name' }, name),
+            !isUser ? h('span', { class: 'ch-app-tag' }, 'agent') : null,
+            t.time ? h('span', { class: 'ch-ts' }, fmtClock(t.time)) : null),
+          bodyEl)))
+    }
+
+    if (ff?.streaming) {
+      const bodyEl = h('div', { class: 'ch-p' })
+      bodyEl.append(markdown(ff.streaming))
+      dom.threadStream.append(h('div', { class: 'ch-msg' },
+        h('div', { class: 'ch-av ch-av-a' }, 'A'),
+        h('div', { class: 'ch-body' },
+          h('div', { class: 'ch-mhead' }, h('span', { class: 'ch-name' }, 'Agent'), h('span', { class: 'ch-app-tag' }, 'agent')),
+          bodyEl)))
+    }
+
+    if (ff?.todos?.items?.length) {
+      dom.threadStream.append(h('div', { class: 'ch-msg ch-grouped' },
+        h('div'),
+        h('div', { class: 'ch-checklist' },
+          ff.todos.items.map(ti => h('div', { class: ['ch-ci', ti.status === 'done' ? 'ch-done' : ti.status === 'active' ? 'ch-now' : ''] },
+            h('span', { class: 'ch-ci-ic' }, ti.status === 'done' ? '✓' : ti.status === 'active' ? '◌' : '·'),
+            h('span', null, ti.status === 'active' && ti.active ? ti.active : ti.text))))))
+    }
+
+    const dec = sess.decision
+    if (dec && dec.kind === 'ask' && dec.options?.length) {
+      const opts = dec.options.filter(o => !o.chat)
+      const btns = opts.map((opt, idx) => h('button', {
+        class: 'ch-ask-btn',
+        type: 'button',
+        testid: `channel-ask-opt-${idx}`,
+        onclick: async () => {
+          try {
+            await post(sessionPath(sid, '/answer'), answerBody(dec, opt))
+            await loadThread(sid)
+            await loadChannel(dom.channelId)
+          } catch (err) { toast(err.message, { err: true }) }
+        }
+      },
+      h(isRecommended(opt) ? 'b' : 'span', null, `${idx + 1}. ${plainLabel(opt)}`),
+      opt.detail ? h('small', null, opt.detail) : null))
+
+      dom.threadStream.append(h('div', { class: 'ch-msg' },
+        h('div', { class: 'ch-av ch-av-a' }, 'A'),
+        h('div', { class: 'ch-body' },
+          h('div', { class: 'ch-ask', testid: 'channel-ask-block' },
+            h('div', { class: 'ch-ask-q' }, dec.question || 'Agent needs your call'),
+            h('div', { class: 'ch-ask-btns' }, btns)))))
+    }
+  }
+
+  if (stickBottom) {
+    requestAnimationFrame(() => scrollToBottom(dom.threadStream, false))
+  } else {
+    dom.threadStream.scrollTop = prevTop
+  }
+
+  // Update working bar in-place
+  clear(dom.threadWorking)
+  const busy = !!(ff?.busy || live?.busy || sess?.status === 'running')
+  if (busy || sess?.decision) {
+    dom.threadWorking.append(h('div', { class: 'ch-working' },
+      h('span', { class: ['ch-pulse', sess?.decision ? 'ch-needs' : 'ch-anim'] }),
+      h('span', null, sess?.decision ? 'Agent is waiting on your call…' : 'Agent is working…'),
+      busy ? h('button', {
+        class: 'ch-stop-btn',
+        type: 'button',
+        testid: 'channel-thread-stop',
+        onclick: async () => {
+          try {
+            await post(sessionPath(sid, '/actions/stop'), {})
+            await loadThread(sid)
+          } catch (err) { toast(err.message, { err: true }) }
+        }
+      }, 'Stop') : null))
+  }
 }
 
-function renderThreadsSidebar (ch) {
+function buildThreadsShell (channelId) {
+  dom.threadsSub = h('span', { class: 'ch-shead-sub' }, '')
+  dom.threadsFilterBar = h('div', { class: 'ch-tfilter' })
+  dom.threadsList = h('div', { class: 'ch-tlist', testid: 'channel-threads-list' })
+  const side = h('aside', { class: 'ch-side ch-slide-in', testid: 'channel-side-threads' },
+    h('div', { class: 'ch-shead' },
+      h('button', { class: 'ch-back', type: 'button', onclick: () => set({ channelSide: null }) }, `← #${channelId}`),
+      h('h2', null, 'Threads'),
+      dom.threadsSub,
+      h('div', { class: 'ch-shead-right' },
+        h('button', { class: 'ch-hbtn ch-close-desk', type: 'button', onclick: () => set({ channelSide: null }) }, '✕'))),
+    dom.threadsFilterBar,
+    dom.threadsList)
+  if (state.channelData?.id === channelId) updateThreadsList(state.channelData)
+  return side
+}
+
+function updateThreadsList (ch) {
   const all = ch.threads || []
   const needsCount = all.filter(t => t.status === 'needs').length
   const runCount = all.filter(t => t.status === 'running').length
@@ -424,45 +774,40 @@ function renderThreadsSidebar (ch) {
     return true
   })
 
-  const list = h('div', { class: 'ch-tlist', testid: 'channel-threads-list' })
-  if (!shown.length) {
-    list.append(h('div', { class: 'ch-empty-sm' }, 'No threads match this filter.'))
-  } else {
-    for (const t of shown) {
-      const dotCls = t.status === 'needs' ? 'ch-needs' : t.status === 'running' ? 'ch-run' : t.status === 'done' ? 'ch-ok' : 'ch-idle'
-      const word = t.status === 'needs' ? 'Needs your call' : t.status === 'running' ? 'Working' : t.status === 'done' ? 'Done' : 'Idle'
-      list.append(h('button', {
-        class: 'ch-trow',
-        type: 'button',
-        testid: `channel-thread-row-${t.sessionId}`,
-        onclick: () => set({ channelSide: 'thread', channelThread: t.sessionId })
-      },
-      h('div', { class: 'ch-trow-top' },
-        h('span', { class: ['ch-trow-dot', dotCls] }),
-        h('span', { class: ['ch-trow-state', dotCls] }, word),
-        h('span', { class: 'ch-trow-time' }, t.updatedAt ? ago(t.updatedAt) : '')),
-      h('div', { class: 'ch-trow-snip' }, t.snippet || t.title),
-      h('div', { class: 'ch-trow-foot' },
-        h('span', null, `${t.authorName || 'Agent'} · ${t.replyCount || 1} ${t.replyCount === 1 ? 'reply' : 'replies'}`),
-        h('span', { class: 'mono' }, `${t.ref} · ${fmtMoney(t.spend)}${t.envelope ? ' / ' + fmtMoney(t.envelope) : ''}`))))
-    }
-  }
+  dom.threadsSub.textContent = `${all.length} total`
+  clear(dom.threadsFilterBar)
+  dom.threadsFilterBar.append(
+    h('button', { type: 'button', class: threadFilter === 'all' && 'ch-on', onclick: () => { threadFilter = 'all'; updateThreadsList(ch) } }, 'All'),
+    h('button', { type: 'button', class: threadFilter === 'needs' && 'ch-on', onclick: () => { threadFilter = 'needs'; updateThreadsList(ch) } }, `Needs you (${needsCount})`),
+    h('button', { type: 'button', class: threadFilter === 'running' && 'ch-on', onclick: () => { threadFilter = 'running'; updateThreadsList(ch) } }, `Working (${runCount})`))
 
-  return h('aside', { class: 'ch-side', testid: 'channel-side-threads' },
-    h('div', { class: 'ch-shead' },
-      h('button', { class: 'ch-back', type: 'button', onclick: () => set({ channelSide: null }) }, `← #${ch.id}`),
-      h('h2', null, 'Threads'),
-      h('span', { class: 'ch-shead-sub' }, `${all.length} total`),
-      h('div', { class: 'ch-shead-right' },
-        h('button', { class: 'ch-hbtn ch-close-desk', type: 'button', onclick: () => set({ channelSide: null }) }, '✕'))),
-    h('div', { class: 'ch-tfilter' },
-      h('button', { type: 'button', class: threadFilter === 'all' && 'ch-on', onclick: () => { threadFilter = 'all'; render() } }, 'All'),
-      h('button', { type: 'button', class: threadFilter === 'needs' && 'ch-on', onclick: () => { threadFilter = 'needs'; render() } }, `Needs you (${needsCount})`),
-      h('button', { type: 'button', class: threadFilter === 'running' && 'ch-on', onclick: () => { threadFilter = 'running'; render() } }, `Working (${runCount})`)),
-    list)
+  clear(dom.threadsList)
+  if (!shown.length) {
+    dom.threadsList.append(h('div', { class: 'ch-empty-sm' }, 'No threads match this filter.'))
+    return
+  }
+  for (const t of shown) {
+    const dotCls = t.status === 'needs' ? 'ch-needs' : t.status === 'running' ? 'ch-run' : t.status === 'done' ? 'ch-ok' : 'ch-idle'
+    const word = t.status === 'needs' ? 'Needs your call' : t.status === 'running' ? 'Working' : t.status === 'done' ? 'Done' : 'Idle'
+    const rc = t.replyCount || 1
+    dom.threadsList.append(h('button', {
+      class: 'ch-trow',
+      type: 'button',
+      testid: `channel-thread-row-${t.sessionId}`,
+      onclick: () => set({ channelSide: 'thread', channelThread: t.sessionId })
+    },
+    h('div', { class: 'ch-trow-top' },
+      h('span', { class: ['ch-trow-dot', dotCls] }),
+      h('span', { class: ['ch-trow-state', dotCls] }, word),
+      h('span', { class: 'ch-trow-time' }, t.updatedAt ? ago(t.updatedAt) : '')),
+    h('div', { class: 'ch-trow-snip' }, t.snippet || t.title),
+    h('div', { class: 'ch-trow-foot' },
+      h('span', null, `${t.authorName || 'Agent'} · ${rc} ${rc === 1 ? 'reply' : 'replies'}`),
+      h('span', { class: 'mono' }, `${t.ref} · ${fmtMoney(t.spend)}${t.envelope ? ' / ' + fmtMoney(t.envelope) : ''}`))))
+  }
 }
 
-function renderInfoSidebar (ch) {
+function buildInfoSidebar (ch) {
   const topicInput = h('input', { class: 'ch-input', testid: 'channel-info-topic', value: ch.topic || '', placeholder: 'One-line purpose' })
   const briefInput = h('textarea', { class: 'ch-brief-box', testid: 'channel-info-brief' }, ch.instructions || '')
   const memInput = h('textarea', { class: 'ch-brief-box', testid: 'channel-info-memory', placeholder: 'Shared notes read by every thread in this channel…' }, ch.memory || '')
@@ -555,7 +900,7 @@ function renderInfoSidebar (ch) {
     }
   }
 
-  return h('aside', { class: 'ch-side', testid: 'channel-side-info' },
+  return h('aside', { class: 'ch-side ch-slide-in', testid: 'channel-side-info' },
     h('div', { class: 'ch-shead' },
       h('button', { class: 'ch-back', type: 'button', onclick: () => set({ channelSide: null }) }, `← #${ch.id}`),
       h('h2', null, `#${ch.id} info`),
@@ -602,147 +947,67 @@ function renderInfoSidebar (ch) {
         }, `Archive #${ch.id}`))))
 }
 
-function renderThreadSidebar (ch) {
-  const sid = state.channelThread
-  const td = state.channelThreadData
-  const sess = td?.session
-  const live = td?.live
-  const ff = live?.freeform || td?.thread?.live?.freeform
-  const turns = ff?.turns || []
+function buildNewChannelPage () {
+  const nameInput = h('input', {
+    id: 'ch-new-name',
+    testid: 'channel-new-name',
+    placeholder: 'perf',
+    autocomplete: 'off',
+    required: true
+  })
+  const briefInput = h('textarea', {
+    id: 'ch-new-brief',
+    testid: 'channel-new-brief',
+    class: 'ch-textarea',
+    placeholder: 'What is this channel for? Agents read this in every thread.'
+  })
+  const submitBtn = h('button', { class: 'ch-btn-pri', type: 'submit', testid: 'channel-new-submit' }, 'Create')
 
-  const stream = h('div', { class: 'ch-stream', testid: 'channel-thread-stream' })
-  if (!sess || sess.id !== sid) {
-    stream.append(h('div', { class: 'ch-loading' }, h('span', { class: 'spinner' }), 'Loading thread…'))
-  } else {
-    for (const t of turns) {
-      if (t.author === 'tool' || t.author === 'thinking') continue
-      if (t.author === 'gummi') {
-        if (!t.text) continue
-        stream.append(h('div', { class: 'ch-msg ch-grouped' },
-          h('div'),
-          h('div', { class: 'ch-body ch-note' }, t.text)))
-        continue
+  const form = h('form', {
+    class: 'ch-form',
+    onsubmit: async (e) => {
+      e.preventDefault()
+      const name = nameInput.value.trim()
+      if (!name) { nameInput.focus(); return }
+      submitBtn.disabled = true
+      try {
+        const created = await post('/api/channels', { name, brief: briefInput.value.trim() })
+        await ctx.refreshWorkspace?.()
+        set({ channelData: created })
+        openChannel(created.id)
+      } catch (err) {
+        toast(err.message, { err: true })
+        submitBtn.disabled = false
       }
-      const isUser = t.author === 'you'
-      const name = isUser ? (t.by || 'You') : 'Agent'
-      const bodyEl = h('div', { class: 'ch-p' })
-      if (isUser) bodyEl.append(formatBody(t.text || ''))
-      else bodyEl.append(markdown(t.text || ''))
-      stream.append(h('div', { class: 'ch-msg' },
-        h('div', { class: ['ch-av', isUser ? 'ch-av-h' : 'ch-av-a'] }, isUser ? initials(name) : 'A'),
-        h('div', { class: 'ch-body' },
-          h('div', { class: 'ch-mhead' },
-            h('span', { class: 'ch-name' }, name),
-            !isUser ? h('span', { class: 'ch-app-tag' }, 'agent') : null,
-            t.time ? h('span', { class: 'ch-ts' }, fmtClock(t.time)) : null),
-          bodyEl)))
     }
-
-    if (ff?.streaming) {
-      const bodyEl = h('div', { class: 'ch-p' })
-      bodyEl.append(markdown(ff.streaming))
-      stream.append(h('div', { class: 'ch-msg' },
-        h('div', { class: 'ch-av ch-av-a' }, 'A'),
-        h('div', { class: 'ch-body' },
-          h('div', { class: 'ch-mhead' }, h('span', { class: 'ch-name' }, 'Agent'), h('span', { class: 'ch-app-tag' }, 'agent')),
-          bodyEl)))
-    }
-
-    if (ff?.todos?.items?.length) {
-      stream.append(h('div', { class: 'ch-msg ch-grouped' },
-        h('div'),
-        h('div', { class: 'ch-checklist' },
-          ff.todos.items.map(ti => h('div', { class: ['ch-ci', ti.status === 'done' ? 'ch-done' : ti.status === 'active' ? 'ch-now' : ''] },
-            h('span', { class: 'ch-ci-ic' }, ti.status === 'done' ? '✓' : ti.status === 'active' ? '◌' : '·'),
-            h('span', null, ti.status === 'active' && ti.active ? ti.active : ti.text))))))
-    }
-
-    const dec = sess.decision
-    if (dec && dec.kind === 'ask' && dec.options?.length) {
-      const opts = dec.options.filter(o => !o.chat)
-      const btns = opts.map((opt, idx) => h('button', {
-        class: 'ch-ask-btn',
+  },
+  h('h2', null, 'Create a channel'),
+  h('div', { class: 'ch-field' },
+    h('label', { htmlFor: 'ch-new-name' }, 'Name'),
+    h('div', { class: 'ch-input-wrap' }, h('span', { class: 'ch-pre' }, '#'), nameInput)),
+  h('div', { class: 'ch-field' },
+    h('label', { htmlFor: 'ch-new-brief' }, 'Brief ', h('span', { class: 'ch-opt' }, 'optional')),
+    briefInput),
+  h('div', { class: 'ch-form-foot' },
+    h('span', { class: 'ch-note' }, 'Budget & routines can be set later in Info.'),
+    h('div', { class: 'ch-form-actions' },
+      h('button', {
+        class: 'ch-btn-sec',
         type: 'button',
-        testid: `channel-ask-opt-${idx}`,
-        onclick: async () => {
-          try {
-            await post(sessionPath(sid, '/answer'), answerBody(dec, opt))
-            await loadThread(sid)
-            await loadChannel(ch.id)
-          } catch (err) { toast(err.message, { err: true }) }
-        }
-      },
-      h(isRecommended(opt) ? 'b' : 'span', null, `${idx + 1}. ${plainLabel(opt)}`),
-      opt.detail ? h('small', null, opt.detail) : null))
+        testid: 'channel-new-cancel',
+        onclick: () => set({ page: null, channel: null, view: 'sessions' })
+      }, 'Cancel'),
+      submitBtn)))
 
-      stream.append(h('div', { class: 'ch-msg' },
-        h('div', { class: 'ch-av ch-av-a' }, 'A'),
-        h('div', { class: 'ch-body' },
-          h('div', { class: 'ch-ask', testid: 'channel-ask-block' },
-            h('div', { class: 'ch-ask-q' }, dec.question || 'Agent needs your call'),
-            h('div', { class: 'ch-ask-btns' }, btns)))))
-    }
-  }
-  requestAnimationFrame(() => { stream.scrollTop = stream.scrollHeight })
+  if (!isMobile()) requestAnimationFrame(() => nameInput.focus())
 
-  const busy = !!(ff?.busy || live?.busy || sess?.status === 'running')
-  const workingBar = busy || sess?.decision ? h('div', { class: 'ch-working' },
-    h('span', { class: ['ch-pulse', sess?.decision && 'ch-needs'] }),
-    h('span', null, sess?.decision ? 'Agent is waiting on your call…' : 'Agent is working…'),
-    busy ? h('button', {
-      class: 'ch-stop-btn',
-      type: 'button',
-      testid: 'channel-thread-stop',
-      onclick: async () => {
-        try {
-          await post(sessionPath(sid, '/actions/stop'), {})
-          await loadThread(sid)
-        } catch (err) { toast(err.message, { err: true }) }
-      }
-    }, 'Stop') : null) : null
-
-  const ta = h('textarea', {
-    rows: '1',
-    testid: 'channel-thread-input',
-    placeholder: 'Reply in thread…',
-    value: threadDraft,
-    oninput: (e) => { threadDraft = e.target.value }
-  })
-  const sendBtn = h('button', { class: 'ch-send', type: 'button', testid: 'channel-thread-send' }, 'Reply')
-  const doReply = async () => {
-    const text = ta.value.trim()
-    if (!text || !sid) return
-    sendBtn.disabled = true
-    try {
-      await post(sessionPath(sid, '/send'), { text })
-      threadDraft = ''
-      ta.value = ''
-      await loadThread(sid)
-      await loadChannel(ch.id)
-    } catch (err) {
-      toast(err.message, { err: true })
-    } finally {
-      sendBtn.disabled = false
-    }
-  }
-  sendBtn.addEventListener('click', doReply)
-  ta.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doReply() }
-  })
-
-  return h('aside', { class: 'ch-side ch-side-thread', testid: 'channel-side-thread' },
-    h('div', { class: 'ch-shead' },
-      h('button', { class: 'ch-back', type: 'button', onclick: () => set({ channelSide: null, channelThread: null }) }, `← #${ch.id}`),
-      h('h2', null, 'Thread'),
-      h('span', { class: 'ch-shead-sub' }, `#${ch.id} · ${ref(sid)}`),
-      h('div', { class: 'ch-shead-right' },
-        h('button', { class: 'ch-hbtn ch-close-desk', type: 'button', testid: 'channel-thread-close', onclick: () => set({ channelSide: null, channelThread: null }) }, '✕'))),
-    stream,
-    workingBar,
-    h('div', { class: 'ch-dock' },
-      h('div', { class: 'ch-box' },
-        ta,
-        h('div', { class: 'ch-bar' },
-          h('span', { class: 'ch-hint' }, `Steers ${ref(sid)}`),
-          sendBtn))))
+  return h('div', { class: 'ch-new-page ch-slide-in', testid: 'channel-new-page' },
+    h('div', { class: 'ch-head' },
+      h('button', {
+        class: 'ch-back',
+        type: 'button',
+        onclick: () => set({ page: null, channel: null, view: 'sessions' })
+      }, '← Channels'),
+      h('h1', null, 'New channel')),
+    h('div', { class: 'ch-new-body' }, form))
 }
