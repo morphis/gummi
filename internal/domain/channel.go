@@ -55,6 +55,8 @@ type Channel struct {
 	Pool            int // credits (cents); 0 means unlimited/not pooled
 	DefaultEnvelope int // credits (cents) carved for new threads
 	AutoSpawn       bool
+	AmbientMode     bool // when true, plain human messages start/triage threads without @agent
+	RollupPosts     bool // when true, thread completions and ask_user escalations post a 1-line rollup to the stream
 	MaxConcurrent   int
 	DefaultBackend  string
 	DefaultModel    string

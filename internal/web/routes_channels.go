@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/morphis/gummi/internal/webapi"
 )
@@ -13,6 +14,9 @@ func (s *Server) channelRoutes() {
 	s.api("PATCH /api/channels/{id}", s.handleUpdateChannel)
 	s.api("DELETE /api/channels/{id}", s.handleArchiveChannel)
 	s.api("POST /api/channels/{id}/messages", s.handlePostChannelMessage)
+	s.api("POST /api/channels/{id}/messages/{msgId}/thread", s.handleStartChannelThread)
+	s.api("GET /api/channels/{id}/catchup", s.handleChannelCatchup)
+	s.api("POST /api/channels/{id}/watcher", s.handleCreateChannelWatcher)
 }
 
 func (s *Server) handleChannels(w http.ResponseWriter, r *http.Request) {
@@ -94,4 +98,58 @@ func (s *Server) handlePostChannelMessage(w http.ResponseWriter, r *http.Request
 		s.hub.publish(webapi.Change{Kind: webapi.ChangeWorkspace})
 	}
 	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (s *Server) handleStartChannelThread(w http.ResponseWriter, r *http.Request) {
+	msgID, err := strconv.ParseInt(r.PathValue("msgId"), 10, 64)
+	if err != nil || msgID <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid message id")
+		return
+	}
+	var req webapi.StartChannelThreadRequest
+	if r.ContentLength > 0 {
+		if err := readJSON(w, r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, bodyError(err, "bad request body: "+err.Error()))
+			return
+		}
+	}
+	id := r.PathValue("id")
+	resp, err := s.opt.Workspace.StartChannelThread(r.Context(), id, msgID, req)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.hub.publish(webapi.Change{Kind: webapi.ChangeChannel, ID: id})
+	if resp.Thread != nil {
+		s.hub.publish(webapi.Change{Kind: webapi.ChangeWorkspace})
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (s *Server) handleChannelCatchup(w http.ResponseWriter, r *http.Request) {
+	digest, err := s.opt.Workspace.ChannelCatchup(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, digest)
+}
+
+func (s *Server) handleCreateChannelWatcher(w http.ResponseWriter, r *http.Request) {
+	var req webapi.CreateChannelWatcherRequest
+	if r.ContentLength > 0 {
+		if err := readJSON(w, r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, bodyError(err, "bad request body: "+err.Error()))
+			return
+		}
+	}
+	id := r.PathValue("id")
+	sc, err := s.opt.Workspace.CreateChannelWatcher(r.Context(), id, req)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.hub.publish(webapi.Change{Kind: webapi.ChangeChannel, ID: id})
+	s.hub.publish(webapi.Change{Kind: webapi.ChangeWorkspace})
+	writeJSON(w, http.StatusCreated, sc)
 }

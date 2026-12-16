@@ -28,6 +28,7 @@ const dom = {
   center: null,
   headTitle: null,
   headTopic: null,
+  btnCatchup: null,
   btnThreads: null,
   btnInfo: null,
   infoPool: null,
@@ -281,6 +282,9 @@ function syncLayout () {
     } else if (wantSide === 'threads') {
       dom.sideEl = buildThreadsShell(state.channel)
       root.append(dom.sideEl)
+    } else if (wantSide === 'catchup') {
+      dom.sideEl = buildCatchupSidebar(state.channel)
+      root.append(dom.sideEl)
     } else if (wantSide === 'info') {
       const ch = state.channelData
       if (ch && ch.id === state.channel) {
@@ -306,6 +310,7 @@ function syncMobilePaneVisibility () {
 
 function syncHeaderButtons () {
   if (!dom.btnThreads || !dom.btnInfo) return
+  if (dom.btnCatchup) dom.btnCatchup.classList.toggle('ch-on', state.channelSide === 'catchup')
   dom.btnThreads.classList.toggle('ch-on', state.channelSide === 'threads')
   dom.btnInfo.classList.toggle('ch-on', state.channelSide === 'info')
 }
@@ -314,6 +319,12 @@ function mountChannelShell (root, channelId) {
   dom.headTitle = h('h1', null, h('span', null, '#'), channelId)
   dom.headTopic = h('span', { class: 'ch-topic', hidden: true })
   dom.infoPool = h('span', { class: 'mono' }, '')
+  dom.btnCatchup = h('button', {
+    class: 'ch-hbtn',
+    type: 'button',
+    testid: 'channel-btn-catchup',
+    onclick: () => set({ channelSide: state.channelSide === 'catchup' ? null : 'catchup' })
+  }, 'Catch up')
   dom.btnThreads = h('button', {
     class: 'ch-hbtn',
     type: 'button',
@@ -418,7 +429,7 @@ function mountChannelShell (root, channelId) {
       }, '←'),
       dom.headTitle,
       dom.headTopic,
-      h('div', { class: 'ch-head-actions' }, dom.btnThreads, dom.btnInfo)),
+      h('div', { class: 'ch-head-actions' }, dom.btnCatchup, dom.btnThreads, dom.btnInfo)),
     streamWrap,
     h('div', { class: 'ch-dock' },
       h('div', { class: 'ch-box' },
@@ -515,6 +526,42 @@ function updateChannelContent () {
         t.lastReplyAt ? h('span', { class: 'ch-tlink-meta' }, `· ${ago(t.lastReplyAt)}`) : null)
       }
 
+      let startBtn = null
+      if (!m.thread && !m.sessionId) {
+        startBtn = h('button', {
+          class: 'ch-start-thread',
+          type: 'button',
+          testid: `channel-start-thread-${m.id}`,
+          title: 'Start an agent thread on this message',
+          onclick: async (e) => {
+            const btn = e.currentTarget
+            btn.disabled = true
+            try {
+              const resp = await post(`/api/channels/${encodeURIComponent(ch.id)}/messages/${m.id}/thread`, {
+                backend: draftModel.backend,
+                model: draftModel.model,
+                effort: draftModel.effort
+              })
+              await loadChannel(ch.id)
+              if (resp.thread) {
+                set({ channelSide: 'thread', channelThread: resp.thread.sessionId })
+              }
+            } catch (err) {
+              toast(err.message, { err: true })
+              btn.disabled = false
+            }
+          }
+        }, 'Start thread')
+      }
+
+      const openAttrThread = (!m.isThreadRoot && m.sessionId)
+        ? h('button', {
+          class: 'ch-attr-link',
+          type: 'button',
+          onclick: () => set({ channelSide: 'thread', channelThread: m.sessionId })
+        }, 'Open thread →')
+        : null
+
       dom.stream.append(h('div', {
         class: ['ch-msg', grouped && 'ch-grouped', selected && 'ch-selected'],
         testid: `channel-msg-${m.id}`
@@ -525,9 +572,11 @@ function updateChannelContent () {
           h('span', { class: 'ch-name' }, m.authorName || (m.authorType === 'agent' ? 'Agent' : 'You')),
           m.authorType === 'agent' ? h('span', { class: 'ch-app-tag' }, 'agent') : null,
           m.authorType === 'routine' ? h('span', { class: 'ch-app-tag' }, 'routine') : null,
-          h('span', { class: 'ch-ts' }, fmtClock(m.createdAt))),
+          h('span', { class: 'ch-ts' }, fmtClock(m.createdAt)),
+          openAttrThread),
         h('p', { class: 'ch-p' }, formatBody(m.body)),
-        threadLink)))
+        threadLink,
+        startBtn)))
     }
   }
 
@@ -833,6 +882,44 @@ function buildInfoSidebar (ch) {
     }
   })
 
+  let ambientMode = !!ch.ambientMode
+  const ambientTog = h('button', {
+    class: ['ch-tog', ambientMode && 'ch-on'],
+    type: 'button',
+    testid: 'channel-info-ambient',
+    'aria-pressed': String(ambientMode),
+    onclick: async () => {
+      ambientMode = !ambientMode
+      ambientTog.classList.toggle('ch-on', ambientMode)
+      ambientTog.setAttribute('aria-pressed', String(ambientMode))
+      try {
+        const updated = await patch(`/api/channels/${encodeURIComponent(ch.id)}`, { ambientMode })
+        set({ channelData: updated })
+      } catch (err) {
+        toast(err.message, { err: true })
+      }
+    }
+  })
+
+  let rollupPosts = !!ch.rollupPosts
+  const rollupTog = h('button', {
+    class: ['ch-tog', rollupPosts && 'ch-on'],
+    type: 'button',
+    testid: 'channel-info-rollups',
+    'aria-pressed': String(rollupPosts),
+    onclick: async () => {
+      rollupPosts = !rollupPosts
+      rollupTog.classList.toggle('ch-on', rollupPosts)
+      rollupTog.setAttribute('aria-pressed', String(rollupPosts))
+      try {
+        const updated = await patch(`/api/channels/${encodeURIComponent(ch.id)}`, { rollupPosts })
+        set({ channelData: updated })
+      } catch (err) {
+        toast(err.message, { err: true })
+      }
+    }
+  })
+
   const modelSlot = h('div', { class: 'ch-model-slot' })
   ensureCatalog().then(cat => {
     if (!cat?.models || !modelSlot.isConnected) return
@@ -886,17 +973,29 @@ function buildInfoSidebar (ch) {
         h('div', null,
           h('div', { class: 'ch-routine-name' }, sc.name),
           h('div', { class: 'ch-routine-sub' }, sc.cron)),
-        h('button', {
-          class: ['ch-tog', sc.enabled && 'ch-on'],
-          type: 'button',
-          'aria-pressed': String(sc.enabled),
-          onclick: async () => {
-            try {
-              await post(`/api/schedules/${encodeURIComponent(sc.id)}/${sc.enabled ? 'disable' : 'enable'}`, {})
-              await loadChannel(ch.id)
-            } catch (err) { toast(err.message, { err: true }) }
-          }
-        })))
+        h('div', { class: 'ch-routine-actions' },
+          h('button', {
+            class: 'ch-sec-link',
+            type: 'button',
+            onclick: async () => {
+              try {
+                await post(`/api/schedules/${encodeURIComponent(sc.id)}/run`, {})
+                toast(`Running ${sc.name}…`)
+                await loadChannel(ch.id)
+              } catch (err) { toast(err.message, { err: true }) }
+            }
+          }, 'Run'),
+          h('button', {
+            class: ['ch-tog', sc.enabled && 'ch-on'],
+            type: 'button',
+            'aria-pressed': String(sc.enabled),
+            onclick: async () => {
+              try {
+                await post(`/api/schedules/${encodeURIComponent(sc.id)}/${sc.enabled ? 'disable' : 'enable'}`, {})
+                await loadChannel(ch.id)
+              } catch (err) { toast(err.message, { err: true }) }
+            }
+          }))))
     }
   }
 
@@ -924,12 +1023,36 @@ function buildInfoSidebar (ch) {
           h('div', { class: 'ch-kv' },
             h('div', { class: 'ch-kv-k' }, 'Auto-spawn sibling threads', h('small', null, 'Agents may open threads from this pool')),
             tog),
+          h('div', { class: 'ch-kv' },
+            h('div', { class: 'ch-kv-k' }, 'Ambient mode', h('small', null, 'Start threads on plain messages without @agent')),
+            ambientTog),
+          h('div', { class: 'ch-kv' },
+            h('div', { class: 'ch-kv-k' }, 'Post thread rollups', h('small', null, 'Post a 1-line summary when a thread finishes or asks')),
+            rollupTog),
           h('div', { class: 'ch-kv' }, h('div', { class: 'ch-kv-k' }, 'Max concurrent active'), maxInput))),
       h('div', { class: 'ch-sec' },
         h('div', { class: 'ch-sec-h' }, h('span', null, 'Channel memory')),
         memInput),
       h('div', { class: 'ch-sec' },
-        h('div', { class: 'ch-sec-h' }, h('span', null, 'Routines')),
+        h('div', { class: 'ch-sec-h' },
+          h('span', null, 'Routines'),
+          h('button', {
+            class: 'ch-sec-link',
+            type: 'button',
+            testid: 'channel-info-add-watcher',
+            onclick: async () => {
+              try {
+                await post(`/api/channels/${encodeURIComponent(ch.id)}/watcher`, { cron: '*/30 * * * *' })
+                toast('Watcher routine added')
+                await loadChannel(ch.id)
+                if (dom.sideMode === 'info' && state.channelData?.id === ch.id) {
+                  dom.sideEl?.remove()
+                  dom.sideEl = buildInfoSidebar(state.channelData)
+                  $('#chview')?.append(dom.sideEl)
+                }
+              } catch (err) { toast(err.message, { err: true }) }
+            }
+          }, '+ Watcher')),
         routinesBox),
       h('div', { class: 'ch-sec' },
         h('button', {
@@ -945,6 +1068,101 @@ function buildInfoSidebar (ch) {
             } catch (err) { toast(err.message, { err: true }) }
           }
         }, `Archive #${ch.id}`))))
+}
+
+function buildCatchupSidebar (channelId) {
+  const body = h('div', { class: 'ch-info', testid: 'channel-catchup-body' },
+    h('div', { class: 'ch-loading' }, h('span', { class: 'spinner' }), 'Gathering channel activity…'))
+
+  const renderSection = (title, items, dotCls) => {
+    if (!items || !items.length) return null
+    return h('div', { class: 'ch-sec' },
+      h('div', { class: 'ch-sec-h' }, h('span', null, `${title} (${items.length})`)),
+      h('div', { class: 'ch-catchup-list' },
+        ...items.map(it => h('button', {
+          class: 'ch-catchup-item',
+          type: 'button',
+          onclick: () => set({ channelSide: 'thread', channelThread: it.sessionId })
+        },
+        h('div', { class: 'ch-catchup-head' },
+          dotCls ? h('span', { class: ['ch-dot', dotCls] }) : null,
+          h('span', { class: 'ch-catchup-title' }, it.title || it.ref),
+          it.updatedAt ? h('span', { class: 'ch-ts' }, ago(it.updatedAt)) : null),
+        it.summary ? h('div', { class: 'ch-catchup-sum' }, it.summary) : null))))
+  }
+
+  const load = async () => {
+    try {
+      const d = await get(`/api/channels/${encodeURIComponent(channelId)}/catchup`)
+      if (!body.isConnected) return
+      clear(body)
+      const secNeeds = renderSection('Needs your call', d.needs, 'ch-dot-needs')
+      const secWork = renderSection('Working now', d.working, 'ch-dot-run')
+      const secRecent = renderSection('Recently active', d.recent, '')
+      const secPosts = (d.posts && d.posts.length)
+        ? h('div', { class: 'ch-sec' },
+          h('div', { class: 'ch-sec-h' }, h('span', null, `Recent updates (${d.posts.length})`)),
+          h('div', { class: 'ch-catchup-list' },
+            ...d.posts.map(p => h('button', {
+              class: 'ch-catchup-item',
+              type: 'button',
+              disabled: !p.sessionId,
+              onclick: () => { if (p.sessionId) set({ channelSide: 'thread', channelThread: p.sessionId }) }
+            },
+            h('div', { class: 'ch-catchup-head' },
+              h('span', { class: 'ch-catchup-title' }, p.authorName || p.authorType),
+              h('span', { class: 'ch-ts' }, ago(p.createdAt))),
+            h('div', { class: 'ch-catchup-sum' }, p.body)))))
+        : null
+
+      if (!secNeeds && !secWork && !secRecent && !secPosts) {
+        body.append(h('div', { class: 'ch-note' }, `Nothing active in #${channelId} yet.`))
+      } else {
+        if (secNeeds) body.append(secNeeds)
+        if (secWork) body.append(secWork)
+        if (secRecent) body.append(secRecent)
+        if (secPosts) body.append(secPosts)
+      }
+
+      body.append(h('div', { class: 'ch-sec' },
+        h('button', {
+          class: 'ch-btn-sec',
+          type: 'button',
+          testid: 'channel-catchup-synthesize',
+          onclick: async (e) => {
+            const btn = e.currentTarget
+            btn.disabled = true
+            try {
+              const resp = await post(`/api/channels/${encodeURIComponent(channelId)}/messages`, {
+                body: `@agent Catch me up on #${channelId}: summarize recent decisions, open questions, and what needs my attention next.`,
+                startThread: true
+              })
+              await loadChannel(channelId)
+              if (resp.thread) {
+                set({ channelSide: 'thread', channelThread: resp.thread.sessionId })
+              }
+            } catch (err) {
+              toast(err.message, { err: true })
+              btn.disabled = false
+            }
+          }
+        }, 'Ask @agent for deeper synthesis')))
+    } catch (err) {
+      if (!body.isConnected) return
+      clear(body)
+      body.append(h('div', { class: 'ch-note' }, err.message))
+    }
+  }
+  load()
+
+  return h('aside', { class: 'ch-side ch-slide-in', testid: 'channel-side-catchup' },
+    h('div', { class: 'ch-shead' },
+      h('button', { class: 'ch-back', type: 'button', onclick: () => set({ channelSide: null }) }, `← #${channelId}`),
+      h('h2', null, 'Catch up'),
+      h('div', { class: 'ch-shead-right' },
+        h('button', { class: 'ch-hbtn', type: 'button', onclick: load }, 'Refresh'),
+        h('button', { class: 'ch-hbtn ch-close-desk', type: 'button', onclick: () => set({ channelSide: null }) }, '✕'))),
+    body)
 }
 
 function buildNewChannelPage () {

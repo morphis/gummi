@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
@@ -101,5 +102,118 @@ func TestChannelCreatePostMentionAndTools(t *testing.T) {
 	rc, bk := e.sessionRole(plainChanSess)
 	if bk != "claude" || rc.Model != "opus-test" {
 		t.Fatalf("expected channel default claude/opus-test, got %s/%s", bk, rc.Model)
+	}
+}
+
+func TestChannelAmbientContextRetroactiveStartAndAmbientMode(t *testing.T) {
+	ctx := context.Background()
+	fa := agent.NewFake("")
+	fa.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
+	ws, st := newRepo(t)
+	e := New(Config{Agents: singleAgent(fa), Store: st, Workspace: ws, Model: "m"})
+	t.Cleanup(func() { e.Close() })
+
+	ch, err := e.CreateChannel(ctx, "#triage", "Investigate incoming bugs.")
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+
+	// Post two plain messages.
+	m1, s1, err := e.PostChannelMessage(ctx, ch.ID, "Deploy v1.42 went out at 10:00", ChannelPostOpts{AuthorName: "Simon"})
+	if err != nil || s1 != nil {
+		t.Fatalf("m1: err=%v sess=%+v", err, s1)
+	}
+	m2, s2, err := e.PostChannelMessage(ctx, ch.ID, "Seeing 500s on /api/login", ChannelPostOpts{AuthorName: "Simon"})
+	if err != nil || s2 != nil {
+		t.Fatalf("m2: err=%v sess=%+v", err, s2)
+	}
+
+	// Retroactively start a thread on m2.
+	m2Updated, sess, err := e.StartThreadOnMessage(ctx, ch.ID, m2.ID, ChannelPostOpts{Prompt: "Trace the root cause"})
+	if err != nil || sess == nil || !m2Updated.IsThreadRoot || m2Updated.SessionID != sess.ID {
+		t.Fatalf("StartThreadOnMessage: msg=%+v sess=%+v err=%v", m2Updated, sess, err)
+	}
+
+	// Ambient context in channelSystemHint should include m1 (before m2), not m2 itself.
+	hint := e.channelSystemHint(ctx, *sess)
+	if !strings.Contains(hint, "Deploy v1.42 went out at 10:00") {
+		t.Fatalf("expected prior message in channelSystemHint, got: %q", hint)
+	}
+	if strings.Contains(hint, "Seeing 500s on /api/login") {
+		t.Fatalf("did not expect root message itself in prior context: %q", hint)
+	}
+
+	// Starting a second thread on the same message is refused.
+	if _, _, err := e.StartThreadOnMessage(ctx, ch.ID, m2.ID, ChannelPostOpts{}); err == nil {
+		t.Fatal("expected error starting thread on message that already has one")
+	}
+
+	// Enable AmbientMode: plain human messages now auto-start a thread without @agent.
+	ch.AmbientMode = true
+	if err := st.UpdateChannel(ctx, &ch); err != nil {
+		t.Fatalf("UpdateChannel: %v", err)
+	}
+	m3, s3, err := e.PostChannelMessage(ctx, ch.ID, "Also check Redis latency", ChannelPostOpts{AuthorName: "Simon"})
+	if err != nil || s3 == nil || !m3.IsThreadRoot {
+		t.Fatalf("AmbientMode plain message should start thread: msg=%+v sess=%+v err=%v", m3, s3, err)
+	}
+	_ = m1
+}
+
+func TestChannelRoutineFiringWatcherAndRollups(t *testing.T) {
+	ctx := context.Background()
+	fa := agent.NewFake("")
+	fa.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
+	ws, st := newRepo(t)
+	e := New(Config{Agents: singleAgent(fa), Store: st, Workspace: ws, Model: "m"})
+	t.Cleanup(func() { e.Close() })
+
+	ch, err := e.CreateChannel(ctx, "#ops", "Keep CI green.")
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	ch.RollupPosts = true
+	if err := st.UpdateChannel(ctx, &ch); err != nil {
+		t.Fatalf("UpdateChannel: %v", err)
+	}
+
+	// Create a watcher routine and fire it via RunSchedule.
+	sc, err := e.CreateChannelWatcherRoutine(ctx, ch.ID, "*/30 * * * *")
+	if err != nil {
+		t.Fatalf("CreateChannelWatcherRoutine: %v", err)
+	}
+	if sc.ChannelID != ch.ID || !sc.Enabled {
+		t.Fatalf("unexpected watcher routine: %+v", sc)
+	}
+
+	fire, err := e.RunSchedule(ctx, sc.ID, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("RunSchedule: %v", err)
+	}
+	if fire.ChannelID != ch.ID || fire.Outcome.Status != domain.ScheduleOK || fire.Outcome.Session == "" {
+		t.Fatalf("unexpected fire: %+v", fire)
+	}
+
+	// Channel stream should contain a routine-authored thread root message.
+	msgs, err := st.ListChannelMessages(ctx, ch.ID, 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("expected 1 routine message, got len=%d err=%v", len(msgs), err)
+	}
+	if msgs[0].AuthorType != domain.ChannelAuthorRoutine || !msgs[0].IsThreadRoot || msgs[0].SessionID != fire.Outcome.Session {
+		t.Fatalf("unexpected routine message: %+v", msgs[0])
+	}
+
+	// Rollup on ask_user posts a concise notice attributed to the thread.
+	sess, err := st.GetSession(ctx, fire.Outcome.Session)
+	if err != nil {
+		t.Fatalf("GetSession: %v", err)
+	}
+	e.channelThreadAsked(sess, &Ask{Question: "Should I roll back v1.42?"})
+	msgs, err = st.ListChannelMessages(ctx, ch.ID, 10)
+	if err != nil || len(msgs) != 2 {
+		t.Fatalf("expected rollup ask message, got len=%d err=%v", len(msgs), err)
+	}
+	if !strings.Contains(msgs[1].Body, "Needs your call: Should I roll back v1.42?") || msgs[1].SessionID != sess.ID || msgs[1].IsThreadRoot {
+		t.Fatalf("unexpected rollup message: %+v", msgs[1])
 	}
 }

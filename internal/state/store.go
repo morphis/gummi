@@ -1131,6 +1131,8 @@ var migrations = []string{
 	`ALTER TABLE sessions ADD COLUMN root_message_id INTEGER NOT NULL DEFAULT 0`,
 	`CREATE INDEX IF NOT EXISTS sessions_channel ON sessions(channel_id)`,
 	`ALTER TABLE schedules ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE channels ADD COLUMN ambient_mode INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE channels ADD COLUMN rollup_posts INTEGER NOT NULL DEFAULT 0`,
 }
 
 // Close releases the database.

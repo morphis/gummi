@@ -1421,6 +1421,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		}
 		ff.drainQueue(sess)
 		e.childTurnEnded(ff, sess)
+		e.channelThreadTurnEnded(ff, sess)
 	case agent.EventError:
 		sess.setError(ev.Err)
 		if ev.Err != nil && !sess.Session.IsChild() && ff.resumeAfterLimit(sess, ev.Err) {

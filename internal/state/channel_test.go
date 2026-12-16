@@ -109,13 +109,26 @@ func TestChannelCRUDAndMessages(t *testing.T) {
 	// Update and archive.
 	got.Topic = "Faster still"
 	got.AutoSpawn = false
+	got.AmbientMode = true
+	got.RollupPosts = true
 	if err := st.UpdateChannel(ctx, &got); err != nil {
 		t.Fatalf("UpdateChannel: %v", err)
 	}
 	got2, err := st.GetChannel(ctx, id)
-	if err != nil || got2.Topic != "Faster still" || got2.AutoSpawn {
+	if err != nil || got2.Topic != "Faster still" || got2.AutoSpawn || !got2.AmbientMode || !got2.RollupPosts {
 		t.Fatalf("after update: %+v err=%v", got2, err)
 	}
+
+	// ListChannelMessagesBefore returns only messages strictly before beforeID.
+	msg2 := &domain.ChannelMessage{ChannelID: id, AuthorType: domain.ChannelAuthorHuman, AuthorName: "Simon", Body: "follow-up"}
+	if err := st.CreateChannelMessage(ctx, msg2); err != nil {
+		t.Fatalf("CreateChannelMessage 2: %v", err)
+	}
+	before, err := st.ListChannelMessagesBefore(ctx, id, msg2.ID, 10)
+	if err != nil || len(before) != 1 || before[0].ID != msg.ID {
+		t.Fatalf("ListChannelMessagesBefore: got=%+v err=%v", before, err)
+	}
+
 	if err := st.ArchiveChannel(ctx, id); err != nil {
 		t.Fatalf("ArchiveChannel: %v", err)
 	}

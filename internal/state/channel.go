@@ -15,7 +15,7 @@ import (
 var ErrChannelNotFound = errors.New("channel not found")
 
 const channelCols = `id, topic, instructions, pool_cents, default_envelope_cents,
-	auto_spawn, max_concurrent, default_backend, default_model, default_effort,
+	auto_spawn, ambient_mode, rollup_posts, max_concurrent, default_backend, default_model, default_effort,
 	created_at, updated_at, archived_at`
 
 // CreateChannel inserts a new channel. Zero timestamps are filled with now.
@@ -32,11 +32,11 @@ func (s *Store) CreateChannel(ctx context.Context, ch *domain.Channel) error {
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO channels (
 		id, topic, instructions, pool_cents, default_envelope_cents,
-		auto_spawn, max_concurrent, default_backend, default_model, default_effort,
+		auto_spawn, ambient_mode, rollup_posts, max_concurrent, default_backend, default_model, default_effort,
 		created_at, updated_at, archived_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
 		string(ch.ID), ch.Topic, ch.Instructions, ch.Pool, ch.DefaultEnvelope,
-		ch.AutoSpawn, ch.MaxConcurrent, ch.DefaultBackend, ch.DefaultModel, ch.DefaultEffort,
+		ch.AutoSpawn, ch.AmbientMode, ch.RollupPosts, ch.MaxConcurrent, ch.DefaultBackend, ch.DefaultModel, ch.DefaultEffort,
 		ch.CreatedAt.UTC().Format(timeFmt), ch.UpdatedAt.UTC().Format(timeFmt))
 	if err != nil {
 		return fmt.Errorf("creating channel #%s: %w", ch.ID, err)
@@ -81,11 +81,11 @@ func (s *Store) UpdateChannel(ctx context.Context, ch *domain.Channel) error {
 	ch.UpdatedAt = time.Now().UTC()
 	res, err := s.db.ExecContext(ctx, `UPDATE channels SET
 		topic = ?, instructions = ?, pool_cents = ?, default_envelope_cents = ?,
-		auto_spawn = ?, max_concurrent = ?, default_backend = ?, default_model = ?,
+		auto_spawn = ?, ambient_mode = ?, rollup_posts = ?, max_concurrent = ?, default_backend = ?, default_model = ?,
 		default_effort = ?, updated_at = ?
 	WHERE id = ?`,
 		ch.Topic, ch.Instructions, ch.Pool, ch.DefaultEnvelope,
-		ch.AutoSpawn, ch.MaxConcurrent, ch.DefaultBackend, ch.DefaultModel,
+		ch.AutoSpawn, ch.AmbientMode, ch.RollupPosts, ch.MaxConcurrent, ch.DefaultBackend, ch.DefaultModel,
 		ch.DefaultEffort, ch.UpdatedAt.UTC().Format(timeFmt), string(ch.ID))
 	if err != nil {
 		return fmt.Errorf("updating channel #%s: %w", ch.ID, err)
@@ -113,10 +113,10 @@ func (s *Store) ArchiveChannel(ctx context.Context, id domain.ChannelID) error {
 func scanChannel(r rowScanner) (domain.Channel, error) {
 	var ch domain.Channel
 	var id, created, updated, archived string
-	var autoSpawn int
+	var autoSpawn, ambientMode, rollupPosts int
 	err := r.Scan(
 		&id, &ch.Topic, &ch.Instructions, &ch.Pool, &ch.DefaultEnvelope,
-		&autoSpawn, &ch.MaxConcurrent, &ch.DefaultBackend, &ch.DefaultModel, &ch.DefaultEffort,
+		&autoSpawn, &ambientMode, &rollupPosts, &ch.MaxConcurrent, &ch.DefaultBackend, &ch.DefaultModel, &ch.DefaultEffort,
 		&created, &updated, &archived,
 	)
 	if err != nil {
@@ -124,6 +124,8 @@ func scanChannel(r rowScanner) (domain.Channel, error) {
 	}
 	ch.ID = domain.ChannelID(id)
 	ch.AutoSpawn = autoSpawn == 1
+	ch.AmbientMode = ambientMode == 1
+	ch.RollupPosts = rollupPosts == 1
 	if ch.CreatedAt, err = parseOptTime(created); err != nil {
 		return ch, fmt.Errorf("channel #%s: corrupt created_at %q", id, created)
 	}
@@ -202,6 +204,39 @@ func (s *Store) ListChannelMessages(ctx context.Context, channelID domain.Channe
 			ORDER BY id DESC
 			LIMIT ?
 		) ORDER BY id ASC`, string(channelID), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []domain.ChannelMessage
+	for rows.Next() {
+		msg, err := scanChannelMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, msg)
+	}
+	return out, rows.Err()
+}
+
+// ListChannelMessagesBefore returns up to limit messages in channelID with
+// id < beforeID, ordered chronologically. Used to supply ambient context to a
+// newly started thread.
+func (s *Store) ListChannelMessagesBefore(ctx context.Context, channelID domain.ChannelID, beforeID int64, limit int) ([]domain.ChannelMessage, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 12
+	}
+	if beforeID <= 0 {
+		return s.ListChannelMessages(ctx, channelID, limit)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id, channel_id, author_type, author_name, session_id, is_thread_root, body, attachments, created_at
+		FROM (
+			SELECT id, channel_id, author_type, author_name, session_id, is_thread_root, body, attachments, created_at
+			FROM channel_messages
+			WHERE channel_id = ? AND id < ?
+			ORDER BY id DESC
+			LIMIT ?
+		) ORDER BY id ASC`, string(channelID), beforeID, limit)
 	if err != nil {
 		return nil, err
 	}

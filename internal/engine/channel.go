@@ -13,6 +13,7 @@ import (
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/atomicfile"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/schedule"
 	"github.com/morphis/gummi/internal/sessionmint"
 )
 
@@ -24,7 +25,9 @@ const (
 
 	memoryChannel = "channel"
 
-	maxChannelMemoryInline = 3 << 10
+	maxChannelMemoryInline  = 3 << 10
+	maxChannelContextInline = 3 << 10
+	maxChannelContextMsgs   = 12
 )
 
 const channelToolHint = `You are working inside a gummi channel thread. You have four channel tools:
@@ -65,12 +68,14 @@ func channelTools() []agent.ToolDef {
 	}
 }
 
-// ChannelPostOpts configures an interactive channel message post.
+// ChannelPostOpts configures an interactive channel message post or retroactive
+// thread start.
 type ChannelPostOpts struct {
 	AuthorType  string
 	AuthorName  string
 	Attachments []string
 	StartThread bool
+	Prompt      string // optional extra prompt when starting a thread on an existing message
 	Backend     string
 	Model       string
 	Effort      string
@@ -144,7 +149,9 @@ func (e *Engine) PostChannelMessage(ctx context.Context, channelID domain.Channe
 	}
 
 	mentioned, mentionBackend := detectMentionedBackend(body)
-	startThread := opts.StartThread || mentioned
+	explicitStart := opts.StartThread || mentioned
+	ambientStart := !explicitStart && ch.AmbientMode && authorType == domain.ChannelAuthorHuman
+	startThread := explicitStart || ambientStart
 
 	msg := domain.ChannelMessage{
 		ChannelID:   ch.ID,
@@ -162,9 +169,77 @@ func (e *Engine) PostChannelMessage(ctx context.Context, channelID domain.Channe
 		return msg, nil, nil
 	}
 
-	backend := opts.Backend
-	model := opts.Model
-	effort := opts.Effort
+	// Ambient mode starts threads opportunistically on plain chat, so respect
+	// max_concurrent and pool limits without failing the human's chat post.
+	if ambientStart {
+		if ch.MaxConcurrent > 0 && e.channelActiveThreads(ctx, ch.ID) >= ch.MaxConcurrent {
+			return msg, nil, nil
+		}
+		if ch.Pool > 0 {
+			if _, reserved, err := e.cfg.Store.ChannelPoolCommitted(ctx, ch.ID); err != nil || ch.Pool-reserved <= 0 {
+				return msg, nil, nil
+			}
+		}
+	}
+
+	backend, model, effort, env := resolveChannelThreadOpts(ch, opts, mentionBackend)
+
+	sess, err := e.startChannelThread(ctx, ch, &msg, body, env, backend, model, effort, opts.Attachments)
+	if err != nil {
+		if ambientStart {
+			return msg, nil, nil
+		}
+		return msg, nil, err
+	}
+	return msg, &sess, nil
+}
+
+// StartThreadOnMessage retroactively binds and starts a thread session on an
+// existing plain channel message.
+func (e *Engine) StartThreadOnMessage(ctx context.Context, channelID domain.ChannelID, msgID int64, opts ChannelPostOpts) (domain.ChannelMessage, *domain.Session, error) {
+	ch, err := e.cfg.Store.GetChannel(ctx, channelID)
+	if err != nil {
+		return domain.ChannelMessage{}, nil, err
+	}
+	msg, err := e.cfg.Store.GetChannelMessage(ctx, msgID)
+	if err != nil {
+		return domain.ChannelMessage{}, nil, err
+	}
+	if msg.ChannelID != ch.ID {
+		return domain.ChannelMessage{}, nil, fmt.Errorf("message %d does not belong to #%s", msgID, ch.ID)
+	}
+	if msg.SessionID != "" {
+		return domain.ChannelMessage{}, nil, fmt.Errorf("message %d already has thread %s", msgID, msg.SessionID)
+	}
+
+	extra := strings.TrimSpace(opts.Prompt)
+	prompt := strings.TrimSpace(msg.Body)
+	if extra != "" && prompt != "" {
+		prompt = prompt + "\n\n" + extra
+	} else if extra != "" {
+		prompt = extra
+	}
+	if prompt == "" {
+		prompt = "Follow up on this message."
+	}
+
+	_, mentionBackend := detectMentionedBackend(extra)
+	if mentionBackend == "" {
+		_, mentionBackend = detectMentionedBackend(msg.Body)
+	}
+	backend, model, effort, env := resolveChannelThreadOpts(ch, opts, mentionBackend)
+
+	sess, err := e.startChannelThread(ctx, ch, &msg, prompt, env, backend, model, effort, msg.Attachments)
+	if err != nil {
+		return msg, nil, err
+	}
+	return msg, &sess, nil
+}
+
+func resolveChannelThreadOpts(ch domain.Channel, opts ChannelPostOpts, mentionBackend string) (backend, model, effort string, env int) {
+	backend = opts.Backend
+	model = opts.Model
+	effort = opts.Effort
 	if backend == "" && mentionBackend != "" {
 		backend = mentionBackend
 	}
@@ -175,20 +250,83 @@ func (e *Engine) PostChannelMessage(ctx context.Context, channelID domain.Channe
 	if effort == "" {
 		effort = ch.DefaultEffort
 	}
-
-	env := opts.Envelope
+	env = opts.Envelope
 	if env <= 0 {
 		env = ch.DefaultEnvelope
 	}
 	if env <= 0 {
 		env = domain.DefaultChannelThreadEnv
 	}
+	return backend, model, effort, env
+}
 
-	sess, err := e.startChannelThread(ctx, ch, &msg, body, env, backend, model, effort, opts.Attachments)
+func (e *Engine) channelActiveThreads(ctx context.Context, cid domain.ChannelID) int {
+	sessions, err := e.cfg.Store.ListChannelSessions(ctx, cid)
 	if err != nil {
-		return msg, nil, err
+		return 0
 	}
-	return msg, &sess, nil
+	active := 0
+	for _, sess := range sessions {
+		if ff := e.Freeform(sess.ID); ff != nil && ff.Busy() {
+			active++
+		}
+	}
+	return active
+}
+
+// CreateChannelWatcherRoutine creates a standing channel-bound watcher routine
+// that periodically inspects recent messages and stalled/waiting threads and
+// posts to the channel only when something needs attention.
+func (e *Engine) CreateChannelWatcherRoutine(ctx context.Context, cid domain.ChannelID, cronExpr string) (domain.Schedule, error) {
+	ch, err := e.cfg.Store.GetChannel(ctx, cid)
+	if err != nil {
+		return domain.Schedule{}, err
+	}
+	if strings.TrimSpace(cronExpr) == "" {
+		cronExpr = "*/30 * * * *"
+	}
+	now := e.now()
+	pv := schedule.Preview("", cronExpr, "", now)
+	if pv.Err != nil {
+		return domain.Schedule{}, pv.Err
+	}
+	name := fmt.Sprintf("#%s watcher", ch.ID)
+	id, err := domain.NewScheduleID(name)
+	if err != nil {
+		return domain.Schedule{}, err
+	}
+	env := ch.DefaultEnvelope
+	if env <= 0 {
+		env = domain.DefaultChannelThreadEnv
+	}
+	prompt := fmt.Sprintf(
+		"Watch #%s: call channel_read to review recent messages and active threads. "+
+			"Surface any stalled threads, open questions waiting on a decision, or urgent issues with a concise channel_post. "+
+			"If everything is on track and nothing needs attention, do not post to the channel.",
+		ch.ID,
+	)
+	var nextRun time.Time
+	if len(pv.Next) > 0 {
+		nextRun = pv.Next[0]
+	}
+	sc := domain.Schedule{
+		ID:        id,
+		Name:      name,
+		ChannelID: ch.ID,
+		Kind:      domain.ScheduleMint,
+		Cron:      pv.Cron,
+		Prompt:    prompt,
+		Backend:   ch.DefaultBackend,
+		Model:     ch.DefaultModel,
+		Envelope:  env,
+		Enabled:   true,
+		NextRun:   nextRun,
+		CreatedAt: now,
+	}
+	if err := e.cfg.Store.CreateSchedule(ctx, &sc); err != nil {
+		return domain.Schedule{}, err
+	}
+	return sc, nil
 }
 
 func (e *Engine) startChannelThread(ctx context.Context, ch domain.Channel, msg *domain.ChannelMessage, prompt string, envelope int, backend, model, effort string, images []string) (domain.Session, error) {
@@ -268,9 +406,108 @@ func (e *Engine) channelSystemHint(ctx context.Context, f domain.Session) string
 		}
 		fmt.Fprintf(&b, "\nChannel memory (.gummi/memory/channels/%s.md):\n%s\n", ch.ID, mem)
 	}
+	if prior := e.recentChannelContext(ctx, ch.ID, f.RootMessageID); prior != "" {
+		fmt.Fprintf(&b, "\nRecent messages in #%s before this thread:\n%s\n", ch.ID, prior)
+	}
 	b.WriteString("\n")
 	b.WriteString(channelToolHint)
 	return b.String()
+}
+
+// recentChannelContext formats up to maxChannelContextMsgs top-level messages
+// posted before beforeMsgID, bounded to maxChannelContextInline bytes.
+func (e *Engine) recentChannelContext(ctx context.Context, cid domain.ChannelID, beforeMsgID int64) string {
+	if e.cfg.Store == nil || beforeMsgID <= 0 {
+		return ""
+	}
+	msgs, err := e.cfg.Store.ListChannelMessagesBefore(ctx, cid, beforeMsgID, maxChannelContextMsgs)
+	if err != nil || len(msgs) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for _, m := range msgs {
+		ts := m.CreatedAt.UTC().Format("15:04")
+		author := m.AuthorName
+		if author == "" {
+			author = m.AuthorType
+		}
+		line := fmt.Sprintf("- [%s] %s: %s\n", ts, author, headOf(m.Body, 240))
+		if b.Len()+len(line) > maxChannelContextInline {
+			break
+		}
+		b.WriteString(line)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// channelThreadTurnEnded posts a concise 1-line rollup to the channel stream
+// when a channel thread finishes a turn (with no pending question) and the
+// channel has RollupPosts enabled.
+func (e *Engine) channelThreadTurnEnded(ff *FreeformSession, sess *Conversation) {
+	if e.cfg.Store == nil || sess == nil || sess.Busy() || sess.Snapshot().PendingAsk != nil {
+		return
+	}
+	ctx := context.Background()
+	f, err := e.cfg.Store.GetSession(ctx, ff.id)
+	if err != nil || f.ChannelID == "" {
+		return
+	}
+	ch, err := e.cfg.Store.GetChannel(ctx, f.ChannelID)
+	if err != nil || !ch.RollupPosts {
+		return
+	}
+	var body string
+	if left, bounded := e.sessionPoolLeft(ctx, f); bounded && left <= 0 {
+		body = fmt.Sprintf("Budget exhausted (%s) — top up in thread to continue.", domain.FormatDollars(float64(f.Budget.Envelope)))
+	} else {
+		body = headOf(lastAssistant(sess), 240)
+	}
+	if strings.TrimSpace(body) == "" {
+		return
+	}
+	author := f.Name()
+	if author == "" {
+		author = "Agent"
+	}
+	msg := domain.ChannelMessage{
+		ChannelID:  f.ChannelID,
+		AuthorType: domain.ChannelAuthorAgent,
+		AuthorName: author,
+		SessionID:  f.ID,
+		Body:       body,
+		CreatedAt:  time.Now().UTC(),
+	}
+	_ = e.cfg.Store.CreateChannelMessage(ctx, &msg)
+}
+
+// channelThreadAsked posts a concise rollup to the channel stream when a
+// channel thread asks a question via ask_user and RollupPosts is enabled.
+func (e *Engine) channelThreadAsked(f domain.Session, ask *Ask) {
+	if e.cfg.Store == nil || ask == nil || f.ChannelID == "" {
+		return
+	}
+	ctx := context.Background()
+	ch, err := e.cfg.Store.GetChannel(ctx, f.ChannelID)
+	if err != nil || !ch.RollupPosts {
+		return
+	}
+	q := headOf(ask.Question, 240)
+	if q == "" {
+		return
+	}
+	author := f.Name()
+	if author == "" {
+		author = "Agent"
+	}
+	msg := domain.ChannelMessage{
+		ChannelID:  f.ChannelID,
+		AuthorType: domain.ChannelAuthorAgent,
+		AuthorName: author,
+		SessionID:  f.ID,
+		Body:       "Needs your call: " + q,
+		CreatedAt:  time.Now().UTC(),
+	}
+	_ = e.cfg.Store.CreateChannelMessage(ctx, &msg)
 }
 
 // ReadChannelMemory returns a channel's shared memory markdown file if present.

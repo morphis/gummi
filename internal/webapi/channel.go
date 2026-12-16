@@ -24,6 +24,8 @@ type ChannelDetail struct {
 	Spent           float64          `json:"spent"`
 	DefaultEnvelope int              `json:"defaultEnvelope"`
 	AutoSpawn       bool             `json:"autoSpawn"`
+	AmbientMode     bool             `json:"ambientMode"`
+	RollupPosts     bool             `json:"rollupPosts"`
 	MaxConcurrent   int              `json:"maxConcurrent"`
 	DefaultBackend  string           `json:"defaultBackend,omitempty"`
 	DefaultModel    string           `json:"defaultModel,omitempty"`
@@ -88,6 +90,8 @@ type UpdateChannelRequest struct {
 	Pool            *int    `json:"pool,omitempty"`
 	DefaultEnvelope *int    `json:"defaultEnvelope,omitempty"`
 	AutoSpawn       *bool   `json:"autoSpawn,omitempty"`
+	AmbientMode     *bool   `json:"ambientMode,omitempty"`
+	RollupPosts     *bool   `json:"rollupPosts,omitempty"`
 	MaxConcurrent   *int    `json:"maxConcurrent,omitempty"`
 	DefaultBackend  *string `json:"defaultBackend,omitempty"`
 	DefaultModel    *string `json:"defaultModel,omitempty"`
@@ -109,4 +113,39 @@ type PostChannelMessageRequest struct {
 type PostChannelMessageResponse struct {
 	Message ChannelMessage `json:"message"`
 	Thread  *ChannelThread `json:"thread,omitempty"`
+}
+
+// StartChannelThreadRequest is POST /api/channels/{id}/messages/{msgId}/thread.
+type StartChannelThreadRequest struct {
+	Prompt  string `json:"prompt,omitempty"`
+	Backend string `json:"backend,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Effort  string `json:"effort,omitempty"`
+}
+
+// ChannelCatchup is GET /api/channels/{id}/catchup: a zero-cost live digest of
+// decisions waiting on the person, active threads, recent completions, and
+// recent top-level channel posts.
+type ChannelCatchup struct {
+	ChannelID   string               `json:"channelId"`
+	GeneratedAt time.Time            `json:"generatedAt"`
+	Needs       []ChannelCatchupItem `json:"needs"`
+	Working     []ChannelCatchupItem `json:"working"`
+	Recent      []ChannelCatchupItem `json:"recent"`
+	Posts       []ChannelMessage     `json:"posts"`
+}
+
+// ChannelCatchupItem is one thread entry in ChannelCatchup.
+type ChannelCatchupItem struct {
+	SessionID string    `json:"sessionId"`
+	Ref       string    `json:"ref"`
+	Title     string    `json:"title"`
+	Status    RowStatus `json:"status"`
+	Summary   string    `json:"summary,omitempty"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+}
+
+// CreateChannelWatcherRequest is POST /api/channels/{id}/watcher.
+type CreateChannelWatcherRequest struct {
+	Cron string `json:"cron,omitempty"`
 }

@@ -813,8 +813,24 @@ svg.i{display:block;flex:none}
 .ch-tog.ch-on::after{transform:translateX(14px)}
 .ch-routines{display:flex;flex-direction:column;gap:6px}
 .ch-routine-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+.ch-routine-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
 .ch-routine-name{font-size:13px;font-weight:600;color:var(--fg)}
 .ch-routine-sub{font-size:11.5px;color:var(--fg3);font-family:var(--mono)}
+.ch-start-thread{margin-top:4px;display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;font-size:11.5px;color:var(--fg3);border:1px solid transparent;opacity:0;transition:opacity .12s,background .12s,color .12s}
+.ch-msg:hover .ch-start-thread,.ch-msg:focus-within .ch-start-thread,.ch-start-thread:focus-visible{opacity:1}
+.ch-start-thread:hover{background:var(--hover);color:var(--fg);border-color:var(--line)}
+.ch-attr-link{margin-left:auto;font-size:11.5px;color:var(--accent);padding:1px 6px;border-radius:5px}
+.ch-attr-link:hover{background:var(--hover)}
+.ch-catchup-list{display:flex;flex-direction:column;gap:6px}
+.ch-catchup-item{display:flex;flex-direction:column;gap:4px;text-align:left;width:100%;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+.ch-catchup-item:hover:not(:disabled){background:var(--hover);border-color:var(--line2)}
+.ch-catchup-item:disabled{opacity:.75;cursor:default}
+.ch-catchup-head{display:flex;align-items:center;gap:6px;min-width:0}
+.ch-catchup-title{font-size:13px;font-weight:600;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.ch-catchup-sum{font-size:12.5px;color:var(--fg2);line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.ch-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.ch-dot-needs{background:var(--warn)}
+.ch-dot-run{background:var(--accent)}
 .ch-archive-btn{align-self:flex-start;height:30px;padding:0 12px;border-radius:7px;font-size:12.5px;font-weight:550;color:var(--err);border:1px solid color-mix(in srgb,var(--err) 35%,var(--line))}
 .ch-archive-btn:hover{background:color-mix(in srgb,var(--err) 10%,transparent)}
 
@@ -854,6 +870,7 @@ svg.i{display:block;flex:none}
   .ch-head,.ch-shead{padding:0 10px;height:50px}
   .ch-hbtn{min-height:36px;padding:0 10px;font-size:13px}
   .ch-msg{padding:7px 12px}
+  .ch-start-thread{opacity:1}
   .ch-tlink{min-height:34px;padding:4px 10px 4px 6px}
   .ch-dock{padding:8px 10px max(10px,env(safe-area-inset-bottom))}
   html.kb .ch-dock{padding:6px 10px 6px}

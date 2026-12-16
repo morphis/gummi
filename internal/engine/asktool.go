@@ -293,6 +293,7 @@ func (e *Engine) handleAsk(s *Conversation, tc *agent.ToolCall) {
 	e.installAsk(s, tc.ID, ask)
 	// a session an agent started puts its question to that agent first
 	e.wakeParentOnAsk(s.Session, ask)
+	e.channelThreadAsked(s.Session, ask)
 }
 
 // installAsk puts a parsed ask to the person: the pending question, its

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -62,20 +63,55 @@ func TestChannelsHTTPRoundTrip(t *testing.T) {
 	// Update channel settings + memory via PATCH.
 	topic := "Web & desktop latency"
 	auto := false
+	ambient := true
+	rollup := true
 	mem := "- Always use PORT=0"
 	var updated webapi.ChannelDetail
 	if code := b.call(http.MethodPatch, "/api/channels/perf", webapi.UpdateChannelRequest{
-		Topic:     &topic,
-		AutoSpawn: &auto,
-		Memory:    &mem,
+		Topic:       &topic,
+		AutoSpawn:   &auto,
+		AmbientMode: &ambient,
+		RollupPosts: &rollup,
+		Memory:      &mem,
 	}, &updated); code != http.StatusOK {
 		t.Fatalf("PATCH /api/channels/perf: %d", code)
 	}
-	if updated.Topic != topic || updated.AutoSpawn || updated.Memory != mem {
+	if updated.Topic != topic || updated.AutoSpawn || !updated.AmbientMode || !updated.RollupPosts || updated.Memory != mem {
 		t.Fatalf("unexpected updated channel: %+v", updated)
 	}
 	if len(updated.Messages) != 2 || len(updated.Threads) != 1 {
 		t.Fatalf("expected 2 messages and 1 thread, got msgs=%d threads=%d", len(updated.Messages), len(updated.Threads))
+	}
+
+	// Retroactively start a thread on the first plain message.
+	var retro webapi.PostChannelMessageResponse
+	if code := b.call(http.MethodPost, fmt.Sprintf("/api/channels/perf/messages/%d/thread", post1.Message.ID), webapi.StartChannelThreadRequest{
+		Prompt: "Outline the sprint plan",
+	}, &retro); code != http.StatusCreated {
+		t.Fatalf("POST retroactive thread: %d", code)
+	}
+	if retro.Thread == nil || !retro.Message.IsThreadRoot {
+		t.Fatalf("expected retroactive thread, got %+v", retro)
+	}
+
+	// Catch-up endpoint returns structured digest.
+	var catchup webapi.ChannelCatchup
+	if code := b.call(http.MethodGet, "/api/channels/perf/catchup", nil, &catchup); code != http.StatusOK {
+		t.Fatalf("GET /api/channels/perf/catchup: %d", code)
+	}
+	if catchup.ChannelID != "perf" {
+		t.Fatalf("unexpected catchup: %+v", catchup)
+	}
+
+	// Create a channel watcher routine.
+	var watcher webapi.Schedule
+	if code := b.call(http.MethodPost, "/api/channels/perf/watcher", webapi.CreateChannelWatcherRequest{
+		Cron: "*/30 * * * *",
+	}, &watcher); code != http.StatusCreated {
+		t.Fatalf("POST /api/channels/perf/watcher: %d", code)
+	}
+	if watcher.ID == "" || !watcher.Enabled {
+		t.Fatalf("unexpected watcher: %+v", watcher)
 	}
 
 	// Archive channel.

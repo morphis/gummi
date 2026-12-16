@@ -9055,9 +9055,25 @@ Channels use a pure Slack-like layout built on gummi's existing design tokens:
      live working bar + `Stop`, and reply composer with model picker;
   2. **Threads** — searchable/filterable directory (`All` · `Needs you` ·
      `Working`) for managing dozens of parallel threads;
-  3. **Channel Info** — standing instructions, default agent & model picker,
-     channel pool / default envelope / `auto_spawn` / `max_concurrent`,
-     channel memory preview & editor, and channel routines.
+  3. **Catch up** — zero-cost live digest of threads needing a decision,
+     working threads, recent replies, and recent top-level updates, with a
+     one-click `@agent` synthesis trigger;
+  4. **Channel Info** — standing instructions, default agent & model picker,
+     channel pool / default envelope / `auto_spawn` / `ambient_mode` /
+     `rollup_posts` / `max_concurrent`, channel memory preview & editor, and
+     channel routines (including one-click `+ Watcher` and manual `Run`).
+- **Ambient context, retroactive threads, routines & rollups:**
+  - Every channel thread automatically receives up to 12 preceding top-level
+    messages (`id < root_message_id`, capped at 3 KiB) in its system hint.
+  - Any plain-chat message can retroactively start a thread via
+    `POST /api/channels/{id}/messages/{msgId}/thread` (`Start thread` button).
+  - Channel-bound mint schedules (`schedules.channel_id`) post a
+    `ChannelAuthorRoutine` top-level message, carve from the channel pool,
+    and spawn a linked thread session.
+  - Opt-in `ambient_mode` starts threads on plain human messages without
+    `@agent` (respecting `max_concurrent` and pool limits); opt-in
+    `rollup_posts` posts concise 1-line completion and `ask_user` rollups
+    into the main stream attributed to the thread.
 - **New Channel page:** Full page (desktop and phone alike, never a dialog)
   asking only for **Name** (`#slug`) and an optional **Brief**; all operational
   settings start from sensible defaults and live in **Info**.
