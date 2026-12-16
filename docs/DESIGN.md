@@ -8918,6 +8918,10 @@ session-first model:
   The old persistent side panel (Specs, Diff, Overview, Memory) is gone.
   `--terminal` adds a **Terminal** button in the session header that opens the
   terminal panel on demand.
+- **Surfaces keep a dragged width.** The session rail is dragged at its right
+  edge, the terminal panel at the resizer beside it, and a channel's sidebar at
+  its left one; each keeps the width a person dragged it to per browser, and a
+  double click on the edge goes back to the default.
 - **Inline new-session draft.** Starting a session (desktop and phone alike)
   opens a draft thread with starter prompts, inline model picker and budget
   selector — no modal dialog.

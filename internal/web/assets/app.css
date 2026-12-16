@@ -121,7 +121,7 @@ svg.i{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.6;stro
 .app.no-right .surface,.app.no-right .resizer{display:none}
 
 /* ---------- left rail ---------- */
-.rail{background:var(--rail);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+.rail{background:var(--rail);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
 .rail-head{padding:12px 12px 6px;display:flex;flex-direction:column;gap:6px}
 .search{display:flex;align-items:center;gap:4px;height:32px;padding:0 4px 0 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line);color:var(--fg3)}
 .search label{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
@@ -538,6 +538,13 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
    resizer is the surface's own left edge (inside the landmark), 6px it keeps clear */
 .resizer{position:absolute;left:0;top:0;bottom:0;width:6px;z-index:1;cursor:col-resize;background:var(--bg);border-left:1px solid var(--line);touch-action:none}
 .resizer:hover,.resizer.drag{background:var(--accent-soft)}
+/* a pane's drag edge, on the side it is resized from: the rail's right edge,
+   a channel sidebar's left one. The pane keeps its own border; the edge only
+   shows the accent while the pointer is on it */
+.splitter{position:absolute;top:0;bottom:0;width:6px;z-index:2;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+.splitter.edge-right{right:0}
+.splitter.edge-left{left:0}
+.splitter:hover,.splitter.drag{background:var(--accent-soft)}
 .right{position:relative;display:flex;min-height:0;min-width:0;background:var(--bg)}
 /* one width for every surface until a person drags it (--right-w) */
 .right{--surface-w:560px}
@@ -808,7 +815,7 @@ table.passes.bars td.pct{color:var(--fg3);font-size:11.5px}
   .app{grid-template-rows:44px auto minmax(0,1fr) auto;padding-bottom:env(safe-area-inset-bottom,0px)}
   .app,.app.rail-compact{--rail-w:100%}
   .main{grid-template-columns:minmax(0,1fr)}
-  .rail,.center,.right,.resizer{display:none}
+  .rail,.center,.right,.resizer,.splitter{display:none}
   .surface,.app.no-right .surface{display:flex;width:100%;max-width:none;padding-left:0}
   .app[data-view="sessions"] .rail{display:flex}
   .app[data-view="thread"] .center{display:flex}

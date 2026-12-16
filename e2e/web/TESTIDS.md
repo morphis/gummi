@@ -58,6 +58,7 @@ request once).
 | `rail-empty`, `rail-empty-clear` | no sessions / no match |
 | `rail-strip`, `strip-new`, `strip-row-<ID>`, `strip-expand` | the collapsed rail: initials tiles (no tiles for started sessions), tooltip on each |
 | `rail-foot`, `rail-fleet`, `rail-week` | the footer link to the Spend page and the week's figure |
+| `rail-resizer` | the rail's drag edge: drag, arrow keys and a double click reset the rail's width |
 | `quick-<ID>-<n>`, `quick-<ID>-more` | a phone's needs-you card: answer from the list |
 | `rail-more-menu`, `menu-schedules`, `menu-skills`, `menu-memory`, `menu-spend`, `menu-doctor`, `menu-settings`, `menu-push`, `menu-theme`, `menu-unpair` | the More menu |
 
@@ -128,6 +129,12 @@ on a closed session, `session-retired` on a row of a retired kind),
 (`esc`, `tab`, `ctrl`, `alt`, `left`, `down`, `up`, `right`, `home`, `end`,
 `pgup`, `pgdn`, `dash`, `slash`, `pipe`, `tilde`), `panel-pane`,
 `panel-loading`, `panel-unavailable`, `panel-error`.
+
+## Channels (`channels.js`)
+
+`channel-side-threads`, `channel-side-info`, `channel-side-thread` — the
+channel view's right sidebar — and `side-resizer`, its drag edge: drag, arrow
+keys and a double click reset the sidebar's width.
 
 ## Spend page (`spend.js`)
 

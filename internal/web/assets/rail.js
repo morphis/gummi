@@ -4,6 +4,7 @@
 // the workspace's other surfaces (new session, fleet stats, More).
 
 import { $, h, icon, clear, kindTag, typeName, needsWord, cr, isMobile, storage, ref, ago, until } from './dom.js?v=__ASSET_V__'
+import { makeHandle, bindSplitter } from './splitter.js?v=__ASSET_V__'
 import { get, post, sessionPath } from './api.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { isRecommended, plainLabel, splitQuestion, answerBody } from './question.js?v=__ASSET_V__'
@@ -35,6 +36,7 @@ let openNew = () => {}
 let openChan = () => {}
 let openNewChan = () => {}
 let more = () => {}
+let railSync = () => {}
 
 export function initRail ({ select, unpair, newSession, palette, openChannel, openNewChannel }) {
   selectSession = select
@@ -83,6 +85,7 @@ export function initRail ({ select, unpair, newSession, palette, openChannel, op
     $('#filter').focus()
   })
   renderFoot()
+  initRailResizer()
   $('#ws-menu').addEventListener('click', () => openMore($('#ws-menu'), unpair))
   more = (anchor, up) => openMore(anchor, unpair, up)
   on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'page', 'channel'], renderRail)
@@ -90,7 +93,7 @@ export function initRail ({ select, unpair, newSession, palette, openChannel, op
   on(['workspace'], renderSpend)
   on(['workspace'], retickMenu)
   on(['railManual'], applyRail)
-  window.addEventListener('resize', () => { applyRail(); renderRail() })
+  window.addEventListener('resize', () => { applyRail(); renderRail(); railSync() })
   applyRail()
 }
 
@@ -131,10 +134,40 @@ function applyRail () {
   const compact = isMobile() ? false : (state.railManual ?? window.innerWidth < 900)
   const app = document.getElementById('app')
   app.classList.toggle('rail-compact', compact)
+  applyRailW(compact)
   const t = $('#rail-toggle')
   t.classList.toggle('on', !compact)
   t.setAttribute('aria-pressed', String(!compact))
   renderStrip()
+}
+
+// ---- the rail's width: dragged at its right edge (splitter.js) and kept per
+// browser, between the room a list needs and the room the window has ----
+const RAIL_W_MIN = 200
+const RAIL_W_MAX = 560
+function railBounds () {
+  // the conversation keeps 400px and the surface beside it 304 more (its own
+  // 260px floor), so a wide rail only goes as far as the window has room for
+  return [RAIL_W_MIN, Math.max(RAIL_W_MIN, Math.min(RAIL_W_MAX, window.innerWidth - 704))]
+}
+function applyRailW (compact) {
+  const app = document.getElementById('app')
+  const saved = compact || isMobile() ? null : storage.get('railW', null)
+  if (saved == null) { app.style.removeProperty('--rail-w'); return }
+  const [min, max] = railBounds()
+  app.style.setProperty('--rail-w', Math.min(Math.max(saved, min), max) + 'px')
+}
+function initRailResizer () {
+  const rail = $('.rail')
+  const handle = makeHandle({ label: 'Resize the session rail', testid: 'rail-resizer' })
+  rail.prepend(handle)
+  const s = bindSplitter(handle, rail, {
+    side: 'right',
+    bounds: railBounds,
+    apply: (w) => { storage.set('railW', w); applyRailW(false) },
+    reset: () => { storage.set('railW', null); applyRailW(false) }
+  })
+  railSync = s.sync
 }
 
 // quality is the one thing a row's dot says: what the session is waiting on.

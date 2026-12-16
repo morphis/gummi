@@ -3,7 +3,8 @@
 // SSE updates and mobile virtual-keyboard resizes NEVER destroy the focused
 // composer <textarea> or reset the user's scroll position.
 
-import { $, h, clear, ago, isMobile, ref } from './dom.js?v=__ASSET_V__'
+import { $, h, clear, ago, isMobile, ref, storage } from './dom.js?v=__ASSET_V__'
+import { makeHandle, bindSplitter } from './splitter.js?v=__ASSET_V__'
 import { get, post, patch, del, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
@@ -18,6 +19,43 @@ let draftModel = { backend: '', model: '', effort: '' }
 let loadSeq = 0
 let threadSeq = 0
 let lastMobile = isMobile()
+let sideSync = () => {}
+
+const CH_SIDE_W_MIN = 280
+const CH_SIDE_W_MAX = 720
+
+function sideBounds () {
+  const chview = $('#chview')
+  const avail = chview ? Math.round(chview.getBoundingClientRect().width) : 0
+  const room = avail > 0 ? avail - 320 : window.innerWidth - 320
+  return [CH_SIDE_W_MIN, Math.max(CH_SIDE_W_MIN, Math.min(CH_SIDE_W_MAX, room))]
+}
+
+function applySideW () {
+  const chview = $('#chview')
+  if (!chview) return
+  const saved = isMobile() ? null : storage.get('chSideW', null)
+  if (saved == null) { chview.style.removeProperty('--ch-side-w'); return }
+  const [min, max] = sideBounds()
+  chview.style.setProperty('--ch-side-w', Math.min(Math.max(saved, min), max) + 'px')
+}
+
+function mountSide (root, el) {
+  if (!root || !el) return
+  if (dom.sideEl) dom.sideEl.remove()
+  dom.sideEl = el
+  applySideW()
+  const handle = makeHandle({ label: 'Resize the channel sidebar', testid: 'side-resizer', edge: 'left' })
+  el.prepend(handle)
+  root.append(el)
+  const s = bindSplitter(handle, el, {
+    side: 'left',
+    bounds: sideBounds,
+    apply: (w) => { storage.set('chSideW', w); applySideW() },
+    reset: () => { storage.set('chSideW', null); applySideW() }
+  })
+  sideSync = s.sync
+}
 
 // Persistent mounted DOM references so data updates patch content in-place
 // without tearing down focused inputs or scroll containers.
@@ -109,6 +147,10 @@ export function initChannels (c) {
     if (nowMobile !== lastMobile) {
       lastMobile = nowMobile
       if (state.page === 'channel') syncMobilePaneVisibility()
+    }
+    if (!nowMobile && state.page === 'channel' && dom.sideEl) {
+      applySideW()
+      sideSync()
     }
   })
 }
@@ -277,19 +319,15 @@ function syncLayout () {
     dom.threadsList = null
 
     if (wantSide === 'thread' && wantThread) {
-      dom.sideEl = buildThreadShell(state.channel, wantThread)
-      root.append(dom.sideEl)
+      mountSide(root, buildThreadShell(state.channel, wantThread))
     } else if (wantSide === 'threads') {
-      dom.sideEl = buildThreadsShell(state.channel)
-      root.append(dom.sideEl)
+      mountSide(root, buildThreadsShell(state.channel))
     } else if (wantSide === 'catchup') {
-      dom.sideEl = buildCatchupSidebar(state.channel)
-      root.append(dom.sideEl)
+      mountSide(root, buildCatchupSidebar(state.channel))
     } else if (wantSide === 'info') {
       const ch = state.channelData
       if (ch && ch.id === state.channel) {
-        dom.sideEl = buildInfoSidebar(ch)
-        root.append(dom.sideEl)
+        mountSide(root, buildInfoSidebar(ch))
       }
     }
   }
@@ -588,8 +626,7 @@ function updateChannelContent () {
 
   // If Info panel was waiting for initial channelData, mount it now
   if (dom.sideMode === 'info' && !dom.sideEl) {
-    dom.sideEl = buildInfoSidebar(ch)
-    $('#chview').append(dom.sideEl)
+    mountSide($('#chview'), buildInfoSidebar(ch))
     syncMobilePaneVisibility()
   }
 
@@ -1046,9 +1083,7 @@ function buildInfoSidebar (ch) {
                 toast('Watcher routine added')
                 await loadChannel(ch.id)
                 if (dom.sideMode === 'info' && state.channelData?.id === ch.id) {
-                  dom.sideEl?.remove()
-                  dom.sideEl = buildInfoSidebar(state.channelData)
-                  $('#chview')?.append(dom.sideEl)
+                  mountSide($('#chview'), buildInfoSidebar(state.channelData))
                 }
               } catch (err) { toast(err.message, { err: true }) }
             }
