@@ -34,9 +34,30 @@ test.describe('channel thread composer on a phone', () => {
     const sessSendBox = await page.getByTestId('composer-send').boundingBox();
     expect(sessSendBox).not.toBeNull();
 
-    // Now open the channel and its thread sidebar.
+    // Now open the channel and verify the channel stream composer matches too.
     await page.goto(`${server.url}/#channel/${encodeURIComponent(cid)}`);
     await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
+
+    const chMainComp = page.getByTestId('channel-composer');
+    const chMainModel = page.getByTestId('channel-composer-model');
+    const chMainSend = page.getByTestId('channel-composer-send');
+    await expect(chMainComp).toBeVisible();
+    await expect(chMainModel).toBeVisible();
+    await expect(chMainSend).toBeVisible();
+    const chMainStyle = await chMainComp.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { borderRadius: s.borderRadius, flexDirection: s.flexDirection };
+    });
+    expect(chMainStyle).toEqual(sessCompStyle);
+    const chMainSendBox = await chMainSend.boundingBox();
+    expect(chMainSendBox).not.toBeNull();
+    expect(Math.round(chMainSendBox!.width)).toBe(Math.round(sessSendBox!.width));
+    expect(Math.round(chMainSendBox!.height)).toBe(Math.round(sessSendBox!.height));
+    // Attachment file input and dictation mic control exist on the channel composer.
+    await expect(page.getByTestId('channel-composer-file')).toHaveCount(1);
+    await expect(page.getByTestId('channel-composer-mic')).toHaveCount(1);
+
+    // Now open its thread sidebar.
     await page.locator('.ch-tlink').first().click();
     await expect(page.getByTestId('channel-side-thread')).toBeVisible();
 
@@ -95,5 +116,58 @@ test.describe('channel thread composer on a phone', () => {
     await input.blur();
     await page.setViewportSize(full);
     await expect(page.locator('html')).not.toHaveClass(/\bkb\b/);
+  });
+
+  test('channel and thread composers share layout, attachments, and audio on desktop', async ({ pairedPage: page, server, api }, info) => {
+    test.skip(info.project.name !== 'desktop', 'desktop narrow-sidebar and parity checks');
+    test.setTimeout(60_000);
+
+    const created = await api('POST', '/api/channels', { name: 'desktop-parity', brief: 'Check desktop composer parity.' });
+    expect(created.status).toBe(201);
+    const cid = created.json.id;
+
+    const msg = await api('POST', `/api/channels/${encodeURIComponent(cid)}/messages`, { body: '@agent hello from desktop' });
+    expect(msg.status).toBe(201);
+
+    await page.goto(`${server.url}/#channel/${encodeURIComponent(cid)}`);
+    await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
+
+    // Channel composer has unified .composer structure, file input, and mic control.
+    const chComp = page.getByTestId('channel-composer');
+    await expect(chComp).toBeVisible();
+    await expect(page.getByTestId('channel-composer-file')).toHaveCount(1);
+    await expect(page.getByTestId('channel-composer-mic')).toHaveCount(1);
+
+    // Upload a 1x1 PNG via channel-composer-file and post it; thumbnail renders in channel stream.
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+      'base64'
+    );
+    await page.getByTestId('channel-composer-file').setInputFiles({
+      name: 'pixel.png',
+      mimeType: 'image/png',
+      buffer: png,
+    });
+    await expect(page.getByTestId('channel-composer-chips')).toBeVisible();
+    await expect(page.getByTestId('channel-composer-chips')).toContainText('pixel.png');
+    await page.getByTestId('channel-composer-input').fill('check this screenshot');
+    await page.getByTestId('channel-composer-send').click();
+    await expect(page.locator('.ch-stream .thumbs .thumb img')).toHaveCount(1);
+
+    // Open thread sidebar and verify narrow desktop thread composer keeps Send right-aligned.
+    await page.locator('.ch-tlink').first().click();
+    await expect(page.getByTestId('channel-side-thread')).toBeVisible();
+    const tComp = page.getByTestId('channel-thread-composer');
+    const tSend = page.getByTestId('channel-thread-send');
+    await expect(tComp).toBeVisible();
+    await expect(tSend).toBeVisible();
+    await expect(page.getByTestId('channel-thread-file')).toHaveCount(1);
+    await expect(page.getByTestId('channel-thread-mic')).toHaveCount(1);
+
+    const cb = await tComp.boundingBox();
+    const sb = await tSend.boundingBox();
+    expect(cb).not.toBeNull();
+    expect(sb).not.toBeNull();
+    expect(cb!.x + cb!.width - (sb!.x + sb!.width)).toBeLessThanOrEqual(20);
   });
 });

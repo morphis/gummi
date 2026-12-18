@@ -12,6 +12,7 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/atomicfile"
+	"github.com/morphis/gummi/internal/attachment"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/schedule"
 	"github.com/morphis/gummi/internal/sessionmint"
@@ -451,11 +452,35 @@ func (e *Engine) startChannelThreadWithObjective(ctx context.Context, ch domain.
 				return
 			}
 			if len(images) > 0 {
-				refs := make([]AttachmentRef, 0, len(images))
-				for _, ref := range images {
-					refs = append(refs, AttachmentRef{ID: ref})
+				var refs []AttachmentRef
+				var resolved []attachment.Ref
+				if store := e.Attachments(); store != nil {
+					if r, rerr := store.Resolve(images); rerr == nil {
+						resolved = r
+						refs = make([]AttachmentRef, len(r))
+						for i, ref := range r {
+							refs[i] = AttachmentRef{ID: ref.ID, Name: ref.Name, MediaType: ref.MediaType, Size: ref.Size}
+						}
+					}
 				}
-				_ = ff.SendTurn(turnCtx, prompt, refs)
+				if len(refs) == 0 {
+					refs = make([]AttachmentRef, 0, len(images))
+					for _, id := range images {
+						refs = append(refs, AttachmentRef{ID: id})
+					}
+				}
+				if err := ff.SendTurn(turnCtx, prompt, refs); errors.Is(err, agent.ErrImagesUnsupported) && len(resolved) > 0 {
+					links := make([]string, len(resolved))
+					for i, ref := range resolved {
+						links[i] = attachment.Link(ref)
+					}
+					fallback := strings.TrimSpace(prompt)
+					if fallback != "" {
+						fallback += "\n\n"
+					}
+					fallback += strings.Join(links, "\n\n")
+					_ = ff.Send(turnCtx, fallback)
+				}
 				return
 			}
 			_ = ff.Send(turnCtx, prompt)

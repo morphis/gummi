@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -276,4 +277,65 @@ func TestChannelObjectiveStarter(t *testing.T) {
 	if err != nil || o2 == nil || o2.Text != "cut memory usage by 30%" || o2.Check != "" {
 		t.Fatalf("unexpected @claude objective: o=%+v err=%v", o2, err)
 	}
+}
+
+func TestChannelPostMessageResolvesAttachments(t *testing.T) {
+	ctx := context.Background()
+	fa := agent.NewFake("got image")
+	fa.Caps = agent.Capabilities{Images: true, ClientTools: true, UsageEvents: true, Interrupt: true}
+	ws, st := newRepo(t)
+	e := New(Config{Agents: singleAgent(fa), Store: st, Workspace: ws, Model: "m"})
+	t.Cleanup(func() { e.Close() })
+
+	ch, err := e.CreateChannel(ctx, "design", "Design review.")
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+
+	// Minimal valid 1x1 PNG.
+	png := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+		0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41,
+		0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+		0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d,
+		0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+		0x44, 0xae, 0x42, 0x60, 0x82,
+	}
+	ref, err := e.Attachments().Put(bytes.NewReader(png), "mock.png")
+	if err != nil {
+		t.Fatalf("Attachments.Put: %v", err)
+	}
+
+	m, sess, err := e.PostChannelMessage(ctx, ch.ID, "@agent inspect this", ChannelPostOpts{
+		AuthorName:  "Simon",
+		Attachments: []string{ref.ID},
+	})
+	if err != nil {
+		t.Fatalf("PostChannelMessage: %v", err)
+	}
+	if sess == nil || len(m.Attachments) != 1 || m.Attachments[0] != ref.ID {
+		t.Fatalf("unexpected msg/sess: msg=%+v sess=%+v", m, sess)
+	}
+
+	// Wait for the async kickoff turn to record the resolved attachment ref.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		ff := e.Freeform(sess.ID)
+		if ff != nil {
+			for _, turn := range ff.Snapshot().Transcript {
+				if turn.Author == AuthorUser && len(turn.Images) == 1 {
+					got := turn.Images[0]
+					if got.ID != ref.ID || got.Name != "mock.png" || got.MediaType != "image/png" {
+						t.Fatalf("resolved attachment = %+v, want id=%s name=mock.png mediaType=image/png", got, ref.ID)
+					}
+					return
+				}
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for thread turn with resolved attachment ref")
 }

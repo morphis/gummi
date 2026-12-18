@@ -240,13 +240,13 @@ svg.i{display:block;flex:none}
 .composer .mbtn svg.i{width:12px;height:12px}
 .composer .dbtn b{font-weight:550}
 .composer .enter{margin-left:auto;font-size:12px;color:var(--fg4);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden}
-@container (max-width:460px){.composer .enter{display:none}}
 .composer .send{height:32px;width:32px;flex:none;padding:0;border-radius:9px;display:grid;place-items:center;background:var(--accent);color:var(--accent-fg);border:0;margin:0}
 .composer .send svg.i{width:16px;height:16px;stroke-width:2.2}
 .composer .mic{height:32px;width:32px;flex:none;padding:0;border-radius:9px;display:grid;place-items:center;color:var(--fg3);border:1px solid transparent;transition:background .12s,color .12s}
 .composer .mic:hover{background:var(--hover);color:var(--fg)}
 .composer .mic svg.i{width:16px;height:16px}
 .composer .mic.connecting{color:var(--accent);background:var(--accent-soft)}
+@container (max-width:460px){.composer .enter{display:none}.composer .mic,.composer .send{margin-left:auto}.composer .mic:not([hidden]) + .send{margin-left:0}}
 .composer.recording{border-color:color-mix(in srgb,var(--err) 55%,var(--line2));box-shadow:0 0 0 3px color-mix(in srgb,var(--err) 11%,transparent),var(--shadow-s)}
 .composer.finalizing{border-color:var(--accent-line);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 10%,transparent),var(--shadow-s)}
 .composer.recording textarea{min-height:36px;padding-bottom:4px}
@@ -759,26 +759,6 @@ svg.i{display:block;flex:none}
 .ch-tlink-status.ch-run{color:var(--run)}
 
 .ch-dock{padding:8px 18px 14px;background:var(--panel);flex-shrink:0}
-.ch-box{border:1px solid var(--line2);border-radius:9px;background:var(--panel);padding:9px 12px 7px}
-.ch-box:focus-within{border-color:var(--accent)}
-.ch-box textarea{width:100%;border:0;outline:0;resize:none;background:transparent;font-size:14px;line-height:1.45;min-height:22px;color:var(--fg)}
-.ch-bar{display:flex;align-items:center;gap:6px;margin-top:6px}
-.ch-icon{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--fg3);font-size:14px}
-.ch-icon:hover{background:var(--hover);color:var(--fg)}
-.ch-model-btn{height:24px;padding:0 8px;border-radius:6px;font-family:var(--mono);font-size:11.5px;color:var(--fg3);border:1px solid var(--line);background:var(--sunk);max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ch-model-btn:hover{border-color:var(--line2);color:var(--fg)}
-.ch-hint{font-size:11.5px;color:var(--fg4);margin-left:auto}
-.ch-send{height:26px;padding:0 11px;border-radius:6px;background:var(--accent);color:var(--accent-fg);font-size:12.5px;font-weight:600}
-
-/* Inline slash-command & @mention completion tray inside channel/thread composers */
-.ch-complete{display:flex;flex-direction:column;padding:0 0 6px;margin:0 0 6px;border-bottom:1px solid var(--line);max-height:min(220px,30vh);overflow-y:auto}
-.ch-complete[hidden]{display:none}
-.ch-complete .ch-cgroup{padding:6px 8px 2px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg4)}
-.ch-complete button{display:flex;gap:10px;align-items:baseline;text-align:left;padding:4px 8px;border-radius:6px;font-size:12.5px;min-width:0}
-.ch-complete button[aria-selected=true]{background:var(--line)}
-.ch-complete button:hover{background:var(--hover)}
-.ch-complete b{font-family:var(--mono);font-weight:500;color:var(--fg);white-space:nowrap}
-.ch-complete span{color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* Objective banner pinned above the thread working bar */
 .ch-obj-slot{padding:6px 14px 0;background:var(--panel);flex-shrink:0}
@@ -925,7 +905,7 @@ svg.i{display:block;flex:none}
   .ch-center,.ch-side,.ch-new-page{height:100%;min-height:0}
   .ch-slide-in{animation:chSlideIn .18s cubic-bezier(.2,.8,.2,1)}
   .ch-back{display:inline-flex;align-items:center;min-height:40px;padding:0 10px 0 6px}
-  .ch-topic,.ch-hint,.ch-close-desk{display:none !important}
+  .ch-topic,.ch-close-desk{display:none !important}
   .ch-head,.ch-shead{padding:0 10px;height:50px}
   .ch-hbtn{min-height:36px;padding:0 10px;font-size:13px}
   .ch-msg{padding:7px 12px}
@@ -933,11 +913,7 @@ svg.i{display:block;flex:none}
   .ch-tlink{min-height:34px;padding:4px 10px 4px 6px}
   .ch-dock,.ch-side .ch-dock{padding:8px 10px max(10px,env(safe-area-inset-bottom))}
   html.kb .ch-dock,html.kb .ch-side .ch-dock{padding:6px 10px 6px}
-  .ch-box{padding:8px 10px 6px}
-  .ch-box textarea,.ch-input,.ch-textarea,.ch-brief-box,.ch-input-wrap input{font-size:16px;line-height:1.45}
-  .ch-send{height:34px;padding:0 14px;font-size:14px;margin-left:auto}
-  .ch-icon{width:34px;height:34px;font-size:16px}
-  .ch-model-btn{height:30px;font-size:12px}
+  .ch-input,.ch-textarea,.ch-brief-box,.ch-input-wrap input{font-size:16px;line-height:1.45}
   .ch-side{width:100%;border-left:0}
   .ch-side .splitter{display:none}
   .ch-new-body{padding:20px 16px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}

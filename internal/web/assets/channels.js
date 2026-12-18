@@ -5,7 +5,7 @@
 
 import { $, h, clear, ago, isMobile, ref, storage, icon, modelName } from './dom.js?v=__ASSET_V__'
 import { makeHandle, bindSplitter } from './splitter.js?v=__ASSET_V__'
-import { get, post, patch, del, sessionPath, uploadAttachment } from './api.js?v=__ASSET_V__'
+import { get, post, patch, del, sessionPath, uploadAttachment, attachmentURL } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { markdown } from './markdown.js?v=__ASSET_V__'
@@ -76,8 +76,9 @@ const dom = {
   toBottom: null,
   composerInput: null,
   composerComplete: null,
-  composerModel: null,
   composerSend: null,
+  channelTranscribe: null,
+  channelUpdateControls: null,
   // Right sidebar container & persistent thread shell
   sideMode: '', // '' | 'thread' | 'threads' | 'info'
   sideThreadId: '',
@@ -262,7 +263,10 @@ export function initChannels (c) {
   on(['page', 'channel', 'channelSide', 'channelThread'], syncLayout)
   on(['channelData'], updateChannelContent)
   on(['channelThreadData'], updateThreadContent)
-  on(['conn'], () => { if (dom.sideMode === 'thread') dom.threadUpdateControls?.() })
+  on(['conn'], () => {
+    if (dom.mode === 'channel') dom.channelUpdateControls?.()
+    if (dom.sideMode === 'thread') dom.threadUpdateControls?.()
+  })
 
   on(['page', 'channel'], () => {
     const active = state.page === 'channel'
@@ -293,6 +297,7 @@ export function initChannels (c) {
       lastMobile = nowMobile
       if (state.page === 'channel') {
         syncMobilePaneVisibility()
+        if (dom.mode === 'channel') dom.channelUpdateControls?.()
         if (dom.sideMode === 'thread') dom.threadUpdateControls?.()
       }
     }
@@ -416,6 +421,9 @@ function formatBody (text) {
 }
 
 function resetMounted () {
+  dom.channelTranscribe?.destroy()
+  dom.channelTranscribe = null
+  dom.channelUpdateControls = null
   dom.threadTranscribe?.destroy()
   dom.threadTranscribe = null
   dom.threadUpdateControls = null
@@ -509,6 +517,108 @@ function syncHeaderButtons () {
   dom.btnInfo.classList.toggle('ch-on', state.channelSide === 'info')
 }
 
+function attachmentThumbs (refs) {
+  if (!refs || !refs.length) return null
+  return h('div', { class: 'thumbs' }, refs.map((raw) => {
+    const r = typeof raw === 'string' ? { id: raw } : raw
+    if (!r?.id) return null
+    return h('a', { class: 'thumb', href: attachmentURL(r.id), target: '_blank', rel: 'noopener' },
+      h('img', { src: attachmentURL(r.id), alt: r.name || 'attached image', loading: 'lazy' }))
+  }))
+}
+
+function wireComposerAttachments (prefix, input) {
+  let attachments = []
+  const chips = h('div', { class: 'chips', testid: `${prefix}-chips`, hidden: true })
+  const fileInput = h('input', {
+    type: 'file',
+    testid: `${prefix}-file`,
+    accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml',
+    multiple: true,
+    hidden: true
+  })
+  const attachBtn = h('button', {
+    class: 'attach',
+    type: 'button',
+    testid: `${prefix}-attach`,
+    title: 'Attach an image',
+    'aria-label': 'Attach an image',
+    hidden: true
+  }, icon('clip'))
+
+  const renderChips = () => {
+    clear(chips)
+    chips.hidden = attachments.length === 0
+    for (const a of attachments) {
+      chips.append(h('span', { class: ['chip', a.error && 'err', a.pending && 'pending'] },
+        a.pending ? 'Uploading…' : (a.error || a.name),
+        h('button', {
+          type: 'button',
+          title: 'Remove',
+          onclick: () => {
+            attachments = attachments.filter((x) => x !== a)
+            renderChips()
+          }
+        }, '×')))
+    }
+  }
+
+  const addFiles = async (files) => {
+    for (const file of files) {
+      const chip = { id: null, name: file.name || 'image', mediaType: file.type, size: file.size, pending: true, error: null }
+      attachments.push(chip)
+      renderChips()
+      try {
+        const ref = await uploadAttachment(file)
+        Object.assign(chip, ref, { pending: false })
+      } catch (err) {
+        chip.pending = false
+        chip.error = (err.data && err.data.error) || err.message || 'upload failed'
+      }
+      renderChips()
+    }
+  }
+
+  attachBtn.addEventListener('click', () => fileInput.click())
+  fileInput.addEventListener('change', (e) => {
+    const files = [...e.target.files]
+    e.target.value = ''
+    addFiles(files)
+  })
+  input.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.items || [])]
+      .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+      .map((it) => it.getAsFile())
+      .filter(Boolean)
+    if (files.length) { e.preventDefault(); addFiles(files) }
+  })
+  input.addEventListener('dragover', (e) => {
+    if ([...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file' && it.type.startsWith('image/'))) e.preventDefault()
+  })
+  input.addEventListener('drop', (e) => {
+    const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'))
+    if (files.length) { e.preventDefault(); addFiles(files) }
+  })
+
+  return {
+    chips,
+    fileInput,
+    attachBtn,
+    pending: () => attachments.some((a) => a.pending),
+    hasError: () => attachments.some((a) => a.error),
+    ids: () => attachments.map((a) => a.id).filter(Boolean),
+    count: () => attachments.length,
+    clear: () => { attachments = []; renderChips() }
+  }
+}
+
+function channelTakesImages () {
+  const ch = state.channelData
+  const backend = draftModel.backend || ch?.defaultBackend || formCatalog?.models?.default?.backend || ''
+  const a = (formCatalog?.models?.agents || []).find((x) => x.name === backend)
+  return !!a?.images
+}
+
 function mountChannelShell (root, channelId) {
   dom.headTitle = h('h1', null, h('span', null, '#'), channelId)
   dom.headTopic = h('span', { class: 'ch-topic', hidden: true })
@@ -553,52 +663,164 @@ function mountChannelShell (root, channelId) {
   dom.composerInput = h('textarea', {
     rows: '1',
     testid: 'channel-composer-input',
-    placeholder: `Message #${channelId}  (@agent for a thread, /objective for a goal)`,
-    oninput: () => autoGrow(dom.composerInput)
+    placeholder: isMobile() ? `Message #${channelId}…` : `Message #${channelId}  (@agent for a thread, /objective for a goal)`,
+    oninput: () => {
+      autoGrow(dom.composerInput)
+      if (noteText) setNote('')
+      updateChannelControls()
+    }
   })
-  dom.composerComplete = h('div', { class: 'ch-complete', role: 'listbox', testid: 'channel-composer-complete', hidden: true })
+  dom.composerComplete = h('div', { class: 'complete', role: 'listbox', testid: 'channel-composer-complete', hidden: true })
   const composerAc = attachComposerCompletion(dom.composerInput, dom.composerComplete, {
     fetch: (val) => channelComposerCompletions(val),
     localFilter: (val) => channelComposerCompletions(val),
     apply: (val, c) => (c.text.startsWith('@') && !/\s/.test(c.text.trim())) ? val.replace(/@\S*$/, '') + c.text : c.text
   })
-  dom.composerSend = h('button', { class: 'ch-send', type: 'button', testid: 'channel-composer-send' }, 'Send')
-  dom.composerModel = h('button', {
-    class: 'ch-model-btn',
+
+  let sending = false
+  let modelKey = ''
+  let noteText = ''
+
+  const att = wireComposerAttachments('channel-composer', dom.composerInput)
+  const partial = h('div', { class: 'partial-line', testid: 'channel-composer-partial', 'aria-live': 'polite', hidden: true })
+  const modelSlot = h('span', { class: 'mslot', testid: 'channel-composer-model-slot' })
+  const k = (t) => h('kbd', null, t)
+  const hint = h('span', { class: 'enter', testid: 'channel-composer-hints' }, k('↵'), ' send · ', k('/'), ' commands · ', k('@'), ' agents')
+  const micBtn = h('button', {
+    class: 'mic',
     type: 'button',
-    testid: 'channel-composer-model',
-    title: 'Choose agent & model for new thread',
-    onclick: async () => {
-      const cat = await ensureCatalog()
-      if (!cat?.models) { toast('Model catalog unavailable'); return }
-      const ch = state.channelData
-      openModelPicker(dom.composerModel, {
-        catalog: cat.models,
-        current: {
-          backend: draftModel.backend || ch?.defaultBackend || '',
-          model: draftModel.model || ch?.defaultModel || ''
-        },
-        blank: { label: ch?.defaultModel ? `Channel default (${ch.defaultModel})` : 'Workspace default' },
-        onPick: (backend, model) => {
-          draftModel = { backend: backend || '', model: model || '', effort: '' }
-          updateChannelComposerModel()
-        }
-      })
+    testid: 'channel-composer-mic',
+    title: 'Dictate (Alt+M)',
+    'aria-label': 'Dictate',
+    hidden: true
+  })
+  dom.composerSend = h('button', {
+    class: 'send',
+    type: 'button',
+    testid: 'channel-composer-send',
+    title: 'Send',
+    'aria-label': 'Send'
+  }, icon('up'), h('span', { class: 'sr-only' }, 'Send'))
+  const recBar = h('div', { class: 'rec-bar', testid: 'channel-composer-rec', hidden: true })
+  const noteEl = h('div', { class: 'cnote', testid: 'channel-composer-note', role: 'status', hidden: true })
+
+  const setNote = (text, tone = 'warn') => {
+    noteText = text
+    clear(noteEl)
+    noteEl.hidden = !text
+    noteEl.className = `cnote ${tone}`
+    if (text) noteEl.append(text)
+  }
+
+  const effectiveChannelPair = () => {
+    const ch = state.channelData
+    const backend = draftModel.backend || ch?.defaultBackend || formCatalog?.models?.default?.backend || ''
+    const model = draftModel.model || ch?.defaultModel || (backend === formCatalog?.models?.default?.backend ? (formCatalog?.models?.default?.model || '') : '')
+    const effort = draftModel.effort || ch?.defaultEffort || ''
+    return { backend, model, effort }
+  }
+
+  const openChannelModel = async (anchor) => {
+    const cat = await ensureCatalog()
+    if (!cat?.models) { toast('Model catalog unavailable'); return }
+    const ch = state.channelData
+    openModelPicker(anchor, {
+      catalog: cat.models,
+      current: {
+        backend: draftModel.backend || ch?.defaultBackend || '',
+        model: draftModel.model || ch?.defaultModel || ''
+      },
+      blank: { label: ch?.defaultModel ? `Channel default (${ch.defaultModel})` : 'Workspace default' },
+      onPick: (backend, model) => {
+        closePop()
+        draftModel = { backend: backend || '', model: model || '', effort: '' }
+        updateChannelControls()
+      }
+    })
+  }
+
+  const openChannelEffort = async (anchor) => {
+    await ensureCatalog()
+    const p = effectiveChannelPair()
+    const info = threadEffortInfo(p)
+    openEffortPicker(anchor, {
+      levels: info.levels,
+      current: p.effort || '',
+      model: modelName(p.model) || p.backend || '',
+      note: 'Reasoning effort for the new thread started from this message.',
+      onPick: (effort) => {
+        closePop()
+        draftModel = { ...draftModel, effort: effort || '' }
+        updateChannelControls()
+      }
+    })
+  }
+
+  const updateChannelControls = () => {
+    att.attachBtn.hidden = !channelTakesImages()
+    dom.composerInput.placeholder = isMobile()
+      ? `Message #${channelId}…`
+      : `Message #${channelId}  (@agent for a thread, /objective for a goal)`
+    dom.composerSend.disabled = state.conn !== 'live' || sending
+
+    const p = effectiveChannelPair()
+    const eff = threadEffortInfo(p)
+    const label = p.model
+      ? (isMobile() ? modelName(p.model).split('/').pop() : modelName(p.model))
+      : (p.backend || 'Default model')
+    const nextKey = `${p.backend}|${p.model}|${p.effort}|${eff.supported ? 1 : 0}|${isMobile() ? 1 : 0}`
+    if (nextKey !== modelKey) {
+      modelKey = nextKey
+      clear(modelSlot)
+      const mbtn = h('button', {
+        class: 'mbtn',
+        type: 'button',
+        testid: 'channel-composer-model',
+        title: 'Choose agent & model for new thread',
+        'aria-haspopup': 'dialog',
+        'aria-expanded': 'false',
+        onclick: () => (popKind() === 'model' ? closePop() : openChannelModel(mbtn))
+      },
+      h('i', { class: 'lg', 'aria-hidden': 'true' }),
+      h('span', { class: 'm' }, label),
+      h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')),
+      icon('chev'))
+      modelSlot.append(mbtn)
+      if (eff.supported) {
+        const ebtn = h('button', {
+          class: 'mbtn ebtn',
+          type: 'button',
+          testid: 'channel-composer-effort',
+          title: 'Reasoning effort for new thread',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': 'false',
+          onclick: () => (popKind() === 'effort' ? closePop() : openChannelEffort(ebtn))
+        }, h('span', { class: p.effort ? 'm' : 'a' }, p.effort || 'Effort'), icon('chev'))
+        modelSlot.append(ebtn)
+      }
     }
-  }, 'Default model')
+  }
 
   const doSend = async () => {
     const body = dom.composerInput.value.trim()
-    if (!body) return
-    dom.composerSend.disabled = true
+    if (att.pending()) { setNote('Still uploading an image — wait a moment and send again.', 'info'); return }
+    if (att.hasError()) { setNote('Remove the failed attachment before sending.', 'err'); return }
+    if (!body && !att.count()) return
+    sending = true
+    updateChannelControls()
     try {
-      const resp = await post(`/api/channels/${encodeURIComponent(channelId)}/messages`, {
+      const req = {
         body,
         backend: draftModel.backend,
         model: draftModel.model,
         effort: draftModel.effort
-      })
+      }
+      const attIds = att.ids()
+      if (attIds.length) req.attachments = attIds
+      const resp = await post(`/api/channels/${encodeURIComponent(channelId)}/messages`, req)
       dom.composerInput.value = ''
+      att.clear()
+      setNote('')
       composerAc.dismiss()
       autoGrow(dom.composerInput)
       await loadChannel(channelId)
@@ -607,15 +829,61 @@ function mountChannelShell (root, channelId) {
         set({ channelSide: 'thread', channelThread: resp.thread.sessionId })
       }
     } catch (err) {
-      toast(err.message, { err: true })
+      setNote(err.data?.error || err.message, 'err')
     } finally {
-      dom.composerSend.disabled = false
+      sending = false
+      updateChannelControls()
     }
   }
   dom.composerSend.addEventListener('click', doSend)
   dom.composerInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !isMobile()) { e.preventDefault(); doSend() }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isMobile()) {
+      if (isDictating()) return
+      e.preventDefault()
+      doSend()
+      return
+    }
+    if (e.key === 'Escape' && dom.composerComplete.hidden) {
+      dom.composerInput.blur()
+    }
   })
+
+  const bar = h('div', { class: 'bar' },
+    att.attachBtn,
+    modelSlot,
+    hint,
+    micBtn,
+    dom.composerSend)
+
+  const composerEl = h('div', { class: 'composer', testid: 'channel-composer' },
+    dom.composerComplete,
+    att.chips,
+    dom.composerInput,
+    partial,
+    att.fileInput,
+    bar,
+    recBar,
+    noteEl)
+
+  dom.channelTranscribe = bindTranscribe({
+    composer: composerEl,
+    input: dom.composerInput,
+    bar,
+    mic: micBtn,
+    partial,
+    rec: recBar,
+    setText: (text) => {
+      dom.composerInput.value = text
+      autoGrow(dom.composerInput)
+      updateChannelControls()
+    },
+    setNote,
+    submit: () => doSend()
+  })
+
+  dom.channelUpdateControls = updateChannelControls
+  updateChannelControls()
+  if (!formCatalog) ensureCatalog().then(() => { if (dom.mode === 'channel' && dom.channelId === channelId) dom.channelUpdateControls?.() })
 
   const streamWrap = h('div', { class: 'ch-stream-wrap' }, dom.stream, dom.toBottom)
 
@@ -632,33 +900,9 @@ function mountChannelShell (root, channelId) {
       dom.headTopic,
       h('div', { class: 'ch-head-actions' }, dom.btnCatchup, dom.btnThreads, dom.btnInfo)),
     streamWrap,
-    h('div', { class: 'ch-dock' },
-      h('div', { class: 'ch-box' },
-        dom.composerComplete,
-        dom.composerInput,
-        h('div', { class: 'ch-bar' },
-          h('button', {
-            class: 'ch-icon',
-            type: 'button',
-            title: 'Mention @agent',
-            onclick: () => {
-              const v = dom.composerInput.value
-              dom.composerInput.value = (v ? v + ' ' : '') + '@agent '
-              autoGrow(dom.composerInput)
-              dom.composerInput.focus()
-            }
-          }, '@'),
-          dom.composerModel,
-          h('span', { class: 'ch-hint' }, '/ commands · @ agents · ↵ send'),
-          dom.composerSend))))
+    h('div', { class: 'ch-dock' }, composerEl))
 
   root.append(dom.center)
-}
-
-function updateChannelComposerModel () {
-  if (!dom.composerModel) return
-  const ch = state.channelData
-  dom.composerModel.textContent = draftModel.model || ch?.defaultModel || 'Default model'
 }
 
 // updateChannelContent patches ONLY the channel stream, header metadata, and
@@ -678,7 +922,7 @@ function updateChannelContent () {
   dom.headTopic.hidden = !ch.topic
   const poolLabel = ch.pool > 0 ? ` · ${fmtMoney(ch.spent)} / ${fmtMoney(ch.pool)}` : (ch.spent > 0 ? ` · ${fmtMoney(ch.spent)}` : '')
   dom.infoPool.textContent = poolLabel
-  updateChannelComposerModel()
+  dom.channelUpdateControls?.()
 
   // Preserve scroll position unless user was already at the bottom or stream was empty
   const wasEmpty = !dom.stream.querySelector('.ch-msg')
@@ -776,7 +1020,8 @@ function updateChannelContent () {
           m.authorType === 'routine' ? h('span', { class: 'ch-app-tag' }, 'routine') : null,
           h('span', { class: 'ch-ts' }, fmtClock(m.createdAt)),
           openAttrThread),
-        h('p', { class: 'ch-p' }, formatBody(m.body)),
+        m.body ? h('p', { class: 'ch-p' }, formatBody(m.body)) : null,
+        attachmentThumbs(m.attachments),
         threadLink,
         startBtn)))
     }
@@ -839,28 +1084,23 @@ function buildThreadShell (channelId, sid) {
   dom.threadObjective = h('div', { class: 'ch-obj-slot', hidden: true })
   dom.threadWorking = h('div', { class: 'ch-working-slot' })
 
-  let attachments = []
   let sending = false
   let modelKey = ''
   let noteText = ''
 
-  const chips = h('div', { class: 'chips', testid: 'channel-thread-chips', hidden: true })
-  const partial = h('div', { class: 'partial-line', testid: 'channel-thread-partial', 'aria-live': 'polite', hidden: true })
-  const fileInput = h('input', {
-    type: 'file',
-    testid: 'channel-thread-file',
-    accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml',
-    multiple: true,
-    hidden: true
+  dom.threadInput = h('textarea', {
+    rows: '1',
+    testid: 'channel-thread-input',
+    placeholder: isMobile() ? 'Reply in thread…' : 'Reply in thread… (/ commands, @ files)',
+    oninput: () => {
+      autoGrow(dom.threadInput)
+      if (noteText) setNote('')
+      renderSend()
+    }
   })
-  const attachBtn = h('button', {
-    class: 'attach',
-    type: 'button',
-    testid: 'channel-thread-attach',
-    title: 'Attach an image',
-    'aria-label': 'Attach an image',
-    hidden: true
-  }, icon('clip'))
+
+  const att = wireComposerAttachments('channel-thread', dom.threadInput)
+  const partial = h('div', { class: 'partial-line', testid: 'channel-thread-partial', 'aria-live': 'polite', hidden: true })
   const modelSlot = h('span', { class: 'mslot', testid: 'channel-thread-model' })
   const k = (t) => h('kbd', null, t)
   dom.threadHint = h('span', { class: 'enter', testid: 'channel-thread-hints' }, k('↵'), ' send · ', k('/'), ' commands · ', k('@'), ' files')
@@ -889,46 +1129,6 @@ function buildThreadShell (channelId, sid) {
     noteEl.className = `cnote ${tone}`
     if (text) noteEl.append(text)
   }
-
-  const renderChips = () => {
-    clear(chips)
-    chips.hidden = attachments.length === 0
-    for (const a of attachments) {
-      chips.append(h('span', { class: ['chip', a.error && 'err', a.pending && 'pending'] },
-        a.pending ? 'Uploading…' : (a.error || a.name),
-        h('button', {
-          type: 'button',
-          title: 'Remove',
-          onclick: () => {
-            attachments = attachments.filter((x) => x !== a)
-            renderChips()
-          }
-        }, '×')))
-    }
-  }
-
-  const addFiles = async (files) => {
-    for (const file of files) {
-      const chip = { id: null, name: file.name || 'image', mediaType: file.type, size: file.size, pending: true, error: null }
-      attachments.push(chip)
-      renderChips()
-      try {
-        const ref = await uploadAttachment(file)
-        Object.assign(chip, ref, { pending: false })
-      } catch (err) {
-        chip.pending = false
-        chip.error = (err.data && err.data.error) || err.message || 'upload failed'
-      }
-      renderChips()
-    }
-  }
-
-  attachBtn.addEventListener('click', () => fileInput.click())
-  fileInput.addEventListener('change', (e) => {
-    const files = [...e.target.files]
-    e.target.value = ''
-    addFiles(files)
-  })
 
   const currentSess = () => {
     const td = state.channelThreadData
@@ -1007,7 +1207,7 @@ function buildThreadShell (channelId, sid) {
   const updateControls = () => {
     const sess = currentSess()
     const busy = currentBusy()
-    attachBtn.hidden = !sess?.composer?.images
+    att.attachBtn.hidden = !sess?.composer?.images
     dom.threadInput.placeholder = sess?.decision
       ? (isMobile() ? 'Your own answer…' : 'Answer, or reply in thread…')
       : busy
@@ -1053,31 +1253,6 @@ function buildThreadShell (channelId, sid) {
     renderSend()
   }
 
-  dom.threadInput = h('textarea', {
-    rows: '1',
-    testid: 'channel-thread-input',
-    placeholder: isMobile() ? 'Reply in thread…' : 'Reply in thread… (/ commands, @ files)',
-    oninput: () => {
-      autoGrow(dom.threadInput)
-      if (noteText) setNote('')
-      renderSend()
-    }
-  })
-  dom.threadInput.addEventListener('paste', (e) => {
-    const files = [...(e.clipboardData?.items || [])]
-      .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
-      .map((it) => it.getAsFile())
-      .filter(Boolean)
-    if (files.length) { e.preventDefault(); addFiles(files) }
-  })
-  dom.threadInput.addEventListener('dragover', (e) => {
-    if ([...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file' && it.type.startsWith('image/'))) e.preventDefault()
-  })
-  dom.threadInput.addEventListener('drop', (e) => {
-    const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'))
-    if (files.length) { e.preventDefault(); addFiles(files) }
-  })
-
   dom.threadComplete = h('div', { class: 'complete', role: 'listbox', testid: 'channel-thread-complete', hidden: true })
   const threadAc = attachComposerCompletion(dom.threadInput, dom.threadComplete, {
     localFilter: (val, prev) => {
@@ -1111,8 +1286,8 @@ function buildThreadShell (channelId, sid) {
 
   const doReply = async () => {
     const text = dom.threadInput.value.trim()
-    if (attachments.some((a) => a.pending)) { setNote('Still uploading an image — wait a moment and send again.', 'info'); return }
-    if (attachments.some((a) => a.error)) { setNote('Remove the failed attachment before sending.', 'err'); return }
+    if (att.pending()) { setNote('Still uploading an image — wait a moment and send again.', 'info'); return }
+    if (att.hasError()) { setNote('Remove the failed attachment before sending.', 'err'); return }
     if (!text) return
     if (/^\/effort$/i.test(text) && currentSess()?.actions?.some(a => a.id === 'effort')) {
       dom.threadInput.value = ''
@@ -1127,11 +1302,11 @@ function buildThreadShell (channelId, sid) {
     renderSend()
     try {
       const body = { text }
-      if (attachments.length) body.attachments = attachments.map((a) => a.id)
+      const attIds = att.ids()
+      if (attIds.length) body.attachments = attIds
       await post(sessionPath(sid, '/send'), body)
       dom.threadInput.value = ''
-      attachments = []
-      renderChips()
+      att.clear()
       setNote('')
       threadAc.dismiss()
       autoGrow(dom.threadInput)
@@ -1165,7 +1340,7 @@ function buildThreadShell (channelId, sid) {
   })
 
   const bar = h('div', { class: 'bar' },
-    attachBtn,
+    att.attachBtn,
     modelSlot,
     dom.threadHint,
     micBtn,
@@ -1173,10 +1348,10 @@ function buildThreadShell (channelId, sid) {
 
   const composerEl = h('div', { class: 'composer', testid: 'channel-thread-composer' },
     dom.threadComplete,
-    chips,
+    att.chips,
     dom.threadInput,
     partial,
-    fileInput,
+    att.fileInput,
     bar,
     recBar,
     noteEl)
@@ -1402,7 +1577,8 @@ function updateThreadContent () {
           h('span', { class: 'ch-name' }, name),
           !isUser ? h('span', { class: 'ch-app-tag' }, 'agent') : null,
           t.time ? h('span', { class: 'ch-ts' }, fmtClock(t.time)) : null),
-        bodyEl)
+        bodyEl,
+        attachmentThumbs(t.attachments))
       dom.threadStream.append(h('div', { class: 'ch-msg' },
         h('div', { class: ['ch-av', isUser ? 'ch-av-h' : 'ch-av-a'] }, isUser ? initials(name) : 'A'),
         msgBody))
