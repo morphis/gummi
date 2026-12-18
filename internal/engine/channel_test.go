@@ -226,3 +226,54 @@ func TestChannelRoutineFiringWatcherAndRollups(t *testing.T) {
 		t.Fatalf("unexpected rollup message: %+v", msgs[1])
 	}
 }
+
+func TestChannelObjectiveStarter(t *testing.T) {
+	ctx := context.Background()
+	fa := agent.NewFake("")
+	fa.Caps = agent.Capabilities{ClientTools: true, UsageEvents: true, Interrupt: true}
+	ws, st := newRepo(t)
+	e := New(Config{Agents: singleAgent(fa), Store: st, Workspace: ws, Model: "m", Persist: true})
+	t.Cleanup(func() { e.Close() })
+
+	ch, err := e.CreateChannel(ctx, "goals", "Ship clean releases.")
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+
+	// Bare /objective without text is rejected without posting a message.
+	if _, _, err := e.PostChannelMessage(ctx, ch.ID, "/objective", ChannelPostOpts{AuthorName: "Simon"}); err == nil {
+		t.Fatalf("expected error for bare /objective")
+	}
+	if msgs, err := st.ListChannelMessages(ctx, ch.ID, 10); err != nil || len(msgs) != 0 {
+		t.Fatalf("expected 0 messages after invalid /objective, got len=%d err=%v", len(msgs), err)
+	}
+
+	// Top-level /objective starts a thread and persists the active objective.
+	m1, s1, err := e.PostChannelMessage(ctx, ch.ID, "/objective --check 'go test ./...' fix the flaky test", ChannelPostOpts{AuthorName: "Simon"})
+	if err != nil {
+		t.Fatalf("PostChannelMessage /objective: %v", err)
+	}
+	if s1 == nil || !m1.IsThreadRoot || s1.Title != "fix the flaky test" {
+		t.Fatalf("unexpected objective thread: msg=%+v sess=%+v", m1, s1)
+	}
+	o1, err := st.Objective(ctx, s1.ID)
+	if err != nil || o1 == nil {
+		t.Fatalf("expected persisted objective, got o=%+v err=%v", o1, err)
+	}
+	if o1.Text != "fix the flaky test" || o1.Check != "go test ./..." || o1.State != domain.ObjectiveActive {
+		t.Fatalf("unexpected objective: %+v", o1)
+	}
+
+	// @claude /objective also starts a thread with backend override and objective.
+	_, s2, err := e.PostChannelMessage(ctx, ch.ID, "@claude /objective cut memory usage by 30%", ChannelPostOpts{AuthorName: "Simon"})
+	if err != nil {
+		t.Fatalf("PostChannelMessage @claude /objective: %v", err)
+	}
+	if s2 == nil || s2.SessionBackend != "claude" || s2.Title != "cut memory usage by 30%" {
+		t.Fatalf("unexpected @claude objective thread: %+v", s2)
+	}
+	o2, err := st.Objective(ctx, s2.ID)
+	if err != nil || o2 == nil || o2.Text != "cut memory usage by 30%" || o2.Check != "" {
+		t.Fatalf("unexpected @claude objective: o=%+v err=%v", o2, err)
+	}
+}

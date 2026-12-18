@@ -145,9 +145,44 @@ func detectMentionedBackend(body string) (bool, string) {
 	return false, ""
 }
 
+// parseChannelObjective checks whether body is a top-level /objective command
+// (either "/objective ..." or "@agent /objective ...", "@claude /objective ...",
+// etc.). If it is, it parses the optional --check flag and objective text via
+// ParseObjectiveArgs so invalid syntax is rejected before posting.
+func parseChannelObjective(body string) (check, text string, isObjective bool, err error) {
+	rest := strings.TrimSpace(body)
+	if rest == "" {
+		return "", "", false, nil
+	}
+	// Strip an optional leading @agent / @backend mention.
+	if fields := strings.Fields(rest); len(fields) > 0 {
+		tok := strings.TrimRight(strings.ToLower(fields[0]), ":,.;!?")
+		switch tok {
+		case "@agent", "@claude", "@codex", "@opencode", "@agy", "@antigravity", "@copilot":
+			rest = strings.TrimSpace(rest[len(fields[0]):])
+		}
+	}
+	if len(rest) < len("/objective") || !strings.EqualFold(rest[:len("/objective")], "/objective") {
+		return "", "", false, nil
+	}
+	after := rest[len("/objective"):]
+	if after != "" && after[0] != ' ' && after[0] != '\t' && after[0] != '\n' {
+		return "", "", false, nil
+	}
+	args := strings.TrimSpace(after)
+	if args == "" {
+		return "", "", true, errors.New("an objective needs some text: /objective [--check 'cmd'] <what done looks like>")
+	}
+	check, text, err = ParseObjectiveArgs(args)
+	if err != nil {
+		return "", "", true, err
+	}
+	return check, text, true, nil
+}
+
 // PostChannelMessage appends a top-level message to channelID. If the message
-// mentions an agent (or opts.StartThread is true), it also mints and starts a
-// thread session under that message.
+// mentions an agent, starts with /objective, or opts.StartThread is true, it
+// also mints and starts a thread session under that message.
 func (e *Engine) PostChannelMessage(ctx context.Context, channelID domain.ChannelID, body string, opts ChannelPostOpts) (domain.ChannelMessage, *domain.Session, error) {
 	ch, err := e.cfg.Store.GetChannel(ctx, channelID)
 	if err != nil {
@@ -156,6 +191,10 @@ func (e *Engine) PostChannelMessage(ctx context.Context, channelID domain.Channe
 	body = strings.TrimSpace(body)
 	if body == "" && len(opts.Attachments) == 0 {
 		return domain.ChannelMessage{}, nil, errors.New("message body is empty")
+	}
+	objCheck, objText, isObjective, err := parseChannelObjective(body)
+	if err != nil {
+		return domain.ChannelMessage{}, nil, err
 	}
 	authorType := opts.AuthorType
 	if authorType == "" {
@@ -167,7 +206,7 @@ func (e *Engine) PostChannelMessage(ctx context.Context, channelID domain.Channe
 	}
 
 	mentioned, mentionBackend := detectMentionedBackend(body)
-	explicitStart := opts.StartThread || mentioned
+	explicitStart := opts.StartThread || mentioned || isObjective
 	ambientStart := !explicitStart && ch.AmbientMode && authorType == domain.ChannelAuthorHuman
 	startThread := explicitStart || ambientStart
 
@@ -202,7 +241,7 @@ func (e *Engine) PostChannelMessage(ctx context.Context, channelID domain.Channe
 
 	backend, model, effort, env := resolveChannelThreadOpts(ch, opts, mentionBackend)
 
-	sess, err := e.startChannelThread(ctx, ch, &msg, body, env, backend, model, effort, opts.Attachments)
+	sess, err := e.startChannelThreadWithObjective(ctx, ch, &msg, body, env, backend, model, effort, opts.Attachments, objText, objCheck, authorName)
 	if err != nil {
 		if ambientStart {
 			return msg, nil, nil
@@ -348,6 +387,10 @@ func (e *Engine) CreateChannelWatcherRoutine(ctx context.Context, cid domain.Cha
 }
 
 func (e *Engine) startChannelThread(ctx context.Context, ch domain.Channel, msg *domain.ChannelMessage, prompt string, envelope int, backend, model, effort string, images []string) (domain.Session, error) {
+	return e.startChannelThreadWithObjective(ctx, ch, msg, prompt, envelope, backend, model, effort, images, "", "", "")
+}
+
+func (e *Engine) startChannelThreadWithObjective(ctx context.Context, ch domain.Channel, msg *domain.ChannelMessage, prompt string, envelope int, backend, model, effort string, images []string, objText, objCheck, objBy string) (domain.Session, error) {
 	if ch.Pool > 0 {
 		_, reserved, err := e.cfg.Store.ChannelPoolCommitted(ctx, ch.ID)
 		if err != nil {
@@ -362,8 +405,12 @@ func (e *Engine) startChannelThread(ctx context.Context, ch domain.Channel, msg 
 		}
 	}
 
+	desc := prompt
+	if objText != "" {
+		desc = objText
+	}
 	sess, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
-		Description:    prompt,
+		Description:    desc,
 		Envelope:       envelope,
 		SessionBackend: backend,
 		SessionModel:   model,
@@ -380,12 +427,29 @@ func (e *Engine) startChannelThread(ctx context.Context, ch domain.Channel, msg 
 	msg.SessionID = sess.ID
 	msg.IsThreadRoot = true
 
+	if objText != "" && e.cfg.Persist && e.cfg.Store != nil {
+		_ = e.cfg.Store.SetObjective(ctx, sess.ID, &domain.Objective{
+			Text:  objText,
+			Check: objCheck,
+			State: domain.ObjectiveActive,
+			SetAt: time.Now().UTC(),
+			SetBy: objBy,
+		})
+	}
+
 	// Kick off the thread session asynchronously so the HTTP/MCP call returns
 	// immediately while the agent streams its reply.
 	ff, err := e.OpenFreeform(ctx, sess)
 	if err == nil {
 		turnCtx := context.WithoutCancel(ctx)
+		if objBy != "" {
+			turnCtx = WithActor(turnCtx, objBy)
+		}
 		go func() {
+			if objText != "" {
+				_ = ff.setObjective(turnCtx, objText, objCheck)
+				return
+			}
 			if len(images) > 0 {
 				refs := make([]AttachmentRef, 0, len(images))
 				for _, ref := range images {

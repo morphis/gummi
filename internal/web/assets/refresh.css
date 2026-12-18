@@ -769,6 +769,37 @@ svg.i{display:block;flex:none}
 .ch-hint{font-size:11.5px;color:var(--fg4);margin-left:auto}
 .ch-send{height:26px;padding:0 11px;border-radius:6px;background:var(--accent);color:var(--accent-fg);font-size:12.5px;font-weight:600}
 
+/* Inline slash-command & @mention completion tray inside channel/thread composers */
+.ch-complete{display:flex;flex-direction:column;padding:0 0 6px;margin:0 0 6px;border-bottom:1px solid var(--line);max-height:min(220px,30vh);overflow-y:auto}
+.ch-complete[hidden]{display:none}
+.ch-complete .ch-cgroup{padding:6px 8px 2px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg4)}
+.ch-complete button{display:flex;gap:10px;align-items:baseline;text-align:left;padding:4px 8px;border-radius:6px;font-size:12.5px;min-width:0}
+.ch-complete button[aria-selected=true]{background:var(--line)}
+.ch-complete button:hover{background:var(--hover)}
+.ch-complete b{font-family:var(--mono);font-weight:500;color:var(--fg);white-space:nowrap}
+.ch-complete span{color:var(--fg3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Objective banner pinned above the thread working bar */
+.ch-obj-slot{padding:6px 14px 0;background:var(--panel);flex-shrink:0}
+.ch-obj-slot[hidden]{display:none}
+.ch-objective{padding:6px 10px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;font-size:12.5px;color:var(--fg2);background:var(--sunk)}
+.ch-objective.obj-met{border-left-color:var(--ok)}
+.ch-objective.obj-paused{border-left-color:var(--fg3)}
+.ch-objective.obj-stuck,.ch-objective.obj-exhausted,.ch-objective.obj-capped,.ch-objective.obj-failed{border-left-color:var(--warn)}
+.ch-obj-head{display:flex;align-items:center;gap:8px}
+.ch-obj-tag{color:var(--fg3);font-size:11px;font-weight:600}
+.ch-obj-state{flex:1;color:var(--fg3);font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-obj-head button{padding:0 6px;border-radius:6px;font-size:11.5px;color:var(--fg3)}
+.ch-obj-head button:hover{background:var(--line);color:var(--fg)}
+.ch-obj-text{color:var(--fg);margin-top:2px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
+.ch-obj-check{font-family:var(--mono);font-size:11.5px;color:var(--fg3);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+.ch-obj-note{color:var(--fg3);margin-top:2px;font-size:12px}
+
+/* Built-in slash command output inside a channel thread */
+.ch-cmd-out{border:1px solid var(--line);border-radius:8px;background:var(--sunk);padding:6px 10px;margin:2px 0}
+.ch-cmd-head{font-family:var(--mono);font-size:11px;color:var(--fg3);margin-bottom:3px}
+.ch-cmd-pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.45;white-space:pre-wrap;color:var(--fg)}
+
 /* Right sidebar: Thread, Threads directory, Channel Info. Its width is the
    one a person dragged it to (--ch-side-w) until then, and its left edge is
    the splitter that drags it */
