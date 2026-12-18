@@ -9045,10 +9045,16 @@ session's `channel_id` (still stored OFF until the person enables them).
 
 Channels use a pure Slack-like layout built on gummi's existing design tokens:
 
-- **Left rail:** A compact **Channels** section (`#perf`, `#triage`, `+`)
-  sits above **Direct sessions** (sessions with empty `channel_id`). Each
-  channel shows at most one cue: an amber count when any thread needs the
-  person, otherwise a blue count of running threads.
+- **Left rail:** A **Channels** section (`#perf`, `#triage`, `+ New`)
+  sits above **Direct sessions** (sessions with empty `channel_id`),
+  separated by a hairline divider. Each channel uses the same two-line
+  rhythm as a session row: a `28×28` rounded `#` icon tile (tinted by state),
+  the channel name with at most one right-hand cue (amber count when any
+  thread needs the person, else blue count of running threads, else muted
+  thread count when a topic is shown), and a single subtitle line (the
+  asking thread when needs-you, otherwise the channel topic or thread count).
+  In the collapsed rail strip, channels appear at the top as `#`-prefixed
+  tiles separated from direct sessions.
 - **Main channel stream:** Full-width, flat, borderless messages with grouped
   consecutive messages from the same author, casual human chat, `@agent`
   thread starters, routine posts, and lightweight Slack-style `N replies`
