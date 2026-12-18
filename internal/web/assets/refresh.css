@@ -240,6 +240,7 @@ svg.i{display:block;flex:none}
 .composer .mbtn svg.i{width:12px;height:12px}
 .composer .dbtn b{font-weight:550}
 .composer .enter{margin-left:auto;font-size:12px;color:var(--fg4);display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden}
+@container (max-width:460px){.composer .enter{display:none}}
 .composer .send{height:32px;width:32px;flex:none;padding:0;border-radius:9px;display:grid;place-items:center;background:var(--accent);color:var(--accent-fg);border:0;margin:0}
 .composer .send svg.i{width:16px;height:16px;stroke-width:2.2}
 .composer .mic{height:32px;width:32px;flex:none;padding:0;border-radius:9px;display:grid;place-items:center;color:var(--fg3);border:1px solid transparent;transition:background .12s,color .12s}
@@ -569,7 +570,7 @@ svg.i{display:block;flex:none}
   html.kb #app .composer{border-radius:16px}
   html.kb #app .composer textarea{margin-top:4px;padding:3px 12px 2px;min-height:30px;max-height:min(110px,24vh)}
   html.kb #app .composer .bar{padding:2px 6px 6px 6px}
-  html.kb #app .composer .attach,html.kb #app .composer .send{width:34px;height:34px;min-width:34px;min-height:34px}
+  html.kb #app .composer .attach,html.kb #app .composer .mic,html.kb #app .composer .send{width:34px;height:34px;min-width:34px;min-height:34px}
   html.kb #app .composer .mbtn{height:30px;min-height:30px}
 }
 
@@ -930,11 +931,11 @@ svg.i{display:block;flex:none}
   .ch-msg{padding:7px 12px}
   .ch-start-thread{opacity:1}
   .ch-tlink{min-height:34px;padding:4px 10px 4px 6px}
-  .ch-dock{padding:8px 10px max(10px,env(safe-area-inset-bottom))}
-  html.kb .ch-dock{padding:6px 10px 6px}
+  .ch-dock,.ch-side .ch-dock{padding:8px 10px max(10px,env(safe-area-inset-bottom))}
+  html.kb .ch-dock,html.kb .ch-side .ch-dock{padding:6px 10px 6px}
   .ch-box{padding:8px 10px 6px}
   .ch-box textarea,.ch-input,.ch-textarea,.ch-brief-box,.ch-input-wrap input{font-size:16px;line-height:1.45}
-  .ch-send{height:34px;padding:0 14px;font-size:14px}
+  .ch-send{height:34px;padding:0 14px;font-size:14px;margin-left:auto}
   .ch-icon{width:34px;height:34px;font-size:16px}
   .ch-model-btn{height:30px;font-size:12px}
   .ch-side{width:100%;border-left:0}

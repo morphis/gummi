@@ -3,14 +3,15 @@
 // SSE updates and mobile virtual-keyboard resizes NEVER destroy the focused
 // composer <textarea> or reset the user's scroll position.
 
-import { $, h, clear, ago, isMobile, ref, storage } from './dom.js?v=__ASSET_V__'
+import { $, h, clear, ago, isMobile, ref, storage, icon, modelName } from './dom.js?v=__ASSET_V__'
 import { makeHandle, bindSplitter } from './splitter.js?v=__ASSET_V__'
-import { get, post, patch, del, sessionPath } from './api.js?v=__ASSET_V__'
+import { get, post, patch, del, sessionPath, uploadAttachment } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { markdown } from './markdown.js?v=__ASSET_V__'
-import { openModelPicker, pairField } from './modelpick.js?v=__ASSET_V__'
+import { openModelPicker, openEffortPicker, closePop, popKind, pairField } from './modelpick.js?v=__ASSET_V__'
 import { isRecommended, plainLabel, answerBody } from './question.js?v=__ASSET_V__'
+import { bindTranscribe, isDictating } from './transcribe.js?v=__ASSET_V__'
 
 let ctx = {}
 let formCatalog = null
@@ -74,6 +75,7 @@ const dom = {
   stream: null,
   toBottom: null,
   composerInput: null,
+  composerComplete: null,
   composerModel: null,
   composerSend: null,
   // Right sidebar container & persistent thread shell
@@ -83,10 +85,14 @@ const dom = {
   threadTitleSub: null,
   threadStream: null,
   threadToBottom: null,
+  threadObjective: null,
   threadWorking: null,
   threadInput: null,
+  threadComplete: null,
   threadSend: null,
   threadHint: null,
+  threadTranscribe: null,
+  threadUpdateControls: null,
   // Threads list container (inside sideEl when sideMode === 'threads')
   threadsList: null,
   threadsSub: null,
@@ -96,7 +102,7 @@ const dom = {
 function autoGrow (ta) {
   if (!ta) return
   ta.style.height = 'auto'
-  ta.style.height = Math.min(ta.scrollHeight, 128) + 'px'
+  ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'
 }
 
 function isNearBottom (el, threshold = 64) {
@@ -114,11 +120,149 @@ function scrollToBottom (el, smooth = false) {
   }
 }
 
+const COMPLETE_GROUPS = { channel: 'Channel', session: 'Session', project: 'Project', agent: 'Agent' }
+
+const CHANNEL_AGENT_MENTIONS = [
+  { text: '@agent ', detail: "Start a thread with the channel's default agent", group: 'agent' },
+  { text: '@claude ', detail: 'Start a thread with Claude', group: 'agent' },
+  { text: '@codex ', detail: 'Start a thread with Codex', group: 'agent' },
+  { text: '@opencode ', detail: 'Start a thread with OpenCode', group: 'agent' },
+  { text: '@agy ', detail: 'Start a thread with Antigravity', group: 'agent' },
+  { text: '@copilot ', detail: 'Start a thread with Copilot', group: 'agent' }
+]
+
+const CHANNEL_SLASH_COMMANDS = [
+  { text: '/objective ', detail: "Start a thread with an autonomous objective: /objective [--check 'cmd'] <goal>", group: 'channel' }
+]
+
+function channelComposerCompletions (draft) {
+  const trimmedLeft = draft.replace(/^[ \t\n]+/, '')
+  if (/^\/\S*$/.test(trimmedLeft)) {
+    const low = trimmedLeft.toLowerCase()
+    return CHANNEL_SLASH_COMMANDS.filter(c => c.text.toLowerCase().startsWith(low))
+  }
+  const mentionSlash = trimmedLeft.match(/^(@(?:agent|claude|codex|opencode|agy|antigravity|copilot)[\s:,.;!?]+)(\/\S*)$/i)
+  if (mentionSlash) {
+    const prefix = mentionSlash[1]
+    const low = mentionSlash[2].toLowerCase()
+    return CHANNEL_SLASH_COMMANDS
+      .filter(c => c.text.toLowerCase().startsWith(low))
+      .map(c => ({ ...c, label: c.text.trim(), text: prefix + c.text }))
+  }
+  const mentionMatch = draft.match(/(?:^|\s)(@\S*)$/)
+  if (mentionMatch) {
+    const low = mentionMatch[1].toLowerCase()
+    return CHANNEL_AGENT_MENTIONS.filter(c => c.text.toLowerCase().startsWith(low))
+  }
+  return []
+}
+
+// attachComposerCompletion wires an inline completion tray above a channel
+// textarea, matching direct-session composer.js keybindings (Tab to accept,
+// ArrowUp/ArrowDown to pick, Esc to dismiss).
+function attachComposerCompletion (input, box, { fetch, apply, localFilter }) {
+  let offered = []
+  let pick = 0
+  let timer = 0
+  let reqSeq = 0
+
+  const render = () => {
+    if (pick >= offered.length) pick = 0
+    clear(box)
+    box.hidden = offered.length === 0
+    if (!offered.length) return
+    offered.forEach((o, i) => {
+      if (COMPLETE_GROUPS[o.group] && o.group !== offered[i - 1]?.group) {
+        box.append(h('div', { class: box.classList.contains('complete') ? 'cgroup' : 'ch-cgroup', 'aria-hidden': 'true' }, COMPLETE_GROUPS[o.group]))
+      }
+      const btn = h('button', {
+        type: 'button',
+        role: 'option',
+        'aria-selected': String(i === pick),
+        tabindex: '-1',
+        onmousedown: (e) => e.preventDefault(),
+        onclick: () => accept(o)
+      }, h('b', null, (o.label || o.text).trim()), o.detail ? h('span', null, o.detail) : null)
+      box.append(btn)
+      if (i === pick) btn.scrollIntoView?.({ block: 'nearest' })
+    })
+  }
+
+  const dismiss = () => {
+    clearTimeout(timer)
+    reqSeq++
+    offered = []
+    pick = 0
+    render()
+  }
+
+  const accept = (c) => {
+    if (!c) return
+    const next = apply ? apply(input.value, c) : c.text
+    input.value = next
+    autoGrow(input)
+    offered = []
+    pick = 0
+    render()
+    input.focus()
+    input.setSelectionRange?.(next.length, next.length)
+    trigger(true)
+  }
+
+  const trigger = (immediate = false) => {
+    const val = input.value
+    clearTimeout(timer)
+    if (localFilter) {
+      offered = localFilter(val, offered)
+      render()
+    }
+    const run = async () => {
+      const seq = ++reqSeq
+      try {
+        const list = await fetch(val)
+        if (seq !== reqSeq || input.value !== val) return
+        offered = Array.isArray(list) ? list : []
+        pick = 0
+        render()
+      } catch {
+        if (seq !== reqSeq) return
+        offered = []
+        render()
+      }
+    }
+    if (immediate) run()
+    else timer = setTimeout(run, 70)
+  }
+
+  input.addEventListener('input', () => trigger(false))
+  input.addEventListener('keydown', (e) => {
+    if (!offered.length || box.hidden) return
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault()
+      accept(offered[pick])
+      return
+    }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      pick = (pick + (e.key === 'ArrowDown' ? 1 : -1) + offered.length) % offered.length
+      render()
+      return
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      dismiss()
+    }
+  })
+
+  return { dismiss, trigger }
+}
+
 export function initChannels (c) {
   ctx = c
   on(['page', 'channel', 'channelSide', 'channelThread'], syncLayout)
   on(['channelData'], updateChannelContent)
   on(['channelThreadData'], updateThreadContent)
+  on(['conn'], () => { if (dom.sideMode === 'thread') dom.threadUpdateControls?.() })
 
   on(['page', 'channel'], () => {
     const active = state.page === 'channel'
@@ -147,7 +291,10 @@ export function initChannels (c) {
     const nowMobile = isMobile()
     if (nowMobile !== lastMobile) {
       lastMobile = nowMobile
-      if (state.page === 'channel') syncMobilePaneVisibility()
+      if (state.page === 'channel') {
+        syncMobilePaneVisibility()
+        if (dom.sideMode === 'thread') dom.threadUpdateControls?.()
+      }
     }
     if (!nowMobile && state.page === 'channel' && dom.sideEl) {
       applySideW()
@@ -269,6 +416,10 @@ function formatBody (text) {
 }
 
 function resetMounted () {
+  dom.threadTranscribe?.destroy()
+  dom.threadTranscribe = null
+  dom.threadUpdateControls = null
+  closePop()
   dom.mode = ''
   dom.channelId = ''
   dom.center = null
@@ -309,6 +460,10 @@ function syncLayout () {
   const sideChanged = dom.sideMode !== wantSide || (wantSide === 'thread' && dom.sideThreadId !== wantThread)
 
   if (sideChanged) {
+    dom.threadTranscribe?.destroy()
+    dom.threadTranscribe = null
+    dom.threadUpdateControls = null
+    closePop()
     if (dom.sideEl) {
       dom.sideEl.remove()
       dom.sideEl = null
@@ -398,8 +553,14 @@ function mountChannelShell (root, channelId) {
   dom.composerInput = h('textarea', {
     rows: '1',
     testid: 'channel-composer-input',
-    placeholder: `Message #${channelId}  (use @agent to start a thread)`,
+    placeholder: `Message #${channelId}  (@agent for a thread, /objective for a goal)`,
     oninput: () => autoGrow(dom.composerInput)
+  })
+  dom.composerComplete = h('div', { class: 'ch-complete', role: 'listbox', testid: 'channel-composer-complete', hidden: true })
+  const composerAc = attachComposerCompletion(dom.composerInput, dom.composerComplete, {
+    fetch: (val) => channelComposerCompletions(val),
+    localFilter: (val) => channelComposerCompletions(val),
+    apply: (val, c) => (c.text.startsWith('@') && !/\s/.test(c.text.trim())) ? val.replace(/@\S*$/, '') + c.text : c.text
   })
   dom.composerSend = h('button', { class: 'ch-send', type: 'button', testid: 'channel-composer-send' }, 'Send')
   dom.composerModel = h('button', {
@@ -438,6 +599,7 @@ function mountChannelShell (root, channelId) {
         effort: draftModel.effort
       })
       dom.composerInput.value = ''
+      composerAc.dismiss()
       autoGrow(dom.composerInput)
       await loadChannel(channelId)
       scrollToBottom(dom.stream, true)
@@ -472,6 +634,7 @@ function mountChannelShell (root, channelId) {
     streamWrap,
     h('div', { class: 'ch-dock' },
       h('div', { class: 'ch-box' },
+        dom.composerComplete,
         dom.composerInput,
         h('div', { class: 'ch-bar' },
           h('button', {
@@ -486,7 +649,7 @@ function mountChannelShell (root, channelId) {
             }
           }, '@'),
           dom.composerModel,
-          h('span', { class: 'ch-hint' }, 'Enter to send'),
+          h('span', { class: 'ch-hint' }, '/ commands · @ agents · ↵ send'),
           dom.composerSend))))
 
   root.append(dom.center)
@@ -637,6 +800,23 @@ function updateChannelContent () {
   }
 }
 
+const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+
+function threadEffortInfo (p) {
+  if (!p) return { supported: false, levels: [], known: true }
+  const backend = p.backend || formCatalog?.models?.default?.backend || ''
+  const model = p.model || (backend === formCatalog?.models?.default?.backend ? (formCatalog?.models?.default?.model || '') : '')
+  const ag = (formCatalog?.models?.agents || []).find((a) => a.name === backend)
+  if (ag) {
+    if (ag.effort === false) return { supported: false, levels: [], known: true }
+    if (ag.modelEfforts && model && Object.prototype.hasOwnProperty.call(ag.modelEfforts, model)) {
+      const lvls = ag.modelEfforts[model] || []
+      return { supported: lvls.length > 0, levels: lvls, known: true }
+    }
+  }
+  return { supported: true, levels: DEFAULT_EFFORTS, known: false }
+}
+
 function buildThreadShell (channelId, sid) {
   dom.threadTitleSub = h('span', { class: 'ch-shead-sub' }, `#${channelId} · ${ref(sid)}`)
   dom.threadStream = h('div', { class: 'ch-stream', testid: 'channel-thread-stream' })
@@ -656,38 +836,370 @@ function buildThreadShell (channelId, sid) {
   dom.threadStream.addEventListener('wheel', () => { delete dom.threadStream.dataset.pinBottom }, { passive: true })
   dom.threadStream.addEventListener('touchstart', () => { delete dom.threadStream.dataset.pinBottom }, { passive: true })
 
+  dom.threadObjective = h('div', { class: 'ch-obj-slot', hidden: true })
   dom.threadWorking = h('div', { class: 'ch-working-slot' })
+
+  let attachments = []
+  let sending = false
+  let modelKey = ''
+  let noteText = ''
+
+  const chips = h('div', { class: 'chips', testid: 'channel-thread-chips', hidden: true })
+  const partial = h('div', { class: 'partial-line', testid: 'channel-thread-partial', 'aria-live': 'polite', hidden: true })
+  const fileInput = h('input', {
+    type: 'file',
+    testid: 'channel-thread-file',
+    accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml',
+    multiple: true,
+    hidden: true
+  })
+  const attachBtn = h('button', {
+    class: 'attach',
+    type: 'button',
+    testid: 'channel-thread-attach',
+    title: 'Attach an image',
+    'aria-label': 'Attach an image',
+    hidden: true
+  }, icon('clip'))
+  const modelSlot = h('span', { class: 'mslot', testid: 'channel-thread-model' })
+  const k = (t) => h('kbd', null, t)
+  dom.threadHint = h('span', { class: 'enter', testid: 'channel-thread-hints' }, k('↵'), ' send · ', k('/'), ' commands · ', k('@'), ' files')
+  const micBtn = h('button', {
+    class: 'mic',
+    type: 'button',
+    testid: 'channel-thread-mic',
+    title: 'Dictate (Alt+M)',
+    'aria-label': 'Dictate',
+    hidden: true
+  })
+  dom.threadSend = h('button', {
+    class: 'send',
+    type: 'button',
+    testid: 'channel-thread-send',
+    title: 'Send',
+    'aria-label': 'Send'
+  })
+  const recBar = h('div', { class: 'rec-bar', testid: 'channel-thread-rec', hidden: true })
+  const noteEl = h('div', { class: 'cnote', testid: 'channel-thread-note', role: 'status', hidden: true })
+
+  const setNote = (text, tone = 'warn') => {
+    noteText = text
+    clear(noteEl)
+    noteEl.hidden = !text
+    noteEl.className = `cnote ${tone}`
+    if (text) noteEl.append(text)
+  }
+
+  const renderChips = () => {
+    clear(chips)
+    chips.hidden = attachments.length === 0
+    for (const a of attachments) {
+      chips.append(h('span', { class: ['chip', a.error && 'err', a.pending && 'pending'] },
+        a.pending ? 'Uploading…' : (a.error || a.name),
+        h('button', {
+          type: 'button',
+          title: 'Remove',
+          onclick: () => {
+            attachments = attachments.filter((x) => x !== a)
+            renderChips()
+          }
+        }, '×')))
+    }
+  }
+
+  const addFiles = async (files) => {
+    for (const file of files) {
+      const chip = { id: null, name: file.name || 'image', mediaType: file.type, size: file.size, pending: true, error: null }
+      attachments.push(chip)
+      renderChips()
+      try {
+        const ref = await uploadAttachment(file)
+        Object.assign(chip, ref, { pending: false })
+      } catch (err) {
+        chip.pending = false
+        chip.error = (err.data && err.data.error) || err.message || 'upload failed'
+      }
+      renderChips()
+    }
+  }
+
+  attachBtn.addEventListener('click', () => fileInput.click())
+  fileInput.addEventListener('change', (e) => {
+    const files = [...e.target.files]
+    e.target.value = ''
+    addFiles(files)
+  })
+
+  const currentSess = () => {
+    const td = state.channelThreadData
+    return td?.session?.id === sid ? td.session : null
+  }
+  const currentBusy = () => {
+    const td = state.channelThreadData
+    const sess = currentSess()
+    const live = td?.live
+    const ff = live?.freeform || td?.thread?.live?.freeform
+    return !!(ff?.busy || live?.busy || sess?.status === 'running')
+  }
+  const canStop = () => {
+    const sess = currentSess()
+    return !dom.threadInput.value.trim() && !sess?.decision && currentBusy() && !!sess?.actions?.some(a => a.id === 'pause')
+  }
+
+  const renderSend = () => {
+    const stop = canStop()
+    const label = stop ? 'Stop this turn' : 'Send'
+    if (dom.threadSend.dataset.stop !== String(stop)) {
+      dom.threadSend.dataset.stop = String(stop)
+      clear(dom.threadSend).append(icon(stop ? 'stop' : 'up'), h('span', { class: 'sr-only' }, stop ? 'Stop' : 'Send'))
+    }
+    dom.threadSend.title = label
+    dom.threadSend.setAttribute('aria-label', label)
+    dom.threadSend.disabled = state.conn !== 'live' || (!stop && sending)
+  }
+
+  const openThreadModel = async (anchor) => {
+    const cat = await ensureCatalog()
+    const sess = currentSess()
+    if (!cat?.models || !sess) { toast('Model catalog unavailable'); return }
+    openModelPicker(anchor, {
+      catalog: cat.models,
+      current: sess.model || {},
+      note: 'Switching keeps the conversation: the next turn runs on the new model with what was said so far.',
+      onPick: async (backend, model) => {
+        closePop()
+        try {
+          await post(sessionPath(sid, 'actions/model'), { backend, model })
+          await loadThread(sid)
+          toast(`Thread now runs on ${modelName(model) || backend || 'default'}`)
+        } catch (err) {
+          const e = err.data || {}
+          toast(e.error === 'busy' ? 'The thread is mid-turn — switch once this turn ends.' : (e.error || err.message), { err: true })
+        }
+      }
+    })
+  }
+
+  const openThreadEffort = async (anchor) => {
+    await ensureCatalog()
+    const sess = currentSess()
+    const p = sess?.model || {}
+    const info = threadEffortInfo(p)
+    openEffortPicker(anchor, {
+      levels: info.levels,
+      current: p.effort || '',
+      model: modelName(p.model) || p.backend || '',
+      note: 'Changes reasoning effort for this thread while keeping the conversation intact.',
+      onPick: async (effort) => {
+        closePop()
+        try {
+          await post(sessionPath(sid, 'actions/effort'), { effort })
+          await loadThread(sid)
+          toast(`Thread effort set to ${effort || 'default'}`)
+        } catch (err) {
+          const e = err.data || {}
+          toast(e.error === 'busy' ? 'The thread is mid-turn — change effort once this turn ends.' : (e.error || err.message), { err: true })
+        }
+      }
+    })
+  }
+
+  const updateControls = () => {
+    const sess = currentSess()
+    const busy = currentBusy()
+    attachBtn.hidden = !sess?.composer?.images
+    dom.threadInput.placeholder = sess?.decision
+      ? (isMobile() ? 'Your own answer…' : 'Answer, or reply in thread…')
+      : busy
+        ? 'Steer the agent…'
+        : (isMobile() ? 'Reply in thread…' : 'Reply in thread… (/ commands, @ files)')
+
+    const p = (sess && sess.model && sess.status !== 'done' && sess.actions?.some(a => a.id === 'model')) ? sess.model : null
+    const canEff = Boolean(p && sess?.actions?.some(a => a.id === 'effort'))
+    const eff = canEff ? threadEffortInfo(p) : { supported: false }
+    const nextKey = p ? `${p.backend || ''}|${p.model || ''}|${p.effort || ''}|${eff.supported ? 1 : 0}|${isMobile() ? 1 : 0}` : ''
+    if (nextKey !== modelKey) {
+      modelKey = nextKey
+      clear(modelSlot)
+      if (p) {
+        const mbtn = h('button', {
+          class: 'mbtn',
+          type: 'button',
+          testid: 'channel-thread-model-btn',
+          title: 'The agent and model this thread runs on',
+          'aria-haspopup': 'dialog',
+          'aria-expanded': 'false',
+          onclick: () => (popKind() === 'model' ? closePop() : openThreadModel(mbtn))
+        },
+        h('i', { class: 'lg', 'aria-hidden': 'true' }),
+        h('span', { class: 'm' }, (isMobile() ? modelName(p.model).split('/').pop() : modelName(p.model)) || p.backend || 'agent'),
+        h('span', { class: 'sr-only' }, ' ' + (p.model ? p.backend : '')),
+        icon('chev'))
+        modelSlot.append(mbtn)
+        if (canEff && eff.supported) {
+          const ebtn = h('button', {
+            class: 'mbtn ebtn',
+            type: 'button',
+            testid: 'channel-thread-effort-btn',
+            title: 'Reasoning effort for the selected model (/effort)',
+            'aria-haspopup': 'dialog',
+            'aria-expanded': 'false',
+            onclick: () => (popKind() === 'effort' ? closePop() : openThreadEffort(ebtn))
+          }, h('span', { class: p.effort ? 'm' : 'a' }, p.effort || 'Effort'), icon('chev'))
+          modelSlot.append(ebtn)
+        }
+      }
+    }
+    renderSend()
+  }
 
   dom.threadInput = h('textarea', {
     rows: '1',
     testid: 'channel-thread-input',
-    placeholder: 'Reply in thread…',
-    oninput: () => autoGrow(dom.threadInput)
+    placeholder: isMobile() ? 'Reply in thread…' : 'Reply in thread… (/ commands, @ files)',
+    oninput: () => {
+      autoGrow(dom.threadInput)
+      if (noteText) setNote('')
+      renderSend()
+    }
   })
-  dom.threadSend = h('button', { class: 'ch-send', type: 'button', testid: 'channel-thread-send' }, 'Reply')
-  dom.threadHint = h('span', { class: 'ch-hint' }, `Steers ${ref(sid)}`)
+  dom.threadInput.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.items || [])]
+      .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+      .map((it) => it.getAsFile())
+      .filter(Boolean)
+    if (files.length) { e.preventDefault(); addFiles(files) }
+  })
+  dom.threadInput.addEventListener('dragover', (e) => {
+    if ([...(e.dataTransfer?.items || [])].some((it) => it.kind === 'file' && it.type.startsWith('image/'))) e.preventDefault()
+  })
+  dom.threadInput.addEventListener('drop', (e) => {
+    const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'))
+    if (files.length) { e.preventDefault(); addFiles(files) }
+  })
+
+  dom.threadComplete = h('div', { class: 'complete', role: 'listbox', testid: 'channel-thread-complete', hidden: true })
+  const threadAc = attachComposerCompletion(dom.threadInput, dom.threadComplete, {
+    localFilter: (val, prev) => {
+      const trimmed = val.replace(/^[ \t\n]+/, '')
+      if (/^\/effort\s+\S*$/i.test(trimmed)) return prev.filter(o => o.text.toLowerCase().startsWith(trimmed.toLowerCase()))
+      if (/^\/\S*$/.test(trimmed)) return prev.filter(o => o.text.toLowerCase().startsWith(trimmed.toLowerCase()))
+      if (/(^|\s)@\S*$/.test(val)) {
+        const w = val.match(/@(\S*)$/)[1].toLowerCase()
+        return prev.filter(o => o.text.startsWith('@') && o.text.toLowerCase().includes(w))
+      }
+      return []
+    },
+    fetch: async (val) => {
+      const trimmed = val.replace(/^[ \t\n]+/, '')
+      const wants = /^\/\S*$/.test(trimmed) || /^\/effort\s+\S*$/i.test(trimmed) || /(^|\s)@\S*$/.test(val)
+      if (!wants) return []
+      const res = await post(sessionPath(sid, '/composer'), { text: val })
+      return res?.completions || []
+    },
+    apply: (val, c) => (c.text.startsWith('@') && !/\s/.test(c.text.trim())) ? val.replace(/@\S*$/, '') + c.text : c.text
+  })
+
+  const doStop = async () => {
+    try {
+      await post(sessionPath(sid, '/actions/stop'), {})
+      await loadThread(sid)
+    } catch (err) {
+      toast(err.message, { err: true })
+    }
+  }
 
   const doReply = async () => {
     const text = dom.threadInput.value.trim()
+    if (attachments.some((a) => a.pending)) { setNote('Still uploading an image — wait a moment and send again.', 'info'); return }
+    if (attachments.some((a) => a.error)) { setNote('Remove the failed attachment before sending.', 'err'); return }
     if (!text) return
-    dom.threadSend.disabled = true
-    try {
-      await post(sessionPath(sid, '/send'), { text })
+    if (/^\/effort$/i.test(text) && currentSess()?.actions?.some(a => a.id === 'effort')) {
       dom.threadInput.value = ''
+      threadAc.dismiss()
+      autoGrow(dom.threadInput)
+      setNote('')
+      const anchor = modelSlot.querySelector('[data-testid=channel-thread-effort-btn]') || modelSlot.querySelector('[data-testid=channel-thread-model-btn]') || dom.threadSend
+      openThreadEffort(anchor)
+      return
+    }
+    sending = true
+    renderSend()
+    try {
+      const body = { text }
+      if (attachments.length) body.attachments = attachments.map((a) => a.id)
+      await post(sessionPath(sid, '/send'), body)
+      dom.threadInput.value = ''
+      attachments = []
+      renderChips()
+      setNote('')
+      threadAc.dismiss()
       autoGrow(dom.threadInput)
       await loadThread(sid)
       scrollToBottom(dom.threadStream, true)
       await loadChannel(channelId)
     } catch (err) {
-      toast(err.message, { err: true })
+      const e = err.data || {}
+      if (err.status === 409 && e.error === 'busy') {
+        setNote('The agent is mid-turn — send again when this turn ends.')
+      } else {
+        setNote(e.error || err.message, 'err')
+      }
     } finally {
-      dom.threadSend.disabled = false
+      sending = false
+      renderSend()
     }
   }
-  dom.threadSend.addEventListener('click', doReply)
+
+  dom.threadSend.addEventListener('click', () => { if (canStop()) doStop(); else doReply() })
   dom.threadInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey && !isMobile()) { e.preventDefault(); doReply() }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isMobile()) {
+      if (isDictating()) return
+      e.preventDefault()
+      doReply()
+      return
+    }
+    if (e.key === 'Escape' && dom.threadComplete.hidden) {
+      dom.threadInput.blur()
+    }
   })
+
+  const bar = h('div', { class: 'bar' },
+    attachBtn,
+    modelSlot,
+    dom.threadHint,
+    micBtn,
+    dom.threadSend)
+
+  const composerEl = h('div', { class: 'composer', testid: 'channel-thread-composer' },
+    dom.threadComplete,
+    chips,
+    dom.threadInput,
+    partial,
+    fileInput,
+    bar,
+    recBar,
+    noteEl)
+
+  dom.threadTranscribe = bindTranscribe({
+    composer: composerEl,
+    input: dom.threadInput,
+    bar,
+    mic: micBtn,
+    partial,
+    rec: recBar,
+    setText: (text) => {
+      dom.threadInput.value = text
+      autoGrow(dom.threadInput)
+      renderSend()
+    },
+    setNote,
+    submit: () => doReply()
+  })
+
+  dom.threadUpdateControls = updateControls
+  updateControls()
+  if (!formCatalog) ensureCatalog().then(() => { if (dom.sideMode === 'thread' && dom.sideThreadId === sid) updateControls() })
 
   const streamWrap = h('div', { class: 'ch-stream-wrap' }, dom.threadStream, dom.threadToBottom)
 
@@ -709,13 +1221,9 @@ function buildThreadShell (channelId, sid) {
           onclick: () => set({ channelSide: null, channelThread: null })
         }, '✕'))),
     streamWrap,
+    dom.threadObjective,
     dom.threadWorking,
-    h('div', { class: 'ch-dock' },
-      h('div', { class: 'ch-box' },
-        dom.threadInput,
-        h('div', { class: 'ch-bar' },
-          dom.threadHint,
-          dom.threadSend))))
+    h('div', { class: 'ch-dock' }, composerEl))
 }
 
 function normalizeToolName (tool) {
@@ -863,6 +1371,14 @@ function updateThreadContent () {
         if (items) {
           pendingPlan = items
           if (!pendingPlanTime && t.time) pendingPlanTime = t.time
+        } else if (t.tool?.tool?.startsWith('gummi /') && t.tool.output) {
+          flushPlan(false)
+          lastAgentBody = null
+          dom.threadStream.append(h('div', { class: 'ch-msg ch-grouped' },
+            h('div'),
+            h('div', { class: 'ch-body ch-cmd-out', testid: 'channel-cmd-output' },
+              h('div', { class: 'ch-cmd-head' }, t.tool.tool),
+              h('pre', { class: 'ch-cmd-pre' }, t.tool.output))))
         }
         continue
       }
@@ -942,6 +1458,34 @@ function updateThreadContent () {
     dom.threadStream.scrollTop = prevTop
   }
 
+  // Update objective strip in-place
+  if (dom.threadObjective) {
+    clear(dom.threadObjective)
+    const obj = ff?.objective
+    dom.threadObjective.hidden = !obj
+    if (obj) {
+      const act = async (verb) => {
+        try {
+          await post(sessionPath(sid, '/actions/objective'), { message: verb })
+          await loadThread(sid)
+          await loadChannel(dom.channelId)
+        } catch (err) { toast(err.message, { err: true }) }
+      }
+      const verbs = obj.state === 'active' ? ['pause', 'stop', 'clear'] : obj.state === 'paused' ? ['resume', 'clear'] : ['clear']
+      const head = [obj.state, `${obj.turns}/${obj.cap} turns`, obj.auditing ? 'auditing…' : null].filter(Boolean).join(' · ')
+      dom.threadObjective.append(
+        h('div', { class: ['ch-objective', `obj-${obj.state}`], testid: 'channel-objective' },
+          h('div', { class: 'ch-obj-head' },
+            h('span', { class: 'ch-obj-tag' }, 'objective'),
+            h('span', { class: 'ch-obj-state', testid: 'channel-objective-state' }, head),
+            ...verbs.map(v => h('button', { type: 'button', testid: `channel-objective-${v}`, onclick: () => act(v) }, v))),
+          h('div', { class: 'ch-obj-text', testid: 'channel-objective-text' },
+            obj.text,
+            obj.check ? h('code', { class: 'ch-obj-check' }, obj.check) : null),
+          obj.note ? h('div', { class: 'ch-obj-note', testid: 'channel-objective-note' }, obj.note) : null))
+    }
+  }
+
   // Update working bar in-place
   clear(dom.threadWorking)
   if (busy || sess?.decision) {
@@ -960,6 +1504,7 @@ function updateThreadContent () {
         }
       }, 'Stop') : null))
   }
+  dom.threadUpdateControls?.()
 }
 
 function buildThreadsShell (channelId) {

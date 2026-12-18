@@ -40,32 +40,33 @@ let activeDelta = ''
 let activePartial = ''
 let hadSpeech = false
 
-let callbacks = {}
+const targets = new Set()
+let activeTarget = null
+let waveEl = null
+let timeEl = null
+let listenersWired = false
 
-export function initTranscribe (cb) {
-  callbacks = cb || {}
-  const mic = $('#composer-mic')
-  if (!mic) return
-
-  mic.append(icon('mic'))
-  mic.addEventListener('click', () => toggle())
-
-  on(['workspace'], renderMicButton)
-  on(['sel'], () => { if (mode !== 'idle') cancel() })
+function wireGlobalListeners () {
+  if (listenersWired) return
+  listenersWired = true
+  on(['workspace'], renderMicButtons)
+  on(['sel', 'channel', 'channelThread'], () => { if (mode !== 'idle') cancel() })
   window.addEventListener('pagehide', () => { if (mode !== 'idle') cleanup() })
 
   document.addEventListener('keydown', (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyM') {
       if (!isConfigured()) return
+      const target = pickShortcutTarget()
+      if (!target) return
       e.preventDefault()
-      toggle()
+      toggle(target)
       return
     }
     if (mode === 'recording' || mode === 'connecting') {
       if (e.key === 'Escape') {
         e.preventDefault()
         cancel()
-      } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && document.activeElement === $('#composer-input')) {
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && activeTarget && document.activeElement === activeTarget.input) {
         e.preventDefault()
         stop(true)
       }
@@ -74,8 +75,57 @@ export function initTranscribe (cb) {
       cancel()
     }
   })
+}
 
-  renderMicButton()
+function isTargetVisible (t) {
+  return Boolean(t?.composer?.isConnected && t.composer.offsetParent !== null)
+}
+
+function pickShortcutTarget () {
+  if (activeTarget && isTargetVisible(activeTarget)) return activeTarget
+  for (const t of targets) {
+    if (t.input && document.activeElement === t.input && isTargetVisible(t)) return t
+  }
+  const visible = [...targets].filter(isTargetVisible)
+  return visible[visible.length - 1] || null
+}
+
+// bindTranscribe attaches voice dictation to a composer shell:
+// { composer, input, bar, mic, partial, rec, setText, setNote, submit }.
+// Returns { destroy } to unbind when a dynamic shell (e.g. a channel thread)
+// is torn down.
+export function bindTranscribe (target) {
+  if (!target?.mic) return { destroy () {} }
+  wireGlobalListeners()
+  if (!target.mic.querySelector('svg')) target.mic.append(icon('mic'))
+  const onClick = () => toggle(target)
+  target.mic.addEventListener('click', onClick)
+  targets.add(target)
+  renderMicButton(target)
+  return {
+    destroy () {
+      target.mic.removeEventListener('click', onClick)
+      targets.delete(target)
+      if (activeTarget === target) {
+        if (mode !== 'idle') cleanup()
+        activeTarget = null
+      }
+    }
+  }
+}
+
+export function initTranscribe (cb) {
+  const mic = $('#composer-mic')
+  if (!mic) return
+  bindTranscribe({
+    composer: $('#composer'),
+    input: $('#composer-input'),
+    bar: $('#composer .bar'),
+    mic,
+    partial: $('#composer-partial'),
+    rec: $('#composer-rec'),
+    ...(cb || {})
+  })
 }
 
 export function isDictating () {
@@ -86,17 +136,36 @@ function isConfigured () {
   return Boolean(state.workspace?.transcribe)
 }
 
-function renderMicButton () {
-  const mic = $('#composer-mic')
+function renderMicButton (target) {
+  const mic = target?.mic
   if (!mic) return
+  const active = activeTarget === target
   mic.hidden = !isConfigured()
-  mic.classList.toggle('connecting', mode === 'connecting')
-  mic.disabled = mode === 'connecting' || mode === 'finalizing'
+  mic.classList.toggle('connecting', active && mode === 'connecting')
+  mic.disabled = active && (mode === 'connecting' || mode === 'finalizing')
 }
 
-function toggle () {
-  if (mode === 'idle') start()
-  else if (mode === 'recording' || mode === 'connecting') stop(false)
+function renderMicButtons () {
+  for (const t of [...targets]) {
+    if (!t.mic?.isConnected) {
+      targets.delete(t)
+      continue
+    }
+    renderMicButton(t)
+  }
+}
+
+function toggle (target) {
+  if (mode === 'idle') {
+    activeTarget = target
+    start()
+  } else if (activeTarget !== target) {
+    cancel()
+    activeTarget = target
+    start()
+  } else if (mode === 'recording' || mode === 'connecting') {
+    stop(false)
+  }
 }
 
 function joinParts (...parts) {
@@ -113,11 +182,11 @@ function joinParts (...parts) {
 
 function syncTextarea () {
   const text = joinParts(baseText, committedText, activeDelta)
-  callbacks.setText?.(text)
+  activeTarget?.setText?.(text)
 }
 
 function renderPartial () {
-  const el = $('#composer-partial')
+  const el = activeTarget?.partial
   if (!el) return
   // Show only the unstable tail beyond what already committed into activeDelta.
   let tail = activePartial.trim()
@@ -144,9 +213,9 @@ function formatTime (sec) {
 }
 
 function renderRecBar () {
-  const composer = $('#composer')
-  const bar = $('#composer .bar')
-  const rec = $('#composer-rec')
+  const composer = activeTarget?.composer
+  const bar = activeTarget?.bar
+  const rec = activeTarget?.rec
   if (!composer || !bar || !rec) return
 
   composer.classList.toggle('recording', mode === 'recording' || mode === 'connecting')
@@ -156,8 +225,10 @@ function renderRecBar () {
     bar.hidden = false
     rec.hidden = true
     clear(rec)
+    waveEl = null
+    timeEl = null
     renderPartial()
-    renderMicButton()
+    renderMicButtons()
     return
   }
 
@@ -166,6 +237,8 @@ function renderRecBar () {
   clear(rec)
 
   if (mode === 'finalizing') {
+    waveEl = null
+    timeEl = null
     rec.className = 'rec-bar fin'
     rec.append(
       h('span', { class: 'fin-spin', 'aria-hidden': 'true' }),
@@ -175,17 +248,17 @@ function renderRecBar () {
       )
     )
     renderPartial()
-    renderMicButton()
+    renderMicButtons()
     return
   }
 
   rec.className = 'rec-bar'
   const meta = state.workspace?.transcribe || {}
   const metaLabel = [meta.language || 'auto', meta.mode || 'clean'].join(' · ')
-  const wave = h('span', { class: 'rec-wave', id: 'rec-wave', 'aria-hidden': 'true' },
+  waveEl = h('span', { class: 'rec-wave', 'aria-hidden': 'true' },
     ...Array.from({ length: WAVE_BARS }, () => h('i'))
   )
-  const elapsed = h('span', { class: 'rec-time', id: 'rec-time' },
+  timeEl = h('span', { class: 'rec-time' },
     mode === 'connecting' ? 'Connecting…' : formatTime(Math.floor((Date.now() - startedAt) / 1000))
   )
 
@@ -216,13 +289,13 @@ function renderRecBar () {
 
   rec.append(
     h('span', { class: 'rec-dot', 'aria-hidden': 'true' }),
-    wave,
-    elapsed,
+    waveEl,
+    timeEl,
     h('span', { class: 'rec-meta hide-s' }, metaLabel),
     h('div', { class: 'rec-actions' }, cancelBtn, doneBtn, sendBtn)
   )
   renderPartial()
-  renderMicButton()
+  renderMicButtons()
 }
 
 function startMeter () {
@@ -238,9 +311,8 @@ function startMeter () {
     }
     const rms = Math.sqrt(sum / bins.length)
     const level = Math.min(1, rms * 4.5)
-    const wave = $('#rec-wave')
-    if (wave) {
-      const bars = wave.children
+    if (waveEl) {
+      const bars = waveEl.children
       const t = performance.now() * 0.008
       for (let i = 0; i < bars.length; i++) {
         const shape = 0.55 + 0.45 * Math.sin(t + i * 1.15)
@@ -254,14 +326,14 @@ function startMeter () {
 }
 
 async function start () {
-  if (!isConfigured() || mode !== 'idle') return
+  if (!isConfigured() || mode !== 'idle' || !activeTarget) return
   if (!navigator.mediaDevices?.getUserMedia) {
-    callbacks.setNote?.('Microphone capture is not available in this browser context (HTTPS or localhost is required).', 'warn')
+    activeTarget.setNote?.('Microphone capture is not available in this browser context (HTTPS or localhost is required).', 'warn')
     return
   }
 
-  callbacks.setNote?.('')
-  baseText = $('#composer-input')?.value || ''
+  activeTarget.setNote?.('')
+  baseText = activeTarget.input?.value || ''
   committedText = ''
   activeDelta = ''
   activePartial = ''
@@ -283,7 +355,7 @@ async function start () {
   } catch (err) {
     cleanup()
     const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError'
-    callbacks.setNote?.(
+    activeTarget?.setNote?.(
       denied
         ? 'Microphone access is blocked in this browser. Allow it in site settings to dictate.'
         : `Could not open microphone: ${err?.message || err}`,
@@ -299,7 +371,7 @@ async function start () {
     ws.binaryType = 'arraybuffer'
   } catch (err) {
     cleanup()
-    callbacks.setNote?.(`Could not open transcription socket: ${err?.message || err}`, 'err')
+    activeTarget?.setNote?.(`Could not open transcription socket: ${err?.message || err}`, 'err')
     return
   }
 
@@ -320,7 +392,7 @@ async function start () {
       await startAudioGraph()
     } catch (err) {
       cleanup()
-      callbacks.setNote?.(`Audio capture failed: ${err?.message || err}`, 'err')
+      activeTarget?.setNote?.(`Audio capture failed: ${err?.message || err}`, 'err')
       return
     }
 
@@ -329,9 +401,8 @@ async function start () {
     renderRecBar()
     startMeter()
     timerId = setInterval(() => {
-      const el = $('#rec-time')
-      if (el && mode === 'recording') {
-        el.textContent = formatTime(Math.floor((Date.now() - startedAt) / 1000))
+      if (timeEl && mode === 'recording') {
+        timeEl.textContent = formatTime(Math.floor((Date.now() - startedAt) / 1000))
       }
     }, 500)
   })
@@ -347,7 +418,7 @@ async function start () {
     if (mode === 'idle') return
     const wasConnecting = mode === 'connecting'
     cleanup()
-    callbacks.setNote?.(
+    activeTarget?.setNote?.(
       wasConnecting
         ? 'Could not connect to the transcription server — check Settings → Voice transcription.'
         : 'Transcription connection was interrupted.',
@@ -360,7 +431,7 @@ async function start () {
     const shouldSend = mode === 'finalizing' && sendAfterFinalize
     if (mode === 'recording' && e.code !== 1000) {
       cleanup()
-      callbacks.setNote?.(e.reason || 'Transcription session closed unexpectedly.', 'err')
+      activeTarget?.setNote?.(e.reason || 'Transcription session closed unexpectedly.', 'err')
       return
     }
     finish(shouldSend)
@@ -427,7 +498,7 @@ function handleEvent (ev) {
       } else {
         cleanup()
       }
-      callbacks.setNote?.(msg, 'err')
+      activeTarget?.setNote?.(msg, 'err')
       break
     }
   }
@@ -493,10 +564,11 @@ function stop (andSend) {
 }
 
 function finish (andSend) {
-  const input = $('#composer-input')
+  const target = activeTarget
+  const input = target?.input
   cleanup()
   if (andSend) {
-    callbacks.submit?.()
+    target?.submit?.()
   } else if (input) {
     input.focus()
     input.setSelectionRange(input.value.length, input.value.length)
@@ -504,10 +576,11 @@ function finish (andSend) {
 }
 
 function cancel () {
+  const target = activeTarget
   const restoreBase = baseText
   cleanup()
-  callbacks.setText?.(restoreBase)
-  $('#composer-input')?.focus()
+  target?.setText?.(restoreBase)
+  target?.input?.focus()
 }
 
 function cleanup () {
