@@ -48,6 +48,9 @@ unless the turn asks for something else with a keyword:
                    progress); [todo-done] then marks all of them done.
     [watch]        starts a Monitor watch it leaves open, so the session
                    reads as watching once the turn is over.
+    [share-files]  replies with an inline workspace image and relative and
+                   absolute file links so a test can verify markdown file
+                   rendering.
     [call <tool> <json args>]
                    on a line of its own: calls that gummi tool and says
                    back what it answered.
@@ -359,6 +362,14 @@ def freeform_turn(turn, text):
         # the session reads as watching once the turn is over
         turn.tool("Monitor", "tail -f build.log", "ff-watch")
         turn.say("Watching the build; I will tell you when it breaks.")
+        return
+    if "[share-files]" in text:
+        wd = turn.ctx["workdir"]
+        turn.say(
+            "Here is the preview:\n\n"
+            "![preview](out/preview.png)\n\n"
+            "See `notes.md` and %s/notes.md:1." % wd
+        )
         return
     answered = re.search(r"^The answer is: (.*)$", text, re.M)
     if answered:

@@ -736,6 +736,7 @@ function updateThreadContent () {
   if (!sess || sess.id !== sid) {
     dom.threadStream.append(h('div', { class: 'ch-loading' }, h('span', { class: 'spinner' }), 'Loading thread…'))
   } else {
+    const md = (text) => markdown(text, { files: sess.files })
     for (const t of turns) {
       if (t.author === 'tool' || t.author === 'thinking') continue
       if (t.author === 'gummi') {
@@ -749,7 +750,7 @@ function updateThreadContent () {
       const name = isUser ? (t.by || 'You') : 'Agent'
       const bodyEl = h('div', { class: 'ch-p' })
       if (isUser) bodyEl.append(formatBody(t.text || ''))
-      else bodyEl.append(markdown(t.text || ''))
+      else bodyEl.append(md(t.text || ''))
       dom.threadStream.append(h('div', { class: 'ch-msg' },
         h('div', { class: ['ch-av', isUser ? 'ch-av-h' : 'ch-av-a'] }, isUser ? initials(name) : 'A'),
         h('div', { class: 'ch-body' },
@@ -762,7 +763,7 @@ function updateThreadContent () {
 
     if (ff?.streaming) {
       const bodyEl = h('div', { class: 'ch-p' })
-      bodyEl.append(markdown(ff.streaming))
+      bodyEl.append(md(ff.streaming))
       dom.threadStream.append(h('div', { class: 'ch-msg' },
         h('div', { class: 'ch-av ch-av-a' }, 'A'),
         h('div', { class: 'ch-body' },
