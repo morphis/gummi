@@ -169,5 +169,27 @@ test.describe('channel thread composer on a phone', () => {
     expect(cb).not.toBeNull();
     expect(sb).not.toBeNull();
     expect(cb!.x + cb!.width - (sb!.x + sb!.width)).toBeLessThanOrEqual(20);
+
+    // When the session reports composer.images=true, the thread attach button is visible
+    // and clicking it opens the file chooser and uploads the selected image into chips.
+    const sid = msg.json.thread.sessionId;
+    await page.route(`**/api/sessions/${encodeURIComponent(sid)}`, async (route) => {
+      const resp = await route.fetch();
+      const data = await resp.json();
+      data.composer = { ...(data.composer || {}), images: true };
+      await route.fulfill({ response: resp, json: data });
+    });
+    await page.locator('.ch-tlink').first().click();
+    await page.getByTestId('channel-thread-close').click();
+    await page.locator('.ch-tlink').first().click();
+    const tAttach = page.getByTestId('channel-thread-attach');
+    await expect(tAttach).toBeVisible();
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      tAttach.click(),
+    ]);
+    await chooser.setFiles({ name: 'thread-shot.png', mimeType: 'image/png', buffer: png });
+    await expect(page.getByTestId('channel-thread-chips')).toBeVisible();
+    await expect(page.getByTestId('channel-thread-chips')).toContainText('thread-shot.png');
   });
 });

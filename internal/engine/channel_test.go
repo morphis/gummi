@@ -10,6 +10,7 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/sessionmint"
 )
 
 func TestChannelCreatePostMentionAndTools(t *testing.T) {
@@ -338,4 +339,39 @@ func TestChannelPostMessageResolvesAttachments(t *testing.T) {
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for thread turn with resolved attachment ref")
+}
+
+func TestSessionTakesImagesLazyStartBackend(t *testing.T) {
+	ctx := context.Background()
+	def := agent.NewFake("ok")
+	ws, st := newRepo(t)
+	e := New(Config{
+		Agents:    map[string]agent.Agent{"antigravity": def, "": def},
+		Store:     st,
+		Workspace: ws,
+		Backend:   "antigravity",
+		Model:     "m",
+		StartAgent: func(name string) (agent.Agent, error) {
+			t.Fatalf("SessionTakesImages must not spawn backend %q", name)
+			return nil, nil
+		},
+	})
+	t.Cleanup(func() { e.Close() })
+
+	// Create a channel thread pinned to "claude" (not started yet on this engine).
+	ch, err := e.CreateChannel(ctx, "gummi2", "Channel.")
+	if err != nil {
+		t.Fatalf("CreateChannel: %v", err)
+	}
+	f, err := sessionmint.Mint(ctx, st, ws, sessionmint.Input{
+		Description:    "Claude thread",
+		SessionBackend: "claude",
+		ChannelID:      ch.ID,
+	})
+	if err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if !e.SessionTakesImages(ctx, f.ID) {
+		t.Fatalf("SessionTakesImages = false for lazily-startable capable backend claude, want true")
+	}
 }

@@ -406,7 +406,7 @@ type imagesSupporter interface {
 // surfaces at the send, with the line restored.
 func (e *Engine) SessionTakesImages(ctx context.Context, id domain.SessionID) bool {
 	if ff := e.Freeform(id); ff != nil {
-		if s := ff.Conversation(); s != nil {
+		if s := ff.Conversation(); s != nil && s.agent() != nil {
 			return e.imageCapable(ctx, s)
 		}
 	}
@@ -447,14 +447,15 @@ func (e *Engine) imageCapable(ctx context.Context, s *Conversation) bool {
 // default (a named backend this host does not run) is a no: the open
 // would refuse that name rather than silently switch.
 func (e *Engine) structurallyTakesImages(backend string) bool {
-	a := e.agentFor(backend)
-	if a == nil {
-		return false
+	if a := e.agentFor(backend); a != nil && (backend == "" || a.Name() == backend) {
+		return a.Capabilities().Images
 	}
-	if backend != "" && a.Name() != backend {
-		return false
+	if backend != "" && e.cfg.StartAgent != nil {
+		if caps, ok := agent.CapabilitiesFor(backend); ok {
+			return caps.Images
+		}
 	}
-	return a.Capabilities().Images
+	return false
 }
 
 // deliverTurn dispatches msg (and any images) as the session's next turn
