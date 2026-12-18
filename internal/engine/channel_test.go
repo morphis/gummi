@@ -53,10 +53,19 @@ func TestChannelCreatePostMentionAndTools(t *testing.T) {
 		t.Fatalf("ReadChannelMemory: ok=%v got=%q", ok, got)
 	}
 
-	// Channel system hint includes brief + channel memory.
+	// Channel system hint includes brief + channel memory + thread_progress guidance.
 	hint := e.channelSystemHint(ctx, *s2)
-	if !strings.Contains(hint, "Measure before optimizing.") || !strings.Contains(hint, "node --predictable") {
-		t.Fatalf("channelSystemHint missing brief or memory: %q", hint)
+	if !strings.Contains(hint, "Measure before optimizing.") || !strings.Contains(hint, "node --predictable") || !strings.Contains(hint, "thread_progress") {
+		t.Fatalf("channelSystemHint missing brief, memory, or thread_progress: %q", hint)
+	}
+
+	// Tool: thread_progress validates and summarizes checklist progress.
+	progRes := e.toolChannelThreadProgress(json.RawMessage(`{"steps":[{"text":"Reproduce","status":"done"},{"text":"Patch","status":"in_progress"},{"text":"Test","status":"pending"}]}`))
+	if progRes != "updated thread checklist (1/3 done)" {
+		t.Fatalf("toolChannelThreadProgress: %q", progRes)
+	}
+	if bad := e.toolChannelThreadProgress(json.RawMessage(`{"steps":[]}`)); !strings.Contains(bad, "at least one") {
+		t.Fatalf("expected empty steps error, got %q", bad)
 	}
 
 	// Tool: channel_post posts attributed update to channel.

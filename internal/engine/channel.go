@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	channelReadToolName       = "channel_read"
-	channelPostToolName       = "channel_post"
-	channelOpenThreadToolName = "channel_open_thread"
-	channelThreadReadToolName = "channel_thread_read"
+	channelReadToolName           = "channel_read"
+	channelPostToolName           = "channel_post"
+	channelOpenThreadToolName     = "channel_open_thread"
+	channelThreadReadToolName     = "channel_thread_read"
+	channelThreadProgressToolName = "thread_progress"
 
 	memoryChannel = "channel"
 
@@ -30,7 +31,8 @@ const (
 	maxChannelContextMsgs   = 12
 )
 
-const channelToolHint = `You are working inside a gummi channel thread. You have four channel tools:
+const channelToolHint = `You are working inside a gummi channel thread. You have five channel tools:
+- thread_progress: publish or update your live checklist of steps in this thread while you work. For any multi-step task, post a brief one-line acknowledgment first, call thread_progress with your steps as you start and complete each one, and finish with a concise final reply. (If your backend already has a built-in todo/plan tool, gummi renders that as the same live checklist too.)
 - channel_read: read recent top-level messages and active threads in this channel so you avoid duplicating work.
 - channel_post: post a concise top-level update (milestone, summary, alert) into the channel stream, attributed to this thread.
 - channel_open_thread: open a new sibling thread in this channel for a distinct issue or opportunity you discovered (subject to the channel's pool and auto-spawn setting).
@@ -39,6 +41,22 @@ You can also read and update shared channel memory with memory_read / memory_wri
 
 func channelTools() []agent.ToolDef {
 	return []agent.ToolDef{
+		mkTool(channelThreadProgressToolName,
+			"Publish or update the live checklist card in this channel thread so the person can follow your progress while you work. Always send the full ordered list of steps.",
+			map[string]any{
+				"steps": map[string]any{
+					"type":        "array",
+					"description": "Ordered list of steps (replaces the previous checklist).",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"text":   str("Short description of the step (e.g. 'Reproduce scroll jump in channels.js')."),
+							"status": map[string]any{"type": "string", "enum": []string{"pending", "in_progress", "done"}, "description": "Step state: pending, in_progress, or done."},
+						},
+						"required": []string{"text", "status"},
+					},
+				},
+			}, "steps"),
 		mkTool(channelReadToolName,
 			"Read recent top-level messages and active threads in this channel so parallel threads avoid duplicating work.",
 			map[string]any{
@@ -567,6 +585,8 @@ func (e *Engine) handleChannelTool(s *Conversation, tc *agent.ToolCall) {
 		e.resolveNow(s, tc.ID, e.toolChannelOpenThread(f, tc.Args))
 	case channelThreadReadToolName:
 		e.resolveNow(s, tc.ID, e.toolChannelThreadRead(f.ChannelID, tc.Args))
+	case channelThreadProgressToolName:
+		e.resolveNow(s, tc.ID, e.toolChannelThreadProgress(tc.Args))
 	default:
 		e.resolveNow(s, tc.ID, fmt.Sprintf("unknown channel tool %q", tc.Name))
 	}
@@ -740,4 +760,32 @@ func (e *Engine) toolChannelThreadRead(cid domain.ChannelID, raw json.RawMessage
 		return fmt.Sprintf("%s (%s): no turns recorded yet", target.ID, target.Title)
 	}
 	return fmt.Sprintf("%s (%s) — last %d entries:\n%s", target.ID, target.Title, len(lines), strings.Join(lines, "\n"))
+}
+
+func (e *Engine) toolChannelThreadProgress(raw json.RawMessage) string {
+	var a struct {
+		Steps []struct {
+			Text   string `json:"text"`
+			Title  string `json:"title"`
+			Status string `json:"status"`
+		} `json:"steps"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return "thread_progress: invalid JSON arguments"
+	}
+	total, done := 0, 0
+	for _, st := range a.Steps {
+		if strings.TrimSpace(st.Text) == "" && strings.TrimSpace(st.Title) == "" {
+			continue
+		}
+		total++
+		switch strings.ToLower(strings.TrimSpace(st.Status)) {
+		case "done", "completed", "complete", "cancelled", "canceled":
+			done++
+		}
+	}
+	if total == 0 {
+		return "thread_progress: steps must contain at least one non-empty step"
+	}
+	return fmt.Sprintf("updated thread checklist (%d/%d done)", done, total)
 }

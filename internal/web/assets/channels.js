@@ -20,6 +20,7 @@ let loadSeq = 0
 let threadSeq = 0
 let lastMobile = isMobile()
 let sideSync = () => {}
+const planFolds = new Map() // '<sessionId>:<planIdx>' -> expanded boolean
 
 const CH_SIDE_W_MIN = 280
 const CH_SIDE_W_MAX = 720
@@ -717,6 +718,95 @@ function buildThreadShell (channelId, sid) {
           dom.threadSend))))
 }
 
+function normalizeToolName (tool) {
+  let s = String(tool || '').trim()
+  if (s.includes('mcp__')) s = s.replace(/\bmcp__[A-Za-z0-9_.-]+?__/g, '')
+  const dot = s.lastIndexOf('.')
+  if (dot >= 0 && dot + 1 < s.length) s = s.slice(dot + 1)
+  return s.trim().toLowerCase()
+}
+
+function normalizeTodoStatus (raw) {
+  const s = String(raw || '').toLowerCase().replace(/[-\s]/g, '_')
+  if (s === 'in_progress' || s === 'inprogress' || s === 'active' || s === 'running') return 'active'
+  if (s === 'completed' || s === 'complete' || s === 'done' || s === 'cancelled' || s === 'canceled') return 'done'
+  return 'pending'
+}
+
+function parseToolChecklist (tool) {
+  if (!tool || tool.parent) return null
+  const name = normalizeToolName(tool.tool)
+  if (!['todowrite', 'todo_write', 'update_plan', 'update_steps', 'thread_progress'].includes(name)) return null
+  let input = tool.input
+  if (!input) return null
+  if (typeof input === 'string') {
+    try { input = JSON.parse(input) } catch { return null }
+  }
+  const raw = Array.isArray(input.todos) && input.todos.length
+    ? input.todos
+    : Array.isArray(input.plan) && input.plan.length
+      ? input.plan
+      : Array.isArray(input.steps) && input.steps.length
+        ? input.steps
+        : null
+  if (!raw) return null
+  const items = []
+  for (const it of raw) {
+    if (!it || typeof it !== 'object') continue
+    const text = String(it.content || it.step || it.text || it.title || '').trim()
+    if (!text) continue
+    const active = String(it.activeForm || it.active_form || '').trim()
+    items.push({ text, active, status: normalizeTodoStatus(it.status) })
+  }
+  return items.length ? items : null
+}
+
+function formatInlineCode (text) {
+  const frag = document.createDocumentFragment()
+  const parts = String(text || '').split(/(`[^`]+`)/g)
+  for (const part of parts) {
+    if (!part) continue
+    if (part.length > 2 && part.startsWith('`') && part.endsWith('`')) {
+      frag.append(h('code', null, part.slice(1, -1)))
+    } else {
+      frag.append(document.createTextNode(part))
+    }
+  }
+  return frag
+}
+
+function renderChecklistItems (items) {
+  return h('div', { class: 'ch-plan-card', testid: 'channel-plan-card' },
+    h('div', { class: 'ch-checklist' },
+      items.map(ti => h('div', { class: ['ch-ci', ti.status === 'done' ? 'ch-done' : ti.status === 'active' ? 'ch-now' : ''] },
+        h('span', { class: 'ch-ci-ic' }, ti.status === 'done' ? '✓' : ti.status === 'active' ? '◌' : '·'),
+        h('span', null, formatInlineCode(ti.status === 'active' && ti.active ? ti.active : ti.text))))))
+}
+
+function renderChecklistBlock (items, { live, foldKey }) {
+  if (live) return renderChecklistItems(items)
+  const done = items.filter(i => i.status === 'done').length
+  const total = items.length
+  const label = done === total
+    ? `${total} ${total === 1 ? 'step' : 'steps'} completed`
+    : `${done}/${total} steps completed`
+  const open = !!planFolds.get(foldKey)
+  const btn = h('button', {
+    class: 'ch-plan-done',
+    type: 'button',
+    testid: 'channel-plan-toggle',
+    'aria-expanded': open ? 'true' : 'false',
+    onclick: () => {
+      planFolds.set(foldKey, !planFolds.get(foldKey))
+      updateThreadContent()
+    }
+  },
+  h('span', { class: 'ok' }, '✓'),
+  label,
+  h('span', { class: 'chev' }, open ? '▾' : '▸'))
+  return h('div', { class: 'ch-plan-wrap' }, btn, open ? renderChecklistItems(items) : null)
+}
+
 // updateThreadContent patches ONLY the thread messages and working bar in-place,
 // leaving dom.threadInput completely untouched so mobile keyboards stay open.
 function updateThreadContent () {
@@ -727,6 +817,7 @@ function updateThreadContent () {
   const live = td?.live
   const ff = live?.freeform || td?.thread?.live?.freeform
   const turns = ff?.turns || []
+  const busy = !!(ff?.busy || live?.busy || sess?.status === 'running')
 
   const wasEmpty = !dom.threadStream.querySelector('.ch-msg')
   const stickBottom = wasEmpty || dom.threadStream.dataset.pinBottom === '1' || isNearBottom(dom.threadStream)
@@ -737,31 +828,73 @@ function updateThreadContent () {
     dom.threadStream.append(h('div', { class: 'ch-loading' }, h('span', { class: 'spinner' }), 'Loading thread…'))
   } else {
     const md = (text) => markdown(text, { files: sess.files })
+    let lastAgentBody = null
+    let pendingPlan = null
+    let pendingPlanTime = ''
+    let planIdx = 0
+    let sawAnyPlan = false
+
+    const flushPlan = (isLive) => {
+      if (!pendingPlan) return
+      const items = pendingPlan
+      const ts = pendingPlanTime
+      pendingPlan = null
+      pendingPlanTime = ''
+      sawAnyPlan = true
+      const block = renderChecklistBlock(items, { live: isLive, foldKey: `${sid}:${planIdx++}` })
+      if (lastAgentBody) {
+        lastAgentBody.append(block)
+      } else {
+        const body = h('div', { class: 'ch-body' },
+          h('div', { class: 'ch-mhead' },
+            h('span', { class: 'ch-name' }, 'Agent'),
+            h('span', { class: 'ch-app-tag' }, 'agent'),
+            ts ? h('span', { class: 'ch-ts' }, fmtClock(ts)) : null),
+          block)
+        dom.threadStream.append(h('div', { class: 'ch-msg' }, h('div', { class: 'ch-av ch-av-a' }, 'A'), body))
+        lastAgentBody = body
+      }
+    }
+
     for (const t of turns) {
-      if (t.author === 'tool' || t.author === 'thinking') continue
+      if (t.author === 'thinking') continue
+      if (t.author === 'tool') {
+        const items = parseToolChecklist(t.tool)
+        if (items) {
+          pendingPlan = items
+          if (!pendingPlanTime && t.time) pendingPlanTime = t.time
+        }
+        continue
+      }
       if (t.author === 'gummi') {
         if (!t.text) continue
+        flushPlan(false)
+        lastAgentBody = null
         dom.threadStream.append(h('div', { class: 'ch-msg ch-grouped' },
           h('div'),
           h('div', { class: 'ch-body ch-note' }, t.text)))
         continue
       }
+      flushPlan(false)
       const isUser = t.author === 'you'
       const name = isUser ? (t.by || 'You') : 'Agent'
       const bodyEl = h('div', { class: 'ch-p' })
       if (isUser) bodyEl.append(formatBody(t.text || ''))
       else bodyEl.append(md(t.text || ''))
+      const msgBody = h('div', { class: 'ch-body' },
+        h('div', { class: 'ch-mhead' },
+          h('span', { class: 'ch-name' }, name),
+          !isUser ? h('span', { class: 'ch-app-tag' }, 'agent') : null,
+          t.time ? h('span', { class: 'ch-ts' }, fmtClock(t.time)) : null),
+        bodyEl)
       dom.threadStream.append(h('div', { class: 'ch-msg' },
         h('div', { class: ['ch-av', isUser ? 'ch-av-h' : 'ch-av-a'] }, isUser ? initials(name) : 'A'),
-        h('div', { class: 'ch-body' },
-          h('div', { class: 'ch-mhead' },
-            h('span', { class: 'ch-name' }, name),
-            !isUser ? h('span', { class: 'ch-app-tag' }, 'agent') : null,
-            t.time ? h('span', { class: 'ch-ts' }, fmtClock(t.time)) : null),
-          bodyEl)))
+        msgBody))
+      lastAgentBody = isUser ? null : msgBody
     }
 
     if (ff?.streaming) {
+      flushPlan(false)
       const bodyEl = h('div', { class: 'ch-p' })
       bodyEl.append(md(ff.streaming))
       dom.threadStream.append(h('div', { class: 'ch-msg' },
@@ -769,15 +902,11 @@ function updateThreadContent () {
         h('div', { class: 'ch-body' },
           h('div', { class: 'ch-mhead' }, h('span', { class: 'ch-name' }, 'Agent'), h('span', { class: 'ch-app-tag' }, 'agent')),
           bodyEl)))
-    }
-
-    if (ff?.todos?.items?.length) {
-      dom.threadStream.append(h('div', { class: 'ch-msg ch-grouped' },
-        h('div'),
-        h('div', { class: 'ch-checklist' },
-          ff.todos.items.map(ti => h('div', { class: ['ch-ci', ti.status === 'done' ? 'ch-done' : ti.status === 'active' ? 'ch-now' : ''] },
-            h('span', { class: 'ch-ci-ic' }, ti.status === 'done' ? '✓' : ti.status === 'active' ? '◌' : '·'),
-            h('span', null, ti.status === 'active' && ti.active ? ti.active : ti.text))))))
+    } else if (pendingPlan) {
+      flushPlan(busy)
+    } else if (!sawAnyPlan && ff?.todos?.items?.length) {
+      pendingPlan = ff.todos.items
+      flushPlan(busy)
     }
 
     const dec = sess.decision
@@ -815,7 +944,6 @@ function updateThreadContent () {
 
   // Update working bar in-place
   clear(dom.threadWorking)
-  const busy = !!(ff?.busy || live?.busy || sess?.status === 'running')
   if (busy || sess?.decision) {
     dom.threadWorking.append(h('div', { class: 'ch-working' },
       h('span', { class: ['ch-pulse', sess?.decision ? 'ch-needs' : 'ch-anim'] }),

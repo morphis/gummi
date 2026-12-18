@@ -26,10 +26,11 @@ type Todo struct {
 }
 
 // IsTodoTool reports whether tool is a backend's todo / plan call:
-// claude TodoWrite, opencode todowrite, codex update_plan.
+// claude TodoWrite, opencode todowrite, codex update_plan, antigravity
+// update_steps, or gummi's thread_progress channel tool.
 func IsTodoTool(tool string) bool {
 	switch agent.NormalizeToolName(tool) {
-	case "todowrite", "todo_write", "update_plan":
+	case "todowrite", "todo_write", "update_plan", "update_steps", "thread_progress":
 		return true
 	}
 	return false
@@ -39,9 +40,11 @@ func IsTodoTool(tool string) bool {
 // It returns nil for any other tool and for unknown, empty or malformed
 // shapes, so a face shows no panel rather than a wrong one. The shapes:
 //
-//	claude   TodoWrite   {todos:[{content,status,activeForm}]}
-//	opencode todowrite   {todos:[{content,status,priority}]}
-//	codex    update_plan {plan:[{step,status}]}
+//	claude      TodoWrite       {todos:[{content,status,activeForm}]}
+//	opencode    todowrite       {todos:[{content,status,priority}]}
+//	codex       update_plan     {plan:[{step,status}]}
+//	antigravity update_steps    {steps:[{title,status}]}
+//	gummi       thread_progress {steps:[{text,status}]}
 func ParseTodos(tool string, input json.RawMessage) []Todo {
 	if len(input) == 0 || !IsTodoTool(tool) {
 		return nil
@@ -49,6 +52,7 @@ func ParseTodos(tool string, input json.RawMessage) []Todo {
 	var args struct {
 		Todos []map[string]any `json:"todos"`
 		Plan  []map[string]any `json:"plan"`
+		Steps []map[string]any `json:"steps"`
 	}
 	if err := json.Unmarshal(input, &args); err != nil {
 		return nil
@@ -56,6 +60,9 @@ func ParseTodos(tool string, input json.RawMessage) []Todo {
 	raw := args.Todos
 	if len(raw) == 0 {
 		raw = args.Plan
+	}
+	if len(raw) == 0 {
+		raw = args.Steps
 	}
 	var out []Todo
 	for _, it := range raw {

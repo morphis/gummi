@@ -12,7 +12,8 @@ func TestKeepsToolInput(t *testing.T) {
 	keep := []string{
 		"Edit", "MultiEdit", "Write", "NotebookEdit", "TodoWrite",
 		"edit", "write", "patch", "apply_patch", "todowrite",
-		"file change", "fileChange", "update_plan", "gummi.apply_patch",
+		"file change", "fileChange", "update_plan", "update_steps", "thread_progress",
+		"mcp__gummi__thread_progress", "gummi.apply_patch",
 		"mcp__fs__edit_file", "replace_string_in_file", "create_file",
 	}
 	for _, name := range keep {

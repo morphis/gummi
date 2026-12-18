@@ -23,6 +23,14 @@ func TestParseTodosShapes(t *testing.T) {
 			"codex", "update_plan", `{"explanation":"x","plan":[{"step":"one","status":"completed"},{"step":"two","status":"in_progress"},{"step":"three","status":"pending"}]}`,
 			[]Todo{{"one", "", TodoDone}, {"two", "", TodoInProgress}, {"three", "", TodoPending}},
 		},
+		{
+			"antigravity", "update_steps", `{"steps":[{"title":"Inspect","status":"done"},{"title":"Patch","status":"in_progress"},{"title":"Verify","status":"pending"}]}`,
+			[]Todo{{"Inspect", "", TodoDone}, {"Patch", "", TodoInProgress}, {"Verify", "", TodoPending}},
+		},
+		{
+			"channel thread_progress", "mcp__gummi__thread_progress", `{"steps":[{"text":"Reproduce","status":"done"},{"text":"Fix","status":"in_progress"},{"text":"Test","status":"pending"}]}`,
+			[]Todo{{"Reproduce", "", TodoDone}, {"Fix", "", TodoInProgress}, {"Test", "", TodoPending}},
+		},
 		{"unknown status is pending", "TodoWrite", `{"todos":[{"content":"a","status":"???"}]}`, []Todo{{"a", "", TodoPending}}},
 		{"item without text skipped", "TodoWrite", `{"todos":[{"status":"pending"},{"content":"a"}]}`, []Todo{{"a", "", TodoPending}}},
 		{"not a todo tool", "Bash", `{"todos":[{"content":"a"}]}`, nil},
