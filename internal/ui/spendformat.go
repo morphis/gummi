@@ -104,8 +104,13 @@ func (m *Shell) envelopeSpend(f domain.Session) (sp domain.Spend, live float64) 
 
 // addSpend adds a child session's spend to its session's.
 func addSpend(sp *domain.Spend, c domain.Spend) {
-	sp.Add(c.Credits, c.InputTokens, c.OutputTokens)
-	sp.EstimatedCredits += c.EstimatedCredits
+	spCredits, spEstimated := sp.CreditEquivalentParts()
+	cCredits, cEstimated := c.CreditEquivalentParts()
+	sp.Credits = spCredits + cCredits
+	sp.EstimatedCredits = spEstimated + cEstimated
+	sp.InputTokens += c.InputTokens
+	sp.OutputTokens += c.OutputTokens
+	sp.BookedCreditEquivalent = true
 }
 
 // liveSessionContext returns the context-window occupancy of the session

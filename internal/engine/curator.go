@@ -716,6 +716,7 @@ func (e *Engine) curatorSession(ctx context.Context, ag agent.Agent, c *config.C
 	}
 	var text assistantText
 	var credits float64
+	rate := ag.CreditRate(c.Model)
 	for {
 		select {
 		case ev, ok := <-sess.Events():
@@ -724,7 +725,7 @@ func (e *Engine) curatorSession(ctx context.Context, ag agent.Agent, c *config.C
 			}
 			switch ev.Kind {
 			case agent.EventUsage:
-				credits += domain.Spend{Credits: ev.Usage.Credits, InputTokens: ev.Usage.InputTokens, OutputTokens: ev.Usage.OutputTokens}.CreditEquivalent()
+				credits += creditEquivalentUsage(ev.Usage, rate)
 				ct.spent(tctx, credits)
 				// gummi stops the run at its budget, as it stops a
 				// session's turn: not every backend honors MaxCredits.

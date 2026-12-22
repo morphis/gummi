@@ -205,10 +205,14 @@ type Budget struct {
 // than metered by the provider — displays label such figures as estimates
 // instead of presenting them as real cost.
 type Spend struct {
-	Credits          float64
-	EstimatedCredits float64 // token-derived subset of Credits
-	InputTokens      int64
-	OutputTokens     int64
+	Credits float64
+	// BookedCreditEquivalent marks Credits as already expressed in gummi
+	// credits. False identifies a legacy raw row, whose token fallback must
+	// remain available until new usage converts it.
+	BookedCreditEquivalent bool
+	EstimatedCredits       float64 // token-derived subset of Credits
+	InputTokens            int64
+	OutputTokens           int64
 
 	// Decompose* are the part of Credits/InputTokens/OutputTokens a
 	// research session's decompose pass spent, read back from rows written
@@ -223,6 +227,19 @@ func (s *Spend) Add(credits float64, in, out int64) {
 	s.Credits += credits
 	s.InputTokens += in
 	s.OutputTokens += out
+}
+
+// CreditEquivalentParts returns the row's credit-equivalent total and its
+// estimated portion. Legacy raw rows with no estimate yet use the same
+// token fallback as CreditEquivalentAt; booked rows, including authoritative
+// zero rows, keep their booked figures unchanged.
+func (s Spend) CreditEquivalentParts() (credits, estimated float64) {
+	credits = s.CreditEquivalent()
+	estimated = s.EstimatedCredits
+	if !s.BookedCreditEquivalent && s.Credits <= 0 && estimated == 0 && credits > 0 {
+		estimated = credits
+	}
+	return credits, estimated
 }
 
 // Estimated reports whether any of the credit figure is token-derived

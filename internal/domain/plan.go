@@ -88,16 +88,17 @@ func DollarsInput(credits int) string {
 	return strconv.FormatFloat(float64(credits)*CreditsToDollars, 'f', -1, 64)
 }
 
-// CreditEquivalent returns the spend as a credit figure at the default
-// rate. See CreditEquivalentAt for a per-provider rate.
+// CreditEquivalent returns the raw usage aggregate as a credit figure at the
+// default rate. Booked rows return Credits directly; legacy raw rows use the
+// token fallback. See CreditEquivalentAt for a per-provider rate.
 func (s Spend) CreditEquivalent() float64 { return s.CreditEquivalentAt(0) }
 
-// CreditEquivalentAt returns the spend as a credit figure: the metered
-// credits for hosted usage, or a token-derived equivalent for BYOK (which
-// reports tokens, never credits) at ratePer1K credits per 1000 tokens. A
-// non-positive rate falls back to the default ByokCreditsPer1KTokens.
+// CreditEquivalentAt converts a raw usage aggregate at ratePer1K credits per
+// 1000 tokens. Booked rows return Credits directly, including an authoritative
+// zero. Legacy raw rows use the token fallback. A non-positive rate falls back
+// to the default ByokCreditsPer1KTokens.
 func (s Spend) CreditEquivalentAt(ratePer1K float64) float64 {
-	if s.Credits > 0 {
+	if s.BookedCreditEquivalent || s.Credits > 0 || s.EstimatedCredits < 0 {
 		return s.Credits
 	}
 	if ratePer1K <= 0 {

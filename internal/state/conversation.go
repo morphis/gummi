@@ -86,10 +86,14 @@ type ConversationSnapshot struct {
 	State        string
 	AgentSession string // backend session id (its on-disk log), "" if none
 	SpendCredits float64
-	SpendIn      int64
-	SpendOut     int64
-	SpendModel   string
-	Activity     []string
+	// SpendCreditEquivalent says SpendCredits is already booked in gummi
+	// credits. False identifies a legacy raw snapshot, whose old token
+	// fallback must remain available until new usage converts it.
+	SpendCreditEquivalent bool
+	SpendIn               int64
+	SpendOut              int64
+	SpendModel            string
+	Activity              []string
 	// Error is the last run error's text, persisted so a failed run can be
 	// reconstructed into the needs-attention queue after a restart. Empty
 	// for clean sessions.
@@ -124,19 +128,19 @@ func (s *Store) SaveConversation(ctx context.Context, snap ConversationSnapshot)
 
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO conversations (session_id, stage, role, state, agent_session,
-			spend_credits, spend_in, spend_out, spend_model, activity, error,
+			spend_credits, spend_credit_equivalent, spend_in, spend_out, spend_model, activity, error,
 			exhausted, updated_at, started_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(session_id) DO UPDATE SET
 			stage=excluded.stage, role=excluded.role,
 			state=excluded.state, agent_session=excluded.agent_session,
-			spend_credits=excluded.spend_credits, spend_in=excluded.spend_in,
-			spend_out=excluded.spend_out, spend_model=excluded.spend_model,
+			spend_credits=excluded.spend_credits, spend_credit_equivalent=excluded.spend_credit_equivalent,
+			spend_in=excluded.spend_in, spend_out=excluded.spend_out, spend_model=excluded.spend_model,
 			activity=excluded.activity, error=excluded.error,
 			exhausted=excluded.exhausted,
 			updated_at=excluded.updated_at, started_at=excluded.started_at`,
 		string(snap.Session), string(snap.Stage), snap.Role, snap.State, snap.AgentSession,
-		snap.SpendCredits, snap.SpendIn, snap.SpendOut, snap.SpendModel,
+		snap.SpendCredits, snap.SpendCreditEquivalent, snap.SpendIn, snap.SpendOut, snap.SpendModel,
 		strings.Join(snap.Activity, activitySep), snap.Error, snap.Exhausted,
 		time.Now().UTC().Format(timeFmt), snap.StartedAt); err != nil {
 		return fmt.Errorf("saving session %s: %w", snap.Session, err)
@@ -172,7 +176,7 @@ func (s *Store) DeleteConversation(ctx context.Context, id domain.SessionID) err
 func (s *Store) LoadConversations(ctx context.Context) ([]ConversationSnapshot, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT s.session_id, s.stage, s.role, s.state, s.agent_session,
-			s.spend_credits, s.spend_in, s.spend_out, s.spend_model, s.activity, s.error,
+			s.spend_credits, s.spend_credit_equivalent, s.spend_in, s.spend_out, s.spend_model, s.activity, s.error,
 			s.exhausted, s.started_at
 		FROM conversations s JOIN sessions f ON f.id = s.session_id
 		ORDER BY f.num`)
@@ -186,7 +190,7 @@ func (s *Store) LoadConversations(ctx context.Context) ([]ConversationSnapshot, 
 		var snap ConversationSnapshot
 		var fid, stage, activity string
 		if err := rows.Scan(&fid, &stage, &snap.Role, &snap.State, &snap.AgentSession,
-			&snap.SpendCredits, &snap.SpendIn, &snap.SpendOut, &snap.SpendModel, &activity, &snap.Error,
+			&snap.SpendCredits, &snap.SpendCreditEquivalent, &snap.SpendIn, &snap.SpendOut, &snap.SpendModel, &activity, &snap.Error,
 			&snap.Exhausted, &snap.StartedAt); err != nil {
 			return nil, err
 		}

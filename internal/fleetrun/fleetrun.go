@@ -861,7 +861,7 @@ func allTime(rows []AllTimeRow) AllTime {
 		if end := r.Session.Ending(false); end != domain.EndingNone {
 			a.ByEnding[end]++
 		}
-		a.Credits += r.Session.Spend.Credits
+		a.Credits += r.Session.Spend.CreditEquivalent()
 		a.Estimated += r.Session.Spend.EstimatedCredits
 		// Tokens come off the rollup rows rather than the feature's own
 		// counters, which carry no cached figure: one source for all

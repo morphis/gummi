@@ -214,6 +214,7 @@ func (o *Opencode) NewSession(_ context.Context, opts SessionOpts) (Session, err
 		sctx:           srvCtx,
 		srvCancel:      srvCancel,
 		upDone:         make(chan struct{}),
+		metadataDone:   make(chan struct{}),
 		raw:            make(chan Event, 32),
 		events:         make(chan Event, 64),
 		stop:           make(chan struct{}),
@@ -362,6 +363,12 @@ type opencodeSession struct {
 	// when the catalog does not know the model.
 	ctxLimit  int64
 	limitOnce sync.Once
+	// metadataDone closes after the one-time catalog lookup. priceKnownSet
+	// distinguishes an unsuccessful/unknown lookup from a catalog entry with
+	// no price data; both make an explicit zero event cost unmetered.
+	metadataDone  chan struct{}
+	priceKnown    bool
+	priceKnownSet bool
 
 	// 2.x only (opencode_v2.go). exec is the execution a turn or a
 	// compaction waits on; modelBound marks that the server session is on
@@ -555,6 +562,9 @@ func (s *opencodeSession) runTurn(t *ocTurn, msg string, imgs []Image) {
 		return
 	}
 	s.limitOnce.Do(func() { go s.fetchContextLimit() })
+	if err := s.waitMetadata(t.ctx); err != nil {
+		return
+	}
 	for attempt := 0; ; attempt++ {
 		err := s.postTurn(t, msg, imgs)
 		if err == nil {
@@ -603,22 +613,89 @@ func (s *opencodeSession) runTurn(t *ocTurn, msg string, imgs []Image) {
 }
 
 // fetchContextLimit asks the server's catalog for the session model's
-// context window, so the context events it reports carry a limit the
-// meter and auto-compaction can read. A failed ask leaves it unknown.
+// context window and price metadata. The lookup finishes before the first
+// prompt so an early zero-cost step can be classified correctly. A failed
+// lookup leaves both unknown and makes explicit zero costs use the token
+// fallback rather than inventing a free model.
 func (s *opencodeSession) fetchContextLimit() {
+	if s.metadataDone != nil {
+		defer close(s.metadataDone)
+	}
 	provider, model, ok := strings.Cut(s.model, "/")
 	if !ok {
+		s.markPriceUnknown()
 		return
 	}
 	ctx, cancel := context.WithTimeout(s.sctx, 15*time.Second)
 	defer cancel()
-	limit, err := s.srv.contextLimit(ctx, provider, model)
-	if err != nil || limit <= 0 {
-		return
+	if s.srv.v2 {
+		models, err := s.srv.catalogV2(ctx)
+		if err != nil {
+			s.markPriceUnknown()
+			return
+		}
+		for _, m := range models {
+			if m.ProviderID != provider || m.ID != model {
+				continue
+			}
+			s.mu.Lock()
+			s.ctxLimit = m.Limit.Context
+			s.priceKnown = len(m.Cost) > 0
+			s.priceKnownSet = true
+			s.mu.Unlock()
+			return
+		}
+	} else {
+		cat, err := s.srv.catalog(ctx)
+		if err != nil || cat == nil {
+			s.markPriceUnknown()
+			return
+		}
+		for _, p := range cat.Providers {
+			if p.ID != provider {
+				continue
+			}
+			m, found := p.Models[model]
+			if !found {
+				continue
+			}
+			s.mu.Lock()
+			s.ctxLimit = m.Limit.Context
+			s.priceKnown = len(m.Cost) > 0
+			s.priceKnownSet = true
+			s.mu.Unlock()
+			return
+		}
 	}
+	s.markPriceUnknown()
+}
+
+func (s *opencodeSession) markPriceUnknown() {
 	s.mu.Lock()
-	s.ctxLimit = limit
+	s.priceKnown = false
+	s.priceKnownSet = true
 	s.mu.Unlock()
+}
+
+func (s *opencodeSession) zeroCostIsMetered() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Manually constructed sessions and older callers have no metadata yet;
+	// preserve their explicit-zero behavior. Production waits for the lookup
+	// before the first turn, so priceKnownSet is always settled there.
+	return !s.priceKnownSet || s.priceKnown
+}
+
+func (s *opencodeSession) waitMetadata(ctx context.Context) error {
+	if s.metadataDone == nil {
+		return nil
+	}
+	select {
+	case <-s.metadataDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *opencodeSession) contextLimitValue() int64 {
@@ -1462,13 +1539,16 @@ func (s *opencodeSession) stepUsage(p ocPart) (Usage, bool) {
 		InputTokens:  tok.Input + tok.Cache.Write,
 		OutputTokens: tok.Output,
 		CachedTokens: tok.Cache.Read,
-		// opencode prices each step itself from its catalog, so its
-		// figure is the metered one even at zero — a free or
-		// subscription model must not be re-priced by the engine's
-		// token fallback into spend nobody charged.
-		Metered: true,
+		// An explicit numeric cost is authoritative only when the catalog
+		// has price data for the model. Missing/null costs and an empty cost
+		// catalog are unknown: use the engine's token-priced fallback rather
+		// than inventing a free model. Manual test sessions without metadata
+		// retain the explicit-zero behavior.
+		Metered: p.Cost != nil && (*p.Cost != 0 || s.zeroCostIsMetered()),
+	}
+	if p.Cost != nil {
 		// opencode cost is USD; gummi credits are $0.01 units.
-		Credits: p.Cost * 100,
+		u.Credits = *p.Cost * 100
 	}
 	return u, u.Credits != 0 || u.InputTokens != 0 || u.OutputTokens != 0 || u.CachedTokens != 0
 }
@@ -1537,15 +1617,15 @@ func flushText(msg ocMsgText) []Event {
 // ocPart is one message part, as the event bus and the CLI's JSON lines
 // both carry it. Only the fields the mapping reads are decoded.
 type ocPart struct {
-	ID        string  `json:"id"`
-	SessionID string  `json:"sessionID"`
-	Type      string  `json:"type"`
-	Text      string  `json:"text"`
-	Tool      string  `json:"tool"`
-	CallID    string  `json:"callID"`
-	Cost      float64 `json:"cost"`
-	Error     string  `json:"error"`
-	Reason    string  `json:"reason"` // step-finish: "stop" | "tool-calls" | "length" | …
+	ID        string   `json:"id"`
+	SessionID string   `json:"sessionID"`
+	Type      string   `json:"type"`
+	Text      string   `json:"text"`
+	Tool      string   `json:"tool"`
+	CallID    string   `json:"callID"`
+	Cost      *float64 `json:"cost"`
+	Error     string   `json:"error"`
+	Reason    string   `json:"reason"` // step-finish: "stop" | "tool-calls" | "length" | …
 	Time      struct {
 		Start int64 `json:"start"`
 		End   int64 `json:"end"`

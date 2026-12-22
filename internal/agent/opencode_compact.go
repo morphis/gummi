@@ -38,10 +38,13 @@ func (s *opencodeSession) Compact(context.Context) error {
 
 func (s *opencodeSession) runCompact(ctx context.Context, srv opencodeServer, id, provider, model string) {
 	var err error
-	if srv.v2 {
-		err = s.runCompactV2(ctx, srv, id)
-	} else {
-		err = srv.summarize(ctx, id, provider, model)
+	s.limitOnce.Do(func() { go s.fetchContextLimit() })
+	if err = s.waitMetadata(ctx); err == nil {
+		if srv.v2 {
+			err = s.runCompactV2(ctx, srv, id)
+		} else {
+			err = srv.summarize(ctx, id, provider, model)
+		}
 	}
 	s.mu.Lock()
 	s.cancel = nil

@@ -302,14 +302,14 @@ func (s *Store) ChannelPoolCommitted(ctx context.Context, channelID domain.Chann
 		return 0, 0, err
 	}
 	for _, f := range sessions {
-		spent += f.Spend.Credits
+		spent += f.Spend.CreditEquivalent()
 		if f.Stage != domain.StageDone {
 			if f.Budget.Envelope > 0 {
 				reserved += f.Budget.Envelope
 			}
 		} else {
 			// Closed sessions only commit what they actually spent.
-			reserved += int(f.Spend.Credits + 0.5)
+			reserved += int(f.Spend.CreditEquivalent() + 0.5)
 		}
 	}
 	return spent, reserved, nil

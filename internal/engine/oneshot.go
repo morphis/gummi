@@ -27,17 +27,14 @@ import (
 // settle could arrive. Booking the estimate and never correcting it is
 // the honest account of a pass whose real price is never reported.
 //
-// The credit equivalent is taken at the default rate for the same
-// reason: the per-session rate lives on a *Session this pass does not
-// have, and a token-only backend would otherwise contribute zero to a
-// credits-denominated envelope.
-func (e *Engine) recordOneShotUsage(id domain.SessionID, stage domain.Stage, u agent.Usage) {
+// The credit equivalent is taken at the rate of the session's backend/model.
+// Provider-metered and settled samples already carry gummi credits; only
+// token-only samples need the token fallback.
+func (e *Engine) recordOneShotUsage(id domain.SessionID, stage domain.Stage, u agent.Usage, rate float64) {
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return
 	}
-	credits := domain.Spend{
-		Credits: u.Credits, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
-	}.CreditEquivalent()
+	credits := creditEquivalentUsage(u, rate)
 	// Estimated is booked on exactly the rule recordUsage uses, and the
 	// match matters more than the rule: the masthead prefixes "~" and
 	// labels a figure "est." from this field, so the same usage sample
@@ -46,7 +43,7 @@ func (e *Engine) recordOneShotUsage(id domain.SessionID, stage domain.Stage, u a
 	// path spent the credits. A positive credit figure the adapter did
 	// not flag as an estimate is real; a token-priced one is not.
 	var estimated float64
-	if u.Credits <= 0 || u.Estimate {
+	if !u.Metered && !u.Settled && (u.Credits <= 0 || u.Estimate) {
 		estimated = credits
 	}
 	if credits == 0 && estimated == 0 && u.InputTokens == 0 && u.OutputTokens == 0 {

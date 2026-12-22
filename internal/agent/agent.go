@@ -495,6 +495,11 @@ const (
 // Tokens meter adapters that surface token counts only. Either may be zero.
 type Usage struct {
 	Credits float64
+	// BookedCreditEquivalent marks an accumulated conversation's Credits as
+	// already expressed in gummi credits. Per-event adapter samples leave it
+	// false; snapshots use it to distinguish booked spend from legacy raw
+	// provider credits.
+	BookedCreditEquivalent bool
 	// InputTokens counts the uncached input side: fresh input plus any
 	// prompt-cache writes. Cache reads live in CachedTokens — adapters
 	// whose upstream reports a cache-inclusive input count must split it,

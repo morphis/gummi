@@ -37,10 +37,11 @@ func engineImages(refs []state.AttachmentRef) []AttachmentRef {
 // usageFrom reconstructs a spend total from a persisted snapshot.
 func usageFrom(snap state.ConversationSnapshot) agent.Usage {
 	return agent.Usage{
-		Credits:      snap.SpendCredits,
-		InputTokens:  snap.SpendIn,
-		OutputTokens: snap.SpendOut,
-		Model:        snap.SpendModel,
+		Credits:                snap.SpendCredits,
+		BookedCreditEquivalent: snap.SpendCreditEquivalent,
+		InputTokens:            snap.SpendIn,
+		OutputTokens:           snap.SpendOut,
+		Model:                  snap.SpendModel,
 	}
 }
 
@@ -68,17 +69,25 @@ func (e *Engine) persist(s *Conversation) {
 // decided the session may write.
 func (e *Engine) saveLocked(s *Conversation) {
 	snap := s.Snapshot()
+	spendCredits := snap.Spend.Credits
+	if snap.Spend.BookedCreditEquivalent {
+		// New snapshots persist the booked credit-equivalent, not raw
+		// provider credits. Legacy snapshots keep their raw representation
+		// and the false flag so their old fallback remains available.
+		spendCredits = snap.SpentCredits
+	}
 	rec := state.ConversationSnapshot{
-		Session:      snap.Session.ID,
-		Stage:        snap.Session.Stage,
-		Role:         string(snap.Role),
-		State:        string(snap.State),
-		AgentSession: snap.AgentSessionID,
-		SpendCredits: snap.Spend.Credits,
-		SpendIn:      snap.Spend.InputTokens,
-		SpendOut:     snap.Spend.OutputTokens,
-		SpendModel:   snap.Spend.Model,
-		Activity:     snap.Activity,
+		Session:               snap.Session.ID,
+		Stage:                 snap.Session.Stage,
+		Role:                  string(snap.Role),
+		State:                 string(snap.State),
+		AgentSession:          snap.AgentSessionID,
+		SpendCredits:          spendCredits,
+		SpendCreditEquivalent: snap.Spend.BookedCreditEquivalent,
+		SpendIn:               snap.Spend.InputTokens,
+		SpendOut:              snap.Spend.OutputTokens,
+		SpendModel:            snap.Spend.Model,
+		Activity:              snap.Activity,
 		// And so does the budget stop. A session that ran out is saved as
 		// StateDone like any other finished one, so without this a new
 		// process cannot tell a stage that finished from a stage that was

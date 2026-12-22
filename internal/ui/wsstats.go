@@ -88,7 +88,7 @@ func loadFleetInputs(ctx context.Context, store *state.Store, rows []sessionRow,
 	}
 	for i := range rows {
 		r := &rows[i]
-		if busy[r.F.ID] || (r.F.Spend.Credits > 0 && !r.F.CreatedAt.Before(from)) {
+		if busy[r.F.ID] || (r.F.Spend.CreditEquivalent() > 0 && !r.F.CreatedAt.Before(from)) {
 			active[r.F.ID] = true
 			continue
 		}

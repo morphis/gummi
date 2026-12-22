@@ -700,15 +700,48 @@ func (s *Conversation) resolveToolResult(callID string, ok bool, output string) 
 	}
 }
 
-func (s *Conversation) addSpend(u agent.Usage) {
+// addSpend books one usage sample into the conversation's running spend and
+// returns the same credit-equivalent and estimated portions that the durable
+// rollup must receive. The booked value is accumulated rather than raw
+// provider credits, so a zero-cost metered sample stays zero and mixed
+// token-only/metered samples add instead of replacing one another.
+func (s *Conversation) addSpend(u agent.Usage) (credits, estimated float64) {
+	credits = s.creditEquivalent(u)
+	switch {
+	case u.Settled:
+		tokenEst, adapterEst := s.takePendingEst(u.Model)
+		credits -= tokenEst
+		estimated = -(tokenEst + adapterEst)
+	case u.Metered:
+		// The provider's figure is authoritative, including zero.
+	case u.Credits <= 0:
+		estimated = credits
+		s.notePendingEst(u.Model, credits, 0)
+	case u.Estimate:
+		estimated = credits
+		s.notePendingEst(u.Model, 0, credits)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.spend.Credits += u.Credits
+	if !s.spend.BookedCreditEquivalent {
+		// A restored legacy snapshot holds raw provider credits. Convert it
+		// once, using the same fallback its old reader used, before adding the
+		// first newly booked sample. New snapshots carry the flag and skip this.
+		if s.spend.Credits != 0 || s.spend.InputTokens != 0 || s.spend.OutputTokens != 0 {
+			s.spend.Credits = domain.Spend{
+				Credits: s.spend.Credits, InputTokens: s.spend.InputTokens, OutputTokens: s.spend.OutputTokens,
+			}.CreditEquivalentAt(s.creditRate)
+		}
+		s.spend.BookedCreditEquivalent = true
+	}
+	s.spend.Credits += credits
 	s.spend.InputTokens += u.InputTokens
 	s.spend.OutputTokens += u.OutputTokens
 	if u.Model != "" {
 		s.spend.Model = u.Model
 	}
+	return credits, estimated
 }
 
 // setContext records the latest context-window occupancy (a known limit
@@ -732,6 +765,11 @@ func (s *Conversation) setContext(c agent.Context) {
 // (credits for a metered backend, token-derived for a token-only one at
 // the adapter's rate). Caller holds s.mu.
 func (s *Conversation) spentForBudgetLocked() float64 {
+	if s.spend.BookedCreditEquivalent {
+		return s.spend.Credits
+	}
+	// Legacy snapshots predate booked credit-equivalent totals. Preserve
+	// their old token fallback until the first new usage sample converts them.
 	return domain.Spend{Credits: s.spend.Credits, InputTokens: s.spend.InputTokens, OutputTokens: s.spend.OutputTokens}.
 		CreditEquivalentAt(s.creditRate)
 }
@@ -750,14 +788,21 @@ func (s *Conversation) setByokRate(r float64) {
 }
 
 // creditEquivalent prices one usage event as credits at this session's
-// adapter rate: the metered credits when the backend reports them, or a
-// token-derived value when it reports only tokens. Persisting this keeps
-// the feature's credit-denominated running total whole when its stages
-// mix credits-metered and token-only backends.
+// adapter rate. Provider-metered and settled samples are already in gummi
+// credits; only token-only samples need the token fallback.
 func (s *Conversation) creditEquivalent(u agent.Usage) float64 {
 	s.mu.Lock()
 	rate := s.creditRate
 	s.mu.Unlock()
+	return creditEquivalentUsage(u, rate)
+}
+
+// creditEquivalentUsage converts one adapter sample without losing the
+// distinction between an authoritative zero and a missing provider price.
+func creditEquivalentUsage(u agent.Usage, rate float64) float64 {
+	if u.Metered || u.Settled {
+		return u.Credits
+	}
 	return domain.Spend{Credits: u.Credits, InputTokens: u.InputTokens, OutputTokens: u.OutputTokens}.
 		CreditEquivalentAt(rate)
 }

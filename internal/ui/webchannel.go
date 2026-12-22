@@ -128,7 +128,7 @@ func buildChannelDetail(ctx context.Context, store *state.Store, eng *engine.Eng
 		if r, ok := rows[string(s.ID)]; ok {
 			totalSpent += r.Spend
 		} else {
-			totalSpent += s.Spend.Credits
+			totalSpent += s.Spend.CreditEquivalent()
 		}
 	}
 
@@ -197,7 +197,7 @@ func buildChannelDetail(ctx context.Context, store *state.Store, eng *engine.Eng
 	apiThreads := make([]webapi.ChannelThread, 0, len(sessions))
 	for _, s := range sessions {
 		st := webapi.StatusIdle
-		spend := s.Spend.Credits
+		spend := s.Spend.CreditEquivalent()
 		updated := s.UpdatedAt
 		if r, rok := rows[string(s.ID)]; rok {
 			st = r.Status

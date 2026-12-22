@@ -75,7 +75,7 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		row.DispatchedByTitle = m.sessionTitle(r.DispatchedBy)
 	}
 	sp, live := m.envelopeSpend(f)
-	row.Spend = sp.Credits
+	row.Spend = sp.CreditEquivalent()
 	if live > 0 {
 		row.Spend = live
 	}
@@ -276,10 +276,10 @@ func (m *Shell) measureToday() tea.Cmd {
 	now := m.now()
 	total := 0.0
 	for _, r := range m.rows {
-		total += r.F.Spend.Credits
+		total += r.F.Spend.CreditEquivalent()
 	}
 	for _, c := range m.children {
-		total += c.Spend.Credits
+		total += c.Spend.CreditEquivalent()
 	}
 	if wait := todayEvery - now.Sub(m.today.at); m.today.measured && total == m.today.total && wait > 0 && m.today.day == now.Format(time.DateOnly) {
 		if m.today.due {

@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	budget_envelope INTEGER NOT NULL DEFAULT 0,
 	budget_spent    INTEGER NOT NULL DEFAULT 0,
 	spend_credits   REAL NOT NULL DEFAULT 0,
+	spend_credit_equivalent INTEGER NOT NULL DEFAULT 0,
 	spend_est       REAL NOT NULL DEFAULT 0,
 	spend_in        INTEGER NOT NULL DEFAULT 0,
 	spend_out       INTEGER NOT NULL DEFAULT 0,
@@ -351,6 +352,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 	state         TEXT NOT NULL,
 	agent_session TEXT NOT NULL DEFAULT '',
 	spend_credits REAL NOT NULL DEFAULT 0,
+	spend_credit_equivalent INTEGER NOT NULL DEFAULT 0,
 	spend_in      INTEGER NOT NULL DEFAULT 0,
 	spend_out     INTEGER NOT NULL DEFAULT 0,
 	spend_model   TEXT NOT NULL DEFAULT '',
@@ -862,6 +864,7 @@ func applyColumnMigrations(db *sql.DB) error {
 // migrations are idempotent ADD COLUMN statements applied on open.
 var migrations = []string{
 	`ALTER TABLE sessions ADD COLUMN spend_credits REAL NOT NULL DEFAULT 0`,
+	`ALTER TABLE sessions ADD COLUMN spend_credit_equivalent INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE sessions ADD COLUMN spend_in INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE sessions ADD COLUMN spend_out INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'feature'`,
@@ -870,6 +873,7 @@ var migrations = []string{
 	`ALTER TABLE sessions ADD COLUMN skip_diagnose INTEGER NOT NULL DEFAULT 0`,
 	`CREATE INDEX IF NOT EXISTS sessions_external_ref ON sessions(external_ref)`,
 	`ALTER TABLE conversations ADD COLUMN agent_session TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE conversations ADD COLUMN spend_credit_equivalent INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE conversation_messages ADD COLUMN tool_status TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE conversation_messages ADD COLUMN tool_output TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE sessions ADD COLUMN spend_est REAL NOT NULL DEFAULT 0`,
@@ -1243,7 +1247,7 @@ func (s *Store) observeCreated(f *domain.Session) {
 
 const sessionCols = `id, num, title, one_liner, slug, stage,
 	skip_brainstorm, skip_plan, profile,
-	budget_envelope, spend_credits, spend_est, spend_in, spend_out,
+	budget_envelope, spend_credits, spend_credit_equivalent, spend_est, spend_in, spend_out,
 	spend_decompose_credits, spend_decompose_in, spend_decompose_out,
 	created_at, updated_at,
 	kind, external_ref, skip_triage, skip_diagnose, quick, verified_at, handed_off_at, gate_approval, severity, landed_sha, commit_draft_fail, commit_draft, commit_draft_sha, repo,
@@ -1282,7 +1286,7 @@ func scanSession(r rowScanner) (domain.Session, error) {
 	err := r.Scan(&id, &f.Num, &f.Title, &f.OneLiner, &f.Slug, &stage,
 		&vestigialSkips[0], &vestigialSkips[1], &vestigialProfile,
 		&f.Budget.Envelope,
-		&f.Spend.Credits, &f.Spend.EstimatedCredits, &f.Spend.InputTokens, &f.Spend.OutputTokens,
+		&f.Spend.Credits, &f.Spend.BookedCreditEquivalent, &f.Spend.EstimatedCredits, &f.Spend.InputTokens, &f.Spend.OutputTokens,
 		&f.Spend.DecomposeCredits, &f.Spend.DecomposeInputTokens, &f.Spend.DecomposeOutputTokens,
 		&created, &updated,
 		&kind, &f.ExternalRef, &vestigialSkips[2], &vestigialSkips[3], &vestigialSkips[4], &verified, &handedOff, &vestigialGate, &severity, &f.LandedSHA, &draftFail, &draft, &draftSHA, &repo,
@@ -1335,17 +1339,39 @@ func scanSession(r rowScanner) (domain.Session, error) {
 // AddSpend accumulates a usage sample onto a feature's running total.
 // estimated is the token-derived portion of credits (the whole sample when
 // the provider reported no cost, zero when it did), kept as its own
-// accumulator so displays can label estimates. It is a metering
-// side-channel (does not touch updated_at or require full-feature
-// validation), so it stays cheap and lock-light.
+// accumulator so displays can label estimates. New rows are marked as
+// booked credit-equivalent. A legacy raw row is converted once with the old
+// default fallback before the first new sample; its provenance cannot be
+// recovered, so preserving that fallback is safer than inventing a price.
+// It is a metering side-channel (does not touch updated_at or require
+// full-feature validation), so it stays cheap and lock-light.
 func (s *Store) AddSpend(ctx context.Context, id domain.SessionID, credits, estimated float64, in, out int64) error {
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE sessions SET
-			spend_credits = spend_credits + ?,
-			spend_est = spend_est + ?,
+			spend_credits = CASE
+				WHEN spend_credit_equivalent = 1 THEN spend_credits + ?
+				ELSE
+					CASE WHEN spend_credits > 0 THEN spend_credits
+						ELSE (spend_in + spend_out) / 1000.0 * ?
+					END + ?
+				END,
+			spend_est = CASE
+				WHEN spend_credit_equivalent = 1 THEN spend_est + ?
+				ELSE
+					CASE
+						WHEN spend_est <> 0 THEN spend_est
+						WHEN spend_credits <= 0 AND (spend_in + spend_out) > 0
+							THEN (spend_in + spend_out) / 1000.0 * ?
+						ELSE 0
+					END + ?
+				END,
 			spend_in = spend_in + ?,
-			spend_out = spend_out + ?
-		WHERE id = ?`, credits, estimated, in, out, string(id))
+			spend_out = spend_out + ?,
+			spend_credit_equivalent = 1
+		WHERE id = ?`,
+		credits, domain.ByokCreditsPer1KTokens, credits,
+		estimated, domain.ByokCreditsPer1KTokens, estimated,
+		in, out, string(id))
 	if err != nil {
 		return fmt.Errorf("metering %s: %w", id, err)
 	}

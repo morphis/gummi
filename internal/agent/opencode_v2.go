@@ -318,8 +318,8 @@ type ocV2Event struct {
 			Text string `json:"text"`
 		} `json:"content"`
 		// step.ended, compaction.ended: what the step cost
-		Finish string  `json:"finish"`
-		Cost   float64 `json:"cost"`
+		Finish string   `json:"finish"`
+		Cost   *float64 `json:"cost"`
 		Tokens *struct {
 			Input     int64 `json:"input"`
 			Output    int64 `json:"output"`
@@ -850,9 +850,10 @@ func (o opencodeServer) catalogV2(ctx context.Context) ([]ocV2Model, error) {
 }
 
 type ocV2Model struct {
-	ID         string `json:"id"`
-	ProviderID string `json:"providerID"`
-	Enabled    *bool  `json:"enabled"`
+	ID         string            `json:"id"`
+	ProviderID string            `json:"providerID"`
+	Enabled    *bool             `json:"enabled"`
+	Cost       []json.RawMessage `json:"cost"`
 	Limit      struct {
 		Context int64 `json:"context"`
 	} `json:"limit"`

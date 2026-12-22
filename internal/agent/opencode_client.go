@@ -338,7 +338,8 @@ type ocCatalog struct {
 	Providers []struct {
 		ID     string `json:"id"`
 		Models map[string]struct {
-			ID    string `json:"id"`
+			ID    string            `json:"id"`
+			Cost  []json.RawMessage `json:"cost"`
 			Limit struct {
 				Context int64 `json:"context"`
 			} `json:"limit"`

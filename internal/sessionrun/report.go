@@ -57,7 +57,7 @@ func Report(in Input) Run {
 		Kind:  in.Session.Kind,
 		Envelope: Envelope{
 			Granted: in.Session.Budget.Envelope,
-			Spent:   in.Session.Spend.Credits,
+			Spent:   in.Session.Spend.CreditEquivalent(),
 		},
 	}
 	var claimed []bool
@@ -285,7 +285,7 @@ func attachSpend(sess []Pass, spend []state.StageSpend) []bool {
 // session whose two meters agree.
 func money(sess []Pass, spend []state.StageSpend, claimed []bool, f domain.Session) Money {
 	m := Money{
-		Credits:   f.Spend.Credits,
+		Credits:   f.Spend.CreditEquivalent(),
 		Estimated: f.Spend.EstimatedCredits,
 	}
 	byModel := map[string]float64{}
@@ -368,7 +368,7 @@ func chargeOf(r state.StageSpend) Charge {
 // and rows at workspace scale, and a second derivation of what is
 // missing from the rows is how the two scales would start to disagree.
 func Unrecorded(f domain.Session, rowsTotal float64) []Charge {
-	rest := f.Spend.Credits - rowsTotal
+	rest := f.Spend.CreditEquivalent() - rowsTotal
 	if rest <= crumb {
 		return nil
 	}

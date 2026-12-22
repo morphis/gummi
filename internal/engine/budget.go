@@ -63,10 +63,10 @@ func (e *Engine) currentSession(f domain.Session) domain.Session {
 }
 
 // seedSessionSpend stamps a spawning session with the session's spend as the
-// store holds it right now, priced at the session's own adapter rate —
-// the same figure sessionBudget just subtracted from the envelope. From
-// here recordUsage moves it by each booked sample, so a render path has
-// the store's running total without a read of its own (Session.cardSpent).
+// store holds it right now. Booked rows already hold credit-equivalent spend;
+// legacy raw rows retain their old token fallback. From here recordUsage moves
+// the booked total by each new sample, so a render path has the store's running
+// total without a read of its own (Session.cardSpent).
 func (e *Engine) seedSessionSpend(s *Conversation) {
 	s.seedSessionSpent(e.currentSession(s.Session).Spend.CreditEquivalentAt(s.rate()))
 }

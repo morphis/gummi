@@ -530,6 +530,10 @@ func objectiveContinuation(o domain.Objective) string {
 // booked. what names the turn in its errors.
 func collectOneShot(ctx context.Context, e *Engine, ff *FreeformSession, s agent.Session, what string) (string, error) {
 	var text assistantText
+	rate := 0.0
+	if current := ff.Conversation(); current != nil {
+		rate = current.rate()
+	}
 	for {
 		select {
 		case ev, ok := <-s.Events():
@@ -545,7 +549,7 @@ func collectOneShot(ctx context.Context, e *Engine, ff *FreeformSession, s agent
 			case agent.EventMessage:
 				text.message(ev.Text)
 			case agent.EventUsage:
-				e.recordOneShotUsage(ff.id, domain.StageOpen, ev.Usage)
+				e.recordOneShotUsage(ff.id, domain.StageOpen, ev.Usage, rate)
 			case agent.EventIdle, agent.EventBudgetExhausted:
 				if strings.TrimSpace(text.String()) == "" {
 					return "", errors.New("the backend answered the " + what + " turn with nothing")

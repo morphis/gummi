@@ -1370,7 +1370,6 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		sess.setBusy(true)
 		ff.armIdleTimer()
 	case agent.EventUsage:
-		sess.addSpend(ev.Usage)
 		e.recordUsage(sess, ff.id, domain.StageOpen, agent.RoleImplementer, ev.Usage)
 		if sess.overBudget() || e.sessionPoolSpentUnder(sess) {
 			e.exhaustFreeform(ff, sess)

@@ -113,7 +113,7 @@ func (m *Shell) nextInputFor(r sessionRow) nextInput {
 		kind:    r.F.Kind,
 		ending:  r.F.Ending(false),
 		commit:  r.F.LandedSHA,
-		spend:   r.F.Spend.Credits,
+		spend:   r.F.Spend.CreditEquivalent(),
 		endedAt: r.ClosedAt,
 		names:   m.sessionName,
 	}

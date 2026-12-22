@@ -709,49 +709,20 @@ func toolLine(ev agent.Event) string {
 // credits, so this leaves them unchanged and never double-counts.
 //
 // s is the session the sample belongs to — its credit rate and
-// pending-estimate bookkeeping (creditEquivalent, take/notePendingEst)
-// live there. id/stage/role name what to attribute the sample to.
+// pending-estimate bookkeeping live in addSpend. id/stage/role name what to
+// attribute the sample to.
 func (e *Engine) recordUsage(s *Conversation, id domain.SessionID, stage domain.Stage, role agent.Role, u agent.Usage) {
+	// Book the live conversation even when persistence is disabled. The
+	// store write below is conditional; the live credit-equivalent is not.
+	credits, estimated := s.addSpend(u)
 	if !e.cfg.Persist || e.cfg.Store == nil {
 		return
 	}
-	credits := s.creditEquivalent(u)
-	// estimated is the token/rate-derived portion of credits, kept as its
-	// own accumulator so displays can label live figures instead of
-	// presenting them as real. A settle event retires the model's
-	// outstanding estimates: the adapter's own mid-turn estimates are
-	// already inside its signed correction, while the engine's
-	// token-priced fallback (recorded before the adapter knew a rate) is
-	// not — so that portion comes off the credit total here too, leaving
-	// exactly the provider-metered figure.
-	var estimated float64
-	switch {
-	case u.Settled:
-		credits = u.Credits // signed correction; never token-priced
-		tokenEst, adapterEst := s.takePendingEst(u.Model)
-		credits -= tokenEst
-		estimated = -(tokenEst + adapterEst)
-	case u.Metered:
-		// the provider's metered figure, authoritative even at zero:
-		// token-pricing it would invent spend the provider never charged
-		// (and a later settle delta would then double-count it), so it
-		// passes through signed with no estimate booked.
-		credits = u.Credits
-	case u.Credits <= 0:
-		estimated = credits
-		s.notePendingEst(u.Model, credits, 0)
-	case u.Estimate:
-		estimated = credits
-		s.notePendingEst(u.Model, 0, credits)
-	}
+	s.addSessionSpent(credits)
 	if credits == 0 && estimated == 0 && u.InputTokens == 0 && u.OutputTokens == 0 {
 		return
 	}
 	_ = e.cfg.Store.AddSpend(context.Background(), id, credits, estimated, u.InputTokens, u.OutputTokens)
-	// the session's running total moves by exactly what the row just did,
-	// so a render can read the store's figure off the session instead of
-	// the workspace snapshot it last reloaded.
-	s.addSessionSpent(credits)
 	// the same sample attributed to (stage, session, model, role) for the
 	// breakdown; same credit-equivalent, so stage_spend sums to
 	// spend_credits. The session key is this generation's, so a stage that

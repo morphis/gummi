@@ -656,7 +656,7 @@ func webRowToSessionRow(wr webapi.Row, sess webapi.Session) sessionRow {
 		Title:     wr.Title,
 		Stage:     stage,
 		Budget:    domain.Budget{Envelope: wr.Envelope},
-		Spend:     domain.Spend{Credits: wr.Spend},
+		Spend:     domain.Spend{Credits: wr.Spend, BookedCreditEquivalent: true},
 		CreatedAt: sess.Started,
 		UpdatedAt: wr.ActiveAt,
 	}

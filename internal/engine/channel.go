@@ -718,7 +718,7 @@ func (e *Engine) toolChannelRead(cid domain.ChannelID, raw json.RawMessage) stri
 					st = "working"
 				}
 				fmt.Fprintf(&b, "- %s (%s): %s [$%.2f / $%.2f]\n",
-					sess.ID, st, sess.Title, sess.Spend.Credits/100, float64(sess.Budget.Envelope)/100)
+					sess.ID, st, sess.Title, sess.Spend.CreditEquivalent()/100, float64(sess.Budget.Envelope)/100)
 			}
 		}
 	}

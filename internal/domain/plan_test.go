@@ -34,6 +34,10 @@ func TestCreditEquivalentAt(t *testing.T) {
 	if got := (Spend{Credits: 7}).CreditEquivalentAt(2.0); got != 7 {
 		t.Errorf("hosted = %v, want 7", got)
 	}
+	// a negative settlement remainder is already a signed correction
+	if got := (Spend{EstimatedCredits: -5, OutputTokens: 10000}).CreditEquivalentAt(0); got != 0 {
+		t.Errorf("settled zero = %v, want 0", got)
+	}
 }
 
 func TestRaisedEnvelope(t *testing.T) {
