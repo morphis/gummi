@@ -1282,12 +1282,11 @@ func (ff *FreeformSession) onIdleTimeout() {
 	if sess == nil {
 		return
 	}
-	// A watch the agent left running (agent.WatchTool) lives in this
-	// backend: stopping it would end the watch silently while the page
-	// still says "watching". So the backend stays up while one is open,
-	// bounded so a watch whose end was never reported cannot hold it
-	// forever.
-	if sess.Busy() || sess.openWatch(time.Now().Add(-freeformWatchMax)) {
+	// A watch the agent left running (agent.WatchTool) or active background
+	// child/subagent sessions (agent.BackgroundWork) live in this backend:
+	// stopping it would kill them silently. So the backend stays up while
+	// either is active.
+	if sess.Busy() || sess.openWatch(time.Now().Add(-freeformWatchMax)) || sess.hasBackgroundWork() {
 		ff.armIdleTimer()
 		return
 	}
@@ -1351,13 +1350,16 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		// mid-turn must not lose the reply it had already streamed, and this
 		// row is the only place a freeform session's conversation lives.
 		e.persist(sess)
+		ff.armIdleTimer()
 	case agent.EventToolCall:
 		sess.appendToolCall(ev.CallID, ev.Parent, toolLine(ev), ev.Tool, ev.Detail, ev.Input)
 		e.noteSkillUse(ff.id, ev.Tool, ev.Detail, time.Now())
+		ff.armIdleTimer()
 	case agent.EventToolResult:
 		if ev.Result != nil {
 			sess.resolveToolResult(ev.CallID, ev.Result.OK, ev.Result.Output)
 		}
+		ff.armIdleTimer()
 	case agent.EventClientToolCall:
 		e.dispatchFreeformClientTool(ff, sess, ev.ToolCall)
 		return
@@ -1370,6 +1372,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		sess.setBusy(true)
 		ff.armIdleTimer()
 	case agent.EventUsage:
+		ff.armIdleTimer()
 		e.recordUsage(sess, ff.id, domain.StageOpen, agent.RoleImplementer, ev.Usage)
 		if sess.overBudget() || e.sessionPoolSpentUnder(sess) {
 			e.exhaustFreeform(ff, sess)
@@ -1468,6 +1471,16 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
 		"raise the envelope to carry on")
 	sess.setBusy(false)
 	ff.settleObjective(domain.ObjectiveExhausted, "the session's envelope ran out")
+	// Stop the in-flight turn off the pump goroutine so the backend does not
+	// keep running past the envelope (which would otherwise leave it busy
+	// while Gummi considers the session idle).
+	if ag := sess.agent(); ag != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = ag.Interrupt(ctx)
+		}()
+	}
 	e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventExhausted})
 }
 

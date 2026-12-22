@@ -340,6 +340,10 @@ type opencodeSession struct {
 	// Their parts are not this session's to surface, but what their steps
 	// cost is spend this session ran up.
 	children map[string]bool
+	// activeChildren tracks adopted child sessions currently executing so
+	// HasBackgroundWork keeps the session's opencode serve alive while
+	// background subagents run after the parent turn idled.
+	activeChildren map[string]bool
 	// announced holds the tool calls announced while running, so their
 	// finished part reports only the outcome.
 	announced map[string]bool
@@ -1452,6 +1456,36 @@ func (s *opencodeSession) isChild(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.children[id]
+}
+
+// markChildActive records whether an adopted child session is currently
+// executing. Unknown ids are ignored so unrelated server sessions cannot
+// pin this session's idle reaper.
+func (s *opencodeSession) markChildActive(id string, active bool) {
+	if id == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.children[id] {
+		return
+	}
+	if active {
+		if s.activeChildren == nil {
+			s.activeChildren = map[string]bool{}
+		}
+		s.activeChildren[id] = true
+		return
+	}
+	delete(s.activeChildren, id)
+}
+
+// HasBackgroundWork implements BackgroundWork: true while any adopted
+// child/subagent session on this opencode server is mid-execution.
+func (s *opencodeSession) HasBackgroundWork() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.activeChildren) > 0
 }
 
 // relayPart maps one message-part event through the CLI-line grammar when

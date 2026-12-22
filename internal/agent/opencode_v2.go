@@ -376,6 +376,7 @@ func (s *opencodeSession) dispatchV2(data []byte) {
 		s.adoptChild(d.SessionID, d.ParentID)
 	case "session.execution.started":
 		if !ours {
+			s.markChildActive(d.SessionID, true)
 			return
 		}
 		s.mu.Lock()
@@ -385,6 +386,7 @@ func (s *opencodeSession) dispatchV2(data []byte) {
 		s.mu.Unlock()
 	case "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted":
 		if !ours {
+			s.markChildActive(d.SessionID, false)
 			return
 		}
 		var detail string

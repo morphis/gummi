@@ -484,6 +484,132 @@ func TestALongFreeformTurnOutlivesTheIdleTimeout(t *testing.T) {
 	}
 }
 
+type bgWorkAgent struct {
+	*agent.Fake
+	active *atomic.Bool
+}
+
+func (a *bgWorkAgent) NewSession(ctx context.Context, opts agent.SessionOpts) (agent.Session, error) {
+	s, err := a.Fake.NewSession(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &bgWorkSession{Session: s, active: a.active}, nil
+}
+
+type bgWorkSession struct {
+	agent.Session
+	active *atomic.Bool
+}
+
+func (s *bgWorkSession) HasBackgroundWork() bool { return s.active.Load() }
+
+// TestBackgroundWorkOutlivesFreeformIdleTimeout: a backend with active child
+// subagents (agent.BackgroundWork) must not be reaped by the idle timer after
+// the parent turn idles, and is reaped once that background work finishes.
+func TestBackgroundWorkOutlivesFreeformIdleTimeout(t *testing.T) {
+	var active atomic.Bool
+	active.Store(true)
+	fake := &agent.Fake{Responder: func(agent.SessionOpts, string) []agent.Event {
+		return []agent.Event{{Kind: agent.EventMessage, Text: "spawned"}, {Kind: agent.EventIdle}}
+	}}
+	fake.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
+	ag := &bgWorkAgent{Fake: fake, active: &active}
+
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
+	t.Cleanup(func() { e.Close() })
+	e.freeformIdleTimeout = 15 * time.Millisecond
+	ctx := context.Background()
+
+	f := freeformSession(12, "background subagents")
+	createSession(t, store, f)
+	ff, err := e.OpenFreeform(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ff.Send(ctx, "fan out"); err != nil {
+		t.Fatal(err)
+	}
+	waitFreeformIdle(t, ff)
+	ff.mu.Lock()
+	sess := ff.sess
+	ff.mu.Unlock()
+
+	time.Sleep(10 * e.freeformIdleTimeout)
+	if !sess.Live() {
+		t.Fatal("idle timeout closed a backend with active background work")
+	}
+
+	active.Store(false)
+	deadline := time.Now().Add(testWaitTimeout)
+	for sess.Live() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if sess.Live() {
+		t.Fatal("backend was not closed after background work finished")
+	}
+}
+
+type interruptTrackingAgent struct {
+	*agent.Fake
+	interrupted *atomic.Bool
+}
+
+func (a *interruptTrackingAgent) NewSession(ctx context.Context, opts agent.SessionOpts) (agent.Session, error) {
+	s, err := a.Fake.NewSession(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &interruptTrackingSession{Session: s, interrupted: a.interrupted}, nil
+}
+
+type interruptTrackingSession struct {
+	agent.Session
+	interrupted *atomic.Bool
+}
+
+func (s *interruptTrackingSession) Interrupt(ctx context.Context) error {
+	s.interrupted.Store(true)
+	return s.Session.Interrupt(ctx)
+}
+
+// TestExhaustFreeformInterruptsTurn: hitting the envelope mid-turn interrupts
+// the backend instead of clearing Busy while the backend keeps running.
+func TestExhaustFreeformInterruptsTurn(t *testing.T) {
+	var interrupted atomic.Bool
+	fake := &agent.Fake{Responder: func(agent.SessionOpts, string) []agent.Event {
+		return []agent.Event{
+			{Kind: agent.EventUsage, Usage: agent.Usage{Credits: 500, InputTokens: 1000, OutputTokens: 100}},
+		}
+	}}
+	fake.Caps = agent.Capabilities{UsageEvents: true, Interrupt: true}
+	ag := &interruptTrackingAgent{Fake: fake, interrupted: &interrupted}
+
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
+	t.Cleanup(func() { e.Close() })
+	ctx := context.Background()
+
+	f := freeformSession(13, "exhaust mid-turn")
+	f.Budget.Envelope = 100
+	createSession(t, store, f)
+	ff, err := e.OpenFreeform(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ff.Send(ctx, "do work"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(testWaitTimeout)
+	for !interrupted.Load() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !interrupted.Load() {
+		t.Fatal("exhaustFreeform did not interrupt the in-flight backend turn")
+	}
+}
+
 // waitForFile polls until path exists. The stand-in agents write on their
 // own goroutines, so a test that asserts what a turn left behind has to
 // wait for the turn to have left it — a check that only fails under load

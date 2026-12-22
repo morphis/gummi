@@ -749,3 +749,37 @@ func TestOpencodeV2Catalog(t *testing.T) {
 		t.Errorf("waitReady on /api/info: %v", err)
 	}
 }
+
+// TestOpencodeV2BackgroundWorkTracksActiveChildren: adopted child sessions keep
+// HasBackgroundWork true while executing and clear it once they end, while
+// unrelated server sessions are ignored.
+func TestOpencodeV2BackgroundWorkTracksActiveChildren(t *testing.T) {
+	s := &opencodeSession{sessionID: "ses_parent"}
+	if s.HasBackgroundWork() {
+		t.Fatal("fresh session should not report background work")
+	}
+
+	// Adopt two children under the parent; ignore an unrelated session.
+	s.dispatchV2([]byte(`{"type":"session.created","data":{"sessionID":"ses_c1","parentID":"ses_parent"}}`))
+	s.dispatchV2([]byte(`{"type":"session.created","data":{"sessionID":"ses_c2","parentID":"ses_parent"}}`))
+	s.dispatchV2([]byte(`{"type":"session.execution.started","data":{"sessionID":"ses_other"}}`))
+	if s.HasBackgroundWork() {
+		t.Fatal("unrelated session must not pin HasBackgroundWork")
+	}
+
+	s.dispatchV2([]byte(`{"type":"session.execution.started","data":{"sessionID":"ses_c1"}}`))
+	s.dispatchV2([]byte(`{"type":"session.execution.started","data":{"sessionID":"ses_c2"}}`))
+	if !s.HasBackgroundWork() {
+		t.Fatal("expected HasBackgroundWork while children are executing")
+	}
+
+	s.dispatchV2([]byte(`{"type":"session.execution.succeeded","data":{"sessionID":"ses_c1"}}`))
+	if !s.HasBackgroundWork() {
+		t.Fatal("expected HasBackgroundWork while second child is still executing")
+	}
+
+	s.dispatchV2([]byte(`{"type":"session.execution.interrupted","data":{"sessionID":"ses_c2","reason":"user"}}`))
+	if s.HasBackgroundWork() {
+		t.Fatal("expected HasBackgroundWork false once all children ended")
+	}
+}

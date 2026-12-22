@@ -442,6 +442,14 @@ type Commander interface {
 	SlashCommands() []string
 }
 
+// BackgroundWork is implemented by sessions whose backend process can run
+// child/subagent work after the parent turn has idled (for example,
+// opencode's background subagent sessions). The engine's idle reaper keeps
+// the backend alive while HasBackgroundWork reports true.
+type BackgroundWork interface {
+	HasBackgroundWork() bool
+}
+
 // ErrImagesUnsupported is the refusal a Turn carrying images gets when
 // the session cannot deliver them — not an ImageSender, a capability that
 // reports false, or (copilot) a model reported without vision support. A

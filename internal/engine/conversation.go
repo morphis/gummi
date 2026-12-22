@@ -1144,6 +1144,13 @@ func (s *Conversation) Busy() bool {
 	return s.busy
 }
 
+// hasBackgroundWork reports whether the underlying backend process still has
+// active child/subagent work running after the parent turn idled.
+func (s *Conversation) hasBackgroundWork() bool {
+	bw, ok := s.agent().(agent.BackgroundWork)
+	return ok && bw.HasBackgroundWork()
+}
+
 // Context returns the latest context-window occupancy without cloning the
 // transcript.
 func (s *Conversation) Context() agent.Context {
