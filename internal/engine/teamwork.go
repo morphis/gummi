@@ -71,10 +71,9 @@ func teamworkSentinelTools() []agent.ToolDef {
 				"project":   str("The project's name, lowercase-dashed: the directory is .gummi/teamwork/<project>."),
 				"brief":     str("The approved brief, as the orchestrator is to execute it: the goal, the requirements and their verifications, the acceptance criteria."),
 				"integrity": str("The interview's integrity mode: development (the default), demo or benchmark. The verification briefs carry what it forbids."),
-				"envelope":  map[string]any{"type": "integer", "description": "The orchestrator's budget in credits (cents), carved from yours; the members' come out of its pool."},
 				"backend":   str("The agent the Project Orchestrator runs on; empty uses the workspace's configured swarm orchestrator default, else the workspace default."),
 				"model":     str("The model the Project Orchestrator runs on; empty uses the configured orchestrator default, else that agent's default."),
-			}, "project", "brief", "envelope"),
+			}, "project", "brief"),
 		mkTool(teamworkPlanSetToolName,
 			"Set the teamwork's milestone ledger — the plan artifact: one row per milestone in order, each with what it delivers and the gate that decides it is done (what you will put to the person). Replaces the ledger.",
 			map[string]any{
@@ -125,9 +124,9 @@ func boardReadTool() agent.ToolDef {
 		map[string]any{"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."}})
 }
 
-const teamworkSentinelHint = `You are Sentinel of a teamwork: the person's /teamwork turn is its goal, and nothing is built until they approve the plan. Interview them — scope and objectives, the requirements, an independent verification per requirement, the acceptance criteria, the project's name, and the integrity mode (development unless they say otherwise) — then draft the prompt artifact and post it on the board. Put it to the person as a question and begin ONLY on their yes, with teamwork_begin: it creates .gummi/teamwork/<project>, starts the Project Orchestrator with the approved brief, and the team executes. Set the ledger with teamwork_plan_set as the plan is approved, move its milestones with teamwork_milestone_update, and hold the gates: when a milestone's verification is reported, its result goes to the person as a question — they say whether the next milestone starts. You do none of the technical work: the orchestrator delegates, the members build, the board is where they talk. Every envelope comes out of yours by way of the orchestrator's pool; you cannot raise one. When the work is done, report to the person here and retire the team through the orchestrator.`
+const teamworkSentinelHint = `You are Sentinel of a teamwork: the person's /teamwork turn is its goal, and nothing is built until they approve the plan. Interview them — scope and objectives, the requirements, an independent verification per requirement, the acceptance criteria, the project's name, and the integrity mode (development unless they say otherwise) — then draft the prompt artifact and post it on the board. Put it to the person as a question and begin ONLY on their yes, with teamwork_begin: it creates .gummi/teamwork/<project>, starts the Project Orchestrator with the approved brief, and the team executes. Set the ledger with teamwork_plan_set as the plan is approved, move its milestones with teamwork_milestone_update, and hold the gates: when a milestone's verification is reported, its result goes to the person as a question — they say whether the next milestone starts. You do none of the technical work: the orchestrator delegates, the members build, the board is where they talk. The orchestrator and all team members share your session's budget; you cannot raise it. When the work is done, report to the person here and retire the team through the orchestrator.`
 
-const teamworkOrchestratorHint = `You are the Project Orchestrator of the teamwork %q. The approved brief: %s Read the plan (teamwork_read) and run its milestones in order: staff each milestone's members with swarm_member_add (call swarm_models to inspect available backends and models) — Explorers read-only, Workers on tracks that never share a file, one Critic/Challenger/Auditor set as the plan's verification asks — delegate on the board, and hold the integrity mode %q in the verification briefs: what it forbids is the briefs' law. Between milestones, hand off to a fresh successor of yourself (/handoff) before the next one begins, so your context never degrades. Members' envelopes come out of yours; you cannot raise one. You do not talk to the person: report to Sentinel on the board, and a question of yours or a member's bubbles up through you to Sentinel, and through Sentinel to them.`
+const teamworkOrchestratorHint = `You are the Project Orchestrator of the teamwork %q. The approved brief: %s Read the plan (teamwork_read) and run its milestones in order: staff each milestone's members with swarm_member_add (call swarm_models to inspect available backends and models) — Explorers read-only, Workers on tracks that never share a file, one Critic/Challenger/Auditor set as the plan's verification asks — delegate on the board, and hold the integrity mode %q in the verification briefs: what it forbids is the briefs' law. Between milestones, hand off to a fresh successor of yourself (/handoff) before the next one begins, so your context never degrades. You and all members share Sentinel's session budget; you cannot raise it. You do not talk to the person: report to Sentinel on the board, and a question of yours or a member's bubbles up through you to Sentinel, and through Sentinel to them.`
 
 // isTeamworkTool reports whether name is one of a teamwork's tools.
 func isTeamworkTool(name string) bool {
@@ -203,7 +202,6 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 		Project   string `json:"project"`
 		Brief     string `json:"brief"`
 		Integrity string `json:"integrity"`
-		Envelope  int    `json:"envelope"`
 		Backend   string `json:"backend"`
 		Model     string `json:"model"`
 	}
@@ -218,9 +216,6 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 	if brief == "" {
 		return "", errors.New("the orchestrator starts with the approved brief")
 	}
-	if a.Envelope <= 0 {
-		return "", errors.New("the orchestrator needs an envelope above zero, carved from yours")
-	}
 	integrity := strings.TrimSpace(a.Integrity)
 	if integrity == "" {
 		integrity = domain.IntegrityDevelopment
@@ -231,9 +226,10 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 	if !e.MayStartSessions(ctx, sentinel.ID) {
 		return "", errors.New("the person has turned off this agent's allowance to start sessions; they turn it back on from your session")
 	}
-	if left, _ := e.sessionPoolLeft(ctx, sentinel); float64(a.Envelope) > left {
-		return "", fmt.Errorf("an envelope of %s is more than the %s your pool has left, with your open sessions' envelopes held",
-			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
+	if left, bounded := e.sessionPoolLeft(ctx, sentinel); bounded && left <= 0 {
+		root := e.rootSession(ctx, sentinel)
+		return "", fmt.Errorf("the shared budget of %s is spent: ask the person to top up %s",
+			domain.FormatDollars(float64(root.Budget.Envelope)), root.ID)
 	}
 	backend, model := strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)
 	if backend == "" && model == "" {
@@ -255,10 +251,9 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 	orchestrator, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
 		Description:    prompt,
 		Title:          fmt.Sprintf("orchestrator · %s", slug),
-		Envelope:       a.Envelope,
 		SessionBackend: backend,
 		SessionModel:   model,
-		Dispatch:       &state.Dispatch{Agent: sentinel.ID, Envelope: a.Envelope, CreatedAt: e.now()},
+		Dispatch:       &state.Dispatch{Agent: sentinel.ID, CreatedAt: e.now()},
 	})
 	if err != nil {
 		return "", fmt.Errorf("started the orchestrator: %w", err)
@@ -277,8 +272,8 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 	if err := e.cfg.Store.UpdateTeamwork(ctx, tw); err != nil {
 		return "", err
 	}
-	e.agentNote(sentinel.ID, fmt.Sprintf("began the teamwork %s (%s): the orchestrator is %s with an envelope of %s, the team works in %s",
-		tw.ID, slug, orchestrator.ID, domain.FormatDollars(float64(a.Envelope)), dir))
+	e.agentNote(sentinel.ID, fmt.Sprintf("began the teamwork %s (%s): the orchestrator is %s, the team works in %s",
+		tw.ID, slug, orchestrator.ID, dir))
 	ff, err := e.OpenFreeform(ctx, orchestrator)
 	if err != nil {
 		return "", fmt.Errorf("started the orchestrator (%s) but could not open it: %w", orchestrator.ID, err)

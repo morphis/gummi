@@ -62,16 +62,15 @@ func agentTools() []agent.ToolDef {
 	session := str("The session's id, as session_start returned it or session_list lists it.")
 	return []agent.ToolDef{
 		mkTool(sessionStartToolName,
-			"Start a session: a coding agent of its own in this same workspace, opened with your prompt. Its "+
-				"envelope comes out of your own and is held while it is open. Needs the person's standing allowance; "+
-				"refused without it and past your pool. Returns the session's id.",
+			"Start a session: a coding agent of its own in this same workspace, opened with your prompt. It "+
+				"shares your session's budget. Needs the person's standing allowance; "+
+				"refused without it or when the budget is spent. Returns the session's id.",
 			map[string]any{
-				"prompt":   str("The session's opening turn: what to do, and anything it needs to know. Its first line is its title unless title is given."),
-				"title":    str("A short title for the session."),
-				"envelope": map[string]any{"type": "integer", "description": "The session's budget in credits (cents), carved from yours."},
-				"backend":  str("The agent the session runs on (claude, copilot, opencode, antigravity, codex); empty for the workspace default."),
-				"model":    str("The model it runs on; empty for that agent's default."),
-			}, "prompt", "envelope"),
+				"prompt":  str("The session's opening turn: what to do, and anything it needs to know. Its first line is its title unless title is given."),
+				"title":   str("A short title for the session."),
+				"backend": str("The agent the session runs on (claude, copilot, opencode, antigravity, codex); empty for the workspace default."),
+				"model":   str("The model it runs on; empty for that agent's default."),
+			}, "prompt"),
 		mkTool(sessionListToolName,
 			"The sessions you started: each one's title, state, whether it is mid-turn or waiting on a question, and its spend against its envelope.",
 			map[string]any{}),
@@ -109,7 +108,7 @@ func agentTools() []agent.ToolDef {
 	}
 }
 
-const agentToolHint = `You work in the person's one workspace, beside the other sessions in it; work in its checkouts as they are, and make a git worktree or clone only when the person asks for one or agrees to it. You may hand work to sessions of your own: session_start opens one with a prompt and an envelope out of your own, in this same workspace, with whatever git, gh and credentials its environment has. Tell it where to work, and whether the person wants it in a worktree. Watch them with session_list and session_status, steer them with session_send, interrupt a turn with session_stop and close one with session_close when you are done with it. A session's questions come to you first: answer it with session_answer, or hand it to the person with session_escalate when it is theirs to decide. You are woken with a turn when a session you started ends a turn, asks a question, spends its envelope or closes. What each spends, and its envelope while it is open, comes out of your own envelope; you cannot raise yours or theirs. schedule_propose proposes a schedule that wakes you on a cadence; the person enables it.`
+const agentToolHint = `You work in the person's one workspace, beside the other sessions in it; work in its checkouts as they are, and make a git worktree or clone only when the person asks for one or agrees to it. You may hand work to sessions of your own: session_start opens one with a prompt in this same workspace, with whatever git, gh and credentials its environment has. Tell it where to work, and whether the person wants it in a worktree. Watch them with session_list and session_status, steer them with session_send, interrupt a turn with session_stop and close one with session_close when you are done with it. A session's questions come to you first: answer it with session_answer, or hand it to the person with session_escalate when it is theirs to decide. You are woken with a turn when a session you started ends a turn, asks a question, or closes. All sessions you start share your session's budget; you cannot raise it. schedule_propose proposes a schedule that wakes you on a cadence; the person enables it.`
 
 const agentToolHintNoAllowance = ` The person has turned off your allowance to start sessions: session_start is refused until they turn it back on from your session, so say what you would start and why, and wait.`
 
@@ -209,11 +208,10 @@ func (e *Engine) agentNote(id domain.SessionID, line string) {
 // agent's prompt.
 func (e *Engine) sessionStartText(ctx context.Context, agentSession domain.Session, args json.RawMessage) (string, error) {
 	var a struct {
-		Prompt   string `json:"prompt"`
-		Title    string `json:"title"`
-		Envelope int    `json:"envelope"`
-		Backend  string `json:"backend"`
-		Model    string `json:"model"`
+		Prompt  string `json:"prompt"`
+		Title   string `json:"title"`
+		Backend string `json:"backend"`
+		Model   string `json:"model"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return "", fmt.Errorf("arguments: %w", err)
@@ -226,14 +224,11 @@ func (e *Engine) sessionStartText(ctx context.Context, agentSession domain.Sessi
 		return "", errors.New("the person has turned off this agent's allowance to start sessions; they turn it back on from your session")
 	case prompt == "":
 		return "", errors.New("a session needs a prompt")
-	case a.Envelope <= 0:
-		return "", errors.New("a session needs an envelope above zero, carved from yours")
-	case agentSession.Budget.Envelope <= 0:
-		return "", errors.New("a session's envelope comes out of yours, and you have none: ask the person to give you one")
 	}
-	if left, _ := e.sessionPoolLeft(ctx, agentSession); float64(a.Envelope) > left {
-		return "", fmt.Errorf("an envelope of %s is more than the %s your pool has left, with your open sessions' envelopes held",
-			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
+	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left <= 0 {
+		root := e.rootSession(ctx, agentSession)
+		return "", fmt.Errorf("the shared budget of %s is spent: ask the person to top up %s",
+			domain.FormatDollars(float64(root.Budget.Envelope)), root.ID)
 	}
 	if a.Backend != "" || a.Model != "" {
 		if err := CheckSessionModel(strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)); err != nil {
@@ -243,10 +238,9 @@ func (e *Engine) sessionStartText(ctx context.Context, agentSession domain.Sessi
 	child, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
 		Description:    prompt,
 		Title:          strings.TrimSpace(a.Title),
-		Envelope:       a.Envelope,
 		SessionBackend: strings.TrimSpace(a.Backend),
 		SessionModel:   strings.TrimSpace(a.Model),
-		Dispatch:       &state.Dispatch{Agent: agentSession.ID, Envelope: a.Envelope, CreatedAt: e.now()},
+		Dispatch:       &state.Dispatch{Agent: agentSession.ID, CreatedAt: e.now()},
 	})
 	if err != nil {
 		return "", err
@@ -259,8 +253,7 @@ func (e *Engine) sessionStartText(ctx context.Context, agentSession domain.Sessi
 	if err := ff.KickoffWith(ctx, prompt); err != nil {
 		return "", fmt.Errorf("started %s but could not send its prompt: %w", child.ID, err)
 	}
-	e.agentNote(agentSession.ID, fmt.Sprintf("started session %s (%s) with an envelope of %s",
-		child.ID, child.Name(), domain.FormatDollars(float64(a.Envelope))))
+	e.agentNote(agentSession.ID, fmt.Sprintf("started session %s (%s)", child.ID, child.Name()))
 	return fmt.Sprintf("started session %s (%s); you are woken when it ends its turn", child.ID, child.Name()), nil
 }
 
@@ -322,14 +315,17 @@ func (v ChildView) Line() string {
 	case v.Exhausted:
 		st = "envelope spent"
 	}
-	return fmt.Sprintf("%s %s: %s, spent %s of %s", v.Session, v.Title, st,
-		domain.FormatDollars(v.Spent), domain.FormatDollars(v.Envelope))
+	if v.Envelope > 0 {
+		return fmt.Sprintf("%s %s: %s, spent %s of %s", v.Session, v.Title, st,
+			domain.FormatDollars(v.Spent), domain.FormatDollars(v.Envelope))
+	}
+	return fmt.Sprintf("%s %s: %s, spent %s", v.Session, v.Title, st, domain.FormatDollars(v.Spent))
 }
 
-func (e *Engine) childView(ctx context.Context, d state.Dispatch, session domain.Session) ChildView {
+func (e *Engine) childView(ctx context.Context, _ state.Dispatch, session domain.Session) ChildView {
 	v := ChildView{
 		Session: session.ID, Title: session.Name(), Closed: session.Stage == domain.StageDone,
-		Spent: e.SessionPoolSpent(ctx, session), Envelope: float64(d.Envelope),
+		Spent: e.SessionPoolSpent(ctx, session), Envelope: float64(session.Budget.Envelope),
 	}
 	if ff := e.Freeform(session.ID); ff != nil {
 		v.Working = ff.Busy()
@@ -455,11 +451,10 @@ func (e *Engine) sessionSendText(ctx context.Context, agentSession domain.Sessio
 	case session.Stage == domain.StageDone:
 		return "", fmt.Errorf("%s is closed", session.ID)
 	}
-	if left, bounded := e.sessionPoolLeft(ctx, session); bounded && left <= 0 {
-		return "", fmt.Errorf("%s has spent its envelope of %s", session.ID, domain.FormatDollars(float64(session.Budget.Envelope)))
-	}
-	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left < 0 {
-		return "", fmt.Errorf("your own envelope of %s is spent: ask the person to top it up", domain.FormatDollars(float64(agentSession.Budget.Envelope)))
+	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left <= 0 {
+		root := e.rootSession(ctx, agentSession)
+		return "", fmt.Errorf("the shared budget of %s is spent: ask the person to top up %s",
+			domain.FormatDollars(float64(root.Budget.Envelope)), root.ID)
 	}
 	if err := e.sendSessionTurn(ctx, session.ID, text); err != nil {
 		return "", err
@@ -630,87 +625,96 @@ func (e *Engine) CloseSession(ctx context.Context, id domain.SessionID, actor st
 	return closed, nil
 }
 
-// SessionPoolSpent is what a session's envelope has paid: its own spend,
-// and for an agent what its sessions hold — each open one's envelope (or
-// its spend, past it), each closed one's spend.
-func (e *Engine) SessionPoolSpent(ctx context.Context, f domain.Session) float64 {
-	return f.Spend.CreditEquivalent() + e.childrenHeld(ctx, f.ID)
-}
-
-// sessionPoolLeft is what a session's envelope has left; bounded is false
-// for an uncapped one.
-func (e *Engine) sessionPoolLeft(ctx context.Context, f domain.Session) (left float64, bounded bool) {
-	if f.Budget.Envelope <= 0 {
-		return 0, false
+// rootSession walks the dispatch parent chain up to the root session that
+// owns the shared budget. For a top-level session (or when no store is set),
+// it returns f (refreshed from the store when available).
+func (e *Engine) rootSession(ctx context.Context, f domain.Session) domain.Session {
+	if e.cfg.Store == nil {
+		return f
 	}
-	return float64(f.Budget.Envelope) - e.SessionPoolSpent(ctx, f), true
+	cur := f
+	seen := map[domain.SessionID]bool{cur.ID: true}
+	for {
+		d, ok, err := e.cfg.Store.DispatchOf(ctx, cur.ID)
+		if err != nil || !ok || seen[d.Agent] {
+			break
+		}
+		parent, err := e.cfg.Store.GetSession(ctx, d.Agent)
+		if err != nil {
+			break
+		}
+		seen[parent.ID] = true
+		cur = parent
+	}
+	if fresh, err := e.cfg.Store.GetSession(ctx, cur.ID); err == nil {
+		cur = fresh
+	}
+	return cur
 }
 
-// childrenHeld is what an agent's sessions hold of its pool.
-func (e *Engine) childrenHeld(ctx context.Context, agentID domain.SessionID) float64 {
+// descendantIDs lists all sessions dispatched under rootID at any depth.
+func (e *Engine) descendantIDs(ctx context.Context, rootID domain.SessionID) []domain.SessionID {
+	if e.cfg.Store == nil {
+		return nil
+	}
+	seen := map[domain.SessionID]bool{rootID: true}
+	queue := []domain.SessionID{rootID}
+	var out []domain.SessionID
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		ds, err := e.cfg.Store.Dispatched(ctx, cur)
+		if err != nil {
+			continue
+		}
+		for _, d := range ds {
+			if seen[d.Session] {
+				continue
+			}
+			seen[d.Session] = true
+			out = append(out, d.Session)
+			queue = append(queue, d.Session)
+		}
+	}
+	return out
+}
+
+// descendantsSpent is the actual spend of all sessions dispatched under
+// agentID at any depth (open or closed).
+func (e *Engine) descendantsSpent(ctx context.Context, agentID domain.SessionID) float64 {
 	if e.cfg.Store == nil {
 		return 0
 	}
-	ds, err := e.cfg.Store.Dispatched(ctx, agentID)
-	if err != nil {
-		return 0
-	}
 	t := 0.0
-	for _, d := range ds {
-		f, err := e.cfg.Store.GetSession(ctx, d.Session)
+	for _, id := range e.descendantIDs(ctx, agentID) {
+		f, err := e.cfg.Store.GetSession(ctx, id)
 		if err != nil {
-			// a removed session's envelope is what it may have spent
-			t += float64(d.Envelope)
 			continue
 		}
-		t += heldFor(d, f)
+		t += f.Spend.CreditEquivalent()
 	}
 	return t
 }
 
-// heldFor is what one session holds of its agent's pool: its spend once
-// closed, and while open the most of its envelope then, its envelope now
-// and what it spent.
-func heldFor(d state.Dispatch, f domain.Session) float64 {
-	spent := f.Spend.CreditEquivalent()
-	if f.Stage == domain.StageDone {
-		return spent
-	}
-	return max(float64(d.Envelope), float64(f.Budget.Envelope), spent)
+// SessionPoolSpent is what a session and all of its descendants have spent.
+func (e *Engine) SessionPoolSpent(ctx context.Context, f domain.Session) float64 {
+	return f.Spend.CreditEquivalent() + e.descendantsSpent(ctx, f.ID)
 }
 
-// checkDispatchedRaise refuses raising a session an agent started past
-// what its agent's pool has left: a person tops the agent up first.
-func (e *Engine) checkDispatchedRaise(ctx context.Context, f domain.Session, to int) error {
-	if e.cfg.Store == nil || f.Stage == domain.StageDone {
-		return nil
+// SessionPoolLeft is what the shared root envelope for f has left; bounded
+// is false when the root session is uncapped.
+func (e *Engine) SessionPoolLeft(ctx context.Context, f domain.Session) (left float64, bounded bool) {
+	return e.sessionPoolLeft(ctx, f)
+}
+
+// sessionPoolLeft is what f's root session's envelope has left; bounded is
+// false when the root session is uncapped.
+func (e *Engine) sessionPoolLeft(ctx context.Context, f domain.Session) (left float64, bounded bool) {
+	root := e.rootSession(ctx, f)
+	if root.Budget.Envelope <= 0 {
+		return 0, false
 	}
-	d, ok, err := e.cfg.Store.DispatchOf(ctx, f.ID)
-	if err != nil || !ok {
-		return nil
-	}
-	agentSession, err := e.cfg.Store.GetSession(ctx, d.Agent)
-	if err != nil {
-		return nil
-	}
-	if to == 0 && agentSession.Budget.Envelope <= 0 {
-		return nil
-	}
-	if to == 0 {
-		return fmt.Errorf("%s was started by %s, which holds its envelope: it cannot be left uncapped", f.Name(), agentSession.Name())
-	}
-	next := f
-	next.Budget.Envelope = to
-	inc := heldFor(d, next) - heldFor(d, f)
-	if inc <= 0 {
-		return nil
-	}
-	left, bounded := e.sessionPoolLeft(ctx, agentSession)
-	if !bounded || inc <= left {
-		return nil
-	}
-	return fmt.Errorf("%s started %s, and its pool has %s left, not the %s more this needs: top %s up first",
-		agentSession.Name(), f.Name(), domain.FormatDollars(max(0, left)), domain.FormatDollars(inc), agentSession.Name())
+	return float64(root.Budget.Envelope) - e.SessionPoolSpent(ctx, root), true
 }
 
 // wakeParent sends the agent that started session a turn saying what happened
@@ -733,7 +737,7 @@ func (e *Engine) wakeParent(ctx context.Context, session domain.SessionID, what 
 		title = f.Name()
 	}
 	e.agentNote(rec.Agent, fmt.Sprintf("session %s (%s): %s", session, title, headOf(what, 200)))
-	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left < 0 {
+	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left <= 0 {
 		return
 	}
 	msg := fmt.Sprintf("Session %s (%s) %s", session, title, what)

@@ -634,18 +634,16 @@ func (e *Engine) TopUp(ctx context.Context, id domain.SessionID) error {
 	if err != nil {
 		return err
 	}
-	if f.Budget.Envelope <= 0 {
+	root := e.rootSession(ctx, f)
+	if root.Budget.Envelope <= 0 {
 		return nil
 	}
-	raised := f.Budget.RaisedEnvelope(f.Spend.CreditEquivalent())
-	if int(raised) <= f.Budget.Envelope {
+	raised := root.Budget.RaisedEnvelope(e.SessionPoolSpent(ctx, root))
+	if int(raised) <= root.Budget.Envelope {
 		return nil
 	}
-	if err := e.checkDispatchedRaise(ctx, f, int(raised)); err != nil {
-		return err
-	}
-	f.Budget.Envelope = int(raised)
-	return e.cfg.Store.UpdateSession(ctx, &f)
+	root.Budget.Envelope = int(raised)
+	return e.cfg.Store.UpdateSession(ctx, &root)
 }
 
 // RaiseEnvelope durably sets a feature's envelope to an explicit credit
@@ -655,22 +653,21 @@ func (e *Engine) TopUp(ctx context.Context, id domain.SessionID) error {
 // start). The figure is validated against EnvelopeFloor so the next
 // stage cannot gate immediately; any figure above the floor is
 // accepted, so a too-generous envelope can also be tightened. Zero
-// removes the cap.
+// removes the cap. For a dispatched child, this raises its root session's
+// shared envelope.
 func (e *Engine) RaiseEnvelope(ctx context.Context, id domain.SessionID, to int) error {
 	f, err := e.cfg.Store.GetSession(ctx, id)
 	if err != nil {
 		return err
 	}
+	root := e.rootSession(ctx, f)
 	if to != 0 {
-		if floor := int(math.Ceil(domain.EnvelopeFloor(f.Spend.CreditEquivalent()))); to < floor {
-			return fmt.Errorf("%s: %s is below the %s floor (spend plus resume headroom)", id, domain.FormatDollars(float64(to)), domain.FormatDollars(float64(floor)))
+		if floor := int(math.Ceil(domain.EnvelopeFloor(e.SessionPoolSpent(ctx, root)))); to < floor {
+			return fmt.Errorf("%s: %s is below the %s floor (spend plus resume headroom)", root.ID, domain.FormatDollars(float64(to)), domain.FormatDollars(float64(floor)))
 		}
 	}
-	if err := e.checkDispatchedRaise(ctx, f, to); err != nil {
-		return err
-	}
-	f.Budget.Envelope = to
-	return e.cfg.Store.UpdateSession(ctx, &f)
+	root.Budget.Envelope = to
+	return e.cfg.Store.UpdateSession(ctx, &root)
 }
 
 // Close stops every session and closes the event stream.

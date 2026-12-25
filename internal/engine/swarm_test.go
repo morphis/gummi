@@ -176,8 +176,8 @@ func TestACoordinatorStaffsItsSwarm(t *testing.T) {
 	if !strings.Contains(out, string(child.ID)) {
 		t.Errorf("the add says %q, want it to name %s", out, child.ID)
 	}
-	if child.Budget.Envelope != 4 {
-		t.Errorf("@schedule-tests has an envelope of %d, want 4", child.Budget.Envelope)
+	if child.Budget.Envelope != 0 {
+		t.Errorf("@schedule-tests has an envelope of %d, want 0 (inherits coordinator budget)", child.Budget.Envelope)
 	}
 	m, ok, _ := e.cfg.Store.MemberOfSession(ctx, child.ID)
 	if !ok || m.Name != "schedule-tests" || m.Swarm != sw.ID {
@@ -695,5 +695,68 @@ func TestSwarmConfiguredModels(t *testing.T) {
 	verifier := mustSession(t, e, memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "verifier"))
 	if verifier.SessionBackend != "antigravity" || verifier.SessionModel != "gemini-helium" {
 		t.Fatalf("verifier = %s/%s, want antigravity/gemini-helium", verifier.SessionBackend, verifier.SessionModel)
+	}
+}
+
+func TestTeamworkChildrenInheritRootBudget(t *testing.T) {
+	e, _, _, _ := swarmEngine(t)
+	ctx := context.Background()
+
+	sentinel, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/teamwork shared budget across sentinel, orchestrator and workers",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.teamworkBeginText(ctx, sentinel, jsonArgs(t, map[string]any{
+		"project": "shared-budget", "brief": "verify shared root budget",
+	})); err != nil {
+		t.Fatalf("teamwork_begin: %v", err)
+	}
+	tw, ok, err := e.cfg.Store.TeamworkOf(ctx, sentinel.ID)
+	if err != nil || !ok {
+		t.Fatalf("teamwork not created: %v", err)
+	}
+	orch := mustSession(t, e, tw.Orchestrator)
+	if orch.Budget.Envelope != 0 {
+		t.Fatalf("orchestrator envelope = %d, want 0 (inherits Sentinel's envelope)", orch.Budget.Envelope)
+	}
+
+	role := swarmRole{coordinator: true, swarm: domain.Swarm{ID: tw.Swarm, Coordinator: orch.ID}}
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "worker-1", "brief": "do part A",
+	})); err != nil {
+		t.Fatalf("orchestrator swarm_member_add: %v", err)
+	}
+	worker := mustSession(t, e, memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "worker-1"))
+	if worker.Budget.Envelope != 0 {
+		t.Fatalf("worker envelope = %d, want 0 (inherits Sentinel's envelope)", worker.Budget.Envelope)
+	}
+
+	// Worker spend drains Sentinel's shared envelope directly.
+	if err := e.cfg.Store.AddSpend(ctx, worker.ID, 40, 0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.SessionPoolSpent(ctx, sentinel); got != 40 {
+		t.Errorf("Sentinel pool spent = %v, want 40", got)
+	}
+	if left, bounded := e.sessionPoolLeft(ctx, worker); !bounded || left != 0 {
+		t.Errorf("worker pool left = (%v, %v), want (0, true)", left, bounded)
+	}
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "worker-2", "brief": "should fail on spent root budget",
+	})); err == nil || !strings.Contains(err.Error(), "spent") {
+		t.Fatalf("orchestrator swarm_member_add on spent root budget = %v, want refused", err)
+	}
+
+	// Raising Sentinel's envelope unblocks the orchestrator and its team.
+	if err := e.RaiseEnvelope(ctx, sentinel.ID, 120); err != nil {
+		t.Fatalf("RaiseEnvelope on Sentinel: %v", err)
+	}
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "worker-2", "brief": "do part B",
+	})); err != nil {
+		t.Fatalf("orchestrator swarm_member_add after Sentinel raise: %v", err)
 	}
 }

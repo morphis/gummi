@@ -70,17 +70,16 @@ func coordinatorSwarmTools() []agent.ToolDef {
 			map[string]any{"name": str("The swarm's name, lowercase-dashed: test-lift, api-cleanup.")}, "name"),
 		mkTool(swarmMemberAddToolName,
 			"Add a named member to the swarm you coordinate: it starts as its own session with a public brief posted to the board. "+
-				"Its envelope comes out of yours by the same rule as any session you start, under the person's standing allowance. "+
+				"It shares your session's budget, under the person's standing allowance. "+
 				"Give a member its own copy of the workspace (copy) only when it would edit or build at the same time as another: "+
 				"a copy is a git worktree gummi cuts and deletes with the member, so the workspace must be a git checkout.",
 			map[string]any{
-				"name":     member,
-				"brief":    str("The member's public brief, posted to the board: what it owns, what it must not touch, what done looks like, and how to report (say \"post @verifier [done] …\" when a verifier reads it)."),
-				"envelope": map[string]any{"type": "integer", "description": "The member's budget in credits (cents), carved from yours."},
-				"backend":  str("The agent the member runs on; empty uses the workspace's configured swarm executor default, else yours. A verifier on a different model catches what one model misses."),
-				"model":    str("The model the member runs on; empty uses the configured executor default, else that agent's default."),
-				"copy":     map[string]any{"type": "boolean", "description": "Give the member its own working copy of the workspace (a git worktree) when it would collide with another."},
-			}, "name", "brief", "envelope"),
+				"name":    member,
+				"brief":   str("The member's public brief, posted to the board: what it owns, what it must not touch, what done looks like, and how to report (say \"post @verifier [done] …\" when a verifier reads it)."),
+				"backend": str("The agent the member runs on; empty uses the workspace's configured swarm executor default, else yours. A verifier on a different model catches what one model misses."),
+				"model":   str("The model the member runs on; empty uses the configured executor default, else that agent's default."),
+				"copy":    map[string]any{"type": "boolean", "description": "Give the member its own working copy of the workspace (a git worktree) when it would collide with another."},
+			}, "name", "brief"),
 		mkTool(swarmMemberRemoveToolNm,
 			"Remove a member of the swarm you coordinate, for good: a removed member cannot be revived — add a new one under a new name instead. "+
 				"It must not be mid-turn; when its work should reach the workspace, have it land its changes first, then remove it. "+
@@ -121,7 +120,7 @@ func memberBoardTools() []agent.ToolDef {
 	}
 }
 
-const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts, and report to the person in this thread. Every member's envelope comes out of yours; you cannot raise one. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
+const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts, and report to the person in this thread. All members share your session's budget; you cannot raise it. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
 
 const swarmMemberHint = `You are a member of a swarm: the brief on the board (board_read) says what you own, what you must not touch, and what done looks like. Work in the workspace as it is; coordinate only on the board with board_post — address @coordinator, the member you mean, or @all — and never message another member privately. Keep the board fed in short posts: your plan when you start, what you found, your diff when you land it, your report in your brief's format. When you have nothing to do, say so on the board and wait: a member that is not mid-turn spends nothing, and a post that mentions you wakes you.`
 
@@ -237,12 +236,11 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		return "", errors.New("this agent is closed")
 	}
 	var a struct {
-		Name     string `json:"name"`
-		Brief    string `json:"brief"`
-		Envelope int    `json:"envelope"`
-		Backend  string `json:"backend"`
-		Model    string `json:"model"`
-		Copy     bool   `json:"copy"`
+		Name    string `json:"name"`
+		Brief   string `json:"brief"`
+		Backend string `json:"backend"`
+		Model   string `json:"model"`
+		Copy    bool   `json:"copy"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return "", fmt.Errorf("arguments: %w", err)
@@ -256,14 +254,11 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		return "", errors.New("a member starts with a public brief: what it owns, what it must not touch, what done looks like")
 	case !e.MayStartSessions(ctx, agentSession.ID):
 		return "", errors.New("the person has turned off this agent's allowance to start sessions; they turn it back on from your session")
-	case a.Envelope <= 0:
-		return "", errors.New("a member needs an envelope above zero, carved from yours")
-	case agentSession.Budget.Envelope <= 0:
-		return "", errors.New("a member's envelope comes out of yours, and you have none: ask the person to give you one")
 	}
-	if left, _ := e.sessionPoolLeft(ctx, agentSession); float64(a.Envelope) > left {
-		return "", fmt.Errorf("an envelope of %s is more than the %s your pool has left, with your open sessions' envelopes held",
-			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
+	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left <= 0 {
+		root := e.rootSession(ctx, agentSession)
+		return "", fmt.Errorf("the shared budget of %s is spent: ask the person to top up %s",
+			domain.FormatDollars(float64(root.Budget.Envelope)), root.ID)
 	}
 	backend, model := strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)
 	if backend == "" && model == "" {
@@ -300,10 +295,9 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	child, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
 		Description:    prompt,
 		Title:          fmt.Sprintf("@%s · %s", name, headOf(brief, 60)),
-		Envelope:       a.Envelope,
 		SessionBackend: backend,
 		SessionModel:   model,
-		Dispatch:       &state.Dispatch{Agent: agentSession.ID, Envelope: a.Envelope, CreatedAt: e.now()},
+		Dispatch:       &state.Dispatch{Agent: agentSession.ID, CreatedAt: e.now()},
 	})
 	if err != nil {
 		e.dropWorktree(role.swarm.ID, copyPath)
@@ -313,8 +307,7 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		e.dropWorktree(role.swarm.ID, copyPath)
 		return "", fmt.Errorf("@%s (%s): %w", name, child.ID, err)
 	}
-	e.agentNote(agentSession.ID, fmt.Sprintf("added @%s to the swarm %s (%s) with an envelope of %s",
-		name, role.swarm.Name, child.ID, domain.FormatDollars(float64(a.Envelope))))
+	e.agentNote(agentSession.ID, fmt.Sprintf("added @%s to the swarm %s (%s)", name, role.swarm.Name, child.ID))
 	ff, err := e.OpenFreeform(ctx, child)
 	if err != nil {
 		return "", fmt.Errorf("added @%s (%s) but could not open it: %w", name, child.ID, err)

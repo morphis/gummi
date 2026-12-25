@@ -26,11 +26,13 @@ const capHeadroom = 0.90
 // Exhaustion semantics are unchanged: an envelope with nothing left
 // still returns 0 and gates.
 func (e *Engine) sessionBudget(f domain.Session, creditRate float64) float64 {
-	if f.Budget.Envelope > 0 {
-		cur := e.currentSession(f)
+	ctx := context.Background()
+	root := e.rootSession(ctx, f)
+	if root.Budget.Envelope > 0 {
+		cur := e.currentSession(root)
 		spent := cur.Spend.CreditEquivalentAt(creditRate)
-		// the sessions it started hold their envelopes out of its own
-		spent += e.childrenHeld(context.Background(), cur.ID)
+		// all descendants share the root session's envelope
+		spent += e.descendantsSpent(ctx, cur.ID)
 		b := cur.Budget.Remaining(spent)
 		if reserve := e.turnReserve(); b > 0 && b < reserve {
 			b = reserve

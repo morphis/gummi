@@ -538,7 +538,8 @@ func (ff *FreeformSession) ensureBackend(ctx context.Context) (*Conversation, er
 			return nil, ferr
 		}
 		if ff.engine.sessionBudget(f, sess.rate()) <= 0 {
-			return nil, fmt.Errorf("%s has spent its budget of %s; raise it to carry on", ff.id, domain.FormatDollars(float64(f.Budget.Envelope)))
+			root := ff.engine.rootSession(ctx, f)
+			return nil, fmt.Errorf("%s has spent its budget of %s; raise it to carry on", root.ID, domain.FormatDollars(float64(root.Budget.Envelope)))
 		}
 	}
 	var seed []Message
@@ -1466,7 +1467,11 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 // spent from the same envelope since (§24.7a). A step's session is held by
 // checkRunPool instead.
 func (e *Engine) sessionPoolSpentUnder(sess *Conversation) bool {
-	if sess.Session.IsChild() || sess.Session.Budget.Envelope <= 0 || sess.Budget() <= 0 {
+	if sess.Budget() <= 0 {
+		return false
+	}
+	root := e.rootSession(context.Background(), sess.Session)
+	if root.Budget.Envelope <= 0 {
 		return false
 	}
 	return e.sessionBudget(sess.Session, sess.rate()) <= 0
@@ -1477,10 +1482,43 @@ func (e *Engine) sessionPoolSpentUnder(sess *Conversation) bool {
 // all it does, because there is nothing here to park: no stage to leave
 // mid-flight, no gate to raise, no lane slot to free. The conversation
 // simply refuses further turns (Send checks Exhausted) until the person
-// raises the envelope.
+// raises the envelope. When the session shares a root session's envelope,
+// every other live session in the tree is stopped too so parallel children
+// do not keep spending past the cap.
 func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
-	if !sess.markExhausted() {
+	if !e.exhaustOne(ff, sess) {
 		return
+	}
+	ctx := context.Background()
+	root := e.rootSession(ctx, sess.Session)
+	if root.Budget.Envelope <= 0 {
+		return
+	}
+	if left, bounded := e.sessionPoolLeft(ctx, root); !bounded || left > 0 {
+		return
+	}
+	treeIDs := append([]domain.SessionID{root.ID}, e.descendantIDs(ctx, root.ID)...)
+	rootNotified := root.ID == ff.id
+	for _, id := range treeIDs {
+		if id == ff.id {
+			continue
+		}
+		if peer := e.Freeform(id); peer != nil {
+			if peerSess := peer.Conversation(); peerSess != nil {
+				if e.exhaustOne(peer, peerSess) && id == root.ID {
+					rootNotified = true
+				}
+			}
+		}
+	}
+	if !rootNotified {
+		e.send(Event{Session: root.ID, Stage: domain.StageOpen, Kind: EventExhausted})
+	}
+}
+
+func (e *Engine) exhaustOne(ff *FreeformSession, sess *Conversation) bool {
+	if !sess.markExhausted() {
+		return false
 	}
 	sess.appendSystem("this session has spent its envelope — its work is left as it is in the workspace; " +
 		"raise the envelope to carry on")
@@ -1497,6 +1535,7 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
 		}()
 	}
 	e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventExhausted})
+	return true
 }
 
 // dispatchFreeformClientTool answers a freeform session's client-tool

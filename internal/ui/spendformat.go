@@ -96,6 +96,26 @@ func (m *Shell) envelopeSpend(f domain.Session) (sp domain.Spend, live float64) 
 		total += v
 		anyLive = anyLive || l
 	}
+	// Dispatched descendants share the root session's envelope.
+	if len(m.rows) > 0 {
+		seen := map[domain.SessionID]bool{f.ID: true}
+		queue := []domain.SessionID{f.ID}
+		for len(queue) > 0 {
+			parent := queue[0]
+			queue = queue[1:]
+			for _, r := range m.rows {
+				if r.DispatchedBy != parent || seen[r.F.ID] {
+					continue
+				}
+				seen[r.F.ID] = true
+				queue = append(queue, r.F.ID)
+				addSpend(&sp, r.F.Spend)
+				v, l := fresher(r.F.ID, r.F.Spend.CreditEquivalent())
+				total += v
+				anyLive = anyLive || l
+			}
+		}
+	}
 	if anyLive {
 		live = total
 	}

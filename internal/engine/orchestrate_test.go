@@ -135,8 +135,8 @@ func TestAnAgentStartsASessionOnlyUnderTheAllowance(t *testing.T) {
 	if !strings.Contains(out, string(child.ID)) {
 		t.Errorf("the start says %q, want it to name %s", out, child.ID)
 	}
-	if child.Budget.Envelope != 5 {
-		t.Errorf("the session has an envelope of %d, want 5", child.Budget.Envelope)
+	if child.Budget.Envelope != 0 {
+		t.Errorf("the child has an envelope of %d, want 0 (inherits parent budget)", child.Budget.Envelope)
 	}
 	ag.waitTurn(t, child.ID, "fix the flaky test")
 
@@ -148,33 +148,59 @@ func TestAnAgentStartsASessionOnlyUnderTheAllowance(t *testing.T) {
 	}
 }
 
-func TestASessionsEnvelopeIsCarvedFromItsAgents(t *testing.T) {
+func TestChildrenShareRootSessionsBudget(t *testing.T) {
 	e, ag, agentSession := orchestraEngine(t)
 	ctx := context.Background()
 	if err := e.SetMayStartSessions(ctx, agentSession.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "too much", 21)); err == nil ||
-		!strings.Contains(err.Error(), "more than") {
-		t.Fatalf("an envelope past the agent's pool = %v, want it refused", err)
-	}
-	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "first", 15)); err != nil {
+	// Starting children requires no envelope carving and holds no phantom reservation.
+	if _, err := e.sessionStartText(ctx, agentSession, jsonArgs(t, map[string]any{"prompt": "first", "title": "first"})); err != nil {
 		t.Fatal(err)
 	}
 	child := startedChild(t, e, agentSession.ID)
 	ag.waitTurn(t, child.ID, "first")
+	if child.Budget.Envelope != 0 {
+		t.Fatalf("child envelope = %d, want 0 (inherited)", child.Budget.Envelope)
+	}
+	if got := e.SessionPoolSpent(ctx, agentSession); got != 0 {
+		t.Errorf("unspent child held %v of parent pool, want 0", got)
+	}
 
-	// the open session holds its 15 of the agent's 20
-	if got := e.SessionPoolSpent(ctx, agentSession); got < 15 {
-		t.Errorf("the agent's pool has %v spent, want at least the 15 its session holds", got)
+	// A second child can start alongside the first with no reservation error.
+	if _, err := e.sessionStartText(ctx, agentSession, jsonArgs(t, map[string]any{"prompt": "second", "title": "second"})); err != nil {
+		t.Fatalf("second child start failed: %v", err)
 	}
-	if _, err := e.sessionStartText(ctx, agentSession, startArgs(t, "second", 6)); err == nil {
-		t.Error("a second session past what the pool has left went through")
+
+	// Child spend counts directly against the root session's envelope.
+	if err := e.cfg.Store.AddSpend(ctx, child.ID, 20, 0, 0, 0); err != nil {
+		t.Fatal(err)
 	}
-	// raising the session past the agent's pool is refused too
-	if err := e.checkDispatchedRaise(ctx, child, 25); err == nil {
-		t.Error("raising a session past its agent's pool went through")
+	if got := e.SessionPoolSpent(ctx, agentSession); got != 20 {
+		t.Errorf("root pool spent = %v, want 20", got)
+	}
+	if left, bounded := e.sessionPoolLeft(ctx, child); !bounded || left != 0 {
+		t.Errorf("child pool left = (%v, %v), want (0, true)", left, bounded)
+	}
+	if _, err := e.sessionStartText(ctx, agentSession, jsonArgs(t, map[string]any{"prompt": "third"})); err == nil ||
+		!strings.Contains(err.Error(), "spent") {
+		t.Fatalf("start after shared budget exhausted = %v, want refused", err)
+	}
+
+	// Topping up via the child raises the root session's shared envelope.
+	if err := e.TopUp(ctx, child.ID); err != nil {
+		t.Fatalf("TopUp via child: %v", err)
+	}
+	updatedRoot, err := e.cfg.Store.GetSession(ctx, agentSession.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updatedRoot.Budget.Envelope <= 20 {
+		t.Errorf("root envelope after TopUp = %d, want > 20", updatedRoot.Budget.Envelope)
+	}
+	if left, bounded := e.sessionPoolLeft(ctx, child); !bounded || left <= 0 {
+		t.Errorf("child pool left after root TopUp = (%v, %v), want (>0, true)", left, bounded)
 	}
 }
 

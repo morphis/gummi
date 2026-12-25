@@ -194,7 +194,7 @@ function members (d, tctx) {
       h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, m.state),
       h('span', { class: 'sw-mspend' }, m.envelope ? `$${(m.spent / 100).toFixed(2)} of $${(m.envelope / 100).toFixed(2)}` : `$${(m.spent / 100).toFixed(2)} spent`)),
     m.name === 'coordinator'
-      ? h('div', { class: 'sw-own' }, 'Holds the gate: split the task, posts briefs, wakes the verifier and the monitor, reports to you. Members\' envelopes come out of its pool.')
+      ? h('div', { class: 'sw-own' }, 'Holds the gate: split the task, posts briefs, wakes the verifier and the monitor, reports to you. Members share its budget.')
       : h('div', { class: 'sw-own' }, `${m.model || 'the workspace default'}${m.copy ? ' · its own copy of the workspace' : ''}`),
     h('div', { class: 'sw-last' }, m.lastN ? [h('span', { class: 'sw-n' }, `#${m.lastN}`), document.createTextNode(`“${m.lastWords}”`)] : 'never posted'),
     m.state !== 'retired' && m.name !== 'coordinator'

@@ -168,15 +168,19 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 		default:
 			if mf := m.engine.Freeform(mm.Session); mf != nil && (mf.Busy() || len(mf.Queued()) > 0) {
 				st = "active"
-			} else if row.Budget.Envelope > 0 && row.Spend.Credits >= float64(row.Budget.Envelope) {
+			} else if left, bounded := m.engine.SessionPoolLeft(ctx, row); bounded && left <= 0 {
 				st = "paused"
 			}
 		}
 		_, model := m.engine.SessionModel(row)
 		lp := lastBy[mm.Name]
+		spent := row.Spend.CreditEquivalent()
+		if mm.Name == domain.CoordinatorName {
+			spent = m.engine.SessionPoolSpent(ctx, row)
+		}
 		out.Members = append(out.Members, webapi.SwarmMember{
 			Name: mm.Name, Session: string(mm.Session), State: st,
-			Model: model, Spent: row.Spend.Credits, Envelope: row.Budget.Envelope,
+			Model: model, Spent: spent, Envelope: row.Budget.Envelope,
 			LastN: lp.n, LastWords: lp.words,
 			Copy: mm.OnRoster() && mm.Name != domain.CoordinatorName && mm.CopyPath != "",
 		})
