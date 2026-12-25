@@ -88,13 +88,8 @@ func agentTools() []agent.ToolDef {
 		mkTool(sessionCloseToolName,
 			"Close a session you started: its turn stops and it is done. What it left in the workspace stays.",
 			map[string]any{"session": session}, "session"),
-		mkTool(sessionAnswerToolName,
-			"Answer the question a session you started is waiting on: one of its options' labels, or your own words.",
-			map[string]any{"session": session, "answer": str("The answer.")}, "session", "answer"),
-		mkTool(sessionEscalateToolName,
-			"Hand the question a session you started is waiting on to the person, when it is theirs to decide. The "+
-				"session keeps waiting; the person answers it on the session itself.",
-			map[string]any{"session": session, "why": str("One line on why this is the person's call.")}, "session"),
+		sessionAnswerTool(),
+		sessionEscalateTool(),
 		mkTool(scheduleProposeToolName,
 			"Propose a schedule that wakes you on a cadence with a prompt of your own. It is stored OFF; the person "+
 				"enables it from the schedules view, and you never enable, edit or delete one.",
@@ -112,14 +107,72 @@ const agentToolHint = `You work in the person's one workspace, beside the other 
 
 const agentToolHintNoAllowance = ` The person has turned off your allowance to start sessions: session_start is refused until they turn it back on from your session, so say what you would start and why, and wait.`
 
+// sessionAnswerTool and sessionEscalateTool are shared between top-level
+// agents and a teamwork's Project Orchestrator (which answers or escalates
+// its roster members' questions).
+func sessionAnswerTool() agent.ToolDef {
+	return mkTool(sessionAnswerToolName,
+		"Answer the question a session you started is waiting on: one of its options' labels, or your own words.",
+		map[string]any{
+			"session": str("The session's id, as session_start returned it or session_list lists it."),
+			"answer":  str("The answer."),
+		}, "session", "answer")
+}
+
+func sessionEscalateTool() agent.ToolDef {
+	return mkTool(sessionEscalateToolName,
+		"Hand the question a session you started is waiting on up the escalation chain (to Sentinel if you are an orchestrator, or to the person). The "+
+			"session keeps waiting until answered.",
+		map[string]any{
+			"session": str("The session's id, as session_start returned it or session_list lists it."),
+			"why":     str("One line on why this needs escalation."),
+		}, "session")
+}
+
+func orchestratorQuestionTools() []agent.ToolDef {
+	return []agent.ToolDef{sessionAnswerTool(), sessionEscalateTool()}
+}
+
+func (e *Engine) isTeamworkOrchestrator(ctx context.Context, id domain.SessionID) bool {
+	if e.cfg.Store == nil {
+		return false
+	}
+	_, ok, err := e.cfg.Store.TeamworkByOrchestrator(ctx, id)
+	return err == nil && ok
+}
+
+// openParentAgent returns the open parent session that dispatched id, if any.
+func (e *Engine) openParentAgent(ctx context.Context, id domain.SessionID) (domain.Session, bool) {
+	if e.cfg.Store == nil {
+		return domain.Session{}, false
+	}
+	rec, ok, err := e.cfg.Store.DispatchOf(ctx, id)
+	if err != nil || !ok {
+		return domain.Session{}, false
+	}
+	parent, err := e.cfg.Store.GetSession(ctx, rec.Agent)
+	if err != nil || parent.Stage == domain.StageDone {
+		return domain.Session{}, false
+	}
+	return parent, true
+}
+
+func (e *Engine) hasOpenParentAgent(ctx context.Context, id domain.SessionID) bool {
+	_, ok := e.openParentAgent(ctx, id)
+	return ok
+}
+
 // handleAgentTool serves an agent's tools.
 func (e *Engine) handleAgentTool(s *Conversation, tc *agent.ToolCall) {
 	f := s.Session
-	if f.IsChild() {
-		e.resolveNow(s, tc.ID, tc.Name+" is a session tool: this session was started by another session")
-		return
-	}
 	ctx := WithActor(context.Background(), agentActor(f.ID))
+	if f.IsChild() {
+		allowedOrchestrator := (tc.Name == sessionAnswerToolName || tc.Name == sessionEscalateToolName) && e.isTeamworkOrchestrator(ctx, f.ID)
+		if !allowedOrchestrator {
+			e.resolveNow(s, tc.ID, tc.Name+" is a session tool: this session was started by another session")
+			return
+		}
+	}
 	if fresh, err := e.cfg.Store.GetSession(ctx, f.ID); err == nil {
 		f = fresh
 	}
@@ -277,7 +330,13 @@ func (e *Engine) ownedSession(ctx context.Context, agentSession domain.Session, 
 		return d, session, err
 	}
 	if !ok || d.Agent != agentSession.ID {
-		return d, session, fmt.Errorf("%s is not a session you started", session.ID)
+		// A teamwork's Sentinel also reaches members started by its Project
+		// Orchestrator, so escalated worker questions bubble cleanly
+		// (worker → orchestrator → Sentinel → person).
+		tw, isSentinel, terr := e.cfg.Store.TeamworkOf(ctx, agentSession.ID)
+		if terr != nil || !isSentinel || !ok || tw.Orchestrator == "" || d.Agent != tw.Orchestrator {
+			return d, session, fmt.Errorf("%s is not a session you started", session.ID)
+		}
 	}
 	return d, session, nil
 }
@@ -539,15 +598,50 @@ func (e *Engine) sessionEscalateText(ctx context.Context, agentSession domain.Se
 		return "", err
 	}
 	ff := e.Freeform(session.ID)
-	if ff == nil || ff.Snapshot().PendingAsk == nil {
+	var ask *Ask
+	if ff != nil {
+		ask = ff.Snapshot().PendingAsk
+	}
+	if ask == nil {
 		return fmt.Sprintf("%s has no question open (it may have been answered already)", session.ID), nil
 	}
+	why := strings.TrimSpace(a.Why)
+	// If this agent itself has an open parent (a teamwork Project Orchestrator
+	// escalating a worker's question to Sentinel), bubble the question up one
+	// level instead of surfacing it directly to the person.
+	if parent, hasParent := e.openParentAgent(ctx, agentSession.ID); hasParent {
+		line := agentSession.Name() + " escalated this question to " + parent.Name()
+		if why != "" {
+			line += ": " + why
+		}
+		e.noteChild(session.ID, EscalatedNotePrefix+line)
+		e.agentNote(agentSession.ID, fmt.Sprintf("escalated the question of %s (%s) to %s", session.ID, session.Name(), parent.Name()))
+		var b strings.Builder
+		fmt.Fprintf(&b, "is asking (escalated by %s", agentSession.Name())
+		if why != "" {
+			fmt.Fprintf(&b, ": %s", why)
+		}
+		fmt.Fprintf(&b, "): %s", ask.Question)
+		for _, o := range ask.Options {
+			fmt.Fprintf(&b, "\n- %s", o.Label)
+			if o.Detail != "" {
+				b.WriteString(" — " + o.Detail)
+			}
+		}
+		b.WriteString("\nAnswer it with session_answer, or hand it to the person with session_escalate.")
+		go e.wakeAgent(ctx, parent, session.ID, b.String())
+		return fmt.Sprintf("escalated the question of %s to %s; the session keeps waiting for an answer", session.ID, parent.Name()), nil
+	}
 	line := agentSession.Name() + " handed this question to you"
-	if why := strings.TrimSpace(a.Why); why != "" {
+	if why != "" {
 		line += ": " + why
 	}
 	e.noteChild(session.ID, EscalatedNotePrefix+line)
-	// the question is the person's now: the faces' attention hook hears it
+	// the question is the person's now: open its durable decision row and let
+	// the faces' attention hook hear it
+	if conv := ff.Conversation(); conv != nil {
+		e.openAskDecision(conv, ask)
+	}
 	e.send(Event{Session: session.ID, Stage: session.Stage, Kind: EventQuestion})
 	e.agentNote(agentSession.ID, fmt.Sprintf("handed the question of %s (%s) to the person", session.ID, session.Name()))
 	return "handed the question of " + string(session.ID) + " to the person; the session keeps waiting for their answer", nil
@@ -721,27 +815,24 @@ func (e *Engine) sessionPoolLeft(ctx context.Context, f domain.Session) (left fl
 // to it. It does nothing for a session no agent started, for a closed agent
 // and for one whose own envelope is spent.
 func (e *Engine) wakeParent(ctx context.Context, session domain.SessionID, what string) {
-	if e.cfg.Store == nil {
+	parent, ok := e.openParentAgent(ctx, session)
+	if !ok {
 		return
 	}
-	rec, ok, err := e.cfg.Store.DispatchOf(ctx, session)
-	if err != nil || !ok {
-		return
-	}
-	agentSession, err := e.cfg.Store.GetSession(ctx, rec.Agent)
-	if err != nil || agentSession.Stage == domain.StageDone {
-		return
-	}
+	e.wakeAgent(ctx, parent, session, what)
+}
+
+func (e *Engine) wakeAgent(ctx context.Context, agentSession domain.Session, session domain.SessionID, what string) {
 	title := string(session)
 	if f, err := e.cfg.Store.GetSession(ctx, session); err == nil {
 		title = f.Name()
 	}
-	e.agentNote(rec.Agent, fmt.Sprintf("session %s (%s): %s", session, title, headOf(what, 200)))
+	e.agentNote(agentSession.ID, fmt.Sprintf("session %s (%s): %s", session, title, headOf(what, 200)))
 	if left, bounded := e.sessionPoolLeft(ctx, agentSession); bounded && left <= 0 {
 		return
 	}
 	msg := fmt.Sprintf("Session %s (%s) %s", session, title, what)
-	_ = e.sendSessionTurn(WithActor(ctx, "session:"+string(session)), rec.Agent, msg)
+	_ = e.sendSessionTurn(WithActor(ctx, "session:"+string(session)), agentSession.ID, msg)
 }
 
 // childTurnEnded wakes a session's agent when the session ends a turn with
@@ -754,10 +845,24 @@ func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Conversation) {
 	if _, ok, err := e.cfg.Store.DispatchOf(ctx, ff.id); err != nil || !ok {
 		return
 	}
+	exhausted := false
 	what := "ended its turn and is waiting for input"
 	if f, err := e.cfg.Store.GetSession(ctx, ff.id); err == nil {
 		if left, bounded := e.sessionPoolLeft(ctx, f); bounded && left <= 0 {
+			exhausted = true
 			what = "has spent its envelope and cannot take more work until the person tops it up"
+		}
+	}
+	// A teamwork's Project Orchestrator frequently ends turns while its
+	// roster members are actively working (e.g. "waiting on @worker"); do not
+	// wake Sentinel with chatter while members are still running — Sentinel
+	// wakes when explicitly mentioned with @sentinel on the board, when the
+	// team goes idle, or when budget is exhausted.
+	if !exhausted {
+		if tw, ok, err := e.cfg.Store.TeamworkByOrchestrator(ctx, ff.id); err == nil && ok && tw.Swarm != "" {
+			if e.swarmHasActiveMembers(ctx, tw.Swarm) {
+				return
+			}
 		}
 	}
 	if head := headOf(lastAssistant(sess), 600); head != "" {

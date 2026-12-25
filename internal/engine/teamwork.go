@@ -30,6 +30,7 @@ const (
 	teamworkPlanSetToolName   = "teamwork_plan_set"
 	teamworkMilestoneToolName = "teamwork_milestone_update"
 	teamworkReadToolName      = "teamwork_read"
+	teamworkHandoffToolName   = "teamwork_handoff"
 )
 
 // teamworkToolsOf reports the tools a session carries for the teamwork it
@@ -52,7 +53,7 @@ func (e *Engine) teamworkToolsOf(ctx context.Context, f domain.Session) (tools [
 	if orchestrating.Swarm != "" {
 		brief = teamworkBriefOf(orchestrating)
 	}
-	return []agent.ToolDef{teamworkReadTool()}, fmt.Sprintf(teamworkOrchestratorHint, orchestrating.Project, brief, orchestrating.Integrity), true
+	return []agent.ToolDef{teamworkReadTool(), teamworkHandoffTool()}, fmt.Sprintf(teamworkOrchestratorHint, orchestrating.Project, brief, orchestrating.Integrity), true
 }
 
 // teamworkBriefOf digs the approved brief out of the roster's first posts:
@@ -110,6 +111,15 @@ func teamworkReadTool() agent.ToolDef {
 		map[string]any{})
 }
 
+func teamworkHandoffTool() agent.ToolDef {
+	return mkTool(teamworkHandoffToolName,
+		"Hand off your Project Orchestrator conversation to a fresh successor between milestones so your context never degrades. "+
+			"When your current turn ends, gummi clears your conversation, restarts your backend, and delivers your handoff brief as the fresh session's first turn.",
+		map[string]any{
+			"handoff": str("Concise handoff brief for your fresh successor: completed milestones, key decisions, current workspace state, active/retired roster members, and the exact next milestone to execute."),
+		}, "handoff")
+}
+
 func boardPostTool() agent.ToolDef {
 	return mkTool(boardPostToolName,
 		"Post to the teamwork's board, where Sentinel, the orchestrator and every member read: assignments, questions, diff summaries, test results. "+
@@ -126,12 +136,12 @@ func boardReadTool() agent.ToolDef {
 
 const teamworkSentinelHint = `You are Sentinel of a teamwork: the person's /teamwork turn is its goal, and nothing is built until they approve the plan. Interview them — scope and objectives, the requirements, an independent verification per requirement, the acceptance criteria, the project's name, and the integrity mode (development unless they say otherwise) — then draft the prompt artifact and post it on the board. Put it to the person as a question and begin ONLY on their yes, with teamwork_begin: it creates .gummi/teamwork/<project>, starts the Project Orchestrator with the approved brief, and the team executes. Set the ledger with teamwork_plan_set as the plan is approved, move its milestones with teamwork_milestone_update, and hold the gates: when a milestone's verification is reported, its result goes to the person as a question — they say whether the next milestone starts. You do none of the technical work: the orchestrator delegates, the members build, the board is where they talk. The orchestrator and all team members share your session's budget; you cannot raise it. When the work is done, report to the person here and retire the team through the orchestrator.`
 
-const teamworkOrchestratorHint = `You are the Project Orchestrator of the teamwork %q. The approved brief: %s Read the plan (teamwork_read) and run its milestones in order: staff each milestone's members with swarm_member_add (call swarm_models to inspect available backends and models) — Explorers read-only, Workers on tracks that never share a file, one Critic/Challenger/Auditor set as the plan's verification asks — delegate on the board, and hold the integrity mode %q in the verification briefs: what it forbids is the briefs' law. Between milestones, hand off to a fresh successor of yourself (/handoff) before the next one begins, so your context never degrades. You and all members share Sentinel's session budget; you cannot raise it. You do not talk to the person: report to Sentinel on the board, and a question of yours or a member's bubbles up through you to Sentinel, and through Sentinel to them.`
+const teamworkOrchestratorHint = `You are the Project Orchestrator of the teamwork %q. The approved brief: %s Read the plan (teamwork_read) and run its milestones in order: staff each milestone's members with swarm_member_add (call swarm_models to inspect available backends and models) — Explorers read-only, Workers on tracks that never share a file, and spawn a milestone's independent verifier only after the implementing worker reports DONE (so verifiers do not loop waiting) — delegate on the board, and hold the integrity mode %q in the verification briefs: what it forbids is the briefs' law. Between milestones, call teamwork_handoff with a concise handoff brief before the next milestone begins, so your context never degrades. You and all members share Sentinel's session budget; you cannot raise it. You do not talk to the person: report to Sentinel on the board (@sentinel wakes Sentinel). When a worker asks a question, answer anything within the approved plan yourself with session_answer; only escalate out-of-scope or policy decisions up to Sentinel with session_escalate.`
 
 // isTeamworkTool reports whether name is one of a teamwork's tools.
 func isTeamworkTool(name string) bool {
 	switch name {
-	case teamworkBeginToolName, teamworkPlanSetToolName, teamworkMilestoneToolName, teamworkReadToolName:
+	case teamworkBeginToolName, teamworkPlanSetToolName, teamworkMilestoneToolName, teamworkReadToolName, teamworkHandoffToolName:
 		return true
 	}
 	return false
@@ -171,6 +181,8 @@ func (e *Engine) handleTeamworkTool(s *Conversation, tc *agent.ToolCall) {
 		out, err = e.teamworkMilestoneText(ctx, f, tc.Args)
 	case teamworkReadToolName:
 		out, err = e.teamworkReadText(ctx, f)
+	case teamworkHandoffToolName:
+		out, err = e.teamworkHandoffText(ctx, f, tc.Args)
 	default:
 		err = fmt.Errorf("unknown teamwork tool %q", tc.Name)
 	}
@@ -383,6 +395,33 @@ func (e *Engine) teamworkReadText(ctx context.Context, f domain.Session) (string
 		}
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+// teamworkHandoffText schedules a fresh-context restart of the Project
+// Orchestrator when its current turn finishes, delivering the handoff brief
+// as the fresh session's first turn.
+func (e *Engine) teamworkHandoffText(ctx context.Context, f domain.Session, args json.RawMessage) (string, error) {
+	if _, ok, err := e.cfg.Store.TeamworkByOrchestrator(ctx, f.ID); err != nil {
+		return "", err
+	} else if !ok {
+		return "", errors.New("teamwork_handoff serves a teamwork's Project Orchestrator; this session is not one")
+	}
+	var a struct {
+		Handoff string `json:"handoff"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return "", fmt.Errorf("arguments: %w", err)
+	}
+	brief := strings.TrimSpace(a.Handoff)
+	if brief == "" {
+		return "", errors.New("a handoff needs a brief for the fresh orchestrator session")
+	}
+	ff := e.Freeform(f.ID)
+	if ff == nil {
+		return "", errors.New("the orchestrator session is not live")
+	}
+	ff.ScheduleHandoff(ctx, brief)
+	return "handoff scheduled: end your turn now and gummi will restart you on a fresh context with your handoff brief", nil
 }
 
 // runTeamworkCommand answers a "/teamwork" line typed into a live session,

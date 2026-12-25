@@ -211,9 +211,10 @@ func (e *Engine) handleClientTool(s *Conversation, tc *agent.ToolCall) {
 		sessionSendToolName, sessionStopToolName, sessionCloseToolName, sessionAnswerToolName, sessionEscalateToolName:
 		e.handleAgentTool(s, tc)
 	case swarmStartToolName, swarmMemberAddToolName, swarmMemberRemoveToolNm, swarmMemberModelToolName,
-		boardPostToolName, boardReadToolName:
+		swarmModelsToolName, boardPostToolName, boardReadToolName:
 		e.handleSwarmTool(s, tc)
-	case teamworkBeginToolName, teamworkPlanSetToolName, teamworkMilestoneToolName, teamworkReadToolName:
+	case teamworkBeginToolName, teamworkPlanSetToolName, teamworkMilestoneToolName, teamworkReadToolName,
+		teamworkHandoffToolName:
 		e.handleTeamworkTool(s, tc)
 	case skillReadTool, skillManageTool:
 		e.handleSkillTool(s, tc)
@@ -322,6 +323,14 @@ func (e *Engine) installAsk(s *Conversation, callID string, ask *Ask) {
 	// leaving a row). It sits after the spinner drop so the render pass
 	// that sees the pending ask does not also see a busy spinner.
 	s.setBusy(false)
+	// A child session's question goes to its parent agent first
+	// (wakeParentOnAsk): do not open a human-facing decision or fire
+	// EventQuestion until the parent escalates it to the person.
+	if e.hasOpenParentAgent(context.Background(), s.Session.ID) {
+		e.persist(s)
+		e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventUpdated})
+		return
+	}
 	e.openAskDecision(s, ask)
 	e.persist(s)
 	e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventQuestion})

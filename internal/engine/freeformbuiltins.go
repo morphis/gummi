@@ -349,19 +349,35 @@ func (ff *FreeformSession) finishCompact(sess *Conversation) {
 	ff.restartBackend(sess)
 }
 
+// ScheduleHandoff arms a fresh-context restart for when the current turn
+// ends, delivering brief as the fresh session's first turn. Used by the
+// teamwork_handoff tool so a Project Orchestrator can hand off between
+// milestones without a person typing /handoff.
+func (ff *FreeformSession) ScheduleHandoff(ctx context.Context, brief string) {
+	ff.mu.Lock()
+	ff.handingOff = context.WithoutCancel(ctx)
+	ff.handoffBrief = strings.TrimSpace(brief)
+	ff.mu.Unlock()
+}
+
 // finishHandoff empties the conversation once the agent has written its
-// handoff for /handoff, restarts the backend, and sends the handoff to the
-// fresh one as its first turn, on behalf of whoever asked (ctx). A turn
-// that wrote none (stopped, failed) leaves the conversation as it was and
-// says so. sent reports whether the handoff went out as a turn, whose end
-// then drains what was queued behind it.
-func (ff *FreeformSession) finishHandoff(ctx context.Context, sess *Conversation) (sent bool) {
-	brief, ok := sess.lastReplySince("/" + handoffCommand.Name)
-	if !ok {
-		sess.appendActivity("/handoff wrote no handoff — the conversation was left as it was")
-		ff.engine.persist(sess)
-		ff.engine.send(Event{Session: ff.id, Kind: EventUpdated})
-		return false
+// handoff for /handoff (or supplied explicitBrief via teamwork_handoff),
+// restarts the backend, and sends the handoff to the fresh one as its first
+// turn, on behalf of whoever asked (ctx). A turn that wrote none (stopped,
+// failed) leaves the conversation as it was and says so. sent reports whether
+// the handoff went out as a turn, whose end then drains what was queued
+// behind it.
+func (ff *FreeformSession) finishHandoff(ctx context.Context, sess *Conversation, explicitBrief string) (sent bool) {
+	brief := strings.TrimSpace(explicitBrief)
+	if brief == "" {
+		var ok bool
+		brief, ok = sess.lastReplySince("/" + handoffCommand.Name)
+		if !ok {
+			sess.appendActivity("/handoff wrote no handoff — the conversation was left as it was")
+			ff.engine.persist(sess)
+			ff.engine.send(Event{Session: ff.id, Kind: EventUpdated})
+			return false
+		}
 	}
 	sess.truncateAll()
 	ff.restartBackend(sess)

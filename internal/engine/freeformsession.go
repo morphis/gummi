@@ -88,10 +88,12 @@ type FreeformSession struct {
 	// compaction of its own is in flight: its reply is the summary the
 	// conversation is replaced with when the turn ends (finishCompact).
 	compacting bool
-	// handingOff is set while a /handoff turn is in flight, carrying who
-	// asked for it: its reply is the handoff the conversation restarts on
-	// when the turn ends (finishHandoff).
-	handingOff context.Context
+	// handingOff is set while a /handoff turn (or teamwork_handoff tool call)
+	// is in flight, carrying who asked for it: its reply (or handoffBrief
+	// when set by a tool) is the handoff the conversation restarts on when
+	// the turn ends (finishHandoff).
+	handingOff   context.Context
+	handoffBrief string
 	// gummi's own watches (freeformwatch.go): running, and ended with an
 	// exit still to report. They outlive any one backend.
 	watches      []*freeformWatch
@@ -355,6 +357,14 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 				hint += agentToolHintNoAllowance
 			}
 			hints = append(hints, hint)
+		} else if e.isTeamworkOrchestrator(ctx, f.ID) {
+			// A teamwork's Project Orchestrator is a child session that
+			// coordinates its own roster (DESIGN §35, decision 42): give it
+			// session_answer and session_escalate so worker questions go
+			// through it first.
+			own := orchestratorQuestionTools()
+			extra = append(extra, own...)
+			tools = append(tools, own...)
 		}
 		// the swarm this session coordinates, or the one it sits on: board
 		// tools ride with membership (DESIGN §3x), and the swarm's row is
@@ -1420,7 +1430,9 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		compacted := ff.compacting
 		ff.compacting = false
 		handoff := ff.handingOff
+		handoffBrief := ff.handoffBrief
 		ff.handingOff = nil
+		ff.handoffBrief = ""
 		ff.mu.Unlock()
 		if compacted {
 			// off the pump: the restart stops the backend it is draining
@@ -1434,7 +1446,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 			// off the pump, as above; what was queued meanwhile follows the
 			// handoff's own turn
 			go func() {
-				if !ff.finishHandoff(handoff, sess) {
+				if !ff.finishHandoff(handoff, sess, handoffBrief) {
 					ff.drainQueue(sess)
 				}
 			}()

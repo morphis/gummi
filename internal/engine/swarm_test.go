@@ -760,3 +760,275 @@ func TestTeamworkChildrenInheritRootBudget(t *testing.T) {
 		t.Fatalf("orchestrator swarm_member_add after Sentinel raise: %v", err)
 	}
 }
+
+func TestTeamworkOrchestratorAnswersOrEscalatesWorkerQuestion(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	orig := ag.Responder
+	ag.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
+		if strings.HasPrefix(msg, "You are @") && strings.Contains(msg, "[ask]") {
+			ag.mu.Lock()
+			ag.opts[opts.GummiSessionID] = opts
+			ag.turns[opts.GummiSessionID] = append(ag.turns[opts.GummiSessionID], msg)
+			ag.mu.Unlock()
+			args, _ := json.Marshal(map[string]any{
+				"question": "Expand scope to boom-cli?",
+				"options":  []map[string]string{{"label": "Approve"}, {"label": "Reject"}},
+			})
+			return []agent.Event{{
+				Kind: agent.EventClientToolCall,
+				ToolCall: &agent.ToolCall{
+					ID: "ask-1", Name: askToolName, Args: args,
+				},
+			}}
+		}
+		return orig(opts, msg)
+	}
+	ag.OnResolve = func(_, result string) []agent.Event {
+		return []agent.Event{{Kind: agent.EventMessage, Text: "went with " + result}, {Kind: agent.EventIdle}}
+	}
+	e := newEngine(t, ag)
+	ctx := context.Background()
+
+	sentinel, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/teamwork test question bubbling",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ffSentinel, err := e.OpenFreeform(ctx, sentinel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ffSentinel.SendTurn(ctx, "scope", nil); err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, sentinel.ID, "scope")
+
+	if _, err := e.teamworkBeginText(ctx, sentinel, jsonArgs(t, map[string]any{
+		"project": "ask-chain", "brief": "test worker question routing",
+	})); err != nil {
+		t.Fatalf("teamwork_begin: %v", err)
+	}
+	tw, ok, err := e.cfg.Store.TeamworkOf(ctx, sentinel.ID)
+	if err != nil || !ok {
+		t.Fatalf("teamwork not found: %v", err)
+	}
+	orch := mustSession(t, e, tw.Orchestrator)
+	ag.waitTurn(t, orch.ID, "Project Orchestrator")
+
+	// The Project Orchestrator carries session_answer, session_escalate,
+	// teamwork_handoff, and swarm_models.
+	orchTools := ag.toolsOf(orch.ID)
+	for _, want := range []string{sessionAnswerToolName, sessionEscalateToolName, teamworkHandoffToolName, swarmModelsToolName} {
+		if !hasTool(orchTools, want) {
+			t.Fatalf("orchestrator tools = %v, want %s", orchTools, want)
+		}
+	}
+
+	role := swarmRole{coordinator: true, swarm: domain.Swarm{ID: tw.Swarm, Coordinator: orch.ID}}
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "w1", "brief": "implement [ask]",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	w1 := mustSession(t, e, memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "w1"))
+	ag.waitTurn(t, orch.ID, "is asking: Expand scope to boom-cli?")
+
+	// A child's question must NOT open a human-facing decision before escalation.
+	if open, err := e.cfg.Store.OpenDecisions(ctx); err != nil {
+		t.Fatal(err)
+	} else if len(open[w1.ID]) != 0 {
+		t.Fatalf("un-escalated worker opened human decision: %+v", open[w1.ID])
+	}
+
+	// Orchestrator answers w1 directly via the real client-tool dispatch path.
+	orchConv := e.Freeform(orch.ID).Conversation()
+	out, err := e.DispatchClientTool(ctx, orchConv, sessionAnswerToolName, jsonArgs(t, map[string]string{
+		"session": string(w1.ID), "answer": "Approve",
+	}))
+	if err != nil || !strings.Contains(out, "answered") {
+		t.Fatalf("orchestrator session_answer = %q, %v", out, err)
+	}
+
+	// Second worker: orchestrator escalates to Sentinel, Sentinel escalates to person.
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "w2", "brief": "implement [ask]",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	w2 := mustSession(t, e, memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "w2"))
+	ag.waitTurn(t, orch.ID, string(w2.ID))
+
+	out, err = e.DispatchClientTool(ctx, orchConv, sessionEscalateToolName, jsonArgs(t, map[string]string{
+		"session": string(w2.ID), "why": "outside R2 crate ownership",
+	}))
+	if err != nil || !strings.Contains(out, "escalated") {
+		t.Fatalf("orchestrator session_escalate = %q, %v", out, err)
+	}
+	ag.waitTurn(t, sentinel.ID, "outside R2 crate ownership")
+
+	// Still not surfaced to the person until Sentinel escalates.
+	if open, err := e.cfg.Store.OpenDecisions(ctx); err != nil {
+		t.Fatal(err)
+	} else if len(open[w2.ID]) != 0 {
+		t.Fatalf("worker escalated only to Sentinel opened human decision: %+v", open[w2.ID])
+	}
+
+	// Sentinel escalates w2 to the person -> now the human decision row opens.
+	sentinelConv := ffSentinel.Conversation()
+	out, err = e.DispatchClientTool(ctx, sentinelConv, sessionEscalateToolName, jsonArgs(t, map[string]string{
+		"session": string(w2.ID), "why": "needs user scope approval",
+	}))
+	if err != nil || !strings.Contains(out, "handed the question") {
+		t.Fatalf("sentinel session_escalate = %q, %v", out, err)
+	}
+	if open, err := e.cfg.Store.OpenDecisions(ctx); err != nil {
+		t.Fatal(err)
+	} else if len(open[w2.ID]) != 1 {
+		t.Fatalf("human open decisions for w2 = %+v, want 1", open[w2.ID])
+	}
+	if err := e.Answer(ctx, w2.ID, "Approve"); err != nil {
+		t.Fatalf("person answering escalated worker: %v", err)
+	}
+
+	// Third worker: orchestrator escalates to Sentinel, Sentinel answers directly.
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "w3", "brief": "implement [ask]",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	w3 := mustSession(t, e, memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "w3"))
+	ag.waitTurn(t, orch.ID, string(w3.ID))
+	if _, err := e.DispatchClientTool(ctx, orchConv, sessionEscalateToolName, jsonArgs(t, map[string]string{
+		"session": string(w3.ID), "why": "check with sentinel",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, sentinel.ID, "check with sentinel")
+	out, err = e.DispatchClientTool(ctx, sentinelConv, sessionAnswerToolName, jsonArgs(t, map[string]string{
+		"session": string(w3.ID), "answer": "Reject",
+	}))
+	if err != nil || !strings.Contains(out, "answered") {
+		t.Fatalf("sentinel session_answer on worker = %q, %v", out, err)
+	}
+}
+
+func TestSwarmModelsDispatchesThroughClientTool(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	e, ag, f, _ := swarmEngine(t)
+	ctx := context.Background()
+	ff, err := e.OpenFreeform(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ff.SendTurn(ctx, "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, f.ID, "hello")
+
+	out, err := e.DispatchClientTool(ctx, ff.Conversation(), swarmModelsToolName, jsonArgs(t, map[string]any{}))
+	if err != nil {
+		t.Fatalf("DispatchClientTool(swarm_models): %v", err)
+	}
+	if !strings.Contains(out, "your model:") {
+		t.Fatalf("swarm_models output = %q, want 'your model:' (not unknown tool)", out)
+	}
+}
+
+func TestBoardMentionsWakeRoleTargets(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	ctx := context.Background()
+
+	sentinel, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/teamwork board role wakes",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.teamworkBeginText(ctx, sentinel, jsonArgs(t, map[string]any{
+		"project": "role-wakes", "brief": "test @orchestrator and @sentinel board wakes",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	tw, _, _ := e.cfg.Store.TeamworkOf(ctx, sentinel.ID)
+	orch := mustSession(t, e, tw.Orchestrator)
+	ag.waitTurn(t, orch.ID, "Project Orchestrator")
+
+	sw := domain.Swarm{ID: tw.Swarm, Coordinator: orch.ID}
+	role := swarmRole{coordinator: true, swarm: sw}
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "worker", "brief": "do work",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	worker := mustSession(t, e, memberOf(t, e, sw, "worker"))
+	ag.waitTurn(t, worker.ID, "You are @worker")
+
+	out, err := e.boardPostOnText(ctx, worker, sw, "worker", jsonArgs(t, map[string]string{
+		"text": "@orchestrator @sentinel milestone ready for gate",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "@orchestrator") || !strings.Contains(out, "@sentinel") {
+		t.Fatalf("board_post result = %q, want both @orchestrator and @sentinel woken", out)
+	}
+	ag.waitTurn(t, orch.ID, "milestone ready for gate")
+	ag.waitTurn(t, sentinel.ID, "milestone ready for gate")
+
+	// @all wakes roster members only, never @sentinel or the coordinator itself.
+	out, err = e.boardPostOnText(ctx, orch, sw, domain.CoordinatorName, jsonArgs(t, map[string]string{
+		"text": "@all sync up",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "@sentinel") || strings.Contains(out, "@coordinator") {
+		t.Fatalf("@all woke non-roster role: %q", out)
+	}
+	if !strings.Contains(out, "@worker") {
+		t.Fatalf("@all did not wake @worker: %q", out)
+	}
+}
+
+func TestTeamworkHandoffRestartsOrchestrator(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	ctx := context.Background()
+
+	sentinel, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/teamwork handoff test",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.teamworkBeginText(ctx, sentinel, jsonArgs(t, map[string]any{
+		"project": "handoff-test", "brief": "test orchestrator handoff",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	tw, _, _ := e.cfg.Store.TeamworkOf(ctx, sentinel.ID)
+	orch := mustSession(t, e, tw.Orchestrator)
+	ag.waitTurn(t, orch.ID, "Project Orchestrator")
+
+	orchFF := e.Freeform(orch.ID)
+	out, err := e.DispatchClientTool(ctx, orchFF.Conversation(), teamworkHandoffToolName, jsonArgs(t, map[string]string{
+		"handoff": "R1 is done; start R2 now.",
+	}))
+	if err != nil || !strings.Contains(out, "handoff scheduled") {
+		t.Fatalf("teamwork_handoff = %q, %v", out, err)
+	}
+	// Ending the next turn triggers the scheduled handoff and restarts the
+	// orchestrator with the handoff brief as its first turn.
+	if err := orchFF.SendTurn(ctx, "wrapping up R1", nil); err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, orch.ID, handoffOpening+"R1 is done; start R2 now.")
+}

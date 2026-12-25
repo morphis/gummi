@@ -122,7 +122,7 @@ func memberBoardTools() []agent.ToolDef {
 
 const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts, and report to the person in this thread. All members share your session's budget; you cannot raise it. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
 
-const swarmMemberHint = `You are a member of a swarm: the brief on the board (board_read) says what you own, what you must not touch, and what done looks like. Work in the workspace as it is; coordinate only on the board with board_post — address @coordinator, the member you mean, or @all — and never message another member privately. Keep the board fed in short posts: your plan when you start, what you found, your diff when you land it, your report in your brief's format. When you have nothing to do, say so on the board and wait: a member that is not mid-turn spends nothing, and a post that mentions you wakes you.`
+const swarmMemberHint = `You are a member of a swarm: the brief on the board (board_read) says what you own, what you must not touch, and what done looks like. Work in the workspace as it is; coordinate only on the board with board_post — address @coordinator, @orchestrator, the member you mean, or @all — and never message another member privately. Keep the board fed in short posts: your plan when you start, what you found, your diff when you land it, your report in your brief's format. When you have nothing to do, say so once on the board and wait — do not post repeated "still waiting" acknowledgments when nothing has changed: a member that is not mid-turn spends nothing, and a post that mentions you wakes you. Raise questions or blockers to @coordinator or @orchestrator on the board before calling ask_user.`
 
 // swarmRole is what a session is to a swarm: its coordinator, a member on
 // the roster, or nothing.
@@ -663,12 +663,17 @@ func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domai
 			names = append(names, m.Name)
 		}
 	}
-	n, err := e.cfg.Store.AppendPost(ctx, domain.SwarmPost{Swarm: sw.ID, From: from, Text: text, Mentions: domain.MentionsIn(text, names), At: e.now()})
+	mentions := domain.MentionsIn(text, names)
+	roleTargets := e.boardRoleTargets(ctx, sw, from, text)
+	for _, rt := range roleTargets {
+		mentions = append(mentions, rt.name)
+	}
+	n, err := e.cfg.Store.AppendPost(ctx, domain.SwarmPost{Swarm: sw.ID, From: from, Text: text, Mentions: mentions, At: e.now()})
 	if err != nil {
 		return "", err
 	}
 	e.send(Event{Session: f.ID, Stage: f.Stage, Kind: EventUpdated})
-	woken, held := e.wakeMentions(ctx, sw, n, from, text)
+	woken, held := e.wakeMentions(ctx, sw, n, from, text, roleTargets)
 	switch {
 	case len(woken) == 0 && len(held) == 0:
 		return fmt.Sprintf("posted #%d to the board; nobody is named, so nobody wakes", n), nil
@@ -680,11 +685,75 @@ func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domai
 	}
 }
 
-// wakeMentions delivers a post to each member it names: the post becomes
-// that member's next turn, queued behind one in flight. A member with a
-// question open for the person is held, not woken — the post is on the
-// board for it to read on its next wake.
-func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from, text string) (woken, held []string) {
+type boardTarget struct {
+	name    string
+	session domain.SessionID
+}
+
+// boardRoleTargets resolves explicit @coordinator, @orchestrator, and
+// @sentinel mentions in text (never expanded by @all, and never waking the
+// sender itself).
+func (e *Engine) boardRoleTargets(ctx context.Context, sw domain.Swarm, from, text string) []boardTarget {
+	roleByWord := map[string]boardTarget{
+		domain.CoordinatorName: {name: domain.CoordinatorName, session: sw.Coordinator},
+	}
+	if tw, ok, err := e.cfg.Store.TeamworkBySwarm(ctx, sw.ID); err == nil && ok {
+		if tw.Orchestrator != "" {
+			roleByWord[domain.OrchestratorName] = boardTarget{name: domain.OrchestratorName, session: tw.Orchestrator}
+		}
+		if tw.Sentinel != "" {
+			roleByWord[domain.SentinelName] = boardTarget{name: domain.SentinelName, session: tw.Sentinel}
+		}
+	}
+	var out []boardTarget
+	seen := map[domain.SessionID]bool{}
+	for _, tok := range strings.Fields(text) {
+		tok = strings.Trim(tok, `.,;:!?()"`)
+		if !strings.HasPrefix(tok, "@") {
+			continue
+		}
+		word := strings.ToLower(strings.TrimPrefix(tok, "@"))
+		t, ok := roleByWord[word]
+		if !ok || t.session == "" || seen[t.session] {
+			continue
+		}
+		// Never self-wake: a teamwork orchestrator posts as "coordinator" on
+		// its own swarm, so skip both @coordinator and @orchestrator from it.
+		if word == from || (from == domain.CoordinatorName && t.session == sw.Coordinator) || (from == domain.OrchestratorName && t.session == sw.Coordinator) {
+			continue
+		}
+		seen[t.session] = true
+		out = append(out, t)
+	}
+	return out
+}
+
+// swarmHasActiveMembers reports whether any active non-monitor member of the
+// swarm is currently mid-turn, holding queued work, or waiting on a question.
+func (e *Engine) swarmHasActiveMembers(ctx context.Context, swarmID string) bool {
+	if e.cfg.Store == nil || swarmID == "" {
+		return false
+	}
+	roster, err := e.cfg.Store.MembersOf(ctx, swarmID)
+	if err != nil {
+		return false
+	}
+	for _, m := range roster {
+		if !m.OnRoster() || m.Name == "monitor" || m.Session == "" {
+			continue
+		}
+		if ff := e.Freeform(m.Session); ff != nil && (ff.Busy() || len(ff.Queued()) > 0 || ff.Snapshot().PendingAsk != nil) {
+			return true
+		}
+	}
+	return false
+}
+
+// wakeMentions delivers a post to each member or role it names: the post
+// becomes that session's next turn, queued behind one in flight. A session
+// with a question open for the person is held, not woken — the post is on
+// the board for it to read on its next wake.
+func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from, text string, roleTargets []boardTarget) (woken, held []string) {
 	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
 	if err != nil {
 		return nil, nil
@@ -697,29 +766,35 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from,
 			byName[m.Name] = m
 		}
 	}
+	targets := make([]boardTarget, 0, len(names)+len(roleTargets))
 	for _, name := range domain.MentionsIn(text, names) {
-		m, ok := byName[name]
-		if !ok || m.Session == "" {
+		if name == from {
 			continue
 		}
-		ff := e.Freeform(m.Session)
+		if m, ok := byName[name]; ok && m.Session != "" {
+			targets = append(targets, boardTarget{name: name, session: m.Session})
+		}
+	}
+	targets = append(targets, roleTargets...)
+	for _, t := range targets {
+		ff := e.Freeform(t.session)
 		if ff != nil && ff.Snapshot().PendingAsk != nil {
-			held = append(held, "@"+name)
+			held = append(held, "@"+t.name)
 			continue
 		}
-		f, err := e.cfg.Store.GetSession(ctx, m.Session)
+		f, err := e.cfg.Store.GetSession(ctx, t.session)
 		if err != nil || f.Stage == domain.StageDone {
 			continue
 		}
 		msg := fmt.Sprintf("Board post #%d from %s, naming you: %s", n, from, text)
-		woken = append(woken, "@"+name)
+		woken = append(woken, "@"+t.name)
 		// off the pump and past the tool call: a delivery opens a sleeping
 		// member's backend, too slow to hold the tool call, and carries its
 		// own actor so the member's thread shows where the line came from
 		dctx := WithActor(ctx, "swarm:"+sw.ID)
 		go func(ctx context.Context, id domain.SessionID, msg string) {
 			_ = e.sendSessionTurn(ctx, id, msg)
-		}(dctx, m.Session, msg)
+		}(dctx, t.session, msg)
 	}
 	return woken, held
 }
