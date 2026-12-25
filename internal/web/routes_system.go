@@ -13,6 +13,7 @@ func (s *Server) systemRoutes() {
 	s.api("GET /api/settings", s.handleSettings)
 	s.api("PUT /api/settings", s.handleSetSettings)
 	s.api("PUT /api/settings/agent", s.handleSetAgent)
+	s.api("PUT /api/settings/swarm", s.handleSetSwarm)
 }
 
 // handleSettings is GET /api/settings: the workspace's own knobs.
@@ -51,6 +52,22 @@ func (s *Server) handleSetAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := s.opt.Workspace.SetAgent(r.Context(), req)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleSetSwarm is PUT /api/settings/swarm: the default orchestrator and
+// executor models for swarms and teamwork, written to the workspace's config.
+func (s *Server) handleSetSwarm(w http.ResponseWriter, r *http.Request) {
+	var req webapi.SwarmModels
+	if err := readJSON(w, r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad request body: "+err.Error())
+		return
+	}
+	out, err := s.opt.Workspace.SetSwarm(r.Context(), req)
 	if err != nil {
 		s.fail(w, err)
 		return

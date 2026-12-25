@@ -77,8 +77,8 @@ func coordinatorSwarmTools() []agent.ToolDef {
 				"name":     member,
 				"brief":    str("The member's public brief, posted to the board: what it owns, what it must not touch, what done looks like, and how to report (say \"post @verifier [done] …\" when a verifier reads it)."),
 				"envelope": map[string]any{"type": "integer", "description": "The member's budget in credits (cents), carved from yours."},
-				"backend":  str("The agent the member runs on; empty for yours. A verifier on a different model catches what one model misses."),
-				"model":    str("The model the member runs on; empty for that agent's default."),
+				"backend":  str("The agent the member runs on; empty uses the workspace's configured swarm executor default, else yours. A verifier on a different model catches what one model misses."),
+				"model":    str("The model the member runs on; empty uses the configured executor default, else that agent's default."),
 				"copy":     map[string]any{"type": "boolean", "description": "Give the member its own working copy of the workspace (a git worktree) when it would collide with another."},
 			}, "name", "brief", "envelope"),
 		mkTool(swarmMemberRemoveToolNm,
@@ -266,6 +266,9 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
 	}
 	backend, model := strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)
+	if backend == "" && model == "" {
+		backend, model = e.SwarmExecutor()
+	}
 	if backend != "" || model != "" {
 		if backend == "" {
 			backend, _ = e.SessionModel(agentSession)

@@ -353,6 +353,14 @@ func (c *Client) SetAgent(ctx context.Context, req webapi.AgentRequest) (webapi.
 	return out, err
 }
 
+// SetSwarm updates the workspace default orchestrator and executor models
+// for swarms and teamwork (PUT /api/settings/swarm).
+func (c *Client) SetSwarm(ctx context.Context, req webapi.SwarmModels) (webapi.Settings, error) {
+	var out webapi.Settings
+	err := c.doJSON(ctx, http.MethodPut, "/api/settings/swarm", req, &out)
+	return out, err
+}
+
 // FirstRun fetches GET /api/firstrun.
 func (c *Client) FirstRun(ctx context.Context) (webapi.FirstRun, error) {
 	var out webapi.FirstRun

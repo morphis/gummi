@@ -272,11 +272,15 @@ func (e *Engine) fireMint(ctx context.Context, s domain.Schedule) domain.Schedul
 		// A closed orphan is not reused: the next fire mints fresh, and
 		// the outcome's empty Orphan clears the pointer.
 	}
+	backend, model := s.Backend, s.Model
+	if backend == "" && model == "" && sessionmint.OpeningCommand(s.Prompt) == "swarm" {
+		backend, model = e.SwarmOrchestrator()
+	}
 	f, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
 		Description:    s.Prompt,
 		Envelope:       s.Envelope,
-		SessionBackend: s.Backend,
-		SessionModel:   s.Model,
+		SessionBackend: backend,
+		SessionModel:   model,
 	})
 	if err != nil {
 		// A failure before the mint leaves no session behind: the orphan

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/firstrun"
 )
 
@@ -114,6 +115,51 @@ func (e *Engine) SetDefaultChoice(backend, model string) {
 	defaultMu.Lock()
 	defer defaultMu.Unlock()
 	e.cfg.Backend, e.cfg.Model = backend, model
+}
+
+// SwarmOrchestrator returns the configured default backend and model for a
+// swarm coordinator or teamwork Project Orchestrator (config.yaml's
+// swarm.orchestrator). Both are empty when unset.
+func (e *Engine) SwarmOrchestrator() (backend, model string) {
+	defaultMu.RLock()
+	defer defaultMu.RUnlock()
+	if e.cfg.Swarm == nil || e.cfg.Swarm.Orchestrator == nil {
+		return "", ""
+	}
+	return e.cfg.Swarm.Orchestrator.Backend, e.cfg.Swarm.Orchestrator.Model
+}
+
+// SwarmExecutor returns the configured default backend and model for swarm
+// and teamwork members (config.yaml's swarm.executor). Both are empty when
+// unset.
+func (e *Engine) SwarmExecutor() (backend, model string) {
+	defaultMu.RLock()
+	defer defaultMu.RUnlock()
+	if e.cfg.Swarm == nil || e.cfg.Swarm.Executor == nil {
+		return "", ""
+	}
+	return e.cfg.Swarm.Executor.Backend, e.cfg.Swarm.Executor.Model
+}
+
+// SetSwarmDefaults updates the default models for swarm and teamwork roles
+// from the next swarm or member on.
+func (e *Engine) SetSwarmDefaults(s *config.Swarm) {
+	defaultMu.Lock()
+	defer defaultMu.Unlock()
+	if s.Empty() {
+		e.cfg.Swarm = nil
+		return
+	}
+	cp := &config.Swarm{}
+	if s.Orchestrator != nil {
+		o := *s.Orchestrator
+		cp.Orchestrator = &o
+	}
+	if s.Executor != nil {
+		x := *s.Executor
+		cp.Executor = &x
+	}
+	e.cfg.Swarm = cp
 }
 
 // agentFor returns the Agent for the given backend name: one the workspace

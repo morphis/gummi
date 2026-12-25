@@ -232,6 +232,7 @@ func buildEngine(store *state.Store, ws state.Workspace, locks *state.SessionLoc
 func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ map[string]agent.Agent, why string) {
 	var instructions []string
 	var curator *config.Curator
+	var swarmCfg *config.Swarm
 	triage := true
 	var def *config.AgentDefault
 	userPath, err := config.UserConfigPath()
@@ -245,6 +246,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		def = cfg.Agent
 		instructions = cfg.Instructions
 		curator = cfg.Curator
+		swarmCfg = cfg.Swarm
 		triage = cfg.TriageOn()
 		codexSandbox = cfg.CodexSandbox()
 	}
@@ -288,7 +290,7 @@ func engineFromEnv(store *state.Store, ws state.Workspace) (_ *engine.Engine, _ 
 		Backend: backend, Model: model, Effort: effort, Persist: true,
 		StageBudget: sessionBudget, TurnReserve: turnReserve,
 		Instructions: instructions,
-		Curator:      curator, Triage: triage,
+		Curator:      curator, Swarm: swarmCfg, Triage: triage,
 		// A session may run on any installed agent, not only the default
 		// (DESIGN §19.8); this is how the workspace starts one it did not launch.
 		StartAgent: startSessionAdapter,

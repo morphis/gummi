@@ -246,10 +246,14 @@ func (m *Shell) createSession(res formResult) tea.Cmd {
 		if res.Envelope != nil {
 			env = *res.Envelope
 		}
+		backend, model := res.SessionBackend, res.SessionModel
+		if backend == "" && model == "" && sessionmint.OpeningCommand(res.Desc) == "swarm" {
+			backend, model = m.swarmOrchestrator()
+		}
 		f, err := sessionmint.Mint(ctx, m.store, m.ws, sessionmint.Input{
 			Description: res.Desc, Title: res.Name, Envelope: env,
 			ExternalRef:    res.ExternalRef,
-			SessionBackend: res.SessionBackend, SessionModel: res.SessionModel, SessionEffort: res.SessionEffort,
+			SessionBackend: backend, SessionModel: model, SessionEffort: res.SessionEffort,
 		})
 		if err != nil {
 			return noticeMsg{text: sanitize(err.Error()), isErr: true}

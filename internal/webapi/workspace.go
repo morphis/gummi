@@ -174,6 +174,16 @@ type Settings struct {
 	// Transcribe is the workspace's voice transcription configuration
 	// (without the raw API key).
 	Transcribe *TranscribeSettings `json:"transcribe,omitempty"`
+	// Swarm is the workspace's default models for swarm and teamwork roles
+	// (orchestrator and executor).
+	Swarm *SwarmModels `json:"swarm,omitempty"`
+}
+
+// SwarmModels is the swarm and teamwork model defaults section of
+// GET /api/settings and the body of PUT /api/settings/swarm.
+type SwarmModels struct {
+	Orchestrator SessionModel `json:"orchestrator"`
+	Executor     SessionModel `json:"executor"`
 }
 
 // TranscribeSettings is the voice transcription section of GET/PUT settings.

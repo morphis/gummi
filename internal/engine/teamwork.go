@@ -72,8 +72,8 @@ func teamworkSentinelTools() []agent.ToolDef {
 				"brief":     str("The approved brief, as the orchestrator is to execute it: the goal, the requirements and their verifications, the acceptance criteria."),
 				"integrity": str("The interview's integrity mode: development (the default), demo or benchmark. The verification briefs carry what it forbids."),
 				"envelope":  map[string]any{"type": "integer", "description": "The orchestrator's budget in credits (cents), carved from yours; the members' come out of its pool."},
-				"backend":   str("The agent the Project Orchestrator runs on; empty for the workspace default."),
-				"model":     str("The model the Project Orchestrator runs on; empty for that agent's default."),
+				"backend":   str("The agent the Project Orchestrator runs on; empty uses the workspace's configured swarm orchestrator default, else the workspace default."),
+				"model":     str("The model the Project Orchestrator runs on; empty uses the configured orchestrator default, else that agent's default."),
 			}, "project", "brief", "envelope"),
 		mkTool(teamworkPlanSetToolName,
 			"Set the teamwork's milestone ledger — the plan artifact: one row per milestone in order, each with what it delivers and the gate that decides it is done (what you will put to the person). Replaces the ledger.",
@@ -236,6 +236,9 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
 	}
 	backend, model := strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)
+	if backend == "" && model == "" {
+		backend, model = e.SwarmOrchestrator()
+	}
 	if backend != "" || model != "" {
 		if backend == "" {
 			backend, _ = e.SessionModel(sentinel)

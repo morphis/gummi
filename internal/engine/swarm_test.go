@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/config"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/sessionmint"
 )
@@ -642,4 +643,57 @@ func mustSession(t *testing.T, e *Engine, id domain.SessionID) domain.Session {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func TestSwarmConfiguredModels(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ctx := context.Background()
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	e.cfg.Agents = map[string]agent.Agent{"": ag, "claude": ag, "codex": ag, "antigravity": ag}
+	e.SetSwarmDefaults(&config.Swarm{
+		Orchestrator: &config.AgentDefault{Backend: "claude", Model: "claude-opus-4-6"},
+		Executor:     &config.AgentDefault{Backend: "codex", Model: "gpt-5.4"},
+	})
+
+	// Teamwork begin without explicit backend/model uses configured Orchestrator.
+	tf, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/teamwork refactor storage layer",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.teamworkBeginText(ctx, tf, jsonArgs(t, map[string]any{
+		"project": "storage-refactor", "brief": "refactor storage layer", "envelope": 20,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	tw, _, _ := e.cfg.Store.TeamworkOf(ctx, tf.ID)
+	orch := mustSession(t, e, tw.Orchestrator)
+	if orch.SessionBackend != "claude" || orch.SessionModel != "claude-opus-4-6" {
+		t.Fatalf("orchestrator = %s/%s, want claude/claude-opus-4-6", orch.SessionBackend, orch.SessionModel)
+	}
+
+	// Member added without explicit backend/model uses configured Executor.
+	role := swarmRole{coordinator: true, swarm: domain.Swarm{ID: tw.Swarm, Coordinator: orch.ID}}
+	if _, err := e.swarmMemberAddText(ctx, orch, role, memberArgs(t, "worker-a", "do part A", 5)); err != nil {
+		t.Fatal(err)
+	}
+	workerA := mustSession(t, e, memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "worker-a"))
+	if workerA.SessionBackend != "codex" || workerA.SessionModel != "gpt-5.4" {
+		t.Fatalf("worker-a = %s/%s, want codex/gpt-5.4", workerA.SessionBackend, workerA.SessionModel)
+	}
+
+	// Explicit backend/model on swarm_member_add overrides the configured Executor.
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "verifier", "brief": "verify part A", "envelope": 5,
+		"backend": "antigravity", "model": "gemini-helium",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	verifier := mustSession(t, e, memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "verifier"))
+	if verifier.SessionBackend != "antigravity" || verifier.SessionModel != "gemini-helium" {
+		t.Fatalf("verifier = %s/%s, want antigravity/gemini-helium", verifier.SessionBackend, verifier.SessionModel)
+	}
 }

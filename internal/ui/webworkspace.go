@@ -322,6 +322,7 @@ func (m *Shell) WebSettings() webapi.Settings {
 		Name: m.name, Repo: filepath.Base(m.ws.Root), MaxName: config.MaxNameLen,
 		Agent:      webapi.SessionModel{Backend: b, Model: model},
 		Transcribe: m.transcribeSettings(),
+		Swarm:      m.swarmSettings(),
 	}
 }
 
@@ -340,6 +341,24 @@ func (b *Bridge) SetAgent(ctx context.Context, req webapi.AgentRequest) (webapi.
 	var refused error
 	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
 		if err := m.setAgent(strings.TrimSpace(req.Backend), strings.TrimSpace(req.Model)); err != nil {
+			refused = webErr(WebBadRequest, "%s", err.Error())
+		}
+		return nil
+	}); err != nil {
+		return webapi.Settings{}, err
+	}
+	if refused != nil {
+		return webapi.Settings{}, refused
+	}
+	return b.Settings(ctx)
+}
+
+// SetSwarm is PUT /api/settings/swarm: the default orchestrator and executor
+// models for swarms and teamwork.
+func (b *Bridge) SetSwarm(ctx context.Context, req webapi.SwarmModels) (webapi.Settings, error) {
+	var refused error
+	if err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if err := m.setSwarm(req); err != nil {
 			refused = webErr(WebBadRequest, "%s", err.Error())
 		}
 		return nil

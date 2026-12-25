@@ -72,6 +72,54 @@ registerView('settings', {
       if (v.alive) draw()
     }
 
+    async function saveSwarm (orchestrator, executor) {
+      v.saving = true
+      v.err = null
+      draw()
+      try {
+        v.cur = await ctx.api.put('/api/settings/swarm', { orchestrator, executor })
+        const s = v.cur.swarm || {}
+        const fmt = (p) => p?.backend ? `${p.backend}${p.model ? ' · ' + p.model : ''}` : 'default'
+        ctx.toast?.(`Swarm models saved · orchestrator: ${fmt(s.orchestrator)}, executor: ${fmt(s.executor)}`)
+      } catch (err) { v.err = err }
+      v.saving = false
+      if (v.alive) draw()
+    }
+
+    // drawSwarm configures the default orchestrator and executor models
+    // for /swarm and /teamwork sessions, using the same model picker as
+    // the default agent.
+    function drawSwarm () {
+      const cur = v.cur.swarm || {}
+      const orch = cur.orchestrator || {}
+      const exec = cur.executor || {}
+      const orchPair = pairField({
+        catalog: v.catalog,
+        value: { backend: orch.backend, model: orch.model },
+        testid: 'settings-swarm-orchestrator',
+        blank: { label: 'same as default agent', sub: 'use the session or workspace default agent' },
+        note: 'Used for /swarm coordinators and /teamwork Project Orchestrators when no model is explicitly picked.'
+      })
+      const execPair = pairField({
+        catalog: v.catalog,
+        value: { backend: exec.backend, model: exec.model },
+        testid: 'settings-swarm-executor',
+        blank: { label: 'same as default agent', sub: 'use the workspace default agent unless overridden' },
+        note: 'Used for workers added to a swarm or teamwork when no model is specified.'
+      })
+      return h('section', { class: 'vcreds' },
+        h('div', { class: 'vhead' }, h('b', null, 'Swarm & teamwork'),
+          tip('Default agent and model for swarm and teamwork roles: Orchestrator (coordinator / Project Orchestrator) and Executor (workers). Saved to swarm in .gummi/config.yaml.', 'settings-swarm-tip')),
+        h('form', {
+          class: 'vform',
+          onsubmit: (e) => { e.preventDefault(); saveSwarm(orchPair.value(), execPair.value()) }
+        },
+          h('div', { class: 'vrow' }, field('Orchestrator', orchPair.el)),
+          h('div', { class: 'vrow' }, field('Executor', execPair.el)),
+          h('div', { class: 'vrow' },
+            h('button', { type: 'submit', class: 'btn primary', testid: 'settings-swarm-save', disabled: v.saving }, 'Save'))))
+    }
+
     // drawAgent is the workspace's default agent and model: what a new
     // session runs on when nothing is picked for it, chosen in the
     // composer's own picker (GET /api/form's catalog), with the agent
@@ -237,7 +285,7 @@ registerView('settings', {
         tipField('Instance name', 'Shown in this header, the browser tab and the terminal’s status bar. Leave empty for none.', input, 'settings-name-tip'),
         h('div', { class: 'vrow' },
           h('button', { type: 'submit', class: 'btn primary', testid: 'settings-save', disabled: v.saving }, 'Save')))
-      body.append(form, drawAgent(), drawTranscribe(), drawRestart())
+      body.append(form, drawAgent(), drawSwarm(), drawTranscribe(), drawRestart())
     }
 
     load()

@@ -59,6 +59,10 @@ type Config struct {
 	// Transcribe configures a speech-to-text endpoint (such as Puder) for
 	// voice dictation in the web composer. Workspace overrides user config.
 	Transcribe *Transcribe `yaml:"transcribe"`
+	// Swarm configures the default agent and model for swarm and teamwork
+	// roles (orchestrator and executor). Workspace overrides user config
+	// per role.
+	Swarm *Swarm `yaml:"swarm"`
 }
 
 // Codex is the codex backend's configuration.
@@ -218,6 +222,9 @@ func Load(path string) (Config, error) {
 	if err := CheckTranscribe(c.Transcribe); err != nil {
 		return Config{}, fmt.Errorf("%s: transcribe: %w", path, err)
 	}
+	if err := CheckSwarm(c.Swarm); err != nil {
+		return Config{}, fmt.Errorf("%s: swarm: %w", path, err)
+	}
 	for i, inst := range c.Instructions {
 		if inst == "" {
 			return Config{}, fmt.Errorf("%s: instructions: entry %d is empty", path, i)
@@ -351,6 +358,8 @@ func merge(user, ws Config, userPath, workspacePath string) (Config, map[string]
 	} else {
 		sources["transcribe"] = "default"
 	}
+
+	merged.Swarm, sources["swarm"] = mergeSwarm(user.Swarm, ws.Swarm, userPath, workspacePath)
 
 	merged.Instructions = make([]string, 0, len(user.Instructions)+len(ws.Instructions))
 	merged.Instructions = append(merged.Instructions, user.Instructions...)

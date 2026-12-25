@@ -84,6 +84,10 @@ type Config struct {
 	// Curator is the skill curator's configuration (DESIGN §23.4); nil
 	// means no curator runs. The pack itself is delivered either way.
 	Curator *config.Curator
+	// Swarm configures the default agent and model for swarm and teamwork
+	// roles (orchestrator and executor); nil falls back to the workspace
+	// default agent.
+	Swarm *config.Swarm
 	// Triage names a session from its first request, before its agent
 	// hears it (triage.go). Off in a zero Config; cmd/gummi switches it on
 	// unless config.yaml says `triage: off`.

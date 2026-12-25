@@ -131,6 +131,13 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 	return f, nil
 }
 
+// OpeningCommand reports the team command a mint's opening line starts with
+// ("swarm" or "teamwork"), or "" when it starts with neither (or has no task).
+func OpeningCommand(description string) string {
+	cmd, _, _ := openingCommand(description)
+	return cmd
+}
+
 // openingCommand reports the team command a mint's opening line starts
 // with, and the task behind it: "/swarm" mints a swarm's coordinator,
 // "/teamwork" a teamwork's Sentinel. ok is false for a line that starts
