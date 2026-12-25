@@ -541,9 +541,18 @@ func TestATeamworkRunsThroughItsPhases(t *testing.T) {
 	}
 
 	// begin: the person's yes behind it — the directory, the orchestrator,
-	// the roster of its own
+	// the roster of its own; Sentinel can inspect available models first
+	if !hasTool(ag.toolsOf(tf.ID), swarmModelsToolName) {
+		t.Fatalf("Sentinel's tools are %v, want %s", ag.toolsOf(tf.ID), swarmModelsToolName)
+	}
+	modelsOut, err := e.swarmModelsText(ctx, tf, swarmRole{}, nil)
+	if err != nil || !strings.Contains(modelsOut, "your model:") {
+		t.Fatalf("swarm_models for Sentinel = %q, %v", modelsOut, err)
+	}
+	e.cfg.Agents = map[string]agent.Agent{"": ag, "claude": ag}
 	out, err := e.teamworkBeginText(ctx, tf, jsonArgs(t, map[string]any{
 		"project": "Fastify Migration", "brief": "migrate the REST API to Fastify, full test coverage", "envelope": 20,
+		"backend": "claude", "model": "claude-sonnet-4-5",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -563,8 +572,8 @@ func TestATeamworkRunsThroughItsPhases(t *testing.T) {
 	if orchestrator == "" {
 		t.Fatal("begin started no orchestrator")
 	}
-	if child, _ := e.cfg.Store.GetSession(ctx, orchestrator); !child.IsChild() || child.Child.Of != tf.ID {
-		t.Fatalf("the orchestrator reads %+v, want Sentinel's child", child)
+	if child, _ := e.cfg.Store.GetSession(ctx, orchestrator); !child.IsChild() || child.Child.Of != tf.ID || child.SessionModel != "claude-sonnet-4-5" {
+		t.Fatalf("the orchestrator reads %+v, want Sentinel's child on claude-sonnet-4-5", child)
 	}
 	if _, ok, _ := e.cfg.Store.SwarmOf(ctx, orchestrator); !ok {
 		t.Fatal("the orchestrator coordinates no roster")

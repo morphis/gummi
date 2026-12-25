@@ -16,11 +16,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/agentcli"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/gummidir"
 	"github.com/morphis/gummi/internal/rmtree"
@@ -33,19 +36,28 @@ const (
 	swarmMemberAddToolName   = "swarm_member_add"
 	swarmMemberRemoveToolNm  = "swarm_member_remove"
 	swarmMemberModelToolName = "swarm_member_model"
+	swarmModelsToolName      = "swarm_models"
 	boardPostToolName        = "board_post"
 	boardReadToolName        = "board_read"
 )
 
 // isSwarmTool reports whether name is one of a swarm's tools: the
-// coordinator's five, or the board pair every member carries.
+// coordinator's six, or the board pair every member carries.
 func isSwarmTool(name string) bool {
 	switch name {
 	case swarmStartToolName, swarmMemberAddToolName, swarmMemberRemoveToolNm,
-		swarmMemberModelToolName, boardPostToolName, boardReadToolName:
+		swarmMemberModelToolName, swarmModelsToolName, boardPostToolName, boardReadToolName:
 		return true
 	}
 	return false
+}
+
+func swarmModelsTool() agent.ToolDef {
+	return mkTool(swarmModelsToolName,
+		"List the agents (backends) and model IDs available in this workspace so you can choose a backend and model for swarm_member_add, swarm_member_model, or teamwork_begin.",
+		map[string]any{
+			"backend": str("Optional backend name to inspect (e.g. claude, antigravity, codex, opencode); empty lists every available backend."),
+		})
 }
 
 // coordinatorSwarmTools are the swarm tools the coordinating session
@@ -82,6 +94,7 @@ func coordinatorSwarmTools() []agent.ToolDef {
 				"backend": str("The agent it moves to; empty keeps its agent."),
 				"model":   str("The model it moves to."),
 			}, "name", "model"),
+		swarmModelsTool(),
 		mkTool(boardPostToolName,
 			"Post to your swarm's board, where every member reads: assignments, questions, diff summaries, test results. "+
 				"Address the members the post is for with @name, a numbered pool's @prefix, or @all; a mention wakes a waiting member at no cost until then. "+
@@ -108,7 +121,7 @@ func memberBoardTools() []agent.ToolDef {
 	}
 }
 
-const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts, and report to the person in this thread. Every member's envelope comes out of yours; you cannot raise one. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
+const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts, and report to the person in this thread. Every member's envelope comes out of yours; you cannot raise one. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
 
 const swarmMemberHint = `You are a member of a swarm: the brief on the board (board_read) says what you own, what you must not touch, and what done looks like. Work in the workspace as it is; coordinate only on the board with board_post — address @coordinator, the member you mean, or @all — and never message another member privately. Keep the board fed in short posts: your plan when you start, what you found, your diff when you land it, your report in your brief's format. When you have nothing to do, say so on the board and wait: a member that is not mid-turn spends nothing, and a post that mentions you wakes you.`
 
@@ -177,6 +190,8 @@ func (e *Engine) handleSwarmTool(s *Conversation, tc *agent.ToolCall) {
 		out, err = e.swarmMemberRemoveText(ctx, f, role, tc.Args)
 	case swarmMemberModelToolName:
 		out, err = e.swarmMemberModelText(ctx, role, tc.Args)
+	case swarmModelsToolName:
+		out, err = e.swarmModelsText(ctx, f, role, tc.Args)
 	default:
 		err = fmt.Errorf("unknown swarm tool %q", tc.Name)
 	}
@@ -250,8 +265,12 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		return "", fmt.Errorf("an envelope of %s is more than the %s your pool has left, with your open sessions' envelopes held",
 			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
 	}
-	if a.Backend != "" || a.Model != "" {
-		if err := CheckSessionModel(strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)); err != nil {
+	backend, model := strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)
+	if backend != "" || model != "" {
+		if backend == "" {
+			backend, _ = e.SessionModel(agentSession)
+		}
+		if err := CheckSessionModel(backend, model); err != nil {
 			return "", err
 		}
 	}
@@ -279,8 +298,8 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		Description:    prompt,
 		Title:          fmt.Sprintf("@%s · %s", name, headOf(brief, 60)),
 		Envelope:       a.Envelope,
-		SessionBackend: strings.TrimSpace(a.Backend),
-		SessionModel:   strings.TrimSpace(a.Model),
+		SessionBackend: backend,
+		SessionModel:   model,
 		Dispatch:       &state.Dispatch{Agent: agentSession.ID, Envelope: a.Envelope, CreatedAt: e.now()},
 	})
 	if err != nil {
@@ -427,6 +446,85 @@ func (e *Engine) swarmMemberModelText(ctx context.Context, role swarmRole, args 
 		return "", err
 	}
 	return fmt.Sprintf("moved @%s to %s; it keeps its conversation and continues on it when next woken", name, strings.TrimSpace(a.Model)), nil
+}
+
+// swarmModelsText lists the backends and model IDs available in this
+// workspace so a coordinator, orchestrator, or Sentinel can pick models for
+// its members (or for the orchestrator at teamwork_begin).
+func (e *Engine) swarmModelsText(ctx context.Context, f domain.Session, role swarmRole, args json.RawMessage) (string, error) {
+	if !role.coordinator {
+		if _, isSentinel, _ := e.cfg.Store.TeamworkOf(ctx, f.ID); !isSentinel {
+			return "", errors.New("swarm_models serves a swarm coordinator or teamwork Sentinel; this session is neither")
+		}
+	}
+	var a struct {
+		Backend string `json:"backend"`
+	}
+	if len(args) > 0 {
+		if err := json.Unmarshal(args, &a); err != nil {
+			return "", fmt.Errorf("arguments: %w", err)
+		}
+	}
+	myBackend, myModel := e.SessionModel(f)
+	filter := strings.TrimSpace(a.Backend)
+	var backends []string
+	if filter != "" {
+		backends = []string{filter}
+	} else {
+		seen := map[string]bool{}
+		add := func(b string) {
+			if b == "" || seen[b] {
+				return
+			}
+			seen[b] = true
+			if e.HasAgent(b) {
+				backends = append(backends, b)
+				return
+			}
+			if b == "headless" {
+				if strings.TrimSpace(os.Getenv("GUMMI_AGENT_CMD")) != "" {
+					backends = append(backends, b)
+				}
+				return
+			}
+			if bin, ok := agentcli.Binary(b); ok {
+				if _, err := exec.LookPath(bin); err == nil && !agentcli.SignedOut(b) {
+					backends = append(backends, b)
+				}
+			}
+		}
+		add(myBackend)
+		for _, b := range SessionBackends {
+			add(b)
+		}
+	}
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	results := make([][]string, len(backends))
+	var wg sync.WaitGroup
+	for i, b := range backends {
+		wg.Add(1)
+		go func(idx int, name string) {
+			defer wg.Done()
+			results[idx] = e.SessionModelChoices(pctx, name)
+		}(i, b)
+	}
+	wg.Wait()
+	var out strings.Builder
+	fmt.Fprintf(&out, "your model: %s / %s\n", myBackend, myModel)
+	if len(backends) == 0 {
+		out.WriteString("no backends available")
+		return out.String(), nil
+	}
+	out.WriteString("available backends and models:\n")
+	for i, b := range backends {
+		if len(results[i]) == 0 {
+			fmt.Fprintf(&out, "- %s: (default)\n", b)
+		} else {
+			fmt.Fprintf(&out, "- %s: %s\n", b, strings.Join(results[i], ", "))
+		}
+	}
+	return strings.TrimRight(out.String(), "\n"), nil
 }
 
 // runSwarmCommand answers a "/swarm" line typed into a live session, the
