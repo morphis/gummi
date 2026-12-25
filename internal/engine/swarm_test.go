@@ -147,7 +147,7 @@ func TestACoordinatorStaffsItsSwarm(t *testing.T) {
 	e, ag, f, sw := swarmEngine(t)
 	ctx := context.Background()
 
-	out, err := e.swarmStartText(ctx, f, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "Test Lift"}))
+	out, err := e.swarmStartText(ctx, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "Test Lift"}))
 	if err != nil {
 		t.Fatal(err)
 	}

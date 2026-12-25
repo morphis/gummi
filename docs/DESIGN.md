@@ -2206,6 +2206,10 @@ Decided in the design interview (2026-07-03):
     project memory, the skill pack and its curator, and `past_search`
     over every earlier card's thread. This **supersedes** §29.2, §29.3's
     homes and decision 33's worktree and branch per session.
+    **Amended 2026-12-25 (decision 40, §34)**: a swarm member the
+    coordinator marks as overlapping works in its own copy of the
+    workspace — a git worktree gummi cuts and deletes with the member,
+    gummi's only git.
 35. **A session, not a card; the workspace, not a board**, decided
     2026-12-05 (§31). gummi names the unit of work a **session** and the
     place they all sit the **workspace**, in what a person reads and in
@@ -2257,6 +2261,28 @@ Decided in the design interview (2026-07-03):
     mcp_servers.gummi=…`. It refuses read-only sessions, reports
     `WriteCageCwd`, and leaves `SkillDirs` false because codex scans
     only fixed `.agents/skills` trees. This **amends decision 27**.
+40. **A swarm is a roster and a board; board tools ride with
+    membership; the person never posts on the board; a member's working
+    copy is a gummi-run worktree**, decided 2026-12-25 (§34). A session
+    minted with `/swarm <task>` coordinates a swarm — the one swarm its
+    id derives from it — and the sessions it starts for the pieces are
+    members with `@names`. The swarm is data, not a workflow: no kind,
+    no stage, no gate; decision 33's two limits are a member's whole
+    constitution (its envelope is carved from its coordinator's pool;
+    the person's standing allowance gates every member; a member's
+    question is the person's, on the member's own page). A post that
+    names a member is delivered as that member's next turn; a member
+    waiting on the person is held. One `@monitor` is woken by the engine
+    when every member has gone quiet before the work is done, once per
+    quiet spell. Removing a member is permanent. A member the
+    coordinator marks as overlapping works in its own **working copy of
+    the workspace — a git worktree gummi cuts with `git worktree add`
+    and deletes with the member**: the one narrow exception to decision
+    34's no-git rule (this **amends decision 34**, §30 narrowed with
+    it); every other git act stays the sessions' harness business.
+    Members talk only on the board; the person steers the coordinator in
+    the thread and messages a member on the member's own session. A
+    swarm is one level: a member starts no sessions of its own.
 
 Still open:
 
@@ -8956,3 +8982,105 @@ already-paired browser) and saves its device token in
 `$XDG_CONFIG_HOME/gummi/tui-tokens.json` (mode `0600`) for silent reconnection
 on later runs. When no `gummi web` host is running, `gummi` launches standalone
 as before.
+
+## 34. Swarms — a named team of sessions on one board
+
+*Decided 2026-12-25 (decision 40). Amends §30 and decision 34; the full
+proposal and its evidence live beside the workspace's own notes
+(`ff-1326-swarm/DESIGN-swarm.md`, `RESEARCH-antigravity-swarm.md`; the
+mockup they were built from is `ff-1326-swarm/mockup/`).*
+
+A **swarm** is a named team of sessions in the one workspace. The session
+that named it is its **coordinator**; the sessions it started for the pieces
+are **members** with `@names`; every member reads and writes one shared
+**board**, and no worker messages another privately. It mirrors Antigravity's
+`/swarm`, behaviour for behaviour and mechanism for mechanism where that
+mechanism is documented.
+
+### 34.1 What a swarm is, and is not
+
+The swarm is a **roster and a board — data, never a workflow**. There is no
+session kind, no stage graph, no gate. The coordinator and its members are
+ordinary freeform sessions; the swarm is three small tables beside them.
+Nothing here plans for anyone: decision 33's two limits are a member's whole
+constitution — its envelope is carved from its coordinator's pool, the
+person's standing allowance gates every member, and a member's question is
+the person's, asked on the member's own page.
+
+A swarm is minted with its coordinator: a session whose opening turn is
+`/swarm <task>` — a person's draft, an agent's `session_start`, a driver run
+— writes the swarm's row at the one mint every session mints through, so the
+coordinator spawns with its tools already in hand. The bare `/swarm` is
+refused: the task comes in the same breath. One session coordinates one
+swarm; the swarm's id is derived from its coordinator's.
+
+### 34.2 The tools, and who carries them
+
+Board tools **ride with membership** — nobody else's toolset grows:
+
+- The **coordinator** carries `swarm_start` (names the swarm),
+  `swarm_member_add` (a member = the same mint as any `session_start`, a
+  roster row, its own git-worktree copy of the workspace when the brief
+  says it would collide, and its brief posted to the board as a public
+  post), `swarm_member_remove` (permanent: the session closes, the copy is
+  deleted, the name is never reused), `swarm_member_model` (a waiting
+  member moves to another agent or model and keeps its conversation), and
+  the board pair.
+- A **member** carries only `board_post` and `board_read`.
+
+The brief is the board's first word about a member: what it owns, what it
+must not touch, what done looks like, and how to report — the coordinator's
+briefs carry the report format (`post @verifier [done] …`), the way observed
+runs do. One `@verifier` for every two-to-four workers, and one `@monitor`,
+are the coordinator's habit, not gummi's rule.
+
+### 34.3 The board, the wakes, the monitor
+
+A post carries its sender (a member's `@name`, or `coordinator`), its number
+(1 up, per swarm), its `@mentions` (exact name, `@all`, or a numbered pool
+addressed by its shared prefix) and its time. A post that names a member is
+**delivered as that member's next turn**, queued behind one in flight — the
+same queue a person's line takes. A member with a question open for the
+person is **held**, not woken: the person's say comes first, and the post
+waits on the board for its next wake. A member that is not mid-turn spends
+nothing; the wake economy is free.
+
+The **`@monitor`** is a member like any other, asleep while the swarm makes
+progress. When every member has gone quiet before the work is done — none
+mid-turn, none holding a queued line, none waiting on the person — the
+engine wakes it once per quiet spell (an atomic claim, so two turn-ends
+cannot both wake it) with the board and one instruction: nudge whoever can
+get it moving, or say the work is done. A new post re-arms it.
+
+### 34.4 Working copies
+
+By default every member shares the coordinator's workspace (§30). When
+members would edit or build at the same time, the coordinator marks one as
+overlapping and gummi cuts it **its own working copy — a git worktree** under
+the workspace's own `.gummi`, exactly what Antigravity's platform does for
+its workers. `Engine.locate` answers the copy for that member's turns; the
+copy holds no `.gummi` state of its own; removing the member deletes it,
+after the coordinator has had the member land its changes. A workspace that
+is not a git checkout has no copies to give, and says so. Landing work is
+still what it always was: gummi does no git but the copy's own cut and
+delete — commit, merge and landing are the sessions' harness business,
+judged on the board.
+
+### 34.5 The person's face
+
+The session head gains a **Swarm** surface beside the Terminal, with four
+tabs: **Overview** (the swarm at a glance), **Board** (the live feed, with
+search, a follow toggle and a NEW divider above what the person has not
+read), **Members** (the coordinator first, then **Active** and **Standing
+by**, removed workers under a collapsible **Retired**; each row with its
+state, model, spend and latest post, opening the member's session on a
+press), and **Graph** (who mentioned whom, arrows weighted by post count,
+with a replay over the posts and a hive view of the roster; a Live press
+returns to the present). The pane is a **read**: the person steers the
+coordinator in the thread and messages a member on the member's own page,
+exactly as they message any session today. `g w` opens it from the keyboard.
+On a phone the pane is the session's panel page, as the terminal is.
+
+The TUI carries no swarm face yet; the board is web-first. A member reads
+nothing of another member's thread: the board is the public record, and the
+coordinator's `session_status` stays its own way of judging work.

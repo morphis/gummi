@@ -28,6 +28,9 @@ type Session struct {
 	// Terminal says the page may open a shell in the workspace: the server
 	// was started with --terminal and the session works in the workspace.
 	Terminal bool `json:"terminal,omitempty"`
+	// Swarm is the swarm this session coordinates or sits on, when it has
+	// one: the head's Swarm affordance and its lineage read it.
+	Swarm *SwarmSummary `json:"swarm,omitempty"`
 }
 
 // Files maps the workspace onto the server: a file at Dir/<path> is

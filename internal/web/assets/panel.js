@@ -7,14 +7,16 @@ import { on, set, state, shownTab } from './store.js?v=__ASSET_V__'
 import { write as writeHash } from './router.js?v=__ASSET_V__'
 import { rememberTab, same } from './selection.js?v=__ASSET_V__'
 import { terminalTab } from './terminal.js?v=__ASSET_V__'
+import { swarmTab } from './swarmpanel.js?v=__ASSET_V__'
 
-const TABS = [terminalTab]
+const TABS = [terminalTab, swarmTab]
 const byName = Object.fromEntries(TABS.map(t => [t.name, t]))
 
-// SURFACES is what stands beside the thread: the terminal, opened from the
-// session's head.
+// SURFACES is what stands beside the thread: the terminal, and the swarm a
+// session coordinates or sits on — both opened from the session's head.
 const SURFACES = [
-  { name: 'terminal', label: 'Terminal', icon: 'terminal', tabs: [terminalTab] }
+  { name: 'terminal', label: 'Terminal', icon: 'terminal', tabs: [terminalTab] },
+  { name: 'swarm', label: 'Swarm', icon: 'swarm', tabs: [swarmTab] }
 ]
 const surfaceOf = (tab) => SURFACES.find(s => s.tabs.some(t => t.name === tab))
 

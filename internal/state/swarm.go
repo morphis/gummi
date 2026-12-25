@@ -75,6 +75,7 @@ func scanSwarm(r rowScanner) (domain.Swarm, error) {
 	sw.CreatedAt = parsed
 	return sw, nil
 }
+
 // NameSwarm records the name the coordinator gave its swarm.
 func (s *Store) NameSwarm(ctx context.Context, id, name string) error {
 	if strings.TrimSpace(name) == "" {
@@ -227,7 +228,7 @@ func (s *Store) AppendPost(ctx context.Context, p domain.SwarmPost) (int, error)
 	if err != nil {
 		return 0, fmt.Errorf("posting to the board of %s: %w", p.Swarm, err)
 	}
-	defer tx.Rollback()
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	var n int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COALESCE(MAX(n), 0) + 1 FROM swarm_posts WHERE swarm = ?`, p.Swarm).Scan(&n); err != nil {

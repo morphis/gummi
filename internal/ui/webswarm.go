@@ -1,0 +1,176 @@
+package ui
+
+// The web face's swarm reads (DESIGN §3x): the summary on a session's
+// head, and the full roster-and-board read the Swarm pane draws. Both are
+// projections off the loop: the store's rows with the engine's live states
+// folded on, and nothing written.
+
+import (
+	"context"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/webapi"
+)
+
+// webSwarmSummary is the one line of swarm a session's head carries. A
+// session with no swarm reads nil.
+func (m *Shell) webSwarmSummary(ctx context.Context, id domain.SessionID) *webapi.SwarmSummary {
+	if m.store == nil {
+		return nil
+	}
+	sw, ok, err := m.store.SwarmOf(ctx, id)
+	if err != nil {
+		return nil
+	}
+	if !ok {
+		mm, ok, err := m.store.MemberOfSession(ctx, id)
+		if err != nil || !ok {
+			return nil
+		}
+		sw, err = m.store.SwarmByID(ctx, mm.Swarm)
+		if err != nil {
+			return nil
+		}
+	}
+	roster, err := m.store.MembersOf(ctx, sw.ID)
+	if err != nil {
+		return nil
+	}
+	n := 0
+	for _, mm := range roster {
+		if mm.OnRoster() {
+			n++
+		}
+	}
+	return &webapi.SwarmSummary{ID: sw.ID, Name: sw.Name, Members: n}
+}
+
+// webSwarm projects a session's swarm: the roster with every member's
+// derived state, what it runs on and what it has spent, and the board
+// oldest first. ok is false for a session with no swarm.
+func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm, bool, error) {
+	if m.store == nil || m.engine == nil {
+		return webapi.Swarm{}, false, nil
+	}
+	var sw domain.Swarm
+	s, ok, err := m.store.SwarmOf(ctx, id)
+	if err != nil {
+		return webapi.Swarm{}, false, err
+	}
+	if ok {
+		sw = s
+	} else {
+		mm, mok, err := m.store.MemberOfSession(ctx, id)
+		if err != nil {
+			return webapi.Swarm{}, false, err
+		}
+		if !mok {
+			return webapi.Swarm{}, false, nil
+		}
+		sw, err = m.store.SwarmByID(ctx, mm.Swarm)
+		if err != nil {
+			return webapi.Swarm{}, false, err
+		}
+	}
+	roster, err := m.store.MembersOf(ctx, sw.ID)
+	if err != nil {
+		return webapi.Swarm{}, false, err
+	}
+	posts, err := m.store.PostsSince(ctx, sw.ID, 0)
+	if err != nil {
+		return webapi.Swarm{}, false, err
+	}
+	last, err := m.store.LastPostN(ctx, sw.ID)
+	if err != nil {
+		return webapi.Swarm{}, false, err
+	}
+	// each member's newest post: number and first words
+	type lastPost struct {
+		n     int
+		words string
+	}
+	lastBy := map[string]lastPost{}
+	for _, p := range posts {
+		l := lastPost{n: p.N, words: headWords(p.Text, 80)}
+		if prev, seen := lastBy[p.From]; !seen || p.N > prev.n {
+			lastBy[p.From] = l
+		}
+	}
+	out := webapi.Swarm{ID: sw.ID, Name: sw.Name, Coordinator: string(sw.Coordinator), LastN: last}
+	// The coordinator is the roster's first row: the Members tab draws it
+	// above the workers, the way the swarm's own pane does.
+	members := make([]domain.SwarmMember, 0, len(roster)+1)
+	if _, err := m.store.GetSession(ctx, sw.Coordinator); err == nil {
+		members = append(members, domain.SwarmMember{
+			Swarm: sw.ID, Name: domain.CoordinatorName, Session: sw.Coordinator, AddedAt: sw.CreatedAt,
+		})
+	}
+	members = append(members, roster...)
+	for _, mm := range members {
+		row, err := m.store.GetSession(ctx, mm.Session)
+		if err != nil {
+			return webapi.Swarm{}, false, err
+		}
+		st := "waiting"
+		switch {
+		case mm.Name != domain.CoordinatorName && (!mm.OnRoster() || row.Stage == domain.StageDone):
+			st = "retired"
+		default:
+			if mf := m.engine.Freeform(mm.Session); mf != nil && (mf.Busy() || len(mf.Queued()) > 0) {
+				st = "active"
+			} else if row.Budget.Envelope > 0 && row.Spend.Credits >= float64(row.Budget.Envelope) {
+				st = "paused"
+			}
+		}
+		_, model := m.engine.SessionModel(row)
+		lp := lastBy[mm.Name]
+		out.Members = append(out.Members, webapi.SwarmMember{
+			Name: mm.Name, Session: string(mm.Session), State: st,
+			Model: model, Spent: row.Spend.Credits, Envelope: row.Budget.Envelope,
+			LastN: lp.n, LastWords: lp.words,
+			Copy: mm.OnRoster() && mm.Name != domain.CoordinatorName && mm.CopyPath != "",
+		})
+	}
+	for _, p := range posts {
+		out.Posts = append(out.Posts, webapi.SwarmPost{N: p.N, From: p.From, Text: p.Text, Mentions: p.Mentions, At: p.At})
+	}
+	return out, true, nil
+}
+
+// headWords is the post's first words, cut to n characters at a space.
+func headWords(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= n {
+		return s
+	}
+	cut := s[:n]
+	if i := strings.LastIndexByte(cut, ' '); i > n/2 {
+		cut = cut[:i]
+	}
+	return cut + "…"
+}
+
+// Bridge.Swarm is GET /api/sessions/{id}/swarm, finished off the loop.
+func (b *Bridge) Swarm(ctx context.Context, id string) (webapi.Swarm, error) {
+	var (
+		out  webapi.Swarm
+		ok   bool
+		oerr error
+	)
+	err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		out, ok, oerr = m.webSwarm(ctx, webID(id))
+		return nil
+	})
+	if err == nil {
+		err = oerr
+	}
+	if err != nil {
+		return webapi.Swarm{}, err
+	}
+	if !ok {
+		return webapi.Swarm{}, refuse(WebNotFound, "no swarm on session "+id)
+	}
+	return out, nil
+}

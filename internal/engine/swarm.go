@@ -37,7 +37,8 @@ const (
 	boardReadToolName        = "board_read"
 )
 
-// isSwarmTool reports whether name is one of a swarm's tools.
+// isSwarmTool reports whether name is one of a swarm's tools: the
+// coordinator's five, or the board pair every member carries.
 func isSwarmTool(name string) bool {
 	switch name {
 	case swarmStartToolName, swarmMemberAddToolName, swarmMemberRemoveToolNm,
@@ -45,13 +46,6 @@ func isSwarmTool(name string) bool {
 		return true
 	}
 	return false
-}
-
-// isMemberTool reports whether name is one of the board tools every member
-// carries. The coordinator's own tools name a swarm's shape; the board
-// tools are what membership rides with.
-func isMemberTool(name string) bool {
-	return name == boardPostToolName || name == boardReadToolName
 }
 
 // coordinatorSwarmTools are the swarm tools the coordinating session
@@ -166,7 +160,7 @@ func (e *Engine) handleSwarmTool(s *Conversation, tc *agent.ToolCall) {
 	case boardReadToolName:
 		out, err = e.boardReadText(ctx, role, tc.Args)
 	case swarmStartToolName:
-		out, err = e.swarmStartText(ctx, f, role, tc.Args)
+		out, err = e.swarmStartText(ctx, role, tc.Args)
 	case swarmMemberAddToolName:
 		out, err = e.swarmMemberAddText(ctx, f, role, tc.Args)
 	case swarmMemberRemoveToolNm:
@@ -184,7 +178,7 @@ func (e *Engine) handleSwarmTool(s *Conversation, tc *agent.ToolCall) {
 
 // swarmStartText names the swarm the session coordinates. The swarm's row
 // exists from its mint; the name is the one thing a mint cannot know.
-func (e *Engine) swarmStartText(ctx context.Context, f domain.Session, role swarmRole, args json.RawMessage) (string, error) {
+func (e *Engine) swarmStartText(ctx context.Context, role swarmRole, args json.RawMessage) (string, error) {
 	if !role.coordinator {
 		return "", errors.New("swarm_start names the swarm you coordinate; this session is not one")
 	}
@@ -520,20 +514,15 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from,
 		}
 		msg := fmt.Sprintf("Board post #%d from %s, naming you: %s", n, from, text)
 		woken = append(woken, "@"+name)
-		go func(id domain.SessionID, msg string) {
-			ctx := WithActor(context.Background(), "swarm:"+sw.ID)
+		// off the pump and past the tool call: a delivery opens a sleeping
+		// member's backend, too slow to hold the tool call, and carries its
+		// own actor so the member's thread shows where the line came from
+		dctx := WithActor(ctx, "swarm:"+sw.ID)
+		go func(ctx context.Context, id domain.SessionID, msg string) {
 			_ = e.sendSessionTurn(ctx, id, msg)
-		}(m.Session, msg)
+		}(dctx, m.Session, msg)
 	}
 	return woken, held
-}
-
-func keys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
 }
 
 // boardReadText answers the board's feed from a post on.
@@ -622,9 +611,10 @@ func (e *Engine) swarmQuietCheck(ctx context.Context, id domain.SessionID) {
 		return
 	}
 	msg := fmt.Sprintf("Board: every member of %q is quiet and the work may not be done. Read the board (board_read); if a piece is unfinished, post to whoever can get it moving and wake it with a mention; if the work is done, say so and wait.", sw.Name)
-	go func(id domain.SessionID, msg string) {
-		_ = e.sendSessionTurn(WithActor(context.Background(), "swarm:"+sw.ID), id, msg)
-	}(monitor.Session, msg)
+	dctx := WithActor(ctx, "swarm:"+sw.ID)
+	go func(ctx context.Context, id domain.SessionID, msg string) {
+		_ = e.sendSessionTurn(ctx, id, msg)
+	}(dctx, monitor.Session, msg)
 }
 
 // swarmRetireOnClose takes a member off its swarm's roster when its session

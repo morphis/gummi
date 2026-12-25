@@ -1,0 +1,340 @@
+// swarmpanel.js — the Swarm beside the thread: Overview, Board, Members and
+// Graph, one surface on a session that coordinates a swarm or sits on one
+// (DESIGN §3x). The board is the swarm's one conversation; the person never
+// posts on it — they steer the coordinator in the thread and message a
+// member on the member's own page, so every read here is just that: a read.
+
+import { h, clear, isMobile, storage, ago } from './dom.js?v=__ASSET_V__'
+import { get, sessionPath } from './api.js?v=__ASSET_V__'
+
+let styles = false
+function ensureStyles () {
+  if (styles) return
+  styles = true
+  document.head.append(h('link', { rel: 'stylesheet', href: '/assets/sw.css?v=__ASSET_V__' }))
+}
+
+// what the pane is looking at, kept across renders: the sub-view, the
+// graph's replay position and mode, the board's search and follow — reset
+// when the pane turns to a different swarm
+const look = { view: 'overview', at: null, mode: 'mentions', search: '', follow: true, retired: false, playing: null }
+let lastSwarm = null
+
+// the newest post the person has read, per swarm: the board's NEW divider
+const readN = {}
+
+export const swarmTab = {
+  name: 'swarm',
+  label: 'Swarm',
+  key: 'g s',
+  hidden: (session) => !session?.swarm,
+  fetch: (id) => get(sessionPath(id, 'swarm')),
+  empty: () => false,
+  render
+}
+
+function render (pane, e, tctx) {
+  ensureStyles()
+  clear(pane)
+  const d = e.data
+  if (!d) return
+  if (lastSwarm !== d.id) {
+    clearInterval(look.playing)
+    look.playing = null
+    look.view = 'overview'
+    look.at = null
+    look.search = ''
+    look.retired = false
+    look.mode = 'mentions'
+    lastSwarm = d.id
+  }
+  const box = h('div', { class: 'sw-root' })
+  box.style.display = 'flex'
+  box.style.flexDirection = 'column'
+  box.style.height = '100%'
+  box.append(head(d, tctx))
+  box.append(views[look.view]?.(d, tctx) || views.overview(d, tctx))
+  pane.append(box)
+  if (look.view === 'board' && look.follow) {
+    const feed = pane.querySelector('.sw-feed')
+    if (feed) feed.scrollTop = feed.scrollHeight
+    readN[d.id] = d.lastN
+    storage.set(readKey(d.id), d.lastN)
+  }
+  if (look.playing && look.at !== null && look.at >= (d.posts || []).length) {
+    clearInterval(look.playing)
+    look.playing = null
+  }
+}
+
+const membersOf = (d) => d.members || []
+const onRoster = (m) => m.state !== 'retired'
+const live = (d) => membersOf(d).some(m => onRoster(m) && m.state === 'active')
+
+function head (d, tctx) {
+  return h('div', { class: 'sw-head' },
+    h('span', { class: 'sw-name' }, d.name || 'swarm'),
+    live(d) ? h('span', { class: 'sw-live' }, h('i'), 'Live') : null,
+    seg(['overview', 'board', 'members', 'graph'], look.view, (v) => { look.view = v; tctx.rerender() }))
+}
+
+function seg (names, on, pick) {
+  const words = { overview: 'Overview', board: 'Board', members: 'Members', graph: 'Graph', mentions: 'Mentions', hive: 'Hive' }
+  return h('div', { class: 'sw-seg', role: 'tablist' },
+    names.map(n => h('button', { class: n === on && 'on', type: 'button', onclick: () => pick(n) }, words[n] || n)))
+}
+
+// ---- overview ----
+
+function overview (d, tctx) {
+  const roster = membersOf(d).filter(onRoster)
+  const counts = { active: 0, waiting: 0, paused: 0 }
+  for (const m of roster) if (counts[m.state] !== undefined) counts[m.state]++
+  const copies = roster.filter(m => m.copy).length
+  const waiting = roster.find(m => m.state === 'waiting' && m.name !== 'coordinator' && m.lastN === 0)
+  return h('div', { class: 'sw-view' },
+    h('div', { class: 'sw-ovwrap' },
+      h('div', { class: 'sw-ovtiles' },
+        h('div', { class: 'tile' }, h('b', null, counts.active ? `${counts.active} active` : 'quiet'), h('span', null, `${counts.waiting} waiting · ${counts.paused} paused`)),
+        h('div', { class: 'tile' }, h('b', null, `${d.lastN} posts`), h('span', null, 'on the board')),
+        h('div', { class: 'tile' }, h('b', null, copies ? `${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'one workspace'), h('span', null, copies ? 'of the workspace, for the builders' : 'everyone shares the tree'))),
+      h('p', { class: 'sw-ovnote' },
+        d.name ? h('span', null, `The swarm's roster is `, h('b', null, roster.filter(m => m.name !== 'coordinator').map(m => '@' + m.name).join(', ') || 'being formed'), '. ') : null,
+        waiting ? h('span', null, h('b', null, '@' + waiting.name), ' has not posted yet. ') : null,
+        tctx.session?.swarm?.name && d.name && tctx.session.swarm.name !== d.name ? null : null,
+        'Steer the coordinator in the thread; message a member on its own page.')))
+}
+
+// ---- board ----
+
+function board (d, tctx) {
+  const wrap = h('div', { class: 'sw-view' })
+  const q = look.search.toLowerCase()
+  const shown = (d.posts || []).filter(p => !q || p.text.toLowerCase().includes(q) || p.from.toLowerCase().includes(q))
+  const seen = readN[d.id] ?? storage.get(readKey(d.id), 0)
+  const feed = h('div', { class: 'sw-feed', testid: 'swarm-board' })
+  let dividerDone = false
+  for (const p of shown) {
+    if (!dividerDone && seen && p.n > seen) {
+      feed.append(h('div', { class: 'sw-new' }, 'New'))
+      dividerDone = true
+    }
+    feed.append(post(p, membersOf(d)))
+  }
+  wrap.append(
+    h('div', { class: 'sw-tools' },
+      h('label', { class: 'search' },
+        h('input', { placeholder: 'Search the board', value: look.search, oninput: (ev) => { look.search = ev.target.value; tctx.rerender() } })),
+      h('span', { class: ['sw-follow', look.follow && 'on'], role: 'button', tabindex: '0', onclick: () => { look.follow = !look.follow; tctx.rerender() } }, h('i'), 'Follow')),
+    feed)
+  return wrap
+}
+
+function post (p, members) {
+  const retired = !members.find(m => m.name === p.from && onRoster(m))
+  const body = h('div', { class: 'sw-body' })
+  // the words, with the @mentions drawn as chips over a plain copy
+  for (const part of String(p.text).split(/(@[A-Za-z0-9-]+)/)) {
+    if (/^@[A-Za-z0-9-]+$/.test(part)) body.append(h('span', { class: 'sw-ment' }, part))
+    else body.append(document.createTextNode(part))
+  }
+  return h('div', { class: 'sw-post', testid: `swarm-post-${p.n}` },
+    h('div', { class: 'sw-gut' },
+      h('span', { class: ['sw-from', p.from === 'coordinator' && 'coord', retired && 'retired'] }, p.from),
+      h('span', { class: 'sw-n' }, `#${p.n}`),
+      h('span', { class: 'sw-when' }, ago(p.at))),
+    body)
+}
+
+// ---- members ----
+
+function members (d, tctx) {
+  const all = membersOf(d)
+  const coord = all.find(m => m.name === 'coordinator')
+  const roster = all.filter(m => onRoster(m) && m.name !== 'coordinator')
+  const active = roster.filter(m => m.state === 'active')
+  const standing = roster.filter(m => m.state === 'waiting' || m.state === 'paused')
+  const retired = all.filter(m => !onRoster(m))
+  const card = (m) => h('div', { class: 'sw-card', testid: `swarm-member-${m.name}` },
+    h('div', { class: 'sw-card-top' },
+      h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
+      h('b', null, '@' + m.name),
+      h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, m.state),
+      h('span', { class: 'sw-mspend' }, m.envelope ? `${m.spent.toFixed(2)} of ${(m.envelope / 100).toFixed(2)}` : `${m.spent.toFixed(2)} spent`)),
+    m.name === 'coordinator'
+      ? h('div', { class: 'sw-own' }, 'Holds the gate: split the task, posts briefs, wakes the verifier and the monitor, reports to you. Members\' envelopes come out of its pool.')
+      : h('div', { class: 'sw-own' }, `${m.model || 'the workspace default'}${m.copy ? ' · its own copy of the workspace' : ''}`),
+    h('div', { class: 'sw-last' }, m.lastN ? [h('span', { class: 'sw-n' }, `#${m.lastN}`), document.createTextNode(`“${m.lastWords}”`)] : 'never posted'),
+    m.state !== 'retired' && m.name !== 'coordinator'
+      ? h('button', { class: 'btn', type: 'button', onclick: () => tctx.select(m.session) }, 'Open its session')
+      : null)
+  const wrap = h('div', { class: 'sw-cards', testid: 'swarm-members' })
+  if (coord) wrap.append(card(coord))
+  if (active.length) {
+    wrap.append(h('div', { class: 'sw-grouplab' }, 'Active ', h('span', null, String(active.length))))
+    for (const m of active) wrap.append(card(m))
+  }
+  if (standing.length) {
+    wrap.append(h('div', { class: 'sw-grouplab' }, 'Standing by ', h('span', null, String(standing.length))))
+    for (const m of standing) wrap.append(card(m))
+  }
+  if (retired.length) {
+    wrap.append(h('div', { class: 'sw-grouplab retired', onclick: () => { look.retired = !look.retired; tctx.rerender() } }, 'Retired ', h('span', null, String(retired.length)), h('i', null, look.retired ? '▾' : '▸')))
+    if (look.retired) for (const m of retired) wrap.append(card(m))
+  }
+  wrap.append(h('div', { class: 'sw-hint' }, 'A removed member is gone for good — the coordinator adds a new one instead of reviving it.'))
+  return wrap
+}
+
+// ---- graph ----
+
+function graph (d, tctx) {
+  const roster = membersOf(d).filter(onRoster)
+  const total = (d.posts || []).length
+  if (look.at !== null) look.at = Math.max(0, Math.min(look.at, total))
+  const at = look.at === null ? total : look.at
+  const upto = (d.posts || []).slice(0, at)
+  const counts = new Map()
+  for (const p of upto) {
+    for (const to of p.mentions || []) {
+      const k = `${p.from}>${to}`
+      counts.set(k, (counts.get(k) || 0) + 1)
+    }
+  }
+  const wrap = h('div', { class: 'sw-view' })
+  const bar = h('div', { class: 'sw-replay' },
+    seg(['mentions', 'hive'], look.mode, (m) => { look.mode = m; tctx.rerender() }),
+    h('button', { class: 'icon', type: 'button', title: 'First post', onclick: () => { look.at = 0; tctx.rerender() } }, '⏮'),
+    h('button', { class: 'icon', type: 'button', title: 'Back one post', onclick: () => { look.at = Math.max(0, at - 1); tctx.rerender() } }, '◀'),
+    h('button', { class: 'icon', type: 'button', title: 'Play', onclick: () => togglePlay(tctx) }, look.playing ? '⏸' : '▶'),
+    h('button', { class: 'icon', type: 'button', title: 'Latest post', onclick: () => { look.at = null; tctx.rerender() } }, '⏭'),
+    h('span', { class: 'sw-n2' }, `post ${at} of ${(d.posts || []).length}`),
+    h('span', { class: 'sw-scrub' }, h('i', { style: `width:${(d.posts || []).length ? Math.round(at * 100 / d.posts.length) : 0}%` })),
+    h('span', { class: ['sw-follow', 'on'] }, h('i'), 'Live'))
+  const nodes = [{ name: 'coordinator' }, ...roster.filter(m => m.name !== 'coordinator')]
+  wrap.append(bar, h('div', { class: 'sw-graph' }, look.mode === 'hive' ? hive(nodes) : mentions(nodes, counts, retiredNames(d))))
+  return wrap
+}
+
+function togglePlay (tctx) {
+  if (look.playing) { clearInterval(look.playing); look.playing = null; tctx.rerender(); return }
+  look.playing = setInterval(() => {
+    if (look.at === null) { look.at = 0; tctx.rerender(); return }
+    look.at++
+    tctx.rerender()
+  }, 900)
+  tctx.rerender()
+}
+
+function retiredNames (d) {
+  return new Set(membersOf(d).filter(m => !onRoster(m)).map(m => m.name))
+}
+
+function mentions (nodes, counts, retired) {
+  const W = 460, H = 300
+  const pos = new Map()
+  pos.set('coordinator', [70, 150])
+  const others = nodes.filter(n => n.name !== 'coordinator')
+  others.forEach((m, i) => {
+    const col = i % 3
+    const row = Math.floor(i / 3)
+    pos.set(m.name, [255 + col * 130, 55 + row * 90])
+  })
+  const svgNS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+  const edge = (from, to, n) => {
+    const [x1, y1] = pos.get(from)
+    const [x2, y2] = pos.get(to)
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2
+    const dx = x2 - x1, dy = y2 - y1
+    const len = Math.hypot(dx, dy) || 1
+    const bow = Math.min(24, len / 4)
+    const cx = mx - (dy / len) * bow, cy = my + (dx / len) * bow
+    const p = document.createElementNS(svgNS, 'path')
+    p.setAttribute('d', `M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2}`)
+    p.setAttribute('fill', 'none')
+    p.setAttribute('stroke', 'var(--fg3)')
+    p.setAttribute('stroke-width', String(1.5 + Math.min(n, 4) * 0.8))
+    p.setAttribute('marker-end', 'url(#swarw)')
+    svg.append(p)
+    const t = document.createElementNS(svgNS, 'text')
+    t.setAttribute('x', String(cx))
+    t.setAttribute('y', String(cy - 4))
+    t.setAttribute('font-size', '9.5')
+    t.setAttribute('fill', 'var(--fg3)')
+    t.setAttribute('text-anchor', 'middle')
+    t.setAttribute('font-family', 'var(--mono)')
+    t.textContent = String(n)
+    svg.append(t)
+  }
+  for (const [k, n] of counts) {
+    const [from, to] = k.split('>')
+    if (pos.has(from) && pos.has(to)) edge(from, to, n)
+  }
+  for (const n of nodes) {
+    const [x, y] = pos.get(n.name)
+    const c = document.createElementNS(svgNS, 'circle')
+    c.setAttribute('cx', String(x))
+    c.setAttribute('cy', String(y))
+    c.setAttribute('r', '13')
+    c.setAttribute('fill', n.name === 'coordinator' ? 'var(--accent-soft)' : 'var(--panel)')
+    c.setAttribute('stroke', n.name === 'coordinator' ? 'var(--accent)' : n.state === 'active' ? 'var(--q-run)' : 'var(--fg3)')
+    c.setAttribute('stroke-width', n.state === 'retired' ? '1.5' : n.state === 'active' ? '2' : '1.5')
+    if (retired.has(n.name)) { c.setAttribute('stroke-dasharray', '4 3'); c.setAttribute('fill', 'var(--sunk)') }
+    svg.append(c)
+    const t = document.createElementNS(svgNS, 'text')
+    t.setAttribute('x', String(x))
+    t.setAttribute('y', String(y + 28))
+    t.setAttribute('font-size', '11')
+    t.setAttribute('font-weight', '600')
+    t.setAttribute('text-anchor', 'middle')
+    t.setAttribute('fill', retired.has(n.name) ? 'var(--fg4)' : 'var(--fg2)')
+    if (retired.has(n.name)) t.setAttribute('text-decoration', 'line-through')
+    t.textContent = n.name === 'coordinator' ? 'coordinator' : '@' + n.name
+    svg.append(t)
+  }
+  const defs = document.createElementNS(svgNS, 'defs')
+  defs.innerHTML = '<marker id="swarw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="var(--fg3)"/></marker>'
+  svg.prepend(defs)
+  return svg
+}
+
+// hive is the replay's second face: the roster as hex cells, colored by
+// state, watching the same scrubber.
+function hive (nodes) {
+  const W = 460, H = 300
+  const svgNS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
+  const R = 34
+  nodes.forEach((n, i) => {
+    const col = i % 4
+    const row = Math.floor(i / 4)
+    const x = 90 + col * 95 + (row % 2 ? 47 : 0)
+    const y = 70 + row * 78
+    const pts = [0, 1, 2, 3, 4, 5].map(k => {
+      const a = Math.PI / 3 * k + Math.PI / 6
+      return `${(x + R * Math.cos(a)).toFixed(1)},${(y + R * Math.sin(a)).toFixed(1)}`
+    }).join(' ')
+    const poly = document.createElementNS(svgNS, 'polygon')
+    poly.setAttribute('points', pts)
+    poly.setAttribute('fill', n.state === 'active' ? 'var(--accent-soft)' : 'var(--panel)')
+    poly.setAttribute('stroke', n.state === 'active' ? 'var(--accent)' : n.state === 'waiting' ? 'var(--line2)' : 'var(--fg4)')
+    poly.setAttribute('stroke-width', '2')
+    svg.append(poly)
+    const t = document.createElementNS(svgNS, 'text')
+    t.setAttribute('x', String(x))
+    t.setAttribute('y', String(y + 4))
+    t.setAttribute('font-size', '10.5')
+    t.setAttribute('font-weight', '600')
+    t.setAttribute('text-anchor', 'middle')
+    t.setAttribute('fill', 'var(--fg2)')
+    t.setAttribute('font-family', 'var(--mono)')
+    t.textContent = n.name === 'coordinator' ? 'coord' : n.name
+    svg.append(t)
+  })
+  return svg
+}
+
+const views = { overview, board, members, graph }
