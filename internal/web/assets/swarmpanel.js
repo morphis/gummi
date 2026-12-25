@@ -22,6 +22,7 @@ let lastSwarm = null
 
 // the newest post the person has read, per swarm: the board's NEW divider
 const readN = {}
+const readKey = (id) => `swarm-read-${id}`
 
 export const swarmTab = {
   name: 'swarm',
@@ -160,7 +161,7 @@ function members (d, tctx) {
       h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
       h('b', null, '@' + m.name),
       h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, m.state),
-      h('span', { class: 'sw-mspend' }, m.envelope ? `${m.spent.toFixed(2)} of ${(m.envelope / 100).toFixed(2)}` : `${m.spent.toFixed(2)} spent`)),
+      h('span', { class: 'sw-mspend' }, m.envelope ? `$${(m.spent / 100).toFixed(2)} of $${(m.envelope / 100).toFixed(2)}` : `$${(m.spent / 100).toFixed(2)} spent`)),
     m.name === 'coordinator'
       ? h('div', { class: 'sw-own' }, 'Holds the gate: split the task, posts briefs, wakes the verifier and the monitor, reports to you. Members\' envelopes come out of its pool.')
       : h('div', { class: 'sw-own' }, `${m.model || 'the workspace default'}${m.copy ? ' · its own copy of the workspace' : ''}`),

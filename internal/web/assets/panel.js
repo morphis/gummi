@@ -57,7 +57,7 @@ export function initPanel (c) {
     // one), it is where its surface's icon goes back to
     const s = surfaceOf(state.tab)
     if (s) lastIn[lastKey(s.name)] = state.tab
-    load(state.tab); renderTabs(); applyWidth(); renderPane(false)
+    load(state.tab); renderTabs(); applyHidden(); applyWidth(); renderPane(false)
   })
   on(['sessionRev'], () => {
     for (const k of Object.keys(cache)) cache[k].stale = true
