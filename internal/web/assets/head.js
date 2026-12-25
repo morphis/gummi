@@ -31,7 +31,7 @@ function render () {
   const draft = !state.sel && state.sessionDraft
   const c = state.session || row(state.sel)
   const sig = JSON.stringify([draft && state.sessionDraft, state.sel, c && [c.title, c.status, c.spend, c.envelope, c.model, c.started, c.terminal, c.running?.verb],
-    state.session?.actions, lineageKey(), state.sessionErr?.message, popOpen, popOpen && tokens, state.live?.freeform?.lastTurn, isMobile(), state.workspace?.repo])
+    state.session?.swarm, state.session?.teamwork, state.session?.actions, lineageKey(), state.sessionErr?.message, popOpen, popOpen && tokens, state.live?.freeform?.lastTurn, isMobile(), state.workspace?.repo])
   if (sig === drawn && el.firstChild) return
   drawn = sig
   const focused = el.contains(document.activeElement) ? document.activeElement.dataset.testid : null
@@ -48,8 +48,9 @@ function render () {
     return
   }
   const actions = state.session?.actions || []
+  const hasSwarm = !!(state.session?.swarm || state.session?.teamwork)
   const resume = actions.find(a => a.id === 'resume')
-  const menuBtn = actions.length
+  const menuBtn = actions.length || (isMobile() && hasSwarm)
     ? h('button', { class: 'btn icon', id: 'session-actions', testid: 'session-actions', title: 'Session actions', 'aria-label': 'Session actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', type: 'button' }, icon('more'))
     : null
   menuBtn?.addEventListener('click', () => openActions())
@@ -71,7 +72,7 @@ function render () {
       resume ? h('button', { class: 'btn', testid: `action-btn-${resume.id}`, type: 'button', title: resume.detail || resume.label, onclick: () => runAction(state.session, resume) }, resume.label) : null,
       budget(c),
       state.session?.terminal ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-terminal', title: 'Open a terminal in the workspace (g t)', 'aria-label': 'Terminal', onmousedown: (e) => e.preventDefault(), onclick: () => ctx.setTab('terminal') }, icon('terminal'), h('span', null, 'Terminal')) : null,
-      state.session?.swarm || state.session?.teamwork ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-swarm', title: 'Open the swarm pane (g w)', 'aria-label': 'Swarm', onmousedown: (e) => e.preventDefault(), onclick: () => ctx.setTab('swarm') }, icon('swarm'), h('span', null, state.session?.teamwork ? 'Teamwork' : 'Swarm')) : null,
+      !isMobile() && hasSwarm ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-swarm', title: 'Open the swarm pane (g w)', 'aria-label': state.session?.teamwork ? 'Teamwork' : 'Swarm', onmousedown: (e) => e.preventDefault(), onclick: () => ctx.setTab('swarm') }, icon('swarm'), h('span', null, state.session?.teamwork ? 'Teamwork' : 'Swarm')) : null,
       menuBtn),
     state.sessionErr && !state.session ? h('div', { class: 'headerr', testid: 'session-error' }, state.sessionErr.message) : null])
   // a press on the Terminal button keeps the focus off the button
@@ -174,7 +175,8 @@ function popover (c, env, raise) {
 export function openActions (line = '') {
   const btn = document.getElementById('session-actions')
   const actions = state.session?.actions || []
-  if (!btn || !actions.length) return false
+  const hasSwarm = !!(state.session?.swarm || state.session?.teamwork)
+  if (!btn || (!actions.length && !(isMobile() && hasSwarm))) return false
   const word = String(line).trim().replace(/^\//, '').split(/\s+/)[0].toLowerCase()
   const hit = (a) => word && (a.id.toLowerCase().startsWith(word) || a.label.toLowerCase().startsWith(word))
   const list = word ? [...actions.filter(hit), ...actions.filter(a => !hit(a))] : actions
@@ -183,6 +185,19 @@ export function openActions (line = '') {
   const items = list.map(a => ({
     label: a.label, danger: a.danger, testid: `action-${a.id}`, hint: a.detail, onClick: () => runAction(state.session, a)
   }))
+  if (isMobile() && hasSwarm) {
+    const tw = state.session?.teamwork
+    const sw = state.session?.swarm
+    const entry = {
+      label: tw ? 'Teamwork' : 'Swarm',
+      icon: 'swarm',
+      testid: 'action-swarm',
+      hint: tw ? (tw.project || tw.phase) : (sw?.name || ''),
+      onClick: () => ctx.setTab('swarm')
+    }
+    if (items.length) items.unshift(entry, 'sep')
+    else items.unshift(entry)
+  }
   openMenu(btn, items, { testid: 'session-actions-menu' })
   return true
 }
