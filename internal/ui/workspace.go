@@ -70,7 +70,7 @@ func (m *Shell) priorityOfRow(r sessionRow) priorityGroup {
 	if _, needs := m.inbox.get(r.F.ID); needs {
 		return prioNeeds
 	}
-	if m.sessionBusy(r) {
+	if m.sessionBusy(r) || m.teamActivity(r).Working > 0 {
 		return prioRunning
 	}
 	return prioOpen
@@ -258,6 +258,12 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 		extra = " " + faint.Render(fmt.Sprintf("%d started", r.Dispatched))
 	} else if o := m.freeformObjective(r); o != nil {
 		extra = " " + s.Info.Render("◆") + " " + faint.Render("objective "+string(o.State))
+	} else if ta := m.teamActivity(r); ta.HasTeam {
+		mark := faint.Render("◈ team")
+		if ta.Working > 0 {
+			mark = s.Info.Render("◈ team")
+		}
+		extra = " " + mark + " " + faint.Render("· "+ta.Summary)
 	} else if wr.Status == webapi.StatusWatching {
 		extra = " " + s.Info.Render("◎") + " " + faint.Render("watching")
 	} else if r.F.LandedSHA != "" {

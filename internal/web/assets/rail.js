@@ -349,6 +349,8 @@ function rowEl (r, tid = 'rail-row', spare = '') {
   const sel = r.id === state.sel && !state.page
   const q = quality(r)
   const line = liveLine(r) || spare
+  const showTeam = !!r.team && r.status !== 'needs' && r.status !== 'done' && r.status !== 'retired'
+  const teamTail = showTeam ? (r.line || r.team) : line
   return h('button', {
     class: ['row', sel && 'sel', r.status, r.status === 'retired' && 'retired'],
     data: { id: r.id, status: r.status, q },
@@ -360,11 +362,14 @@ function rowEl (r, tid = 'rail-row', spare = '') {
   h('span', { class: ['dot', `q-${q}`], 'aria-hidden': 'true' }, r.status === 'done' ? '✓' : ''),
   h('span', { class: 't' }, r.title),
   h('span', { class: 'when' }, ago(r.activeAt)),
-  line || r.objective
+  teamTail || r.objective || showTeam
     ? h('span', { class: 's', testid: `rail-row-word-${r.id}` },
       // an objective that is stuck, capped or failed is the thing to see first
       r.objective ? h('span', { class: ['obj', r.objective], testid: `rail-row-objective-${r.id}`, title: `Objective: ${r.objective}` }, `◎ ${r.objective}`) : null,
-      r.objective && line ? ' · ' : null, line)
+      r.objective && (showTeam || teamTail) ? ' · ' : null,
+      showTeam ? h('span', { class: 'tm-mark', testid: `rail-row-team-${r.id}` }, '◈ team') : null,
+      showTeam && teamTail ? ' · ' : null,
+      teamTail)
     : null)
 }
 

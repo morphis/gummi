@@ -8,6 +8,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
+	"github.com/morphis/gummi/internal/webapi"
 )
 
 func TestTeamworkChildSessionsHiddenFromRailButOpenable(t *testing.T) {
@@ -87,6 +88,28 @@ func TestTeamworkChildSessionsHiddenFromRailButOpenable(t *testing.T) {
 	if len(webWS.Rows) != 1 || webWS.Rows[0].ID != string(sentinel.ID) {
 		t.Fatalf("WebWorkspace().Rows = %+v, want only Sentinel %s", webWS.Rows, sentinel.ID)
 	}
+	if webWS.Rows[0].Status != webapi.StatusIdle || webWS.Rows[0].Team != "standing by" {
+		t.Fatalf("idle team row = status %q team %q, want idle / standing by", webWS.Rows[0].Status, webWS.Rows[0].Team)
+	}
+	// When a hidden worker is busy, Sentinel promotes to Running with the team summary.
+	m.turnSending[worker.ID] = "working"
+	webWS = m.WebWorkspace()
+	if webWS.Rows[0].Status != webapi.StatusRunning || webWS.Rows[0].Team != "@r2-worker working" || webWS.Rows[0].Line != "" {
+		t.Fatalf("busy worker row = status %q team %q line %q, want running / @r2-worker working / ''",
+			webWS.Rows[0].Status, webWS.Rows[0].Team, webWS.Rows[0].Line)
+	}
+	if m.priorityOfRow(m.rows[0]) != prioRunning {
+		t.Fatalf("priorityOfRow(sentinel) with busy worker = %v, want prioRunning", m.priorityOfRow(m.rows[0]))
+	}
+	// When multiple team members are busy, summary reports the count.
+	m.turnSending[orch.ID] = "coordinating"
+	webWS = m.WebWorkspace()
+	if webWS.Rows[0].Team != "2 working" {
+		t.Fatalf("two busy members team = %q, want '2 working'", webWS.Rows[0].Team)
+	}
+	delete(m.turnSending, worker.ID)
+	delete(m.turnSending, orch.ID)
+
 	// TUI displayOrder shows only Sentinel.
 	order := m.displayOrder()
 	if len(order) != 1 || m.rows[order[0]].F.ID != sentinel.ID {

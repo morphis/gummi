@@ -34,6 +34,9 @@ type sessionRow struct {
 	// while staying hidden from the main session rail unless they need the
 	// person.
 	TeamChild bool
+	// TeamMembers holds the active children of a teamwork Sentinel's team,
+	// used to roll team liveness up onto Sentinel's rail row without IO.
+	TeamMembers []state.TeamworkChild
 	// ClosedAt is when a closed session was closed (Store.ClosedAt); zero
 	// on an open one, or one the record cannot date.
 	ClosedAt time.Time
@@ -135,9 +138,15 @@ func (m *Shell) loadRows() tea.Msg {
 	if err != nil {
 		dispatches = nil // the badges are a nicety; a failed read draws none
 	}
-	teamChildren, err := m.store.TeamworkChildSessions(ctx)
+	teamBySentinel, err := m.store.TeamworkChildrenBySentinel(ctx)
 	if err != nil {
-		teamChildren = nil
+		teamBySentinel = nil
+	}
+	teamChildren := map[domain.SessionID]bool{}
+	for _, kids := range teamBySentinel {
+		for _, k := range kids {
+			teamChildren[k.Session] = true
+		}
 	}
 	// every session that has started a non-teamwork child, open or closed
 	orchestrators := map[domain.SessionID]bool{}
@@ -198,7 +207,7 @@ func (m *Shell) loadRows() tea.Msg {
 		if f.Kind == domain.KindGoal {
 			continue
 		}
-		row := sessionRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID], Orchestrates: orchestrators[f.ID], TeamChild: teamChildren[f.ID]}
+		row := sessionRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID], Orchestrates: orchestrators[f.ID], TeamChild: teamChildren[f.ID], TeamMembers: teamBySentinel[f.ID]}
 		row.LastAt, row.Schedule = last[f.ID].At, scheduled[f.ID]
 		row.LastReply = threadfold.FirstLine(last[f.ID].Reply)
 		if d, ok := dispatches[f.ID]; ok {

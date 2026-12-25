@@ -95,32 +95,70 @@ func (s *Store) TeamworkBySwarm(ctx context.Context, swarm string) (domain.Teamw
 	return tw, true, nil
 }
 
+// TeamworkChild is one child session belonging to a teamwork (either its
+// Project Orchestrator or a member on its roster).
+type TeamworkChild struct {
+	Session      domain.SessionID
+	Name         string
+	Orchestrator bool
+	Active       bool
+}
+
+// TeamworkChildrenBySentinel returns every teamwork's child sessions keyed by
+// Sentinel session ID (including the Project Orchestrator and all active or
+// retired roster members). Active is true for the orchestrator and on-roster
+// members, false for retired members.
+func (s *Store) TeamworkChildrenBySentinel(ctx context.Context) (map[domain.SessionID][]TeamworkChild, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT sentinel, orchestrator, 'orchestrator', 1, 1
+		FROM teamworks
+		WHERE orchestrator != ''
+		UNION ALL
+		SELECT t.sentinel, m.session, '@' || m.name, 0, CASE WHEN m.removed_at = '' THEN 1 ELSE 0 END
+		FROM swarm_members m
+		JOIN teamworks t ON t.swarm = m.swarm
+		WHERE m.session != ''`)
+	if err != nil {
+		return nil, fmt.Errorf("listing teamwork children by sentinel: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.SessionID][]TeamworkChild{}
+	for rows.Next() {
+		var sentinel, session, name string
+		var orch, active int
+		if err := rows.Scan(&sentinel, &session, &name, &orch, &active); err != nil {
+			return nil, fmt.Errorf("scanning teamwork child: %w", err)
+		}
+		if sentinel == "" || session == "" {
+			continue
+		}
+		sid := domain.SessionID(sentinel)
+		out[sid] = append(out[sid], TeamworkChild{
+			Session:      domain.SessionID(session),
+			Name:         name,
+			Orchestrator: orch != 0,
+			Active:       active != 0,
+		})
+	}
+	return out, rows.Err()
+}
+
 // TeamworkChildSessions returns every session that belongs under a teamwork
 // (its Project Orchestrator and every member on its roster, active or
 // retired). These live inside the Teamwork pane and stay hidden from the
 // workspace session rail.
 func (s *Store) TeamworkChildSessions(ctx context.Context) (map[domain.SessionID]bool, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT orchestrator FROM teamworks WHERE orchestrator != ''
-		UNION
-		SELECT m.session FROM swarm_members m
-		JOIN teamworks t ON t.swarm = m.swarm
-		WHERE m.session != ''`)
+	bySentinel, err := s.TeamworkChildrenBySentinel(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("listing teamwork child sessions: %w", err)
+		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
 	out := map[domain.SessionID]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scanning teamwork child session: %w", err)
-		}
-		if id != "" {
-			out[domain.SessionID(id)] = true
+	for _, kids := range bySentinel {
+		for _, k := range kids {
+			out[k.Session] = true
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func scanTeamwork(r rowScanner) (domain.Teamwork, error) {

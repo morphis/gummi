@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -122,6 +123,14 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 			isBusy = m.freeformTurnBusy(r)
 		}
 	}
+	selfBusy := isBusy
+	ta := m.teamActivity(r)
+	if ta.HasTeam {
+		row.Team = ta.Summary
+		if !isBusy && ta.Working > 0 {
+			isBusy = true
+		}
+	}
 
 	it, needs := m.inbox.get(f.ID)
 	switch {
@@ -156,7 +165,90 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		row.Status = webapi.StatusIdle
 	}
 	m.webRowLineWithSummary(r, &row, hasSum, sum)
+	if ta.HasTeam {
+		if ta.ActiveAt.After(row.ActiveAt) {
+			row.ActiveAt = ta.ActiveAt
+		}
+		if !selfBusy && row.Status != webapi.StatusNeeds && row.Status != webapi.StatusDone {
+			row.Line = ""
+		}
+	}
 	return row
+}
+
+type teamActivityState struct {
+	HasTeam  bool
+	Working  int
+	Open     int
+	Summary  string
+	ActiveAt time.Time
+}
+
+// teamActivity rolls up the live state of a teamwork Sentinel's hidden child
+// sessions (Project Orchestrator + active roster members) without doing IO.
+func (m *Shell) teamActivity(r sessionRow) teamActivityState {
+	if r.F.Stage == domain.StageDone || len(r.TeamMembers) == 0 {
+		return teamActivityState{}
+	}
+	var (
+		st        teamActivityState
+		busyNames []string
+		openAll   int
+		openWork  int
+	)
+	for _, tm := range r.TeamMembers {
+		if !tm.Active {
+			continue
+		}
+		childRow, ok := m.rowByID(tm.Session)
+		if ok && childRow.F.Stage == domain.StageDone {
+			continue
+		}
+		openAll++
+		if !tm.Orchestrator {
+			openWork++
+		}
+		if ok && childRow.LastAt.After(st.ActiveAt) {
+			st.ActiveAt = childRow.LastAt
+		}
+		busy := m.turnSending[tm.Session] != ""
+		if m.remote == nil && m.engine != nil {
+			if ff := m.engine.Freeform(tm.Session); ff != nil {
+				sum := ff.Summary()
+				if sum.Busy || sum.Auditing {
+					busy = true
+				}
+				if sum.LastMsgAt.After(st.ActiveAt) {
+					st.ActiveAt = sum.LastMsgAt
+				}
+			}
+		} else if ok && m.freeformTurnBusy(childRow) {
+			busy = true
+		}
+		if busy {
+			busyNames = append(busyNames, tm.Name)
+		}
+	}
+	if openAll == 0 {
+		return teamActivityState{}
+	}
+	st.HasTeam = true
+	st.Working = len(busyNames)
+	st.Open = openWork
+	if st.Open == 0 {
+		st.Open = openAll
+	}
+	switch {
+	case st.Working == 1:
+		st.Summary = busyNames[0] + " working"
+	case st.Working > 1:
+		st.Summary = fmt.Sprintf("%d working", st.Working)
+	case st.Open == 1:
+		st.Summary = "standing by"
+	default:
+		st.Summary = fmt.Sprintf("%d standing by", st.Open)
+	}
+	return st
 }
 
 // webRowLineWithSummary fills the row's live line, last activity and cadence.
