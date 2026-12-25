@@ -32,7 +32,7 @@ import (
 const scheduleCols = `id, name, kind, target, repo, cron, timezone, prompt,
 	backend, model, envelope, enabled, run_requested,
 	last_run, next_run, last_status, last_detail, last_session, orphan_session,
-	created_at, spec_n, channel_id`
+	created_at, spec_n`
 
 // checkSchedule is the two checks every definition write runs before a
 // row is touched: the structural rules, then the cron package's rule that
@@ -62,12 +62,12 @@ func (s *Store) CreateSchedule(ctx context.Context, sc *domain.Schedule) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO schedules (
 		id, name, kind, target, repo, cron, timezone, prompt, backend, model,
 		envelope, enabled, run_requested, last_run, next_run, last_status,
-		last_detail, last_session, orphan_session, created_at, spec_n, channel_id
+		last_detail, last_session, orphan_session, created_at, spec_n
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-		0, 0, '', '', '', '', '', '', ?, ?, ?)`,
+		0, 0, '', '', '', '', '', '', ?, ?)`,
 		string(sc.ID), sc.Name, string(sc.Kind), string(sc.Target), "", // repo is vestigial
 		sc.Cron, sc.Timezone, sc.Prompt, sc.Backend, sc.Model, sc.Envelope,
-		sc.CreatedAt.UTC().Format(timeFmt), sc.Spec, string(sc.ChannelID))
+		sc.CreatedAt.UTC().Format(timeFmt), sc.Spec)
 	if err != nil {
 		return fmt.Errorf("creating schedule %s: %w", sc.ID, err)
 	}
@@ -86,12 +86,12 @@ func (s *Store) UpdateScheduleDefinition(ctx context.Context, sc *domain.Schedul
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE schedules SET
 		kind = ?, target = ?, repo = ?, cron = ?, timezone = ?, prompt = ?,
-		backend = ?, model = ?, envelope = ?, spec_n = ?, channel_id = ?,
+		backend = ?, model = ?, envelope = ?, spec_n = ?,
 		enabled = 0, run_requested = 0, next_run = ''
 	WHERE id = ?`,
 		string(sc.Kind), string(sc.Target), "", // repo is vestigial
 		sc.Cron, sc.Timezone, sc.Prompt,
-		sc.Backend, sc.Model, sc.Envelope, sc.Spec, string(sc.ChannelID), string(sc.ID))
+		sc.Backend, sc.Model, sc.Envelope, sc.Spec, string(sc.ID))
 	if err != nil {
 		return fmt.Errorf("updating schedule %s: %w", sc.ID, err)
 	}
@@ -312,19 +312,18 @@ func (s *Store) DeleteSchedule(ctx context.Context, id domain.ScheduleID) error 
 // scanSchedule reads one row of scheduleCols.
 func scanSchedule(row interface{ Scan(...any) error }) (domain.Schedule, error) {
 	var sc domain.Schedule
-	var sid, kind, target, status, repo, channelID string
+	var sid, kind, target, status, repo string
 	var enabled, requested, envelope int
 	var lastRun, nextRun, createdAt string
 	err := row.Scan(&sid, &sc.Name, &kind, &target, &repo, &sc.Cron, &sc.Timezone,
 		&sc.Prompt, &sc.Backend, &sc.Model, &envelope,
 		&enabled, &requested,
 		&lastRun, &nextRun, &status, &sc.LastDetail, &sc.LastSession, &sc.OrphanSession,
-		&createdAt, &sc.Spec, &channelID)
+		&createdAt, &sc.Spec)
 	if err != nil {
 		return sc, err
 	}
 	sc.ID = domain.ScheduleID(sid)
-	sc.ChannelID = domain.ChannelID(channelID)
 	sc.Kind = domain.ScheduleKind(kind)
 	sc.Target = domain.SessionID(target)
 	sc.Enabled = enabled == 1

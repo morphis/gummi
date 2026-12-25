@@ -42,16 +42,6 @@ var ErrSessionEffortBusy = errors.New("the session is mid-turn; stop the turn or
 // model shown for it is the model it runs on.
 func (e *Engine) sessionRole(f domain.Session) (agentChoice, string) {
 	rc := e.defaultChoice()
-	if f.ChannelID != "" && e.cfg.Store != nil {
-		if ch, err := e.cfg.Store.GetChannel(context.Background(), f.ChannelID); err == nil {
-			if ch.DefaultBackend != "" || ch.DefaultModel != "" {
-				rc = agentChoice{Model: ch.DefaultModel, Backend: ch.DefaultBackend}
-			}
-			if ch.DefaultEffort != "" {
-				rc.Effort = ch.DefaultEffort
-			}
-		}
-	}
 	if f.SessionBackend != "" || f.SessionModel != "" {
 		rc = agentChoice{Model: f.SessionModel, Backend: f.SessionBackend}
 	}

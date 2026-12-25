@@ -40,7 +40,7 @@ func KeepsToolInput(tool string) bool {
 		"write", "write_file", "write_to_file", "create", "create_file",
 		"notebookedit", "notebook_edit",
 		"patch", "apply_patch", "file change", "filechange",
-		"todowrite", "todo_write", "update_plan", "update_steps", "thread_progress":
+		"todowrite", "todo_write", "update_plan", "update_steps":
 		return true
 	default:
 		return false

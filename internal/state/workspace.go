@@ -70,17 +70,6 @@ func (w Workspace) GlobalMemoryFile() string {
 	return filepath.Join(w.MemoryDir(), "global.md")
 }
 
-// ChannelMemoryDir holds channel-scoped memory files (DESIGN §34): one
-// markdown file per channel, shared by every thread in that channel.
-func (w Workspace) ChannelMemoryDir() string {
-	return filepath.Join(w.MemoryDir(), "channels")
-}
-
-// ChannelMemoryFile is one channel's own shared memory markdown file.
-func (w Workspace) ChannelMemoryFile(id domain.ChannelID) string {
-	return filepath.Join(w.ChannelMemoryDir(), string(id)+".md")
-}
-
 // SessionMemoryDir is one freeform session's own memory directory (its
 // memory and dead-ends). Keyed by session, so a session's memory is its own
 // and no session ever has another's.

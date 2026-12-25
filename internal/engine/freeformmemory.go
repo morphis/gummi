@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -171,14 +170,6 @@ func (ff *FreeformSession) memoryPathChecked(which string) (string, error) {
 	w := ff.engine.cfg.Workspace
 	if w.Root == "" {
 		return "", errors.New("no workspace: this session's engine has no .gummi")
-	}
-	if which == memoryChannel {
-		if ff.engine.cfg.Store != nil {
-			if f, err := ff.engine.cfg.Store.GetSession(context.Background(), ff.id); err == nil && f.ChannelID != "" {
-				return w.ChannelMemoryFile(f.ChannelID), nil
-			}
-		}
-		return "", errors.New(`"channel" memory is only available inside a channel thread`)
 	}
 	path, ok := memoryPath(w, ff.id, which)
 	if !ok {

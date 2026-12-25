@@ -27,10 +27,10 @@ type Todo struct {
 
 // IsTodoTool reports whether tool is a backend's todo / plan call:
 // claude TodoWrite, opencode todowrite, codex update_plan, antigravity
-// update_steps, or gummi's thread_progress channel tool.
+// update_steps.
 func IsTodoTool(tool string) bool {
 	switch agent.NormalizeToolName(tool) {
-	case "todowrite", "todo_write", "update_plan", "update_steps", "thread_progress":
+	case "todowrite", "todo_write", "update_plan", "update_steps":
 		return true
 	}
 	return false
@@ -44,7 +44,6 @@ func IsTodoTool(tool string) bool {
 //	opencode    todowrite       {todos:[{content,status,priority}]}
 //	codex       update_plan     {plan:[{step,status}]}
 //	antigravity update_steps    {steps:[{title,status}]}
-//	gummi       thread_progress {steps:[{text,status}]}
 func ParseTodos(tool string, input json.RawMessage) []Todo {
 	if len(input) == 0 || !IsTodoTool(tool) {
 		return nil

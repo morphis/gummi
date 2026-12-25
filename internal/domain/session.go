@@ -317,11 +317,6 @@ type Session struct {
 	// A finished session's follow-up is filed from it, and it means exactly
 	// that — this came out of that.
 	FoundBy SessionID
-	// ChannelID and RootMessageID link a freeform session to the channel
-	// and top-level message whose thread it backs (DESIGN §34). Empty/0 on
-	// every direct session outside a channel.
-	ChannelID     ChannelID
-	RootMessageID int64
 }
 
 // kind returns the feature's kind, treating the empty default as a

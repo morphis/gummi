@@ -356,14 +356,6 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 			}
 			hints = append(hints, hint)
 		}
-		if f.ChannelID != "" {
-			ct := channelTools()
-			extra = append(extra, ct...)
-			tools = append(tools, ct...)
-			if chHint := e.channelSystemHint(ctx, f); chHint != "" {
-				hints = append(hints, chHint)
-			}
-		}
 		path, teardown, merr := e.startMCPEndpoint(ctx, f, extra...)
 		if merr != nil {
 			cancel()
@@ -1423,7 +1415,6 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		}
 		ff.drainQueue(sess)
 		e.childTurnEnded(ff, sess)
-		e.channelThreadTurnEnded(ff, sess)
 	case agent.EventError:
 		sess.setError(ev.Err)
 		if ev.Err != nil && !sess.Session.IsChild() && ff.resumeAfterLimit(sess, ev.Err) {

@@ -19,7 +19,7 @@
 import { set, state } from './store.js?v=__ASSET_V__'
 
 // a device asking to join is "pairing" (approvals.js)
-const KINDS = ['hello', 'workspace', 'session', 'live', 'toast', 'viewers', 'pairing', 'channel']
+const KINDS = ['hello', 'workspace', 'session', 'live', 'toast', 'viewers', 'pairing']
 const listeners = new Map()
 
 let es = null

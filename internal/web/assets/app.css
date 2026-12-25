@@ -538,12 +538,11 @@ button.tok.clear{background:none;color:var(--fg3);padding:0 6px;text-decoration:
    resizer is the surface's own left edge (inside the landmark), 6px it keeps clear */
 .resizer{position:absolute;left:0;top:0;bottom:0;width:6px;z-index:1;cursor:col-resize;background:var(--bg);border-left:1px solid var(--line);touch-action:none}
 .resizer:hover,.resizer.drag{background:var(--accent-soft)}
-/* a pane's drag edge, on the side it is resized from: the rail's right edge,
-   a channel sidebar's left one. The pane keeps its own border; the edge only
-   shows the accent while the pointer is on it */
+/* a pane's drag edge, on the side it is resized from: the rail's right edge.
+   The pane keeps its own border; the edge only shows the accent while the
+   pointer is on it */
 .splitter{position:absolute;top:0;bottom:0;width:6px;z-index:2;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none}
 .splitter.edge-right{right:0}
-.splitter.edge-left{left:0}
 .splitter:hover,.splitter.drag{background:var(--accent-soft)}
 .right{position:relative;display:flex;min-height:0;min-width:0;background:var(--bg)}
 /* one width for every surface until a person drags it (--right-w) */

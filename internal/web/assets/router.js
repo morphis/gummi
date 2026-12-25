@@ -10,8 +10,8 @@ export const TABS = ['terminal']
 export function parse (hash = location.hash) {
   const raw = decodeURIComponent(String(hash || '').replace(/^#/, ''))
   const [id, tab] = raw.split('/')
-  // #spend is the Spend page, #channel/... is a Channel view — no session
-  if (id === 'spend' || id === 'channel') return { id: null, tab: null }
+  // #spend is the Spend page — no session
+  if (id === 'spend') return { id: null, tab: null }
   // a session id typed by hand in lower case (#fd-003) still names the session
   const norm = /^[a-z]+-\d+$/i.test(id || '') ? id.toUpperCase() : id
   return { id: norm || null, tab: TABS.includes(tab) ? tab : null }

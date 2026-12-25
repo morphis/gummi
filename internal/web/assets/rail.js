@@ -33,16 +33,12 @@ const groupOf = (status) => GROUPS.find(g => g[2].includes(status))
 
 let selectSession = () => {}
 let openNew = () => {}
-let openChan = () => {}
-let openNewChan = () => {}
 let more = () => {}
 let railSync = () => {}
 
-export function initRail ({ select, unpair, newSession, palette, openChannel, openNewChannel }) {
+export function initRail ({ select, unpair, newSession, palette }) {
   selectSession = select
   openNew = newSession
-  openChan = openChannel || (() => {})
-  openNewChan = openNewChannel || (() => {})
   $('#filter-icon').replaceWith(icon('search'))
   $('#filter-menu').append(icon('funnel'))
   $('#filter-menu').addEventListener('click', openFilters)
@@ -67,10 +63,6 @@ export function initRail ({ select, unpair, newSession, palette, openChannel, op
       renderRail()
       return
     }
-    const chNew = e.target.closest('[data-new-channel]')
-    if (chNew) { openNewChan(); return }
-    const ch = e.target.closest('[data-channel]')
-    if (ch) { openChan(ch.dataset.channel); return }
     const r = e.target.closest('[data-id]')
     if (r) selectSession(r.dataset.id)
   })
@@ -88,8 +80,8 @@ export function initRail ({ select, unpair, newSession, palette, openChannel, op
   initRailResizer()
   $('#ws-menu').addEventListener('click', () => openMore($('#ws-menu'), unpair))
   more = (anchor, up) => openMore(anchor, unpair, up)
-  on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'page', 'channel'], renderRail)
-  on(['workspace', 'sel', 'page', 'channel'], renderStrip)
+  on(['workspace', 'sel', 'filter', 'kinds', 'statuses', 'doneAll', 'page'], renderRail)
+  on(['workspace', 'sel', 'page'], renderStrip)
   on(['workspace'], renderSpend)
   on(['workspace'], retickMenu)
   on(['railManual'], applyRail)
@@ -314,43 +306,8 @@ function renderRail () {
     box.append(h('div', { class: 'empty' }, h('span', { class: 'spinner' })))
     return
   }
-  const channels = state.workspace.channels || []
-  const chSec = h('section', { class: ['ch-rail-group', channels.length > 0 && 'has-ch'], testid: 'rail-channels', 'aria-label': 'Channels' },
-    h('div', { class: 'ch-rail-sec' },
-      h('span', { class: 'ch-rail-title' }, 'Channels', channels.length ? h('span', { class: 'ch-rail-total' }, String(channels.length)) : null),
-      h('button', {
-        class: ['ch-rail-add', state.page === 'channel' && state.channel === '__new__' && 'ch-on'],
-        type: 'button',
-        title: 'New channel',
-        'aria-label': 'New channel',
-        testid: 'rail-new-channel',
-        data: { newChannel: '1' }
-      }, '+ New')),
-    channels.map(c => {
-      const sel = state.page === 'channel' && state.channel === c.id
-      const { sub, cue } = channelRowMeta(c, all)
-      return h('button', {
-        class: [
-          'ch-rail-row',
-          sel && 'ch-sel',
-          c.needs > 0 && 'ch-needs',
-          !c.needs && c.running > 0 && 'ch-run',
-          (c.needs > 0 || c.running > 0) && 'ch-unread'
-        ],
-        type: 'button',
-        data: { channel: c.id },
-        testid: `rail-channel-${c.id}`,
-        title: [ `#${c.id}`, c.topic ].filter(Boolean).join(' — '),
-        'aria-current': sel ? 'page' : null
-      },
-      h('span', { class: 'ch-rail-hash', 'aria-hidden': 'true' }, '#'),
-      h('span', { class: 'ch-rail-lbl' }, c.id),
-      cue ? h('span', { class: 'ch-rail-cue' }, cue) : null,
-      sub ? h('span', { class: 'ch-rail-sub' }, sub) : null)
-    }))
-  box.append(chSec)
 
-  const directVis = vis.filter(r => !r.channelId)
+  const directVis = vis
   const fams = families(directVis)
   // a session an agent started stands under the agent's row; one that needs
   // the person is in Needs you as well
@@ -374,7 +331,7 @@ function renderRail () {
       h('div', { class: 'rows' }, list.map(r => famEl(r, fams.get(r.id), k === 'needs' && isMobile()))),
       folds ? h('button', { class: 'more-done', testid: `rail-more-${k}`, type: 'button' }, label2) : null))
   }
-  const directAll = all.filter(r => !r.channelId)
+  const directAll = all
   if (!box.querySelector('[data-id]')) {
     box.append(h('div', { class: 'empty', testid: 'rail-empty' }, directAll.length
       ? h('span', null, 'No sessions match.', h('br'), h('button', { class: 'link clear-filters', type: 'button', testid: 'rail-empty-clear' }, 'Clear filters'))
@@ -386,36 +343,6 @@ function renderRail () {
     const back = had.more ? box.querySelector('.more-done') : had.id && box.querySelector(`[data-id="${CSS.escape(had.id)}"]`)
     back?.focus({ preventScroll: true })
   }
-}
-
-// channelRowMeta computes a channel's single right-hand cue and second-line
-// subtitle without duplicating counts.
-function channelRowMeta (c, allRows) {
-  const chRows = allRows.filter(r => r.channelId === c.id)
-  let cue = null
-  if (c.needs > 0) {
-    cue = h('span', { class: 'ch-rail-badge ch-needs' }, String(c.needs))
-  } else if (c.running > 0) {
-    cue = h('span', { class: 'ch-rail-badge ch-run' }, String(c.running))
-  } else if (c.topic && c.threadCount > 0) {
-    cue = h('span', { class: 'ch-rail-cnt' }, String(c.threadCount))
-  }
-
-  let sub = ''
-  if (c.needs > 0) {
-    const asking = chRows.find(r => r.status === 'needs' && r.title)
-    sub = asking ? `Needs you · ${asking.title}` : (c.topic || 'Needs your call')
-  } else if (c.topic) {
-    sub = c.topic
-  } else if (c.running > 0) {
-    const active = chRows.find(r => r.status === 'running' && r.title)
-    sub = active ? active.title : 'Working…'
-  } else if (c.threadCount > 0) {
-    sub = c.threadCount === 1 ? '1 thread' : `${c.threadCount} threads`
-  } else {
-    sub = 'No threads yet'
-  }
-  return { sub, cue }
 }
 
 function rowEl (r, tid = 'rail-row', spare = '') {
@@ -493,23 +420,7 @@ function renderStrip () {
   box.append(h('button', { class: 'mnew', type: 'button', testid: 'strip-new', title: 'New session (N)', 'aria-label': 'New session', onclick: () => openNew() }, icon('plus')))
   let n = 0
   const all = rows()
-  const channels = state.workspace?.channels || []
-  if (channels.length) {
-    n++
-    for (const c of channels) {
-      const { sub } = channelRowMeta(c, all)
-      const sel = state.page === 'channel' && state.channel === c.id
-      const st = c.needs > 0 ? 'needs' : c.running > 0 ? 'running' : null
-      box.append(h('button', {
-        class: ['mt', 'ch-tile', st, sel && 'on'],
-        type: 'button',
-        testid: `strip-channel-${c.id}`,
-        'aria-label': `#${c.id}`,
-        onclick: () => openChan(c.id)
-      }, `#${c.id.slice(0, 1)}`, st ? h('i') : null, h('span', { class: 'tip', role: 'tooltip' }, `#${c.id}`, h('small', null, sub))))
-    }
-  }
-  const direct = all.filter(r => !r.channelId)
+  const direct = all
   const fams = families(direct)
   const kids = new Set([...fams.values()].flat().map(r => r.id))
   for (const [k, , statuses] of GROUPS.slice(0, 3)) {

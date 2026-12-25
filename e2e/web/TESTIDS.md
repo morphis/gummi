@@ -130,12 +130,6 @@ on a closed session, `session-retired` on a row of a retired kind),
 `pgup`, `pgdn`, `dash`, `slash`, `pipe`, `tilde`), `panel-pane`,
 `panel-loading`, `panel-unavailable`, `panel-error`.
 
-## Channels (`channels.js`)
-
-`channel-side-threads`, `channel-side-info`, `channel-side-thread` — the
-channel view's right sidebar — and `side-resizer`, its drag edge: drag, arrow
-keys and a double click reset the sidebar's width.
-
 ## Spend page (`spend.js`)
 
 `spend`, `spend-range-<today|week|month|all>`, `spend-kpi-period`,

@@ -589,7 +589,7 @@ func (e *Engine) scheduleProposeText(ctx context.Context, agentSession domain.Se
 		return "", pv.Err
 	}
 	sc := &domain.Schedule{
-		ID: id, Name: strings.TrimSpace(a.Name), ChannelID: agentSession.ChannelID,
+		ID: id, Name: strings.TrimSpace(a.Name),
 		Kind: domain.ScheduleHeartbeat, Target: agentSession.ID,
 		Cron: pv.Cron, Timezone: strings.TrimSpace(a.Timezone), Prompt: strings.TrimSpace(a.Prompt),
 		// off, whatever the caller asked: only a person enables a schedule

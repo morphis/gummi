@@ -25,7 +25,6 @@ import { initComposer } from './composer.js?v=__ASSET_V__'
 import { initSession, newSession } from './session.js?v=__ASSET_V__'
 import { initPanel, setTab, togglePanel } from './panel.js?v=__ASSET_V__'
 import { initSpend, openSpend } from './spend.js?v=__ASSET_V__'
-import { initChannels, openChannel, openNewChannel, refreshChannel, refreshChannelThread } from './channels.js?v=__ASSET_V__'
 import { initMobile } from './mobile.js?v=__ASSET_V__'
 import { initKeys } from './keys.js?v=__ASSET_V__'
 import { palette, keysHelp } from './palette.js?v=__ASSET_V__'
@@ -139,7 +138,7 @@ async function startWorkspace () {
     { id: 'push', label: 'Notifications on this device', run: openPush }
   ])
   initTop({ nextNeeding: () => nextNeeding(toast), nextRunning: () => nextRunning(toast), palette: openPalette, toggleRail })
-  initRail({ select: ctx.select, unpair, newSession, palette: openPalette, openChannel, openNewChannel })
+  initRail({ select: ctx.select, unpair, newSession, palette: openPalette })
   initHead(ctx)
   initThread(ctx)
   initDecision(ctx)
@@ -148,7 +147,6 @@ async function startWorkspace () {
   initSession(ctx)
   initPanel(ctx)
   initSpend(ctx)
-  initChannels(ctx)
   initMobile({ more: openMoreFrom })
   initSelection()
   initApprovals()
@@ -191,11 +189,6 @@ async function startWorkspace () {
     routed = true
     if (!state.workspace) early = true
     if (location.hash === '#spend') { openSpend(); return }
-    if (location.hash === '#channel/new') { openNewChannel(); return }
-    if (location.hash.startsWith('#channel/')) {
-      const slug = decodeURIComponent(location.hash.slice('#channel/'.length))
-      if (slug) { openChannel(slug); return }
-    }
     if (!id) return
     // a hash naming a session the workspace does not hold (once asked again: a
     // session made a moment ago may not have reached this page yet) says so,
@@ -218,11 +211,6 @@ async function startWorkspace () {
   await loadWorkspace()
   if (routed && state.sel) { startFocus(); offerFirstRun(); return connectEvents(early) }
   if (location.hash === '#spend') setTimeout(openSpend, 0)
-  if (location.hash === '#channel/new') setTimeout(openNewChannel, 0)
-  else if (location.hash.startsWith('#channel/')) {
-    const slug = decodeURIComponent(location.hash.slice('#channel/'.length))
-    if (slug) setTimeout(() => openChannel(slug), 0)
-  }
   const route = parse()
   if (route.tab) set({ tab: route.tab })
   const first = (route.id && rows().some(r => r.id === route.id) && route.id) ||
@@ -279,23 +267,12 @@ function connectEvents (resync = false) {
     // comes with it moves the page off it (initSelection)
     session: (c) => {
       if (c.id === state.sel && !c.gone) refresh(c.id)
-      if (state.page === 'channel' && !c.gone) {
-        if (c.id === state.channelThread) refreshChannelThread(c.id)
-        if (state.channelData?.threads?.some(t => t.sessionId === c.id)) refreshChannel(state.channel)
-      }
-    },
-    channel: (c) => {
-      if (state.page === 'channel' && c.id === state.channel) {
-        if (c.gone) set({ page: null, channel: null, channelSide: null, channelThread: null })
-        else refreshChannel(c.id)
-      }
     },
     hello: (c) => setStream(c.stream),
     // a live change for the session this page told the stream it shows
     // carries the block; any other is word to fetch it
     live: (c) => {
       if (c.id === state.sel && !c.gone && state.gone !== c.id) c.live ? pushLive(c.id, c.live) : loadLive(c.id)
-      if (state.page === 'channel' && c.id === state.channelThread && !c.gone) refreshChannelThread(c.id)
     },
     toast: (c) => toast(c.text, { err: c.err }),
     viewers: (c) => set({ viewers: c.viewers || [] }),

@@ -96,10 +96,9 @@ type ScheduleOutcome struct {
 // what, and what happened last. The cadence is a compiled cron string —
 // presets compile at the face, and cron is canonical.
 type Schedule struct {
-	ID        ScheduleID
-	Name      string
-	ChannelID ChannelID // optional channel whose stream this routine posts into (DESIGN §34)
-	Kind      ScheduleKind
+	ID   ScheduleID
+	Name string
+	Kind ScheduleKind
 	// Target is the heartbeat's one freeform session. Empty on a mint.
 	Target SessionID
 	// Cron is the canonical 5-field expression. Its validity is enforced

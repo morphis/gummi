@@ -22,7 +22,6 @@ import (
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
-	"github.com/morphis/gummi/internal/webapi"
 )
 
 // schedulePollInterval is how often the workspace asks the engine whether a
@@ -100,9 +99,6 @@ func (m *Shell) onScheduleTick(msg scheduleTickMsg) tea.Cmd {
 		lines = append(lines, scheduleFireNotice(fire))
 		if fire.Outcome.Status == domain.ScheduleFailed {
 			failed = true
-		}
-		if fire.ChannelID != "" {
-			m.EmitChange(webapi.Change{Kind: webapi.ChangeChannel, ID: string(fire.ChannelID)})
 		}
 		m.alert(domain.SessionID("schedule:"+string(fire.ID)), scheduleFireNotice(fire))
 	}

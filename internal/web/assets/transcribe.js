@@ -50,7 +50,7 @@ function wireGlobalListeners () {
   if (listenersWired) return
   listenersWired = true
   on(['workspace'], renderMicButtons)
-  on(['sel', 'channel', 'channelThread'], () => { if (mode !== 'idle') cancel() })
+  on(['sel'], () => { if (mode !== 'idle') cancel() })
   window.addEventListener('pagehide', () => { if (mode !== 'idle') cleanup() })
 
   document.addEventListener('keydown', (e) => {
@@ -92,8 +92,7 @@ function pickShortcutTarget () {
 
 // bindTranscribe attaches voice dictation to a composer shell:
 // { composer, input, bar, mic, partial, rec, setText, setNote, submit }.
-// Returns { destroy } to unbind when a dynamic shell (e.g. a channel thread)
-// is torn down.
+// Returns { destroy } to unbind when a dynamic shell is torn down.
 export function bindTranscribe (target) {
   if (!target?.mic) return { destroy () {} }
   wireGlobalListeners()

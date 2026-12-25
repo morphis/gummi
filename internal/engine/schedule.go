@@ -19,7 +19,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -32,12 +31,11 @@ import (
 // run-now see it. Outcome carries the status and detail the row now
 // records; Session and Orphan name the session a mint fire left behind.
 type ScheduleFire struct {
-	ID        domain.ScheduleID
-	Name      string
-	Kind      domain.ScheduleKind
-	ChannelID domain.ChannelID
-	Forced    bool
-	Outcome   domain.ScheduleOutcome
+	ID      domain.ScheduleID
+	Name    string
+	Kind    domain.ScheduleKind
+	Forced  bool
+	Outcome domain.ScheduleOutcome
 }
 
 // ScheduleTick advances every due schedule one fire. It claims each due
@@ -94,7 +92,7 @@ func (e *Engine) RunSchedule(ctx context.Context, id domain.ScheduleID, now time
 // did. The bool reports whether this caller won the fire; a tick that
 // lost the claim reports nothing.
 func (e *Engine) fireSchedule(ctx context.Context, s domain.Schedule, now time.Time, forced bool) (ScheduleFire, bool) {
-	fire := ScheduleFire{ID: s.ID, Name: s.Name, Kind: s.Kind, ChannelID: s.ChannelID, Forced: forced}
+	fire := ScheduleFire{ID: s.ID, Name: s.Name, Kind: s.Kind, Forced: forced}
 	record := func(o domain.ScheduleOutcome) ScheduleFire {
 		o.At = now
 		fire.Outcome = o
@@ -274,9 +272,6 @@ func (e *Engine) fireMint(ctx context.Context, s domain.Schedule) domain.Schedul
 		// A closed orphan is not reused: the next fire mints fresh, and
 		// the outcome's empty Orphan clears the pointer.
 	}
-	if s.ChannelID != "" {
-		return e.fireChannelMint(ctx, s)
-	}
 	f, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
 		Description:    s.Prompt,
 		Envelope:       s.Envelope,
@@ -293,97 +288,6 @@ func (e *Engine) fireMint(ctx context.Context, s domain.Schedule) domain.Schedul
 		// The session exists; its kickoff failed. The same session is named as
 		// the orphan so the next fire retries it instead of minting a
 		// second session beside a live one.
-		return domain.ScheduleOutcome{
-			Status:  domain.ScheduleFailed,
-			Detail:  err.Error(),
-			Session: f.ID, Orphan: f.ID,
-		}
-	}
-	return domain.ScheduleOutcome{Status: domain.ScheduleOK, Session: f.ID}
-}
-
-// fireChannelMint posts a routine-authored top-level message into s.ChannelID,
-// carves its envelope from the channel pool, mints a linked thread session, and
-// kicks it off.
-func (e *Engine) fireChannelMint(ctx context.Context, s domain.Schedule) domain.ScheduleOutcome {
-	ch, err := e.cfg.Store.GetChannel(ctx, s.ChannelID)
-	if errors.Is(err, state.ErrChannelNotFound) || (err == nil && !ch.ArchivedAt.IsZero()) {
-		return domain.ScheduleOutcome{
-			Status:  domain.ScheduleDisabledTargetClosed,
-			Detail:  fmt.Sprintf("channel #%s is gone or archived — routine is off", s.ChannelID),
-			Disable: true,
-		}
-	}
-	if err != nil {
-		return domain.ScheduleOutcome{Status: domain.ScheduleFailed, Detail: err.Error()}
-	}
-
-	env := s.Envelope
-	if env <= 0 {
-		env = ch.DefaultEnvelope
-	}
-	if env <= 0 {
-		env = domain.DefaultChannelThreadEnv
-	}
-	if ch.Pool > 0 {
-		_, reserved, err := e.cfg.Store.ChannelPoolCommitted(ctx, ch.ID)
-		if err != nil {
-			return domain.ScheduleOutcome{Status: domain.ScheduleFailed, Detail: err.Error()}
-		}
-		avail := ch.Pool - reserved
-		if avail <= 0 {
-			return domain.ScheduleOutcome{
-				Status:  domain.SchedulePausedExhausted,
-				Detail:  fmt.Sprintf("channel #%s pool (%s) is exhausted; raise it to carry on", ch.ID, domain.FormatDollars(float64(ch.Pool))),
-				Disable: true,
-			}
-		}
-		if env > avail {
-			env = avail
-		}
-	}
-
-	backend := s.Backend
-	model := s.Model
-	if backend == "" && model == "" {
-		backend = ch.DefaultBackend
-		model = ch.DefaultModel
-	}
-	authorName := strings.TrimSpace(s.Name)
-	if authorName == "" {
-		authorName = "Routine"
-	}
-	msg := domain.ChannelMessage{
-		ChannelID:  ch.ID,
-		AuthorType: domain.ChannelAuthorRoutine,
-		AuthorName: authorName,
-		Body:       s.Prompt,
-		CreatedAt:  time.Now().UTC(),
-	}
-	if err := e.cfg.Store.CreateChannelMessage(ctx, &msg); err != nil {
-		return domain.ScheduleOutcome{Status: domain.ScheduleFailed, Detail: err.Error()}
-	}
-
-	f, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
-		Description:    s.Prompt,
-		Envelope:       env,
-		SessionBackend: backend,
-		SessionModel:   model,
-		SessionEffort:  ch.DefaultEffort,
-		ChannelID:      ch.ID,
-		RootMessageID:  msg.ID,
-	})
-	if err != nil {
-		return domain.ScheduleOutcome{Status: domain.ScheduleFailed, Detail: err.Error()}
-	}
-	if err := e.cfg.Store.AttachMessageThread(ctx, msg.ID, f.ID); err != nil {
-		return domain.ScheduleOutcome{
-			Status:  domain.ScheduleFailed,
-			Detail:  err.Error(),
-			Session: f.ID, Orphan: f.ID,
-		}
-	}
-	if err := e.openAndKickoff(ctx, f, s); err != nil {
 		return domain.ScheduleOutcome{
 			Status:  domain.ScheduleFailed,
 			Detail:  err.Error(),

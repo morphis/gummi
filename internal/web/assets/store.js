@@ -23,12 +23,7 @@ export const state = {
   decConfirm: null, // { question, yes, go }: a confirmation an answer's flow asked for
   showNext: null, // id of the next session needing you, after an answer
   railManual: storage.get('railManual', null), // null: follow the width
-  page: null, // 'spend' | 'channel' | 'view:...'
-  channel: null, // active channel slug or '__new__'
-  channelData: null, // webapi.ChannelDetail
-  channelSide: null, // null | 'thread' | 'threads' | 'info'
-  channelThread: null, // active thread sessionId in channel
-  channelThreadData: null, // { session, thread, live }
+  page: null, // 'spend' | 'view:...'
   rightHidden: storage.get('rightHidden', true), // the surface beside the thread starts closed
   view: 'sessions', // phone view: sessions | thread | panel — the sessions are the root screen
   mdecOpen: false,

@@ -51,7 +51,6 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 		}
 		b.Rows = append(b.Rows, row)
 	}
-	b.Channels = m.webChannels(b.Rows)
 	return b
 }
 
@@ -60,12 +59,11 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 func (m *Shell) webRow(r sessionRow) webapi.Row {
 	f := r.F
 	row := webapi.Row{
-		ID:        string(f.ID),
-		Kind:      string(webKind(f)),
-		ChannelID: string(f.ChannelID),
-		Type:      f.TypeName(),
-		Title:     f.Title,
-		Envelope:  f.Budget.Envelope,
+		ID:       string(f.ID),
+		Kind:     string(webKind(f)),
+		Type:     f.TypeName(),
+		Title:    f.Title,
+		Envelope: f.Budget.Envelope,
 	}
 	row.MayStartSessions = r.MayStartSessions
 	row.Orchestrates = r.Orchestrates
