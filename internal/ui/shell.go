@@ -857,6 +857,15 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		// store with no event of its own. Reload rows the same way
 		// EventIdle does for a finished stage.
 		return m.loadRows
+	case engine.EventStopped:
+		// a session closed (e.g. a swarm member retired by its coordinator):
+		// drop any stale needs-you item (budget stop, question) so a closed
+		// session can never stay pinned in NEEDS YOU, and reload rows.
+		if ev.Stage == domain.StageDone {
+			m.inbox.remove(ev.Session)
+			return m.loadRows
+		}
+		return nil
 	case engine.EventError:
 		if ev.Err != nil {
 			// engine/provider errors may embed model-controlled bytes
@@ -1110,6 +1119,11 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		was := m.selectedID()
 		m.rows = msg.rows
 		m.children = msg.children
+		for _, r := range m.rows {
+			if r.F.Stage == domain.StageDone {
+				m.inbox.remove(r.F.ID)
+			}
+		}
 		m.restoreSel(was)
 		if m.startupCompact {
 			m.startupCompact = false

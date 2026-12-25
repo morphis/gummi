@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
 	"github.com/morphis/gummi/internal/ui/theme"
 )
@@ -166,5 +167,30 @@ func TestInitSeedsDecisionsWithoutAnEngine(t *testing.T) {
 
 	if _, ok := m.inbox.get(f.ID); !ok {
 		t.Fatalf("an engine-less workspace did not seed the headless run's stop: %+v", m.inbox.list())
+	}
+}
+
+// TestClosedSessionClearsNeedsYou: closing a session (e.g. a swarm member
+// retired after hitting its budget) drops its stale inbox item so it never
+// lingers in NEEDS YOU with an unanswerable question.
+func TestClosedSessionClearsNeedsYou(t *testing.T) {
+	ws, store := uiRepo(t)
+	m := NewShell(theme.GummiDark(), "v0-test")
+	m.Attach(store, ws)
+	f := domain.Session{ID: "FF-009", Kind: domain.KindFreeform, Title: "@r1-explorer", Stage: domain.StageDone}
+	m.rows = []sessionRow{{F: f}}
+	m.inbox.add(f.ID, attnBudget, "It ran out of budget.")
+
+	// Even before the inbox item is pruned, WebWorkspace classifies a closed
+	// session as done, never needs-you.
+	wb := m.WebWorkspace()
+	if wb.Counts.Needs != 0 || wb.Rows[0].Status != "done" {
+		t.Fatalf("WebWorkspace = needs:%d status:%s, want needs:0 status:done", wb.Counts.Needs, wb.Rows[0].Status)
+	}
+
+	// EventStopped with StageDone prunes the inbox item immediately.
+	m.handleEngineEvent(engine.Event{Session: f.ID, Stage: domain.StageDone, Kind: engine.EventStopped})
+	if _, ok := m.inbox.get(f.ID); ok {
+		t.Fatalf("inbox still holds %s after EventStopped(StageDone)", f.ID)
 	}
 }

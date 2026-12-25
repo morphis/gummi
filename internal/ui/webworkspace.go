@@ -122,6 +122,10 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		// a retired workflow session is shown, never run: whatever it was
 		// left doing, it is retired
 		row.Status = webapi.StatusRetired
+	case f.Stage == domain.StageDone:
+		// a closed session can never be answered again, even if a stale
+		// inbox item briefly lingered before the close event landed
+		row.Status = webapi.StatusDone
 	case needs:
 		// needs-you outranks busy, the TUI row's own precedence: a person
 		// can act on a question, not on a turn still running under it.
@@ -141,8 +145,6 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 		row.Running = &webapi.RowRunning{Verb: verb}
 	case ff != nil && ff.Watching():
 		row.Status = webapi.StatusWatching
-	case f.Stage == domain.StageDone:
-		row.Status = webapi.StatusDone
 	default:
 		row.Status = webapi.StatusIdle
 	}
