@@ -150,6 +150,7 @@ const near = (l) => { const r = row(l.id); return r && r.status !== 'done' && ne
 function budgetCell (l) {
   const r = row(l.id)
   if (r?.schedule) return h('div', { class: 'bm' }, h('span', null, `${cr(l.credits / Math.max(1, l.blocks.length))} a run`))
+  if (r?.dispatchedBy) return h('div', { class: 'bm' }, h('span', null, 'shared'))
   if (!r?.envelope) return h('div', { class: 'bm' }, h('span', null, 'no cap'))
   const pct = Math.min(100, r.spend / r.envelope * 100)
   return h('div', { class: ['bm', near(l) && 'near'] }, h('span', { class: 'meter' }, h('i', { style: { '--pct': pct + '%' } })), h('span', null, `of ${money(r.envelope)}`))

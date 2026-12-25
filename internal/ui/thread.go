@@ -612,7 +612,7 @@ func threadHeader(s *theme.Styles, m *Shell, r sessionRow, inner int) []string {
 			left += s.Faint.Render(" · ") + s.Muted.Render(shortModel)
 		}
 		right := s.Faint.Render(m.stepSessionKeyHint())
-		if f.Budget.Envelope > 0 && inner >= 44 {
+		if r.DispatchedBy == "" && f.Budget.Envelope > 0 && inner >= 44 {
 			sp, live := m.envelopeSpend(f)
 			spent := sp.CreditEquivalent()
 			if live > 0 {
@@ -692,8 +692,12 @@ func formatHeaderBudget(s *theme.Styles, m *Shell, f domain.Session) string {
 		spent = live
 		est = "~"
 	}
-	if f.Budget.Envelope > 0 {
-		env := float64(f.Budget.Envelope)
+	envelope := f.Budget.Envelope
+	if r, ok := m.rowByID(f.ID); ok && r.DispatchedBy != "" {
+		envelope = 0
+	}
+	if envelope > 0 {
+		env := float64(envelope)
 		pct := int((spent / env) * 100)
 		ring := budgetRingGlyph(pct)
 		text := fmt.Sprintf("%s %s%s / %s", ring, est, domain.FormatDollars(spent), domain.FormatDollars(env))

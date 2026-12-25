@@ -127,18 +127,20 @@ function lineage () {
 
 // budget is the dial and the figure, and the popover under them.
 function budget (c) {
-  const env = c.envelope || 0
+  const shared = !!c.dispatchedBy
+  const env = shared ? 0 : (c.envelope || 0)
   const raise = state.session?.actions?.find(a => a.id === 'envelope')
+  const label = shared ? `${cr(c.spend)} spent` : `${cr(c.spend)} / ${env ? money(env) : '∞'}`
   const btn = h('button', {
-    class: ['bbtn', nearBudget(c.spend, env) && 'near', popOpen && 'open'],
+    class: ['bbtn', !shared && nearBudget(c.spend, env) && 'near', popOpen && 'open'],
     type: 'button',
     testid: 'session-spend',
-    title: 'Spend and budget for this session',
+    title: shared ? 'Spend for this session (shares parent budget)' : 'Spend and budget for this session',
     'aria-haspopup': 'dialog',
     'aria-expanded': String(popOpen),
     onclick: () => { popOpen = !popOpen; if (popOpen) loadTokens(c.id); render() }
-  }, ring(c.spend, env), h('span', null, `${cr(c.spend)} / ${env ? money(env) : '∞'}`))
-  return h('div', { class: 'budget' }, btn, popOpen ? popover(c, env, raise) : null)
+  }, shared ? null : ring(c.spend, env), h('span', null, label))
+  return h('div', { class: 'budget' }, btn, popOpen ? popover(c, env, raise, shared) : null)
 }
 
 async function loadTokens (id) {
@@ -151,19 +153,19 @@ async function loadTokens (id) {
 
 const kilo = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n || 0)
 
-function popover (c, env, raise) {
+function popover (c, env, raise, shared) {
   const t = tokens.id === c.id ? tokens.data : null
   const last = state.live?.freeform?.lastTurn
   const kv = (k, v, tid) => h('div', { class: 'kv' }, h('span', null, k), h('b', { testid: tid }, v))
   return h('div', { class: 'bpop', role: 'dialog', 'aria-label': 'Spend and budget', testid: 'budget-pop' },
     h('div', { class: 'l' }, 'This session'),
-    h('div', { class: 'v' }, cr(c.spend), h('small', null, env ? ` of ${cr(env)}` : ' · no cap')),
-    h('div', { class: ['meter', nearBudget(c.spend, env) && 'near'] }, h('i', { style: { '--pct': (env ? Math.min(100, c.spend / env * 100) : 0) + '%' } })),
-    kv('Left', env ? cr(Math.max(0, env - c.spend)) : 'no cap', 'budget-left'),
+    h('div', { class: 'v' }, cr(c.spend), h('small', null, shared ? ' · shared budget' : (env ? ` of ${cr(env)}` : ' · no cap'))),
+    shared ? null : h('div', { class: ['meter', nearBudget(c.spend, env) && 'near'] }, h('i', { style: { '--pct': (env ? Math.min(100, c.spend / env * 100) : 0) + '%' } })),
+    shared ? null : kv('Left', env ? cr(Math.max(0, env - c.spend)) : 'no cap', 'budget-left'),
     kv('Last turn', last ? cr(last) : '—', 'budget-last'),
     kv('Tokens', t ? `${kilo((t.input || 0) + (t.cached || 0))} in · ${kilo(t.output)} out` : '—', 'budget-tokens'),
     h('div', { class: 'ra' },
-      raise ? h('button', { class: 'p', type: 'button', testid: 'budget-raise', onclick: () => { popOpen = false; render(); runAction(state.session, raise) } }, 'Raise budget') : null,
+      !shared && raise ? h('button', { class: 'p', type: 'button', testid: 'budget-raise', onclick: () => { popOpen = false; render(); runAction(state.session, raise) } }, 'Raise budget') : null,
       h('button', { class: 's', type: 'button', testid: 'budget-all', onclick: () => { popOpen = false; set({ page: 'spend' }) } }, 'All spend')))
 }
 

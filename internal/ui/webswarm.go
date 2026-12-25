@@ -178,9 +178,13 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 		if mm.Name == domain.CoordinatorName {
 			spent = m.engine.SessionPoolSpent(ctx, row)
 		}
+		envelope := row.Budget.Envelope
+		if _, dispatched := m.engine.StartedBy(ctx, mm.Session); dispatched {
+			envelope = 0
+		}
 		out.Members = append(out.Members, webapi.SwarmMember{
 			Name: mm.Name, Session: string(mm.Session), State: st,
-			Model: model, Spent: spent, Envelope: row.Budget.Envelope,
+			Model: model, Spent: spent, Envelope: envelope,
 			LastN: lp.n, LastWords: lp.words,
 			Copy: mm.OnRoster() && mm.Name != domain.CoordinatorName && mm.CopyPath != "",
 		})

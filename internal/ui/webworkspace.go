@@ -58,12 +58,16 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 // (never cloning session transcripts).
 func (m *Shell) webRow(r sessionRow) webapi.Row {
 	f := r.F
+	envelope := f.Budget.Envelope
+	if r.DispatchedBy != "" {
+		envelope = 0
+	}
 	row := webapi.Row{
 		ID:       string(f.ID),
 		Kind:     string(webKind(f)),
 		Type:     f.TypeName(),
 		Title:    f.Title,
-		Envelope: f.Budget.Envelope,
+		Envelope: envelope,
 	}
 	row.MayStartSessions = r.MayStartSessions
 	row.Orchestrates = r.Orchestrates

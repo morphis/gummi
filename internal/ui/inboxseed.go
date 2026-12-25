@@ -29,7 +29,11 @@ type openDecisionsMsg struct {
 // has to happen inside a dispatched command rather than inline in Init or
 // Update.
 func (m *Shell) fetchOpenDecisions() tea.Msg {
-	open, err := m.store.OpenDecisions(context.Background())
+	ctx := context.Background()
+	open, err := m.store.OpenDecisions(ctx)
+	if err == nil {
+		open = filterChildBudgetDecisions(ctx, m.store, open)
+	}
 	return openDecisionsMsg{decisions: open, err: err}
 }
 
@@ -37,7 +41,11 @@ func (m *Shell) fetchOpenDecisions() tea.Msg {
 // (a run beside the workspace that stopped at a gate, an answer given from
 // the CLI).
 func (m *Shell) refetchOpenDecisions() tea.Msg {
-	open, err := m.store.OpenDecisions(context.Background())
+	ctx := context.Background()
+	open, err := m.store.OpenDecisions(ctx)
+	if err == nil {
+		open = filterChildBudgetDecisions(ctx, m.store, open)
+	}
 	return openDecisionsMsg{decisions: open, err: err, refresh: true}
 }
 
@@ -49,12 +57,42 @@ func (m *Shell) refetchOpenDecisions() tea.Msg {
 func (m *Shell) reseedSessionDecisions(id domain.SessionID) tea.Cmd {
 	store := m.store
 	return func() tea.Msg {
-		open, err := store.OpenDecisions(context.Background())
+		ctx := context.Background()
+		open, err := store.OpenDecisions(ctx)
 		if err != nil {
 			return nil
 		}
-		return openDecisionsMsg{decisions: map[domain.SessionID][]state.OpenDecision{id: open[id]}, reseed: true}
+		open = filterChildBudgetDecisions(ctx, store, map[domain.SessionID][]state.OpenDecision{id: open[id]})
+		return openDecisionsMsg{decisions: open, reseed: true}
 	}
+}
+
+// filterChildBudgetDecisions drops stale budget decisions on dispatched child
+// sessions: children inherit their root session's budget and never carry their
+// own budget marker.
+func filterChildBudgetDecisions(ctx context.Context, store *state.Store, open map[domain.SessionID][]state.OpenDecision) map[domain.SessionID][]state.OpenDecision {
+	if store == nil || len(open) == 0 {
+		return open
+	}
+	out := make(map[domain.SessionID][]state.OpenDecision, len(open))
+	for id, decs := range open {
+		_, dispatched, err := store.DispatchOf(ctx, id)
+		if err != nil || !dispatched {
+			out[id] = decs
+			continue
+		}
+		var kept []state.OpenDecision
+		for _, d := range decs {
+			if d.Kind == state.DecisionKindBudget {
+				continue
+			}
+			kept = append(kept, d)
+		}
+		if len(kept) > 0 {
+			out[id] = kept
+		}
+	}
+	return out
 }
 
 // refreshInboxFromDecisions brings the needs-you queue in line with the

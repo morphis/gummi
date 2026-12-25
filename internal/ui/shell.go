@@ -892,6 +892,11 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 			}
 		}
 	case engine.EventExhausted:
+		// Dispatched children share their root session's budget and never
+		// carry their own budget marker in the rail or inbox.
+		if r, ok := m.rowByID(ev.Session); ok && r.DispatchedBy != "" {
+			return m.loadRows
+		}
 		// budget exhausted mid-stage: raise a gate, don't auto-continue.
 		// With a session page open on another session, the notices below do not
 		// land: each names this event's session, and the page being read is

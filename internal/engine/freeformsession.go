@@ -1486,11 +1486,12 @@ func (e *Engine) sessionPoolSpentUnder(sess *Conversation) bool {
 // every other live session in the tree is stopped too so parallel children
 // do not keep spending past the cap.
 func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
-	if !e.exhaustOne(ff, sess) {
-		return
-	}
 	ctx := context.Background()
 	root := e.rootSession(ctx, sess.Session)
+	isRoot := root.ID == ff.id
+	if !e.exhaustOne(ff, sess, isRoot) {
+		return
+	}
 	if root.Budget.Envelope <= 0 {
 		return
 	}
@@ -1498,14 +1499,14 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
 		return
 	}
 	treeIDs := append([]domain.SessionID{root.ID}, e.descendantIDs(ctx, root.ID)...)
-	rootNotified := root.ID == ff.id
+	rootNotified := isRoot
 	for _, id := range treeIDs {
 		if id == ff.id {
 			continue
 		}
 		if peer := e.Freeform(id); peer != nil {
 			if peerSess := peer.Conversation(); peerSess != nil {
-				if e.exhaustOne(peer, peerSess) && id == root.ID {
+				if e.exhaustOne(peer, peerSess, id == root.ID) && id == root.ID {
 					rootNotified = true
 				}
 			}
@@ -1516,7 +1517,7 @@ func (e *Engine) exhaustFreeform(ff *FreeformSession, sess *Conversation) {
 	}
 }
 
-func (e *Engine) exhaustOne(ff *FreeformSession, sess *Conversation) bool {
+func (e *Engine) exhaustOne(ff *FreeformSession, sess *Conversation, emitExhausted bool) bool {
 	if !sess.markExhausted() {
 		return false
 	}
@@ -1534,7 +1535,11 @@ func (e *Engine) exhaustOne(ff *FreeformSession, sess *Conversation) bool {
 			_ = ag.Interrupt(ctx)
 		}()
 	}
-	e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventExhausted})
+	kind := EventUpdated
+	if emitExhausted {
+		kind = EventExhausted
+	}
+	e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: kind})
 	return true
 }
 

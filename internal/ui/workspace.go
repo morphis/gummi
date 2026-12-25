@@ -172,6 +172,9 @@ func attnIcon(s *theme.Styles, k attnKind) string {
 
 // isNearBudget reports whether a budgeted session has reached >= 90% of its envelope.
 func (m *Shell) isNearBudget(f domain.Session) bool {
+	if r, ok := m.rowByID(f.ID); ok && r.DispatchedBy != "" {
+		return false
+	}
 	if f.Budget.Envelope <= 0 {
 		return false
 	}
