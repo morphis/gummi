@@ -101,11 +101,23 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 				return webapi.Swarm{}, false, err
 			}
 		} else if tw, tok, _ := m.store.TeamworkOf(ctx, id); tok {
-			// a scoping teamwork: no roster yet — the read carries the
-			// ledger alone, under the teamwork's own id
-			return m.teamworkShell(ctx, tw)
+			if tw.Swarm == "" {
+				// a scoping teamwork: no roster yet — the read carries the
+				// ledger alone, under the teamwork's own id
+				return m.teamworkShell(ctx, tw)
+			}
+			sw, err = m.store.SwarmByID(ctx, tw.Swarm)
+			if err != nil {
+				return webapi.Swarm{}, false, err
+			}
 		} else if tw, tok, _ := m.store.TeamworkByOrchestrator(ctx, id); tok {
-			return m.teamworkShell(ctx, tw)
+			if tw.Swarm == "" {
+				return m.teamworkShell(ctx, tw)
+			}
+			sw, err = m.store.SwarmByID(ctx, tw.Swarm)
+			if err != nil {
+				return webapi.Swarm{}, false, err
+			}
 		} else {
 			return webapi.Swarm{}, false, nil
 		}

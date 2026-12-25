@@ -407,6 +407,10 @@ svg.i{display:block;flex:none}
   .msession .head .head-actions .btn svg.i{width:19px;height:19px}
   .msession .head .head-actions [data-testid^=action-btn]{grid-area:3/2;width:auto;justify-self:start}
   .msession .head .head-actions [data-testid=draft-cancel]{width:auto;padding:0 10px}
+  /* the mobile tab bar is hidden, so keep the surface header and its close
+     button visible to return from Terminal or Swarm/Teamwork to the thread */
+  .sh:not(:has(.seg)){display:flex}
+  .sh .st{display:block}
   .bpop{right:0;width:min(280px,calc(100vw - 24px))}
   .center .thread{display:flex;flex-direction:column}
   .thread-inner{padding:18px 16px 12px;max-width:none;margin:auto 0 0;box-sizing:border-box;width:100%}

@@ -106,7 +106,7 @@ function head (d, tctx) {
 }
 
 function seg (names, on, pick) {
-  const words = { overview: 'Overview', board: 'Board', members: 'Members', graph: 'Graph', mentions: 'Mentions', hive: 'Hive' }
+  const words = { overview: 'Overview', milestones: 'Milestones', board: 'Board', members: 'Members', graph: 'Graph', mentions: 'Mentions', hive: 'Hive' }
   return h('div', { class: 'sw-seg', role: 'tablist' },
     names.map(n => h('button', { class: n === on && 'on', type: 'button', onclick: () => pick(n) }, words[n] || n)))
 }

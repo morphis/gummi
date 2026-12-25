@@ -171,8 +171,11 @@ func (m *Shell) loadRows() tea.Msg {
 	children := map[domain.SessionID]domain.Session{}
 	for _, f := range feats {
 		// an old database's workflow step and crew sessions are never on the
-		// workspace; their spend is their session's
-		if f.IsChild() {
+		// workspace; their spend is their session's. A dispatched child
+		// (session_start, swarm member, teamwork orchestrator) stays on the
+		// workspace, nested under its parent (workspacenest.go) and openable
+		// on its own page.
+		if f.IsChild() && dispatches[f.ID].Agent == "" {
 			children[f.ID] = f
 			continue
 		}
