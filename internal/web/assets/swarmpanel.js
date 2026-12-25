@@ -28,7 +28,7 @@ export const swarmTab = {
   name: 'swarm',
   label: 'Swarm',
   key: 'g s',
-  hidden: (session) => !session?.swarm,
+  hidden: (session) => !session?.swarm && !session?.teamwork,
   fetch: (id) => get(sessionPath(id, 'swarm')),
   empty: () => false,
   render
@@ -72,11 +72,37 @@ const membersOf = (d) => d.members || []
 const onRoster = (m) => m.state !== 'retired'
 const live = (d) => membersOf(d).some(m => onRoster(m) && m.state === 'active')
 
+// milestones is the teamwork's ledger, when the roster serves one: one
+// card per milestone in plan order — what it delivers, the gate the person
+// reviews, and where it stands.
+function milestones (d) {
+  const tw = d.teamwork
+  if (!tw) return null
+  const stateWord = { pending: 'pending', active: 'active', gated: 'gated — the person decides next', done: 'done' }
+  const wrap = h('div', { class: 'sw-cards', testid: 'swarm-milestones' },
+    h('div', { class: 'sw-grouplab' }, `Phase ${tw.phase}`, tw.integrity ? h('span', null, ` · integrity ${tw.integrity}`) : null))
+  for (const m of tw.milestones || []) {
+    wrap.append(h('div', { class: 'sw-card', testid: `swarm-milestone-${m.n}` },
+      h('div', { class: 'sw-card-top' },
+        h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
+        h('b', null, `${m.n}. ${m.title}`),
+        h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, stateWord[m.state] || m.state)),
+      m.gate ? h('div', { class: 'sw-own' }, 'Gate: ', h('b', null, m.gate)) : null,
+      m.notes ? h('div', { class: 'sw-last' }, m.notes) : null))
+  }
+  if (!(tw.milestones || []).length) {
+    wrap.append(h('div', { class: 'sw-hint' }, 'The ledger is empty: no plan is set yet.'))
+  }
+  wrap.append(h('div', { class: 'sw-hint' }, 'A gate reached is the person\'s decision, in the session\'s thread.'))
+  return wrap
+}
+
 function head (d, tctx) {
+  const tabs = d.teamwork ? ['overview', 'milestones', 'board', 'members', 'graph'] : ['overview', 'board', 'members', 'graph']
   return h('div', { class: 'sw-head' },
-    h('span', { class: 'sw-name' }, d.name || 'swarm'),
+    h('span', { class: 'sw-name' }, d.teamwork?.project || d.name || 'swarm'),
     live(d) ? h('span', { class: 'sw-live' }, h('i'), 'Live') : null,
-    seg(['overview', 'board', 'members', 'graph'], look.view, (v) => { look.view = v; tctx.rerender() }))
+    seg(tabs, look.view, (v) => { look.view = v; tctx.rerender() }))
 }
 
 function seg (names, on, pick) {
@@ -93,16 +119,21 @@ function overview (d, tctx) {
   for (const m of roster) if (counts[m.state] !== undefined) counts[m.state]++
   const copies = roster.filter(m => m.copy).length
   const waiting = roster.find(m => m.state === 'waiting' && m.name !== 'coordinator' && m.lastN === 0)
+  const tiles = [
+    h('div', { class: 'tile' }, h('b', null, counts.active ? `${counts.active} active` : 'quiet'), h('span', null, `${counts.waiting} waiting · ${counts.paused} paused`)),
+    h('div', { class: 'tile' }, h('b', null, `${d.lastN} posts`), h('span', null, 'on the board')),
+    h('div', { class: 'tile' }, h('b', null, copies ? `${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'one workspace'), h('span', null, copies ? 'of the workspace, for the builders' : 'everyone shares the tree'))
+  ]
+  if (d.teamwork) {
+    tiles.push(h('div', { class: 'tile' }, h('b', null, `phase ${d.teamwork.phase}`), h('span', null, `${(d.teamwork.milestones || []).length} milestones · integrity ${d.teamwork.integrity || 'development'}`)))
+  }
   return h('div', { class: 'sw-view' },
     h('div', { class: 'sw-ovwrap' },
-      h('div', { class: 'sw-ovtiles' },
-        h('div', { class: 'tile' }, h('b', null, counts.active ? `${counts.active} active` : 'quiet'), h('span', null, `${counts.waiting} waiting · ${counts.paused} paused`)),
-        h('div', { class: 'tile' }, h('b', null, `${d.lastN} posts`), h('span', null, 'on the board')),
-        h('div', { class: 'tile' }, h('b', null, copies ? `${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'one workspace'), h('span', null, copies ? 'of the workspace, for the builders' : 'everyone shares the tree'))),
+      h('div', { class: 'sw-ovtiles' }, tiles),
       h('p', { class: 'sw-ovnote' },
         d.name ? h('span', null, `The swarm's roster is `, h('b', null, roster.filter(m => m.name !== 'coordinator').map(m => '@' + m.name).join(', ') || 'being formed'), '. ') : null,
         waiting ? h('span', null, h('b', null, '@' + waiting.name), ' has not posted yet. ') : null,
-        tctx.session?.swarm?.name && d.name && tctx.session.swarm.name !== d.name ? null : null,
+        d.teamwork ? h('span', null, 'A gate reached is your decision, in the thread. ') : null,
         'Steer the coordinator in the thread; message a member on its own page.')))
 }
 
@@ -338,4 +369,4 @@ function hive (nodes) {
   return svg
 }
 
-const views = { overview, board, members, graph }
+const views = { overview, board, members, graph, milestones }

@@ -257,7 +257,7 @@ func TestABoardPostWakesTheMembersItNames(t *testing.T) {
 	if err != nil || !on || role.coordinator {
 		t.Fatalf("@parser's role: %+v on=%v err=%v", role, on, err)
 	}
-	out, err := e.boardPostText(ctx, parser, role, on, boardArgs(t, "I hit a collision in the shared fixture — @tests hold off on the fixtures"))
+	out, err := e.boardPostOnText(ctx, parser, sw, "parser", boardArgs(t, "I hit a collision in the shared fixture — @tests hold off on the fixtures"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestABoardPostWakesTheMembersItNames(t *testing.T) {
 	ag.waitTurn(t, tests.ID, "Board post #3 from parser")
 
 	// @all wakes everyone on the roster but the poster
-	out, err = e.boardPostText(ctx, f, swarmRole{coordinator: true, swarm: sw}, true, boardArgs(t, "@all the verifier is coming — finish up"))
+	out, err = e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, boardArgs(t, "@all the verifier is coming — finish up"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestABoardPostWakesTheMembersItNames(t *testing.T) {
 		t.Fatalf("@all says %q", out)
 	}
 	// a post that names nobody wakes nobody
-	out, err = e.boardPostText(ctx, f, swarmRole{coordinator: true, swarm: sw}, true, boardArgs(t, "quietly noting progress"))
+	out, err = e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, boardArgs(t, "quietly noting progress"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestTheMonitorWakesWhenAllIsQuiet(t *testing.T) {
 	if now, _ := e.cfg.Store.MonitorWakeN(ctx, sw.ID); now != woken {
 		t.Fatal("one quiet spell woke the monitor twice")
 	}
-	if _, err := e.boardPostText(ctx, f, swarmRole{coordinator: true, swarm: sw}, true, boardArgs(t, "@all new instructions")); err != nil {
+	if _, err := e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, boardArgs(t, "@all new instructions")); err != nil {
 		t.Fatal(err)
 	}
 	ag.waitTurn(t, parser, "new instructions")
@@ -431,9 +431,6 @@ func memberArgsCopy(t *testing.T, name, brief string, envelope int, copy bool) j
 }
 
 // TestASwarmOpensOnItsLine: a "/swarm <task>" typed into a live session
-// that coordinates no swarm mints the roster, restarts the backend with the
-// swarm tools, and sends the line as typed. A bare /swarm asks for its task
-// and starts nothing; a member is told it starts no swarm.
 func TestASwarmOpensOnItsLine(t *testing.T) {
 	ag := newSwarmFake()
 	e := newEngine(t, ag)
@@ -494,4 +491,144 @@ func TestASwarmOpensOnItsLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitNote(member, "member starts no swarm")
+}
+
+// TestATeamworkRunsThroughItsPhases: a "/teamwork" mint makes its session
+// Sentinel with the ledger tools; teamwork_begin — the person's yes behind
+// it — makes the project directory, starts the Project Orchestrator with
+// the approved brief on a roster of its own, and the orchestrator's spawn
+// carries the orchestration tools; Sentinel plans, moves the ledger, and
+// posts as "sentinel"; a member is told it starts no teamwork.
+func TestATeamworkRunsThroughItsPhases(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	f := freeformSession(1, "migrate the API")
+	f.Budget.Envelope = 40
+	createSession(t, e.cfg.Store, f)
+	ctx := context.Background()
+
+	// the mint: "/teamwork <goal>" makes the session Sentinel in scoping
+	tf, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{Description: "/teamwork migrate the REST API to Fastify with full test coverage", Envelope: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw, ok, err := e.cfg.Store.TeamworkOf(ctx, tf.ID)
+	if err != nil || !ok {
+		t.Fatalf("the minted teamwork: ok=%v err=%v", ok, err)
+	}
+	if tw.Phase != domain.PhaseScoping || tw.Project != "" {
+		t.Fatalf("the teamwork reads %+v, want scoping with no project yet", tw)
+	}
+	if _, err := e.OpenFreeform(ctx, tf); err != nil {
+		t.Fatal(err)
+	}
+	ff := e.Freeform(tf.ID)
+	if ff == nil {
+		t.Fatal("no freeform for Sentinel")
+	}
+	// a first turn spawns the backend, whose tools are what the teamwork's
+	// scoping phase carries
+	if err := ff.SendTurn(ctx, "where do we stand", nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(testWaitTimeout)
+	for time.Now().Before(deadline) && !hasTool(ag.toolsOf(tf.ID), teamworkBeginToolName) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !hasTool(ag.toolsOf(tf.ID), teamworkBeginToolName) || !hasTool(ag.toolsOf(tf.ID), teamworkPlanSetToolName) {
+		t.Fatalf("Sentinel's tools are %v, want the ledger set", ag.toolsOf(tf.ID))
+	}
+
+	// begin: the person's yes behind it — the directory, the orchestrator,
+	// the roster of its own
+	out, err := e.teamworkBeginText(ctx, tf, jsonArgs(t, map[string]any{
+		"project": "Fastify Migration", "brief": "migrate the REST API to Fastify, full test coverage", "envelope": 20,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw, _, _ = e.cfg.Store.TeamworkOf(ctx, tf.ID)
+	if tw.Phase != domain.PhaseExecuting || tw.Project != "fastify-migration" || tw.Dir == "" {
+		t.Fatalf("the begun teamwork reads %+v (%q)", tw, out)
+	}
+	wantDir := filepath.Join(e.cfg.Workspace.Root, ".gummi", "teamwork", "fastify-migration")
+	if tw.Dir != wantDir {
+		t.Fatalf("the teamwork's directory = %q, want %q", tw.Dir, wantDir)
+	}
+	if _, err := os.Stat(tw.Dir); err != nil {
+		t.Fatalf("the teamwork's directory: %v", err)
+	}
+	orchestrator := tw.Orchestrator
+	if orchestrator == "" {
+		t.Fatal("begin started no orchestrator")
+	}
+	if child, _ := e.cfg.Store.GetSession(ctx, orchestrator); !child.IsChild() || child.Child.Of != tf.ID {
+		t.Fatalf("the orchestrator reads %+v, want Sentinel's child", child)
+	}
+	if _, ok, _ := e.cfg.Store.SwarmOf(ctx, orchestrator); !ok {
+		t.Fatal("the orchestrator coordinates no roster")
+	}
+	ag.waitTurn(t, orchestrator, "Project Orchestrator")
+	if !hasTool(ag.toolsOf(orchestrator), swarmMemberAddToolName) || !hasTool(ag.toolsOf(orchestrator), boardPostToolName) {
+		t.Fatalf("the orchestrator's tools are %v, want the orchestration set", ag.toolsOf(orchestrator))
+	}
+	posts, _ := e.cfg.Store.PostsSince(ctx, tw.Swarm, 0)
+	if len(posts) != 1 || posts[0].From != domain.SentinelName {
+		t.Fatalf("the board reads %+v, want Sentinel's brief post", posts)
+	}
+
+	// the plan, the ledger, a moved milestone
+	if _, err := e.teamworkPlanSetText(ctx, tf, jsonArgs(t, map[string]any{"milestones": []map[string]any{
+		{"title": "scaffold the Fastify app", "gate": "the app builds and the health route answers"},
+		{"title": "port the routes", "gate": "every route answers as before, proven by the ported tests"},
+	}})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.teamworkMilestoneText(ctx, tf, jsonArgs(t, map[string]any{"n": 1, "state": "active", "notes": "scaffolding"})); err != nil {
+		t.Fatal(err)
+	}
+	ms, _ := e.cfg.Store.Milestones(ctx, tw.ID)
+	if len(ms) != 2 || ms[0].State != domain.MilestoneActive || ms[1].State != domain.MilestonePending {
+		t.Fatalf("the ledger reads %+v", ms)
+	}
+	// the orchestrator reads the plan
+	e.cfg.Store.AppendPost(ctx, domain.SwarmPost{Swarm: tw.Swarm, From: domain.OrchestratorName, Text: "reading the plan", At: time.Now()})
+	report, err := e.teamworkReadText(ctx, mustSession(t, e, orchestrator))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(report, "phase executing") || !strings.Contains(report, "1. [active] scaffold the Fastify app") {
+		t.Fatalf("the teamwork read says %q", report)
+	}
+	// a member is told it starts no teamwork
+	if _, err := e.swarmMemberAddText(ctx, tf, swarmRole{coordinator: true, swarm: domain.Swarm{ID: tw.Swarm, Coordinator: orchestrator}}, memberArgs(t, "porter", "port the routes", 4)); err != nil {
+		t.Fatal(err)
+	}
+	member := memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "porter")
+	waitIdle(t, e, member)
+	if err := e.sendSessionTurn(ctx, member, "/teamwork own everything"); err != nil {
+		t.Fatal(err)
+	}
+	deadline = time.Now().Add(testWaitTimeout)
+	for time.Now().Before(deadline) {
+		if x := e.Freeform(member); x != nil {
+			for _, m := range x.Snapshot().Transcript {
+				if strings.Contains(m.ToolOutput, "a member starts no teamwork") {
+					return
+				}
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the member's /teamwork was not refused on its thread")
+}
+
+func mustSession(t *testing.T, e *Engine, id domain.SessionID) domain.Session {
+	t.Helper()
+	f, err := e.cfg.Store.GetSession(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
 }

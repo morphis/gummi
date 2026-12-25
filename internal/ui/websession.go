@@ -243,6 +243,7 @@ func (b *Bridge) Session(ctx context.Context, id string) (webapi.Session, error)
 	// the server, which knows whether it serves one, keeps this or drops it
 	c.Terminal = c.Files != nil || termMakeable(st.f)
 	c.Swarm = m.webSwarmSummary(ctx, st.f.ID)
+	c.Teamwork = m.webTeamworkSummary(ctx, st.f.ID)
 	return c, nil
 }
 

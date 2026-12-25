@@ -17,12 +17,12 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/gummidir"
 	"github.com/morphis/gummi/internal/rmtree"
 	"github.com/morphis/gummi/internal/sessionmint"
 	"github.com/morphis/gummi/internal/state"
@@ -153,12 +153,22 @@ func (e *Engine) handleSwarmTool(s *Conversation, tc *agent.ToolCall) {
 		e.resolveNow(s, tc.ID, "error: "+err.Error())
 		return
 	}
+	_ = onBoard
 	var out string
 	switch tc.Name {
-	case boardPostToolName:
-		out, err = e.boardPostText(ctx, f, role, onBoard, tc.Args)
-	case boardReadToolName:
-		out, err = e.boardReadText(ctx, role, tc.Args)
+	case boardPostToolName, boardReadToolName:
+		var sw domain.Swarm
+		var from string
+		var onBoard bool
+		sw, from, onBoard, err = e.boardOf(ctx, f)
+		if err == nil && !onBoard {
+			err = errors.New("board_post is a board participant's tool; this session has no board")
+		}
+		if err == nil && tc.Name == boardPostToolName {
+			out, err = e.boardPostOnText(ctx, f, sw, from, tc.Args)
+		} else if err == nil {
+			out, err = e.boardReadOnText(ctx, sw, tc.Args)
+		}
 	case swarmStartToolName:
 		out, err = e.swarmStartText(ctx, role, tc.Args)
 	case swarmMemberAddToolName:
@@ -255,12 +265,12 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	}
 	roster, rerr := e.cfg.Store.MembersOf(ctx, role.swarm.ID)
 	if rerr != nil {
-		e.dropWorktree(copyPath)
+		e.dropWorktree(role.swarm.ID, copyPath)
 		return "", rerr
 	}
 	for _, m := range roster {
 		if m.Name == name {
-			e.dropWorktree(copyPath)
+			e.dropWorktree(role.swarm.ID, copyPath)
 			return "", fmt.Errorf("@%s is already on the roster, and a name is never reused: add a fresh member under a fresh name", name)
 		}
 	}
@@ -274,11 +284,11 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		Dispatch:       &state.Dispatch{Agent: agentSession.ID, Envelope: a.Envelope, CreatedAt: e.now()},
 	})
 	if err != nil {
-		e.dropWorktree(copyPath)
+		e.dropWorktree(role.swarm.ID, copyPath)
 		return "", fmt.Errorf("minted @%s's session: %w", name, err)
 	}
 	if err := e.cfg.Store.AddMember(ctx, domain.SwarmMember{Swarm: role.swarm.ID, Name: name, Session: child.ID, CopyPath: copyPath, AddedAt: e.now()}); err != nil {
-		e.dropWorktree(copyPath)
+		e.dropWorktree(role.swarm.ID, copyPath)
 		return "", fmt.Errorf("@%s (%s): %w", name, child.ID, err)
 	}
 	e.agentNote(agentSession.ID, fmt.Sprintf("added @%s to the swarm %s (%s) with an envelope of %s",
@@ -307,20 +317,25 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	return fmt.Sprintf("added @%s as session %s, working in %s; its brief is on the board; you are woken when it ends a turn", name, child.ID, where), nil
 }
 
-// swarmMemberCopy cuts a member's working copy of the workspace: a git
-// worktree under the workspace's own .gummi, the one narrow place gummi
-// runs git (DESIGN §3x, the amended no-git rule). A workspace that is not a
-// git checkout has no copies: its members share the one tree.
+// swarmMemberCopy cuts a member's working copy: a git worktree under the
+// workspace's .gummi/swarm/<swarm>/<name>, cut from the base the member's
+// coordinator works in — the workspace, or the teamwork's directory when
+// the roster serves one (DESIGN §3y) — the one narrow place gummi runs
+// git (DESIGN §3x, the amended no-git rule). A base that is not a git
+// checkout has no copies: its members share the one tree.
 func (e *Engine) swarmMemberCopy(sw domain.Swarm, name string, want bool) (string, error) {
 	if !want {
 		return "", nil
 	}
-	root := e.cfg.Workspace.Root
-	if out, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--is-inside-work-tree").Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+	base := e.cfg.Workspace.Root
+	if tw, ok, _ := e.cfg.Store.TeamworkBySwarm(context.Background(), sw.ID); ok && tw.Dir != "" {
+		base = tw.Dir
+	}
+	if out, err := exec.CommandContext(context.Background(), "git", "-C", base, "rev-parse", "--is-inside-work-tree").Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
 		return "", errors.New("this workspace is not a git checkout, so it has no copies to give: its members share the one tree, or the person makes the workspace a checkout")
 	}
-	path := filepath.Join(root, ".gummi", "swarm", sw.ID, name)
-	cmd := e.gitCmd("worktree", "add", path)
+	path := gummidir.Path(e.cfg.Workspace.Root, "swarm", sw.ID, name)
+	cmd := e.gitCmd(base, "worktree", "add", path)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("cutting @%s's copy of the workspace: %w: %s", name, err, strings.TrimSpace(string(out)))
 	}
@@ -328,19 +343,26 @@ func (e *Engine) swarmMemberCopy(sw domain.Swarm, name string, want bool) (strin
 }
 
 // dropWorktree removes a member's working copy, copy and record alike —
-// what the member left in it that was never landed goes with it.
-func (e *Engine) dropWorktree(path string) {
+// what the member left in it that was never landed goes with it. The
+// worktree belongs to the base its roster's coordinator works in: the
+// workspace, or a teamwork's directory.
+func (e *Engine) dropWorktree(swarm, path string) {
 	if path == "" {
 		return
 	}
-	cmd := e.gitCmd("worktree", "remove", path)
+	base := e.cfg.Workspace.Root
+	if tw, ok, _ := e.cfg.Store.TeamworkBySwarm(context.Background(), swarm); ok && tw.Dir != "" {
+		base = tw.Dir
+	}
+	cmd := e.gitCmd(base, "worktree", "remove", path)
 	_, _ = cmd.CombinedOutput()
 	_ = rmtree.RemoveAll(path)
 }
 
-// gitCmd is one git command run in the workspace.
-func (e *Engine) gitCmd(args ...string) *exec.Cmd {
-	all := append([]string{"-C", e.cfg.Workspace.Root}, args...)
+// gitCmd is one git command run in the directory named: the workspace, or
+// a teamwork's directory when the roster serves one.
+func (e *Engine) gitCmd(dir string, args ...string) *exec.Cmd {
+	all := append([]string{"-C", dir}, args...)
 	return exec.CommandContext(context.Background(), "git", all...)
 }
 
@@ -372,7 +394,7 @@ func (e *Engine) swarmMemberRemoveText(ctx context.Context, agentSession domain.
 	if err := e.cfg.Store.RetireMember(ctx, role.swarm.ID, name, e.now()); err != nil {
 		return "", err
 	}
-	e.dropWorktree(member.CopyPath)
+	e.dropWorktree(role.swarm.ID, member.CopyPath)
 	e.agentNote(agentSession.ID, fmt.Sprintf("removed @%s of the swarm %s (%s) — a removed member cannot come back", name, role.swarm.Name, member.Session))
 	return fmt.Sprintf("removed @%s (%s) for good; the roster carries the retired name and a new member takes a new one", name, member.Session), nil
 }
@@ -491,14 +513,42 @@ func (e *Engine) swarmMemberArg(ctx context.Context, role swarmRole, args json.R
 	return name, domain.SwarmMember{}, fmt.Errorf("@%s is nobody on this swarm's roster", name)
 }
 
-// boardPostText appends a post to the swarm's board and wakes each member
+// boardOf is the board a session posts on, and the name it posts under: a
+// member its @name; a plain swarm's coordinator "coordinator"; a
+// teamwork's Sentinel "sentinel" and its orchestrator "orchestrator". ok
+// is false for a session with no board to post on.
+func (e *Engine) boardOf(ctx context.Context, f domain.Session) (domain.Swarm, string, bool, error) {
+	if sw, ok, err := e.cfg.Store.SwarmOf(ctx, f.ID); err != nil {
+		return domain.Swarm{}, "", false, err
+	} else if ok {
+		return sw, domain.CoordinatorName, true, nil
+	}
+	if m, ok, err := e.cfg.Store.MemberOfSession(ctx, f.ID); err != nil {
+		return domain.Swarm{}, "", false, err
+	} else if ok {
+		sw, err := e.cfg.Store.SwarmByID(ctx, m.Swarm)
+		if err != nil {
+			return domain.Swarm{}, "", false, err
+		}
+		return sw, m.Name, m.OnRoster(), nil
+	}
+	if tw, role, ok, err := e.teamworkOfSession(ctx, f.ID); err != nil {
+		return domain.Swarm{}, "", false, err
+	} else if ok && tw.Swarm != "" {
+		sw, err := e.cfg.Store.SwarmByID(ctx, tw.Swarm)
+		if err != nil {
+			return domain.Swarm{}, "", false, err
+		}
+		return sw, role, true, nil
+	}
+	return domain.Swarm{}, "", false, nil
+}
+
+// boardPostOnText appends a post to the board named, and wakes each member
 // the post mentions: the post becomes that member's next turn, queued
 // behind one in flight. A member waiting on the person stays asleep — the
 // person's say comes first — and the poster hears so.
-func (e *Engine) boardPostText(ctx context.Context, f domain.Session, role swarmRole, onBoard bool, args json.RawMessage) (string, error) {
-	if !onBoard {
-		return "", errors.New("board_post is a swarm member's tool; this session has no swarm board")
-	}
+func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domain.Swarm, from string, args json.RawMessage) (string, error) {
 	var a struct {
 		Text string `json:"text"`
 	}
@@ -509,7 +559,7 @@ func (e *Engine) boardPostText(ctx context.Context, f domain.Session, role swarm
 	if text == "" {
 		return "", errors.New("a board post carries words")
 	}
-	roster, err := e.cfg.Store.MembersOf(ctx, role.swarm.ID)
+	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
 	if err != nil {
 		return "", err
 	}
@@ -519,16 +569,12 @@ func (e *Engine) boardPostText(ctx context.Context, f domain.Session, role swarm
 			names = append(names, m.Name)
 		}
 	}
-	from := domain.CoordinatorName
-	if !role.coordinator {
-		from = role.member.Name
-	}
-	n, err := e.cfg.Store.AppendPost(ctx, domain.SwarmPost{Swarm: role.swarm.ID, From: from, Text: text, Mentions: domain.MentionsIn(text, names), At: e.now()})
+	n, err := e.cfg.Store.AppendPost(ctx, domain.SwarmPost{Swarm: sw.ID, From: from, Text: text, Mentions: domain.MentionsIn(text, names), At: e.now()})
 	if err != nil {
 		return "", err
 	}
 	e.send(Event{Session: f.ID, Stage: f.Stage, Kind: EventUpdated})
-	woken, held := e.wakeMentions(ctx, role.swarm, n, from, text)
+	woken, held := e.wakeMentions(ctx, sw, n, from, text)
 	switch {
 	case len(woken) == 0 && len(held) == 0:
 		return fmt.Sprintf("posted #%d to the board; nobody is named, so nobody wakes", n), nil
@@ -585,12 +631,12 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from,
 }
 
 // boardReadText answers the board's feed from a post on.
-func (e *Engine) boardReadText(ctx context.Context, role swarmRole, args json.RawMessage) (string, error) {
+func (e *Engine) boardReadOnText(ctx context.Context, sw domain.Swarm, args json.RawMessage) (string, error) {
 	var a struct {
 		Since int `json:"since"`
 	}
 	_ = json.Unmarshal(args, &a)
-	posts, err := e.cfg.Store.PostsSince(ctx, role.swarm.ID, a.Since)
+	posts, err := e.cfg.Store.PostsSince(ctx, sw.ID, a.Since)
 	if err != nil {
 		return "", err
 	}
@@ -687,5 +733,5 @@ func (e *Engine) swarmRetireOnClose(ctx context.Context, id domain.SessionID) {
 	if err := e.cfg.Store.RetireMember(ctx, m.Swarm, m.Name, time.Now()); err != nil {
 		return
 	}
-	e.dropWorktree(m.CopyPath)
+	e.dropWorktree(m.Swarm, m.CopyPath)
 }

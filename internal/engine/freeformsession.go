@@ -371,6 +371,14 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 			extra = append(extra, swarm...)
 			tools = append(tools, swarm...)
 		}
+		// the teamwork this session runs as Sentinel, or orchestrates: the
+		// ledger and board tools ride with the role (DESIGN §3y), and the
+		// teamwork's row is written before either kind of session spawns
+		if twTools, hint, on := e.teamworkToolsOf(ctx, f); on {
+			extra = append(extra, twTools...)
+			tools = append(tools, twTools...)
+			hints = append(hints, hint)
+		}
 		path, teardown, merr := e.startMCPEndpoint(ctx, f, extra...)
 		if merr != nil {
 			cancel()
@@ -1507,7 +1515,7 @@ func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Conversat
 		return
 	}
 	sess.appendToolCall(tc.ID, "", tc.Name, tc.Name, "", nil)
-	if isAgentTool(tc.Name) || isSwarmTool(tc.Name) {
+	if isAgentTool(tc.Name) || isSwarmTool(tc.Name) || isTeamworkTool(tc.Name) {
 		// starting a session spawns its backend and closing one removes
 		// its tree: off the pump, so no other event of the session waits
 		// behind them

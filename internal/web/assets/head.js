@@ -71,7 +71,7 @@ function render () {
       resume ? h('button', { class: 'btn', testid: `action-btn-${resume.id}`, type: 'button', title: resume.detail || resume.label, onclick: () => runAction(state.session, resume) }, resume.label) : null,
       budget(c),
       state.session?.terminal ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-terminal', title: 'Open a terminal in the workspace (g t)', 'aria-label': 'Terminal', onmousedown: (e) => e.preventDefault(), onclick: () => ctx.setTab('terminal') }, icon('terminal'), h('span', null, 'Terminal')) : null,
-      state.session?.swarm ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-swarm', title: 'Open the swarm pane (g s)', 'aria-label': 'Swarm', onmousedown: (e) => e.preventDefault(), onclick: () => ctx.setTab('swarm') }, icon('swarm'), h('span', null, 'Swarm')) : null,
+      state.session?.swarm || state.session?.teamwork ? h('button', { class: 'btn tbtn', type: 'button', testid: 'session-swarm', title: 'Open the swarm pane (g w)', 'aria-label': 'Swarm', onmousedown: (e) => e.preventDefault(), onclick: () => ctx.setTab('swarm') }, icon('swarm'), h('span', null, state.session?.teamwork ? 'Teamwork' : 'Swarm')) : null,
       menuBtn),
     state.sessionErr && !state.session ? h('div', { class: 'headerr', testid: 'session-error' }, state.sessionErr.message) : null])
   // a press on the Terminal button keeps the focus off the button

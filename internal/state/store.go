@@ -337,6 +337,33 @@ CREATE TABLE IF NOT EXISTS swarm_posts (
 	PRIMARY KEY (swarm, n)
 );
 
+-- A teamwork (DESIGN §3y): a swarm with a scoping gate, a milestone ledger
+-- and a dedicated project directory outside the workspace. Sentinel runs it
+-- for the person; the orchestrator — the one child that starts sessions —
+-- coordinates the roster (a swarm whose coordinator is the orchestrator);
+-- the ledger is rows the coordinator maintains with tools.
+CREATE TABLE IF NOT EXISTS teamworks (
+	id          TEXT PRIMARY KEY,
+	sentinel    TEXT NOT NULL UNIQUE,
+	swarm       TEXT NOT NULL,
+	orchestrator TEXT NOT NULL DEFAULT '',
+	project     TEXT NOT NULL DEFAULT '',
+	dir         TEXT NOT NULL DEFAULT '',
+	phase       TEXT NOT NULL DEFAULT 'scoping',
+	integrity   TEXT NOT NULL DEFAULT 'development',
+	created_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS teamwork_milestones (
+	teamwork   TEXT NOT NULL,
+	n          INTEGER NOT NULL,
+	title      TEXT NOT NULL,
+	state      TEXT NOT NULL DEFAULT 'pending',
+	gate       TEXT NOT NULL DEFAULT '',
+	notes      TEXT NOT NULL DEFAULT '',
+	updated_at TEXT NOT NULL,
+	PRIMARY KEY (teamwork, n)
+);
+
 -- The repositories a session has attached beside its primary one
 -- (DESIGN §27): one row per (session, repo). The branch is the session's own
 -- name in that repo; fork_point and landed_sha are what sessions carries

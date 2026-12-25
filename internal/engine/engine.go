@@ -358,7 +358,38 @@ func (e *Engine) locate(ctx context.Context, f domain.Session) (string, error) {
 			return copy, nil
 		}
 	}
+	// A teamwork's team works in the teamwork's directory (DESIGN §3y):
+	// .gummi/teamwork/<project>, made when the person approved the
+	// plan. A directory that is not there yet (a scoping teamwork) leaves
+	// the session in the workspace.
+	if dir, ok := e.teamworkDirOf(ctx, f.ID); ok {
+		if _, serr := os.Stat(dir); serr == nil {
+			return dir, nil
+		}
+	}
 	return e.cfg.Workspace.Root, nil
+}
+
+// teamworkDirOf is the project directory of the teamwork a session serves —
+// as its Sentinel, its orchestrator, or a member of the orchestrator's
+// roster. ok is false for a session outside any teamwork, or one whose
+// teamwork has no directory yet.
+func (e *Engine) teamworkDirOf(ctx context.Context, id domain.SessionID) (string, bool) {
+	if tw, ok, err := e.cfg.Store.TeamworkOf(ctx, id); err == nil && ok {
+		return tw.Dir, tw.Dir != ""
+	}
+	if tw, ok, err := e.cfg.Store.TeamworkByOrchestrator(ctx, id); err == nil && ok {
+		return tw.Dir, tw.Dir != ""
+	}
+	m, ok, err := e.cfg.Store.MemberOfSession(ctx, id)
+	if err != nil || !ok {
+		return "", false
+	}
+	tw, ok, err := e.cfg.Store.TeamworkBySwarm(ctx, m.Swarm)
+	if err != nil || !ok {
+		return "", false
+	}
+	return tw.Dir, tw.Dir != ""
 }
 
 // WorkDir is the directory a session's next turn works in: the workspace.

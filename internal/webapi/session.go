@@ -31,6 +31,10 @@ type Session struct {
 	// Swarm is the swarm this session coordinates or sits on, when it has
 	// one: the head's Swarm affordance and its lineage read it.
 	Swarm *SwarmSummary `json:"swarm,omitempty"`
+	// Teamwork is the teamwork this session runs as Sentinel or serves on
+	// its team, when it has one: the head's affordance reads it, and the
+	// pane draws the ledger beside the board.
+	Teamwork *TeamworkSummary `json:"teamwork,omitempty"`
 }
 
 // Files maps the workspace onto the server: a file at Dir/<path> is

@@ -3,8 +3,9 @@ package webapi
 import "time"
 
 // Swarm is GET /api/sessions/{id}/swarm: the swarm a session coordinates
-// or sits on — its roster and its board, as the pane draws them. A session
-// with no swarm has no read.
+// or sits on — its roster and its board, as the pane draws them. When the
+// roster serves a teamwork, the read carries the teamwork's ledger too. A
+// session with neither has no read.
 type Swarm struct {
 	ID          string        `json:"id"`
 	Name        string        `json:"name"`
@@ -13,6 +14,8 @@ type Swarm struct {
 	Posts       []SwarmPost   `json:"posts"`
 	// LastN is the board's newest post number; 0 on an empty board.
 	LastN int `json:"lastN"`
+	// Teamwork is the teamwork the roster serves, when it does.
+	Teamwork *TeamworkLedger `json:"teamwork,omitempty"`
 }
 
 // SwarmMember is one member of the roster, as the Members tab draws it:
@@ -52,4 +55,33 @@ type SwarmSummary struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Members int    `json:"members"`
+}
+
+// TeamworkSummary is the one line of teamwork a session's head carries:
+// the phase, the project, and how many milestones the ledger holds.
+type TeamworkSummary struct {
+	Phase      string `json:"phase"`
+	Project    string `json:"project,omitempty"`
+	Integrity  string `json:"integrity,omitempty"`
+	Milestones int    `json:"milestones"`
+}
+
+// TeamworkLedger is the teamwork a swarm read serves, when its roster is a
+// teamwork's: the ledger beside the board.
+type TeamworkLedger struct {
+	Phase        string              `json:"phase"`
+	Project      string              `json:"project,omitempty"`
+	Integrity    string              `json:"integrity,omitempty"`
+	Dir          string              `json:"dir,omitempty"`
+	Orchestrator string              `json:"orchestrator,omitempty"`
+	Milestones   []TeamworkMilestone `json:"milestones"`
+}
+
+// TeamworkMilestone is one row of the ledger.
+type TeamworkMilestone struct {
+	N     int    `json:"n"`
+	Title string `json:"title"`
+	State string `json:"state"`
+	Gate  string `json:"gate,omitempty"`
+	Notes string `json:"notes,omitempty"`
 }

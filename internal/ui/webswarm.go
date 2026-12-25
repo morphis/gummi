@@ -47,6 +47,35 @@ func (m *Shell) webSwarmSummary(ctx context.Context, id domain.SessionID) *webap
 	return &webapi.SwarmSummary{ID: sw.ID, Name: sw.Name, Members: n}
 }
 
+// webTeamworkSummary is the one line of teamwork a session's head carries,
+// when it runs one as Sentinel or serves on its team.
+func (m *Shell) webTeamworkSummary(ctx context.Context, id domain.SessionID) *webapi.TeamworkSummary {
+	if m.store == nil {
+		return nil
+	}
+	var tw domain.Teamwork
+	if t, ok, _ := m.store.TeamworkOf(ctx, id); ok {
+		tw = t
+	} else if t, ok, _ := m.store.TeamworkByOrchestrator(ctx, id); ok {
+		tw = t
+	} else {
+		mm, ok, _ := m.store.MemberOfSession(ctx, id)
+		if !ok {
+			return nil
+		}
+		t, ok, _ := m.store.TeamworkBySwarm(ctx, mm.Swarm)
+		if !ok {
+			return nil
+		}
+		tw = t
+	}
+	n := 0
+	if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
+		n = len(ms)
+	}
+	return &webapi.TeamworkSummary{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Milestones: n}
+}
+
 // webSwarm projects a session's swarm: the roster with every member's
 // derived state, what it runs on and what it has spent, and the board
 // oldest first. ok is false for a session with no swarm.
@@ -66,12 +95,19 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 		if err != nil {
 			return webapi.Swarm{}, false, err
 		}
-		if !mok {
+		if mok {
+			sw, err = m.store.SwarmByID(ctx, mm.Swarm)
+			if err != nil {
+				return webapi.Swarm{}, false, err
+			}
+		} else if tw, tok, _ := m.store.TeamworkOf(ctx, id); tok {
+			// a scoping teamwork: no roster yet — the read carries the
+			// ledger alone, under the teamwork's own id
+			return m.teamworkShell(ctx, tw)
+		} else if tw, tok, _ := m.store.TeamworkByOrchestrator(ctx, id); tok {
+			return m.teamworkShell(ctx, tw)
+		} else {
 			return webapi.Swarm{}, false, nil
-		}
-		sw, err = m.store.SwarmByID(ctx, mm.Swarm)
-		if err != nil {
-			return webapi.Swarm{}, false, err
 		}
 	}
 	roster, err := m.store.MembersOf(ctx, sw.ID)
@@ -136,6 +172,29 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 	for _, p := range posts {
 		out.Posts = append(out.Posts, webapi.SwarmPost{N: p.N, From: p.From, Text: p.Text, Mentions: p.Mentions, At: p.At})
 	}
+	if tw, ok, _ := m.store.TeamworkBySwarm(ctx, sw.ID); ok {
+		ledger := &webapi.TeamworkLedger{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Dir: tw.Dir, Orchestrator: string(tw.Orchestrator)}
+		if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
+			for _, mm := range ms {
+				ledger.Milestones = append(ledger.Milestones, webapi.TeamworkMilestone{N: mm.N, Title: mm.Title, State: mm.State, Gate: mm.Gate, Notes: mm.Notes})
+			}
+		}
+		out.Teamwork = ledger
+	}
+	return out, true, nil
+}
+
+// teamworkShell is the read a scoping teamwork serves: no roster yet, so
+// the payload carries the teamwork's own id and its ledger alone.
+func (m *Shell) teamworkShell(ctx context.Context, tw domain.Teamwork) (webapi.Swarm, bool, error) {
+	out := webapi.Swarm{ID: tw.ID, Name: tw.Project, Coordinator: string(tw.Sentinel)}
+	ledger := &webapi.TeamworkLedger{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Dir: tw.Dir}
+	if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
+		for _, mm := range ms {
+			ledger.Milestones = append(ledger.Milestones, webapi.TeamworkMilestone{N: mm.N, Title: mm.Title, State: mm.State, Gate: mm.Gate, Notes: mm.Notes})
+		}
+	}
+	out.Teamwork = ledger
 	return out, true, nil
 }
 

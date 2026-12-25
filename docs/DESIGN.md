@@ -2283,6 +2283,40 @@ Decided in the design interview (2026-07-03):
     Members talk only on the board; the person steers the coordinator in
     the thread and messages a member on the member's own session. A
     swarm is one level: a member starts no sessions of its own.
+42. **A teamwork is a swarm with a scoping gate, a milestone ledger and
+    a project directory of its own; the Project Orchestrator is the one
+    child that starts sessions; the team works under
+    `.gummi/teamwork/<project>`**, decided 2026-12-25 (§35). A
+    session minted with `/teamwork <goal>` — or upgraded in place by the
+    line, as a swarm is — runs the teamwork as its **Sentinel**: the
+    scoping interview (scope, requirements, a verification per
+    requirement, acceptance criteria, the project's name, the integrity
+    mode), the prompt artifact put to the person as a decision, and
+    nothing built before their yes. On approval Sentinel starts the
+    **Project Orchestrator**, a child that carries the orchestration
+    tools and coordinates the **roster** — a swarm whose coordinator the
+    orchestrator is, so the swarm's every rule (wakes, the monitor,
+    retirement, the board) serves it as is. This **amends decision 33**,
+    narrowly: a teamwork's orchestrator is the one child that starts
+    sessions — its teamwork's members, on its own roster, under the
+    standing allowance, out of its own pool; depth two exists inside a
+    teamwork and nowhere else, and the person's say bubbles the
+    escalation chain one level deeper (worker → orchestrator → Sentinel →
+    person). The **milestone ledger** is rows Sentinel maintains with
+    tools (`teamwork_plan_set`, `teamwork_milestone_update`), drawn by
+    the pane — data, never a workflow; the engine never advances a
+    stage, a reached gate is the person's decision, and at an approved
+    boundary the orchestrator hands off to a fresh successor of itself
+    (its own `/handoff`) so its context never degrades. The integrity
+    mode (`development`, `demo`, `benchmark`) is stored and rendered,
+    carried by the verification briefs, never enforced by the engine.
+    The team works in **`.gummi/teamwork/<project>`** (under `.gummi`,
+    respecting `$GUMMI_DIR`): gummi stays inside the workspace,
+    `Engine.locate` answers that directory for the teamwork's sessions,
+    and it is the work product — not deleted when the teamwork ends.
+    Members that would edit or build at the same time take the swarm's
+    working copies under `.gummi/swarm/<swarm>/<name>`, cut from the
+    teamwork's directory when it is a checkout.
 
 Still open:
 
@@ -9084,3 +9118,45 @@ On a phone the pane is the session's panel page, as the terminal is.
 The TUI carries no swarm face yet; the board is web-first. A member reads
 nothing of another member's thread: the board is the public record, and the
 coordinator's `session_status` stays its own way of judging work.
+
+## 35. Teamwork — a scoping gate, a ledger, a team in its own directory
+
+*Decided 2026-12-25 (decision 42). Amends decision 33; the design
+and its plan live beside the workspace's own notes
+(`ff-1326-swarm/DESIGN-teamwork.md`).*
+
+A **teamwork** is a swarm with three more things, for the work that runs
+hours or days: a **scoping interview** whose prompt artifact the person
+approves before anything is built; a **milestone ledger** whose gates are
+the person's decisions; and a **project directory of its own**,
+`.gummi/teamwork/<project>`, under `.gummi`, the work product, kept when
+the teamwork ends.
+
+**The roles are two agents, as Antigravity has them.** Sentinel — the
+session the person talked to — runs the interview, holds the ledger tools
+and the person's say, and reports. The **Project Orchestrator** is a child
+Sentinel starts on approval: it carries the orchestration tools
+(`swarm_member_add`, `swarm_member_remove`, `swarm_member_model`, the board
+pair), coordinates the roster — a swarm whose coordinator it is, so the
+swarm's every rule serves it — delegates every unit of work on the board,
+and hands off to a fresh successor of itself at each approved milestone
+boundary (its own `/handoff`), so its context never degrades across a long
+run. One roster, one board; the person's say bubbles worker → orchestrator →
+Sentinel → person; every envelope comes out of the pool above it by the
+existing rule.
+
+**The ledger is data, not a workflow.** Milestones are rows the Sentinel
+maintains with tools — title, state (pending, active, gated, done), the
+gate that decides done — drawn by the pane the way the board's posts are.
+The engine never advances a stage: a reached gate is the person's decision,
+and the ledger moves when Sentinel records it. The integrity mode
+(`development`, `demo`, `benchmark`) is stored and rendered, carried by the
+verification briefs' law, never enforced by the engine. Exclusive file
+ownership stays the briefs' law, with the swarm's worktree copies for any
+pair that must build at once — cut from the teamwork's directory when it is
+a checkout.
+
+**The pane** is the Swarm surface with a **Milestones** view: the ledger as
+cards, the phase and integrity mode in the head, a Sentinel in scoping
+served the ledger alone. `/teamwork` completes on both faces and upgrades a
+live session in place, exactly as `/swarm` does.

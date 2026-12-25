@@ -15,7 +15,7 @@ package sessionmint
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -67,18 +67,19 @@ type Input struct {
 // domain.Session and persists it. It does not start the session's conversation:
 // callers that want it running own that decision.
 func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input) (domain.Session, error) {
-	// The swarm command (DESIGN §3x): a person opening a session with
-	// "/swarm <task>" — or an agent, a driver or a schedule doing the same
-	// — mints that session as its swarm's coordinator. The swarm's row is
-	// written here, at the one mint everything mints through, so the
-	// session spawns with its board tools already in hand. The opening
-	// turn keeps the words the person typed; the title reads the task
-	// without the command.
+	// The team commands (DESIGN §3x, §3y): a person opening a session with
+	// "/swarm <task>" or "/teamwork <goal>" — or an agent, a driver or a
+	// schedule doing the same — mints that session as its swarm's
+	// coordinator or its teamwork's Sentinel. The row is written here, at
+	// the one mint everything mints through, so the session spawns with its
+	// tools already in hand. The opening turn keeps the words the person
+	// typed; the title reads the task without the command.
 	task := in.Description
-	if t, ok := swarmTask(in.Description); ok {
-		task = t
-	} else if strings.HasPrefix(strings.TrimSpace(in.Description), "/swarm") {
-		return domain.Session{}, errors.New("a /swarm needs its task in the same breath: /swarm <what the swarm is to do>")
+	command := ""
+	if cmd, t, ok := openingCommand(in.Description); ok {
+		command, task = cmd, t
+	} else if cmd, isBare := bareOpening(in.Description); isBare {
+		return domain.Session{}, fmt.Errorf("a /%s needs its task in the same breath: /%s <what it is to do>", cmd, cmd)
 	}
 	title, oneLiner, _ := domain.SplitFreeform(task)
 	if named := domain.DeriveTitle(in.Title); named != "" && named != title {
@@ -119,46 +120,69 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 		if err := store.CreateDispatchedSession(ctx, &f, *in.Dispatch); err != nil {
 			return domain.Session{}, err
 		}
-		return f, swarmForMint(ctx, store, f.ID, in.Description)
+		return f, rowForOpening(ctx, store, f.ID, command)
 	}
 	if err := store.CreateSession(ctx, &f); err != nil {
 		return domain.Session{}, err
 	}
-	if err := swarmForMint(ctx, store, f.ID, in.Description); err != nil {
+	if err := rowForOpening(ctx, store, f.ID, command); err != nil {
 		return domain.Session{}, err
 	}
 	return f, nil
 }
 
-// swarmTask reports the task text behind a mint's "/swarm <task>" opening
-// line; ok is false for a description that starts with anything else. A
-// bare "/swarm" is refused by the mint: the task comes in the same breath,
-// the way the command is meant to be typed.
-func swarmTask(description string) (string, bool) {
+// openingCommand reports the team command a mint's opening line starts
+// with, and the task behind it: "/swarm" mints a swarm's coordinator,
+// "/teamwork" a teamwork's Sentinel. ok is false for a line that starts
+// with neither. A bare "/swarm" or "/teamwork" is refused by the mint: the
+// task comes in the same breath, the way the commands are meant to be
+// typed.
+func openingCommand(description string) (command, task string, ok bool) {
 	d := strings.TrimSpace(description)
-	rest, ok := strings.CutPrefix(d, "/swarm")
-	if !ok {
-		return "", false
+	for _, cmd := range []string{"teamwork", "swarm"} {
+		if rest, is := strings.CutPrefix(d, "/"+cmd); is {
+			task := strings.TrimSpace(rest)
+			if task == "" {
+				return "", "", false
+			}
+			return cmd, task, true
+		}
 	}
-	task := strings.TrimSpace(rest)
-	if task == "" {
-		return "", false
-	}
-	return task, true
+	return "", "", false
 }
 
-// swarmForMint records the swarm a "/swarm" mint coordinates. The row must
-// exist before the session's first spawn, which is where its board tools
-// are decided, so a failure here fails the mint: a session told to
-// coordinate with no board behind it would spend its first turn finding out
-// it cannot.
-func swarmForMint(ctx context.Context, store *state.Store, id domain.SessionID, description string) error {
-	if _, ok := swarmTask(description); !ok {
+// bareOpening reports the team command a mint's opening line names with no
+// task behind it.
+func bareOpening(description string) (string, bool) {
+	d := strings.TrimSpace(description)
+	if d == "/swarm" {
+		return "swarm", true
+	}
+	if d == "/teamwork" {
+		return "teamwork", true
+	}
+	return "", false
+}
+
+// rowForOpening records the row a team command's mint coordinates: a swarm
+// for "/swarm", a teamwork in its scoping phase for "/teamwork". The row
+// must exist before the session's first spawn, which is where its tools are
+// decided, so a failure here fails the mint: a session told to coordinate
+// with nothing behind it would spend its first turn finding out it cannot.
+func rowForOpening(ctx context.Context, store *state.Store, id domain.SessionID, command string) error {
+	if command == "" {
 		return nil
 	}
-	return store.CreateSwarm(ctx, domain.Swarm{
-		ID:          domain.SwarmID(id),
-		Coordinator: id,
-		CreatedAt:   time.Now(),
+	if command == "swarm" {
+		return store.CreateSwarm(ctx, domain.Swarm{
+			ID:          domain.SwarmID(id),
+			Coordinator: id,
+			CreatedAt:   time.Now(),
+		})
+	}
+	return store.CreateTeamwork(ctx, domain.Teamwork{
+		ID:        domain.TeamworkID(id),
+		Sentinel:  id,
+		CreatedAt: time.Now(),
 	})
 }

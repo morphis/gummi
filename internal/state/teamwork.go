@@ -1,0 +1,203 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/morphis/gummi/internal/domain"
+)
+
+// A teamwork's rows (DESIGN §3y): the teamwork itself — Sentinel, the
+// roster's swarm, the orchestrator, the project's directory, the phase and
+// the integrity mode — and its milestone ledger. Both are small, and both
+// are data: the ledger is rows the coordinator maintains with tools, and
+// nothing here advances a stage for anyone.
+
+// CreateTeamwork records a new teamwork for Sentinel. It fails when
+// Sentinel already runs one.
+func (s *Store) CreateTeamwork(ctx context.Context, tw domain.Teamwork) error {
+	if tw.ID == "" || tw.Sentinel == "" {
+		return errors.New("a teamwork needs an id and a sentinel")
+	}
+	if tw.CreatedAt.IsZero() {
+		tw.CreatedAt = time.Now().UTC()
+	}
+	if tw.Phase == "" {
+		tw.Phase = domain.PhaseScoping
+	}
+	if tw.Integrity == "" {
+		tw.Integrity = domain.IntegrityDevelopment
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO teamworks (id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tw.ID, string(tw.Sentinel), tw.Swarm, string(tw.Orchestrator), tw.Project, tw.Dir,
+		tw.Phase, tw.Integrity, tw.CreatedAt.UTC().Format(timeFmt))
+	if err != nil {
+		return fmt.Errorf("recording the teamwork of %s: %w", tw.Sentinel, err)
+	}
+	return nil
+}
+
+// TeamworkOf reads the teamwork a session runs as Sentinel; ok is false
+// for a session that runs none.
+func (s *Store) TeamworkOf(ctx context.Context, sentinel domain.SessionID) (domain.Teamwork, bool, error) {
+	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
+		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE sentinel = ?`,
+		string(sentinel)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Teamwork{}, false, nil
+	}
+	if err != nil {
+		return domain.Teamwork{}, false, fmt.Errorf("reading the teamwork %s runs: %w", sentinel, err)
+	}
+	return tw, true, nil
+}
+
+// TeamworkByOrchestrator reads the teamwork a session orchestrates.
+func (s *Store) TeamworkByOrchestrator(ctx context.Context, orchestrator domain.SessionID) (domain.Teamwork, bool, error) {
+	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
+		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE orchestrator = ?`,
+		string(orchestrator)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Teamwork{}, false, nil
+	}
+	if err != nil {
+		return domain.Teamwork{}, false, fmt.Errorf("reading the teamwork %s orchestrates: %w", orchestrator, err)
+	}
+	return tw, true, nil
+}
+
+// TeamworkByID reads one teamwork.
+func (s *Store) TeamworkByID(ctx context.Context, id string) (domain.Teamwork, error) {
+	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
+		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE id = ?`, id))
+	if err != nil {
+		return domain.Teamwork{}, fmt.Errorf("reading the teamwork %s: %w", id, err)
+	}
+	return tw, nil
+}
+
+// TeamworkBySwarm reads the teamwork a roster serves, when it serves one.
+func (s *Store) TeamworkBySwarm(ctx context.Context, swarm string) (domain.Teamwork, bool, error) {
+	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
+		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE swarm = ?`, swarm))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Teamwork{}, false, nil
+	}
+	if err != nil {
+		return domain.Teamwork{}, false, fmt.Errorf("reading the teamwork of the roster %s: %w", swarm, err)
+	}
+	return tw, true, nil
+}
+
+func scanTeamwork(r rowScanner) (domain.Teamwork, error) {
+	var tw domain.Teamwork
+	var sentinel, orchestrator, created string
+	if err := r.Scan(&tw.ID, &sentinel, &tw.Swarm, &orchestrator, &tw.Project, &tw.Dir, &tw.Phase, &tw.Integrity, &created); err != nil {
+		return tw, err
+	}
+	tw.Sentinel = domain.SessionID(sentinel)
+	tw.Orchestrator = domain.SessionID(orchestrator)
+	parsed, terr := time.Parse(timeFmt, created)
+	if terr != nil {
+		return tw, fmt.Errorf("parsing the teamwork's creation: %w", terr)
+	}
+	tw.CreatedAt = parsed
+	return tw, nil
+}
+
+// UpdateTeamwork writes the fields a teamwork's own tools change: the
+// roster, the orchestrator, the project, the directory, the phase and the
+// integrity mode.
+func (s *Store) UpdateTeamwork(ctx context.Context, tw domain.Teamwork) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE teamworks SET swarm = ?, orchestrator = ?, project = ?, dir = ?, phase = ?, integrity = ? WHERE id = ?`,
+		tw.Swarm, string(tw.Orchestrator), tw.Project, tw.Dir, tw.Phase, tw.Integrity, tw.ID)
+	if err != nil {
+		return fmt.Errorf("updating the teamwork %s: %w", tw.ID, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("updating the teamwork %s: %w", tw.ID, sql.ErrNoRows)
+	}
+	return nil
+}
+
+// SetPlan replaces a teamwork's milestone ledger with the plan's rows: the
+// plan artifact, as the ledger carries it.
+func (s *Store) SetPlan(ctx context.Context, teamwork string, milestones []domain.Milestone) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("setting the plan of %s: %w", teamwork, err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if _, err := tx.ExecContext(ctx, `DELETE FROM teamwork_milestones WHERE teamwork = ?`, teamwork); err != nil {
+		return fmt.Errorf("setting the plan of %s: %w", teamwork, err)
+	}
+	now := time.Now().UTC().Format(timeFmt)
+	for i, m := range milestones {
+		if strings.TrimSpace(m.Title) == "" {
+			return fmt.Errorf("setting the plan of %s: milestone %d has no title", teamwork, i+1)
+		}
+		state := m.State
+		if state == "" {
+			state = domain.MilestonePending
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO teamwork_milestones (teamwork, n, title, state, gate, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			teamwork, i+1, m.Title, state, m.Gate, m.Notes, now); err != nil {
+			return fmt.Errorf("setting the plan of %s: %w", teamwork, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("setting the plan of %s: %w", teamwork, err)
+	}
+	return nil
+}
+
+// Milestones reads a teamwork's ledger in plan order.
+func (s *Store) Milestones(ctx context.Context, teamwork string) ([]domain.Milestone, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT teamwork, n, title, state, gate, notes, updated_at FROM teamwork_milestones WHERE teamwork = ? ORDER BY n`, teamwork)
+	if err != nil {
+		return nil, fmt.Errorf("reading the milestones of %s: %w", teamwork, err)
+	}
+	defer rows.Close()
+	var out []domain.Milestone
+	for rows.Next() {
+		m, err := scanMilestone(rows)
+		if err != nil {
+			return nil, fmt.Errorf("reading the milestones of %s: %w", teamwork, err)
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// UpdateMilestone writes one milestone's state and notes.
+func (s *Store) UpdateMilestone(ctx context.Context, teamwork string, n int, state, notes string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE teamwork_milestones SET state = ?, notes = ?, updated_at = ? WHERE teamwork = ? AND n = ?`,
+		state, notes, time.Now().UTC().Format(timeFmt), teamwork, n)
+	if err != nil {
+		return fmt.Errorf("updating milestone %d of %s: %w", n, teamwork, err)
+	}
+	if c, _ := res.RowsAffected(); c == 0 {
+		return fmt.Errorf("updating milestone %d of %s: no such milestone", n, teamwork)
+	}
+	return nil
+}
+
+func scanMilestone(r rowScanner) (domain.Milestone, error) {
+	var m domain.Milestone
+	var updated string
+	if err := r.Scan(&m.Teamwork, &m.N, &m.Title, &m.State, &m.Gate, &m.Notes, &updated); err != nil {
+		return m, err
+	}
+	m.UpdatedAt, _ = time.Parse(timeFmt, updated)
+	return m, nil
+}
