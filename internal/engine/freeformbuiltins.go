@@ -79,10 +79,15 @@ var (
 		Description: "list the commands this session takes — sends nothing",
 		builtin:     true,
 	}
+	swarmCommand = ProjectCommand{
+		Name:        "swarm",
+		Description: "start a swarm: this conversation becomes its coordinator — the task is the rest of the line",
+		builtin:     true,
+	}
 )
 
 // sessionCommands is every built-in, in the order a menu offers them.
-var sessionCommands = []ProjectCommand{effortCommand, compactCommand, handoffCommand, objectiveCommand, renameCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand}
+var sessionCommands = []ProjectCommand{swarmCommand, effortCommand, compactCommand, handoffCommand, objectiveCommand, renameCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand}
 
 // SessionCommands is every session's own commands, the ones a session
 // answers before its backend has found any project file.
@@ -137,6 +142,8 @@ func (ff *FreeformSession) runBuiltin(ctx context.Context, c ProjectCommand, arg
 		return true, ff.Clear()
 	case retryCommand.Name:
 		return true, ff.Retry(ctx)
+	case swarmCommand.Name:
+		return ff.runSwarmCommand(ctx, args)
 	case contextCommand.Name, costCommand.Name, helpCommand.Name:
 		sess, err := ff.ensureConversation(ctx)
 		if err != nil {

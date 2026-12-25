@@ -407,6 +407,65 @@ func (e *Engine) swarmMemberModelText(ctx context.Context, role swarmRole, args 
 	return fmt.Sprintf("moved @%s to %s; it keeps its conversation and continues on it when next woken", name, strings.TrimSpace(a.Model)), nil
 }
 
+// runSwarmCommand answers a "/swarm" line typed into a live session, the
+// way Antigravity turns the conversation into its swarm's coordinator
+// (DESIGN §34). gummi's tools are decided at a session's spawn, so the
+// upgrade is a minted roster and a backend restart that keeps the
+// conversation: the next spawn carries the swarm tools and the
+// coordinator's protocol hint, and the line goes to it as typed. A session
+// that coordinates its swarm already keeps the line as steering; a member
+// is told it starts no swarm; a bare /swarm asks for its task.
+func (ff *FreeformSession) runSwarmCommand(ctx context.Context, args string) (handled bool, err error) {
+	e := ff.engine
+	f, err := e.session(ctx, ff.id)
+	if err != nil {
+		return true, err
+	}
+	role, onBoard, err := e.swarmRoleOf(ctx, f)
+	if err != nil {
+		return true, err
+	}
+	if role.member.Session != "" {
+		if !role.member.OnRoster() {
+			return false, nil // retired: the line goes as typed, to a closed session if it gets there at all
+		}
+		sess, err := ff.ensureConversation(ctx)
+		if err != nil {
+			return true, err
+		}
+		sess.appendToolDone("gummi /swarm", false, fmt.Sprintf("@%s is a member of the swarm %q — a member starts no swarm. Tell your coordinator in the thread, or post to the board.", role.member.Name, role.swarm.Name))
+		e.persist(sess)
+		e.send(Event{Session: ff.id, Stage: f.Stage, Kind: EventUpdated})
+		return true, nil
+	}
+	if onBoard {
+		return false, nil // its swarm's coordinator already: the line is steering, sent as typed
+	}
+	if strings.TrimSpace(args) == "" {
+		sess, err := ff.ensureConversation(ctx)
+		if err != nil {
+			return true, err
+		}
+		sess.appendToolDone("gummi /swarm", false, "a /swarm needs its task in the same breath: /swarm <what the swarm is to do>")
+		e.persist(sess)
+		e.send(Event{Session: ff.id, Stage: f.Stage, Kind: EventUpdated})
+		return true, nil
+	}
+	if err := e.cfg.Store.CreateSwarm(ctx, domain.Swarm{ID: domain.SwarmID(ff.id), Coordinator: ff.id, CreatedAt: e.now()}); err != nil {
+		return true, err
+	}
+	ff.staleBackend()
+	return false, nil
+}
+
+// staleBackend marks the live backend as one to replace on the next turn:
+// the swarm tools a session carries are decided with its spawn.
+func (ff *FreeformSession) staleBackend() {
+	ff.mu.Lock()
+	ff.dirsStale = true
+	ff.mu.Unlock()
+}
+
 // swarmMemberArg reads a member-tool's @name argument and answers the
 // member's roster row, refusing a name that is nobody.
 func (e *Engine) swarmMemberArg(ctx context.Context, role swarmRole, args json.RawMessage) (string, domain.SwarmMember, error) {

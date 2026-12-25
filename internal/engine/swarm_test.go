@@ -429,3 +429,69 @@ func TestAMemberWorksInItsOwnCopy(t *testing.T) {
 func memberArgsCopy(t *testing.T, name, brief string, envelope int, copy bool) json.RawMessage {
 	return jsonArgs(t, map[string]any{"name": name, "brief": brief, "envelope": envelope, "copy": copy})
 }
+
+// TestASwarmOpensOnItsLine: a "/swarm <task>" typed into a live session
+// that coordinates no swarm mints the roster, restarts the backend with the
+// swarm tools, and sends the line as typed. A bare /swarm asks for its task
+// and starts nothing; a member is told it starts no swarm.
+func TestASwarmOpensOnItsLine(t *testing.T) {
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	f := freeformSession(1, "lift the tests")
+	f.Budget.Envelope = 20
+	createSession(t, e.cfg.Store, f)
+	ctx := context.Background()
+	ff, err := e.OpenFreeform(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitNote := func(id domain.SessionID, want string) {
+		t.Helper()
+		deadline := time.Now().Add(testWaitTimeout)
+		for time.Now().Before(deadline) {
+			if x := e.Freeform(id); x != nil {
+				for _, m := range x.Snapshot().Transcript {
+					if strings.Contains(m.Content, want) || strings.Contains(m.ToolOutput, want) {
+						return
+					}
+				}
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("%s's thread never carried %q", id, want)
+	}
+	// a bare /swarm asks for its task and starts nothing
+	if err := ff.SendTurn(ctx, "/swarm", nil); err != nil {
+		t.Fatal(err)
+	}
+	waitNote(f.ID, "needs its task in the same breath")
+	if _, ok, _ := e.cfg.Store.SwarmOf(ctx, f.ID); ok {
+		t.Fatal("a bare /swarm minted a swarm")
+	}
+	// the task in the same breath opens the swarm in place
+	if err := ff.SendTurn(ctx, "/swarm add unit tests for the date utilities", nil); err != nil {
+		t.Fatal(err)
+	}
+	sw, ok, err := e.cfg.Store.SwarmOf(ctx, f.ID)
+	if err != nil || !ok {
+		t.Fatalf("the session's swarm: ok=%v err=%v", ok, err)
+	}
+	ag.waitTurn(t, f.ID, "/swarm add unit tests for the date utilities")
+	deadline := time.Now().Add(testWaitTimeout)
+	for time.Now().Before(deadline) && !hasTool(ag.toolsOf(f.ID), boardPostToolName) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !hasTool(ag.toolsOf(f.ID), boardPostToolName) || !hasTool(ag.toolsOf(f.ID), swarmMemberAddToolName) {
+		t.Fatalf("the upgraded backend's tools are %v, want the swarm set", ag.toolsOf(f.ID))
+	}
+	// a member is told it starts no swarm
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, "parser", "own the parser", 4)); err != nil {
+		t.Fatal(err)
+	}
+	member := memberOf(t, e, sw, "parser")
+	waitIdle(t, e, member)
+	if err := e.sendSessionTurn(ctx, member, "/swarm own everything"); err != nil {
+		t.Fatal(err)
+	}
+	waitNote(member, "member starts no swarm")
+}
