@@ -29,10 +29,18 @@ import (
 //   - /handoff: a turn that asks the agent for a handoff on every backend,
 //     after which the conversation is emptied and the handoff sent to a
 //     fresh backend as its first turn;
+//   - /grill-me: a turn that asks the agent to interview the person one
+//     question at a time via ask_user until every design decision is
+//     resolved, inspecting the codebase instead of asking what it can see;
 //   - /workflow: a turn that asks the agent to propose a workflow run
 //     (DESIGN §25.5) rather than do the work — the person's way of
 //     asking for one without saying how.
 var (
+	grillMeCommand = ProjectCommand{
+		Name:        "grill-me",
+		Description: "interview me relentlessly about a plan or idea until every design decision is resolved",
+		builtin:     true,
+	}
 	handoffCommand = ProjectCommand{
 		Name:        "handoff",
 		Description: "hand the work to a fresh start of the agent: it writes a handoff, which becomes the first message of an empty conversation",
@@ -93,7 +101,7 @@ var (
 
 // sessionCommands is every built-in, in the order a menu offers them: the
 // team commands last, so the everyday menu stays put.
-var sessionCommands = []ProjectCommand{effortCommand, compactCommand, handoffCommand, objectiveCommand, renameCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand, swarmCommand, teamworkCommand}
+var sessionCommands = []ProjectCommand{grillMeCommand, effortCommand, compactCommand, handoffCommand, objectiveCommand, renameCommand, clearCommand, retryCommand, contextCommand, costCommand, helpCommand, swarmCommand, teamworkCommand}
 
 // SessionCommands is every session's own commands, the ones a session
 // answers before its backend has found any project file.
@@ -107,6 +115,24 @@ func builtinFor(cmds []ProjectCommand, msg string) (ProjectCommand, string, bool
 		return ProjectCommand{}, "", false
 	}
 	return c, args, true
+}
+
+// grillMePrompt is what the agent is asked, for /grill-me: an interactive
+// design interview that walks down each branch of the decision tree one
+// question at a time via ask_user until every ambiguity is resolved.
+const grillMePrompt = "Interview me relentlessly about every aspect of this plan or idea until we reach a shared understanding. " +
+	"Walk down each branch of the design tree, resolving dependencies between decisions one by one. " +
+	"Ask one question at a time using ask_user, and lead with your recommended answer marked as such. " +
+	"If a question can be answered by inspecting the workspace or codebase, inspect it yourself instead of asking. " +
+	"Do not modify any files or start implementing while grilling. " +
+	"When every open decision is resolved, summarize the agreed design clearly and wait for me to say how to proceed."
+
+func grillMeTurnPrompt(args string) string {
+	args = strings.TrimSpace(args)
+	if args == "" {
+		return grillMePrompt
+	}
+	return grillMePrompt + "\n\nWhat to grill me on:\n" + args
 }
 
 // compactPrompt is what a backend without compaction of its own is asked,

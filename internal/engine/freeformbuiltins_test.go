@@ -59,7 +59,7 @@ func transcriptOf(ff *FreeformSession) string {
 // offered whatever the backend can do.
 func TestEverySessionOffersItsOwnCommands(t *testing.T) {
 	ff, _, _ := recordingSession(t)
-	for _, name := range []string{"compact", "handoff", "clear", "retry", "context", "cost", "help"} {
+	for _, name := range []string{"grill-me", "compact", "handoff", "clear", "retry", "context", "cost", "help"} {
 		if _, _, ok := FindProjectCommand(ff.Commands(), "/"+name); !ok {
 			t.Errorf("/%s is not offered", name)
 		}
@@ -187,5 +187,68 @@ func TestRetrySendsTheLastMessageAgain(t *testing.T) {
 	}
 	if tr := transcriptOf(ff); strings.Count(tr, "user:split the lexer") != 1 || strings.Contains(tr, "/retry") {
 		t.Errorf("transcript after /retry = %s", tr)
+	}
+}
+
+// TestGrillMeExpandsPromptAndKeepsTranscript: /grill-me expands to gummi's
+// interview prompt on the wire (bare, inline args, or multiline) while
+// keeping the typed line in the transcript; a project file of the same name
+// wins over it, and gummi's builtin wins over a backend's own /grill-me.
+func TestGrillMeExpandsPromptAndKeepsTranscript(t *testing.T) {
+	ff, sent, _ := recordingSession(t)
+	say(t, ff, "/grill-me")
+	say(t, ff, "/grill-me redesign the auth layer")
+	say(t, ff, "/grill-me\nmove sessions to sqlite")
+	msgs := sent()
+	if len(msgs) != 3 {
+		t.Fatalf("sent %d turns, want 3", len(msgs))
+	}
+	if msgs[0] != grillMePrompt {
+		t.Errorf("bare /grill-me sent %q, want %q", msgs[0], grillMePrompt)
+	}
+	if !strings.HasPrefix(msgs[1], grillMePrompt) || !strings.Contains(msgs[1], "redesign the auth layer") {
+		t.Errorf("/grill-me with args sent %q", msgs[1])
+	}
+	if !strings.HasPrefix(msgs[2], grillMePrompt) || !strings.Contains(msgs[2], "move sessions to sqlite") {
+		t.Errorf("multiline /grill-me sent %q", msgs[2])
+	}
+	tr := transcriptOf(ff)
+	if !strings.Contains(tr, "user:/grill-me|") || !strings.Contains(tr, "user:/grill-me redesign the auth layer") {
+		t.Errorf("transcript did not keep typed /grill-me lines: %s", tr)
+	}
+
+	// A project command file of the same name overrides the built-in.
+	writeCommandFile(t, ff.workDir, ".claude/commands/grill-me.md", "Custom grill: $ARGUMENTS")
+	say(t, ff, "/grill-me custom topic")
+	if got := sent(); got[len(got)-1] != "Custom grill: custom topic" {
+		t.Errorf("project override sent %q, want custom prompt", got[len(got)-1])
+	}
+}
+
+// TestGrillMeBuiltinWinsOverBackendCommand: when a backend (like antigravity)
+// advertises its own /grill-me, gummi's first-class built-in takes precedence
+// so the interview uses gummi's ask_user flow consistently.
+func TestGrillMeBuiltinWinsOverBackendCommand(t *testing.T) {
+	var heard []string
+	ag := &agent.Fake{SlashCommands: []string{"grill-me"}, Responder: func(_ agent.SessionOpts, msg string) []agent.Event {
+		heard = append(heard, msg)
+		return []agent.Event{{Kind: agent.EventMessage, Text: "ok"}, {Kind: agent.EventIdle}}
+	}}
+	ws, store := newRepo(t)
+	e := New(Config{Agents: singleAgent(ag), Store: store, Workspace: ws, Model: "m"})
+	t.Cleanup(func() { e.Close() })
+	f := freeformSession(1, "plan auth")
+	createSession(t, store, f)
+	ff, err := e.OpenFreeform(context.Background(), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	say(t, ff, "/grill-me auth flow")
+	c, _, ok := FindProjectCommand(ff.Commands(), "/grill-me")
+	if !ok || !c.builtin || c.Backend != "" {
+		t.Fatalf("/grill-me = %+v (ok=%v), want gummi's builtin", c, ok)
+	}
+	if len(heard) != 1 || !strings.HasPrefix(heard[0], grillMePrompt) || !strings.Contains(heard[0], "auth flow") {
+		t.Errorf("agent heard %q, want expanded grillMePrompt", heard)
 	}
 }

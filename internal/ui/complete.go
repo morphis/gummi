@@ -260,6 +260,7 @@ func (m *Shell) localSlashCompletions(r sessionRow, word string) []webapi.Comple
 func draftSlashCompletions(word string) []webapi.Completion {
 	lower := strings.ToLower(word)
 	builtins := []webapi.Completion{
+		{Text: "/grill-me ", Detail: "interview me relentlessly about a plan or idea until every design decision is resolved", Group: "session"},
 		{Text: "/swarm ", Detail: "start a swarm: the task in the same breath", Group: "session"},
 		{Text: "/model ", Detail: "pick agent and model for this session", Group: "session"},
 		{Text: "/effort ", Detail: "pick reasoning effort for this model", Group: "session"},
@@ -526,6 +527,8 @@ func (m *Shell) runDraftSlashBuiltin(text string) (tea.Cmd, bool) {
 		m.draftText = ""
 		m.Overlay.Push(m.helpOverlay())
 		return nil, true
+	case "grill-me":
+		return m.submitDraft(text), true
 	}
 	// If it matches a workspace project command file, submit it as a new session.
 	if m.ws.Root != "" {

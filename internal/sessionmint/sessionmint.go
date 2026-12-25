@@ -80,6 +80,12 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 		command, task = cmd, t
 	} else if cmd, isBare := bareOpening(in.Description); isBare {
 		return domain.Session{}, fmt.Errorf("a /%s needs its task in the same breath: /%s <what it is to do>", cmd, cmd)
+	} else if t, ok := stripLeadingCommand(in.Description, "grill-me"); ok {
+		if t != "" {
+			task = t
+		} else {
+			task = "Grill me"
+		}
 	}
 	title, oneLiner, _ := domain.SplitFreeform(task)
 	if named := domain.DeriveTitle(in.Title); named != "" && named != title {
@@ -169,6 +175,23 @@ func bareOpening(description string) (string, bool) {
 		return "teamwork", true
 	}
 	return "", false
+}
+
+// stripLeadingCommand strips a leading "/<name>" (case-insensitive, followed
+// by whitespace or end of string) from description and returns the trimmed
+// remainder, so a session minted with "/grill-me <topic>" is titled by its
+// topic rather than the command word.
+func stripLeadingCommand(description, name string) (string, bool) {
+	d := strings.TrimSpace(description)
+	prefix := "/" + name
+	if len(d) < len(prefix) || !strings.EqualFold(d[:len(prefix)], prefix) {
+		return "", false
+	}
+	rest := d[len(prefix):]
+	if rest != "" && rest[0] != ' ' && rest[0] != '\t' && rest[0] != '\n' && rest[0] != '\r' {
+		return "", false
+	}
+	return strings.TrimSpace(rest), true
 }
 
 // rowForOpening records the row a team command's mint coordinates: a swarm

@@ -82,3 +82,34 @@ func TestCompactIsOfferedWhenTheBackendCompacts(t *testing.T) {
 		t.Errorf("/comp offers %+v, want /compact with its description", got)
 	}
 }
+
+// TestGrillMeIsOfferedInSessionAndDraft: /grill-me is a first-class session
+// and draft command, completing in both composers and routing as a freeform
+// turn in an existing session or submitting a new session from the draft.
+func TestGrillMeIsOfferedInSessionAndDraft(t *testing.T) {
+	m, eng := agentWorkspace(t, &agent.Fake{})
+	r := freeformRow(7, "tidy the parser", true)
+	if err := m.store.CreateSession(context.Background(), &r.F); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.OpenFreeform(context.Background(), r.F); err != nil {
+		t.Fatal(err)
+	}
+	m.rows = append(m.rows, r)
+	m.sel = len(m.rows) - 1
+
+	if got := m.classifyThreadLine(r, "/grill-me auth redesign", func() *threadDecision { return nil }).route; got != lineFreeformTurn {
+		t.Errorf("/grill-me routes to %v, want a freeform turn", got)
+	}
+	comp := m.webComposer(r, "/grill")
+	if len(comp.Completions) != 1 || comp.Completions[0].Text != "/grill-me " || comp.Completions[0].Group != "session" {
+		t.Errorf("/grill session completions = %+v, want /grill-me in session group", comp.Completions)
+	}
+	draft := draftSlashCompletions("grill")
+	if len(draft) != 1 || draft[0].Text != "/grill-me " || draft[0].Group != "session" {
+		t.Errorf("/grill draft completions = %+v, want /grill-me in session group", draft)
+	}
+	if _, handled := m.runDraftSlashBuiltin("/grill-me auth redesign"); !handled {
+		t.Error("runDraftSlashBuiltin did not handle /grill-me")
+	}
+}

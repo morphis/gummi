@@ -79,3 +79,25 @@ func TestMintTakesTheNameItWasGiven(t *testing.T) {
 		t.Errorf("unnamed title = %q", g.Title)
 	}
 }
+
+// TestMintGrillMeStripsCommandFromTitle: opening a session with "/grill-me"
+// titles it after the topic rather than the command word, and a bare
+// "/grill-me" still mints cleanly.
+func TestMintGrillMeStripsCommandFromTitle(t *testing.T) {
+	store, ws := newTestWorkspace(t)
+	ctx := context.Background()
+	f, err := Mint(ctx, store, ws, Input{Description: "/grill-me redesign the auth layer", Envelope: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Title != "redesign the auth layer" {
+		t.Errorf("title = %q, want %q", f.Title, "redesign the auth layer")
+	}
+	bare, err := Mint(ctx, store, ws, Input{Description: "/grill-me", Envelope: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bare.Title != "Grill me" {
+		t.Errorf("bare title = %q, want %q", bare.Title, "Grill me")
+	}
+}

@@ -653,6 +653,9 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 	// the transcript keeps the line as typed; the agent hears what a
 	// "/name" in it stands for
 	wire := expandProjectCommands(cmds, ff.WorkDir(), msg)
+	if b, args, ok := builtinFor(cmds, msg); ok && b.Name == grillMeCommand.Name {
+		wire = grillMeTurnPrompt(args)
+	}
 	ff.mu.Lock()
 	compacts := ff.compacts
 	ff.mu.Unlock()

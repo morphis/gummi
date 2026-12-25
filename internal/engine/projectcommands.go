@@ -135,7 +135,10 @@ func FindProjectCommand(cmds []ProjectCommand, line string) (ProjectCommand, str
 	if !ok {
 		return ProjectCommand{}, "", false
 	}
-	name, args, _ := strings.Cut(rest, " ")
+	name, args := rest, ""
+	if i := strings.IndexAny(rest, " \t\n\r"); i >= 0 {
+		name, args = rest[:i], rest[i+1:]
+	}
 	for _, c := range cmds {
 		if strings.EqualFold(c.Name, name) {
 			return c, strings.TrimSpace(args), true
