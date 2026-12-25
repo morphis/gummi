@@ -157,10 +157,14 @@ func (e *Engine) handleAgentTool(s *Conversation, tc *agent.ToolCall) {
 func agentActor(id domain.SessionID) string { return "agent:" + string(id) }
 
 // MayStartSessions reports whether a person allowed the agent id to start
-// sessions.
+// sessions. A teamwork's Project Orchestrator is the one child that starts
+// sessions (DESIGN §35, decision 42): its standing allowance is Sentinel's.
 func (e *Engine) MayStartSessions(ctx context.Context, id domain.SessionID) bool {
 	if e.cfg.Store == nil {
 		return false
+	}
+	if tw, ok, err := e.cfg.Store.TeamworkByOrchestrator(ctx, id); err == nil && ok {
+		id = tw.Sentinel
 	}
 	ok, err := e.cfg.Store.MayStartSessions(ctx, id)
 	return err == nil && ok

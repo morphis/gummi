@@ -610,8 +610,10 @@ func TestATeamworkRunsThroughItsPhases(t *testing.T) {
 	if !strings.Contains(report, "phase executing") || !strings.Contains(report, "1. [active] scaffold the Fastify app") {
 		t.Fatalf("the teamwork read says %q", report)
 	}
+	// the orchestrator staffs a member under Sentinel's standing allowance;
 	// a member is told it starts no teamwork
-	if _, err := e.swarmMemberAddText(ctx, tf, swarmRole{coordinator: true, swarm: domain.Swarm{ID: tw.Swarm, Coordinator: orchestrator}}, memberArgs(t, "porter", "port the routes", 4)); err != nil {
+	orchSession := mustSession(t, e, orchestrator)
+	if _, err := e.swarmMemberAddText(ctx, orchSession, swarmRole{coordinator: true, swarm: domain.Swarm{ID: tw.Swarm, Coordinator: orchestrator}}, memberArgs(t, "porter", "port the routes", 4)); err != nil {
 		t.Fatal(err)
 	}
 	member := memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "porter")
