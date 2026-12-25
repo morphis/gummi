@@ -356,6 +356,21 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 			}
 			hints = append(hints, hint)
 		}
+		// the swarm this session coordinates, or the one it sits on: board
+		// tools ride with membership (DESIGN §3x), and the swarm's row is
+		// written before either kind of session spawns
+		if role, on, err := e.swarmRoleOf(ctx, f); err == nil && on {
+			var swarm []agent.ToolDef
+			if role.coordinator {
+				swarm = coordinatorSwarmTools()
+				hints = append(hints, swarmCoordinatorHint)
+			} else {
+				swarm = memberBoardTools()
+				hints = append(hints, swarmMemberHint)
+			}
+			extra = append(extra, swarm...)
+			tools = append(tools, swarm...)
+		}
 		path, teardown, merr := e.startMCPEndpoint(ctx, f, extra...)
 		if merr != nil {
 			cancel()
@@ -1415,6 +1430,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		}
 		ff.drainQueue(sess)
 		e.childTurnEnded(ff, sess)
+		go e.swarmQuietCheck(context.Background(), ff.id)
 	case agent.EventError:
 		sess.setError(ev.Err)
 		if ev.Err != nil && !sess.Session.IsChild() && ff.resumeAfterLimit(sess, ev.Err) {
@@ -1491,7 +1507,7 @@ func (e *Engine) dispatchFreeformClientTool(ff *FreeformSession, sess *Conversat
 		return
 	}
 	sess.appendToolCall(tc.ID, "", tc.Name, tc.Name, "", nil)
-	if isAgentTool(tc.Name) {
+	if isAgentTool(tc.Name) || isSwarmTool(tc.Name) {
 		// starting a session spawns its backend and closing one removes
 		// its tree: off the pump, so no other event of the session waits
 		// behind them

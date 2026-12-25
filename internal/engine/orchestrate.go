@@ -117,7 +117,7 @@ const agentToolHintNoAllowance = ` The person has turned off your allowance to s
 func (e *Engine) handleAgentTool(s *Conversation, tc *agent.ToolCall) {
 	f := s.Session
 	if f.IsChild() {
-		e.resolveNow(s, tc.ID, tc.Name+" is a session's tool: this session is a workflow step")
+		e.resolveNow(s, tc.ID, tc.Name+" is a session tool: this session was started by another session")
 		return
 	}
 	ctx := WithActor(context.Background(), agentActor(f.ID))
@@ -503,6 +503,7 @@ func (e *Engine) sessionCloseText(ctx context.Context, agentSession domain.Sessi
 	if _, err := e.CloseSession(ctx, session.ID, agentActor(agentSession.ID)); err != nil {
 		return "", err
 	}
+	e.swarmRetireOnClose(ctx, session.ID)
 	return "closed " + string(session.ID), nil
 }
 

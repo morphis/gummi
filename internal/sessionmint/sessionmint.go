@@ -15,6 +15,8 @@ package sessionmint
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -65,7 +67,20 @@ type Input struct {
 // domain.Session and persists it. It does not start the session's conversation:
 // callers that want it running own that decision.
 func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input) (domain.Session, error) {
-	title, oneLiner, _ := domain.SplitFreeform(in.Description)
+	// The swarm command (DESIGN §3x): a person opening a session with
+	// "/swarm <task>" — or an agent, a driver or a schedule doing the same
+	// — mints that session as its swarm's coordinator. The swarm's row is
+	// written here, at the one mint everything mints through, so the
+	// session spawns with its board tools already in hand. The opening
+	// turn keeps the words the person typed; the title reads the task
+	// without the command.
+	task := in.Description
+	if t, ok := swarmTask(in.Description); ok {
+		task = t
+	} else if strings.HasPrefix(strings.TrimSpace(in.Description), "/swarm") {
+		return domain.Session{}, errors.New("a /swarm needs its task in the same breath: /swarm <what the swarm is to do>")
+	}
+	title, oneLiner, _ := domain.SplitFreeform(task)
 	if named := domain.DeriveTitle(in.Title); named != "" && named != title {
 		if oneLiner == "" {
 			oneLiner = title
@@ -96,13 +111,54 @@ func Mint(ctx context.Context, store *state.Store, ws state.Workspace, in Input)
 	// A session has no artifact to seed: its description is the opening
 	// turn of its session and its thread is the record.
 	if in.Dispatch != nil {
+		// The dispatch makes the session a hidden child of the session
+		// that started it: no session starts another, so a child carries
+		// no agent tools and no allowance — the flag every gate reads is
+		// the child link, not the dispatch row.
+		f.Child = domain.ChildLink{Of: in.Dispatch.Agent, Seq: 1}
 		if err := store.CreateDispatchedSession(ctx, &f, *in.Dispatch); err != nil {
 			return domain.Session{}, err
 		}
-		return f, nil
+		return f, swarmForMint(ctx, store, f.ID, in.Description)
 	}
 	if err := store.CreateSession(ctx, &f); err != nil {
 		return domain.Session{}, err
 	}
+	if err := swarmForMint(ctx, store, f.ID, in.Description); err != nil {
+		return domain.Session{}, err
+	}
 	return f, nil
+}
+
+// swarmTask reports the task text behind a mint's "/swarm <task>" opening
+// line; ok is false for a description that starts with anything else. A
+// bare "/swarm" is refused by the mint: the task comes in the same breath,
+// the way the command is meant to be typed.
+func swarmTask(description string) (string, bool) {
+	d := strings.TrimSpace(description)
+	rest, ok := strings.CutPrefix(d, "/swarm")
+	if !ok {
+		return "", false
+	}
+	task := strings.TrimSpace(rest)
+	if task == "" {
+		return "", false
+	}
+	return task, true
+}
+
+// swarmForMint records the swarm a "/swarm" mint coordinates. The row must
+// exist before the session's first spawn, which is where its board tools
+// are decided, so a failure here fails the mint: a session told to
+// coordinate with no board behind it would spend its first turn finding out
+// it cannot.
+func swarmForMint(ctx context.Context, store *state.Store, id domain.SessionID, description string) error {
+	if _, ok := swarmTask(description); !ok {
+		return nil
+	}
+	return store.CreateSwarm(ctx, domain.Swarm{
+		ID:          domain.SwarmID(id),
+		Coordinator: id,
+		CreatedAt:   time.Now(),
+	})
 }

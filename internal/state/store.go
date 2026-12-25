@@ -304,6 +304,39 @@ CREATE TABLE IF NOT EXISTS dispatches (
 CREATE INDEX IF NOT EXISTS dispatches_agent ON dispatches(agent_id);
 CREATE UNIQUE INDEX IF NOT EXISTS dispatches_step ON dispatches(agent_id, run_n, step_path);
 
+-- A swarm (DESIGN §3x): the roster a coordinating session named and the
+-- board its members post on. The id is derived from the coordinator's
+-- session id, so one session coordinates one swarm. monitor_wake_n notes
+-- the post number the @monitor was last woken on, so an all-quiet wake
+-- fires once per quiet spell. The retired workflow's crews table above is
+-- dead and never read; the swarm is not its return: no stages, no plans,
+-- only a roster and a board.
+CREATE TABLE IF NOT EXISTS swarms (
+	id          TEXT PRIMARY KEY,
+	name        TEXT NOT NULL DEFAULT '',
+	coordinator TEXT NOT NULL UNIQUE,
+	created_at  TEXT NOT NULL,
+	monitor_wake_n INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS swarm_members (
+	swarm     TEXT NOT NULL,
+	name      TEXT NOT NULL,
+	session   TEXT NOT NULL UNIQUE,
+	copy_path TEXT NOT NULL DEFAULT '',
+	added_at  TEXT NOT NULL,
+	removed_at TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (swarm, name)
+);
+CREATE TABLE IF NOT EXISTS swarm_posts (
+	swarm     TEXT NOT NULL,
+	n         INTEGER NOT NULL,
+	from_name TEXT NOT NULL,
+	text      TEXT NOT NULL,
+	mentions  TEXT NOT NULL DEFAULT '',
+	at        TEXT NOT NULL,
+	PRIMARY KEY (swarm, n)
+);
+
 -- The repositories a session has attached beside its primary one
 -- (DESIGN §27): one row per (session, repo). The branch is the session's own
 -- name in that repo; fork_point and landed_sha are what sessions carries

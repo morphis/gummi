@@ -342,12 +342,21 @@ func (e *Engine) scratchFilesDirFor(id domain.SessionID) string {
 // locate resolves the directory a session works in: the workspace, the
 // one directory every session shares (DESIGN §30). gummi makes nothing in
 // it: how a session keeps out of another's way is its own business.
-func (e *Engine) locate(_ context.Context, f domain.Session) (string, error) {
+func (e *Engine) locate(ctx context.Context, f domain.Session) (string, error) {
 	if !f.IsFreeform() {
 		return "", fmt.Errorf("%s is a retired %s, and it no longer runs", f.Name(), f.TypeName())
 	}
 	if e.cfg.Workspace.Root == "" {
 		return "", errors.New("this workspace has no directory")
+	}
+	// A swarm member the coordinator gave a copy to works in its copy (DESIGN
+	// §3x): the one narrow place gummi's one-workspace rule bends. A copy
+	// that no longer exists on disk falls back to the workspace, so a
+	// crashed removal never strands a member's turn.
+	if copy, ok, err := e.cfg.Store.MemberCopyOf(ctx, f.ID); err == nil && ok {
+		if _, serr := os.Stat(copy); serr == nil {
+			return copy, nil
+		}
 	}
 	return e.cfg.Workspace.Root, nil
 }

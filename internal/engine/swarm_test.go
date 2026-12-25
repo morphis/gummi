@@ -1,0 +1,431 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/sessionmint"
+)
+
+// swarmFake answers every session's turns and records each by the session
+// it was sent to, with the opts each session was started on.
+type swarmFake struct {
+	*agent.Fake
+	mu    sync.Mutex
+	opts  map[string]agent.SessionOpts
+	turns map[string][]string
+}
+
+func newSwarmFake() *swarmFake {
+	s := &swarmFake{Fake: agent.NewFake(""), opts: map[string]agent.SessionOpts{}, turns: map[string][]string{}}
+	s.Caps = agent.Capabilities{ClientTools: true, Interrupt: true, UsageEvents: true}
+	s.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
+		s.mu.Lock()
+		s.opts[opts.GummiSessionID] = opts
+		s.turns[opts.GummiSessionID] = append(s.turns[opts.GummiSessionID], msg)
+		s.mu.Unlock()
+		return []agent.Event{{Kind: agent.EventMessage, Text: "done"}, {Kind: agent.EventIdle}}
+	}
+	return s
+}
+
+func (s *swarmFake) toolsOf(id domain.SessionID) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var names []string
+	for _, td := range s.opts[string(id)].Tools {
+		names = append(names, td.Name)
+	}
+	return names
+}
+
+func (s *swarmFake) turnsOf(id domain.SessionID) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.turns[string(id)]...)
+}
+
+func (s *swarmFake) waitTurn(t *testing.T, id domain.SessionID, want string) int {
+	t.Helper()
+	deadline := time.Now().Add(testWaitTimeout)
+	for time.Now().Before(deadline) {
+		if n := countTurns(s, id, want); n > 0 {
+			return n
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("%s was never sent a turn holding %q; it was sent %q", id, want, s.turnsOf(id))
+	return 0
+}
+
+func countTurns(s *swarmFake, id domain.SessionID, want string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, m := range s.turns[string(id)] {
+		if strings.Contains(m, want) {
+			n++
+		}
+	}
+	return n
+}
+
+// swarmEngine is an engine whose session FF-001 coordinates a swarm, with
+// the person's allowance on and an envelope of $20.
+func swarmEngine(t *testing.T) (*Engine, *swarmFake, domain.Session, domain.Swarm) {
+	t.Helper()
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	f := freeformSession(1, "lift the tests")
+	f.Budget.Envelope = 20
+	createSession(t, e.cfg.Store, f)
+	sw := domain.Swarm{ID: domain.SwarmID(f.ID), Coordinator: f.ID, CreatedAt: time.Now()}
+	if err := e.cfg.Store.CreateSwarm(context.Background(), sw); err != nil {
+		t.Fatal(err)
+	}
+	sw, _, _ = e.cfg.Store.SwarmOf(context.Background(), f.ID)
+	return e, ag, f, sw
+}
+
+func memberArgs(t *testing.T, name, brief string, envelope int) json.RawMessage {
+	return jsonArgs(t, map[string]any{"name": name, "brief": brief, "envelope": envelope})
+}
+
+func boardArgs(t *testing.T, text string) json.RawMessage {
+	return jsonArgs(t, map[string]any{"text": text})
+}
+
+// TestASwarmMintsWithItsCommand: a session opened with "/swarm <task>" is
+// its swarm's coordinator from the moment it exists, and its title reads
+// the task without the command.
+func TestASwarmMintsWithItsCommand(t *testing.T) {
+	ws, store := newRepo(t)
+	t.Cleanup(func() { store.Close() })
+	ctx := context.Background()
+	f, err := sessionmint.Mint(ctx, store, ws, sessionmint.Input{Description: "/swarm add unit tests for the date utilities", Envelope: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(f.Title, "/swarm") {
+		t.Fatalf("the session's title is %q, want the task without the command", f.Title)
+	}
+	sw, ok, err := store.SwarmOf(ctx, f.ID)
+	if err != nil || !ok {
+		t.Fatalf("the minted session's swarm: ok=%v err=%v", ok, err)
+	}
+	if sw.Name != "" {
+		t.Fatalf("the swarm is named %q before its coordinator named it", sw.Name)
+	}
+	// A bare /swarm is refused: the task comes in the same breath
+	if _, err := sessionmint.Mint(ctx, store, ws, sessionmint.Input{Description: "/swarm", Envelope: 5}); err == nil ||
+		!strings.Contains(err.Error(), "task") {
+		t.Fatalf("a bare /swarm = %v, want it refused for its missing task", err)
+	}
+	// a plain prompt mints no swarm
+	plain, err := sessionmint.Mint(ctx, store, ws, sessionmint.Input{Description: "fix the flake", Envelope: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := store.SwarmOf(ctx, plain.ID); ok {
+		t.Fatal("a plain prompt minted a swarm")
+	}
+}
+
+// TestACoordinatorStaffsItsSwarm: naming, adding members under the
+// allowance and out of the pool, the brief posted to the board, and the
+// board tools riding with membership.
+func TestACoordinatorStaffsItsSwarm(t *testing.T) {
+	e, ag, f, sw := swarmEngine(t)
+	ctx := context.Background()
+
+	out, err := e.swarmStartText(ctx, f, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "Test Lift"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sw, _ = e.cfg.Store.SwarmByID(ctx, sw.ID); sw.Name != "test-lift" {
+		t.Fatalf("the swarm is named %q (%q)", sw.Name, out)
+	}
+
+	// without the allowance, no member
+	if err := e.SetMayStartSessions(ctx, f.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, "schedule-tests", "own internal/schedule", 4)); err == nil ||
+		!strings.Contains(err.Error(), "allowance") {
+		t.Fatalf("a member under no allowance = %v, want it refused", err)
+	}
+	if err := e.SetMayStartSessions(ctx, f.ID, true); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err = e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, "@schedule-tests", "own internal/schedule; nothing outside _test.go", 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := startedChild(t, e, f.ID)
+	if !strings.Contains(out, string(child.ID)) {
+		t.Errorf("the add says %q, want it to name %s", out, child.ID)
+	}
+	if child.Budget.Envelope != 4 {
+		t.Errorf("@schedule-tests has an envelope of %d, want 4", child.Budget.Envelope)
+	}
+	m, ok, _ := e.cfg.Store.MemberOfSession(ctx, child.ID)
+	if !ok || m.Name != "schedule-tests" || m.Swarm != sw.ID {
+		t.Fatalf("@schedule-tests reads %+v", m)
+	}
+	// the brief is on the board, from the coordinator, naming the member
+	posts, _ := e.cfg.Store.PostsSince(ctx, sw.ID, 0)
+	if len(posts) != 1 || posts[0].From != domain.CoordinatorName || len(posts[0].Mentions) != 1 || posts[0].Mentions[0] != "schedule-tests" {
+		t.Fatalf("the board reads %+v, want the coordinator's brief naming @schedule-tests", posts)
+	}
+	// the member's opening turn carries the brief and the board etiquette
+	ag.waitTurn(t, child.ID, "You are @schedule-tests")
+	// the board tools ride with membership, and no agent tools
+	tools := ag.toolsOf(child.ID)
+	if !hasTool(tools, boardPostToolName) || !hasTool(tools, boardReadToolName) {
+		t.Errorf("@schedule-tests's tools are %v, want the board pair", tools)
+	}
+	if hasTool(tools, sessionStartToolName) {
+		t.Errorf("@schedule-tests carries %v: no member starts sessions", tools)
+	}
+	// a taken name is refused
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, "schedule-tests", "again", 4)); err == nil {
+		t.Fatal("a second @schedule-tests was accepted")
+	}
+	// the coordinator carries its own tools beside the board pair (its
+	// backend spawns with its first turn)
+	if _, err := e.OpenFreeform(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if ff := e.Freeform(f.ID); ff == nil {
+		t.Fatal("no freeform for the coordinator")
+	} else if err := ff.SendTurn(ctx, "how is the swarm", nil); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(testWaitTimeout)
+	for time.Now().Before(deadline) && len(ag.toolsOf(f.ID)) == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !hasTool(ag.toolsOf(f.ID), swarmMemberAddToolName) || !hasTool(ag.toolsOf(f.ID), boardPostToolName) {
+		t.Errorf("the coordinator's tools are %v", ag.toolsOf(f.ID))
+	}
+}
+
+func hasTool(names []string, want string) bool {
+	for _, n := range names {
+		if n == want {
+			return true
+		}
+	}
+	return false
+}
+
+// TestABoardPostWakesTheMembersItNames: a post becomes the named member's
+// next turn, and a post that names nobody wakes nobody.
+func TestABoardPostWakesTheMembersItNames(t *testing.T) {
+	e, ag, f, sw := swarmEngine(t)
+	ctx := context.Background()
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, "parser", "own the parser", 4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, "tests", "own the tests", 4)); err != nil {
+		t.Fatal(err)
+	}
+	roster, _ := e.cfg.Store.MembersOf(ctx, sw.ID)
+	var parser, tests domain.Session
+	for _, m := range roster {
+		f2, _ := e.cfg.Store.GetSession(ctx, m.Session)
+		if m.Name == "parser" {
+			parser = f2
+		} else {
+			tests = f2
+		}
+	}
+	// the two briefs are posts #1 and #2
+	ag.waitTurn(t, tests.ID, "You are @tests")
+
+	role, on, err := e.swarmRoleOf(ctx, parser)
+	if err != nil || !on || role.coordinator {
+		t.Fatalf("@parser's role: %+v on=%v err=%v", role, on, err)
+	}
+	out, err := e.boardPostText(ctx, parser, role, on, boardArgs(t, "I hit a collision in the shared fixture — @tests hold off on the fixtures"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "woke @tests") {
+		t.Fatalf("the post says %q, want it to wake @tests", out)
+	}
+	// briefs #1 and #2, so the member's post is #3
+	ag.waitTurn(t, tests.ID, "Board post #3 from parser")
+
+	// @all wakes everyone on the roster but the poster
+	out, err = e.boardPostText(ctx, f, swarmRole{coordinator: true, swarm: sw}, true, boardArgs(t, "@all the verifier is coming — finish up"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "woke @parser, @tests") {
+		t.Fatalf("@all says %q", out)
+	}
+	// a post that names nobody wakes nobody
+	out, err = e.boardPostText(ctx, f, swarmRole{coordinator: true, swarm: sw}, true, boardArgs(t, "quietly noting progress"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "nobody is named") {
+		t.Fatalf("an unnamed post says %q", out)
+	}
+}
+
+// TestTheMonitorWakesWhenAllIsQuiet: the @monitor is woken once per quiet
+// spell, and a new post re-arms it.
+func TestTheMonitorWakesWhenAllIsQuiet(t *testing.T) {
+	e, ag, f, sw := swarmEngine(t)
+	ctx := context.Background()
+	for _, name := range []string{"parser", "monitor"} {
+		if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, name, "own your piece", 4)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	monitor := memberOf(t, e, sw, "monitor")
+	parser := memberOf(t, e, sw, "parser")
+	ag.waitTurn(t, monitor, "You are @monitor")
+	ag.waitTurn(t, parser, "You are @parser")
+
+	e.swarmQuietCheck(ctx, f.ID)
+	ag.waitTurn(t, monitor, "every member of")
+	// the claim is spent for this board state: a second check at the same
+	// last post wakes nobody, however many turn-ends fire it
+	woken, _ := e.cfg.Store.MonitorWakeN(ctx, sw.ID)
+	e.swarmQuietCheck(ctx, f.ID)
+	if now, _ := e.cfg.Store.MonitorWakeN(ctx, sw.ID); now != woken {
+		t.Fatal("one quiet spell woke the monitor twice")
+	}
+	if _, err := e.boardPostText(ctx, f, swarmRole{coordinator: true, swarm: sw}, true, boardArgs(t, "@all new instructions")); err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, parser, "new instructions")
+	// the re-arm happens on the turn-end hook: a member's or the
+	// coordinator's next quiet moment wakes the monitor again
+	ag.waitTurn(t, monitor, "every member of")
+}
+
+func memberOf(t *testing.T, e *Engine, sw domain.Swarm, name string) domain.SessionID {
+	t.Helper()
+	roster, err := e.cfg.Store.MembersOf(context.Background(), sw.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range roster {
+		if m.Name == name {
+			return m.Session
+		}
+	}
+	t.Fatalf("no @%s on the roster", name)
+	return ""
+}
+
+// TestARemovedMemberIsGoneForGood: removal closes the session, retires the
+// name, and refuses to revive it.
+func TestARemovedMemberIsGoneForGood(t *testing.T) {
+	e, _, f, sw := swarmEngine(t)
+	ctx := context.Background()
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgs(t, "parser", "own the parser", 4)); err != nil {
+		t.Fatal(err)
+	}
+	child := startedChild(t, e, f.ID)
+	waitIdle(t, e, child.ID)
+	out, err := e.swarmMemberRemoveText(ctx, f, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "parser"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, string(child.ID)) {
+		t.Errorf("the removal says %q, want it to name %s", out, child.ID)
+	}
+	if f2, _ := e.cfg.Store.GetSession(ctx, child.ID); f2.Stage != domain.StageDone {
+		t.Fatalf("@parser's session is %v, want closed", f2.Stage)
+	}
+	roster, _ := e.cfg.Store.MembersOf(ctx, sw.ID)
+	if roster[0].OnRoster() {
+		t.Fatal("@parser is still on the roster")
+	}
+	if _, err := e.swarmMemberRemoveText(ctx, f, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "parser"})); err == nil ||
+		!strings.Contains(err.Error(), "retired") {
+		t.Fatalf("a second removal = %v, want the retired sentence", err)
+	}
+}
+
+// TestAMemberWorksInItsOwnCopy: the coordinator's copy is a git worktree
+// under the workspace's .gummi, Engine.locate answers it, and removal
+// deletes it. In a workspace that is not a git checkout, a copy is refused.
+func TestAMemberWorksInItsOwnCopy(t *testing.T) {
+	e, _, f, sw := swarmEngine(t)
+	ctx := context.Background()
+
+	// not a git checkout: no copies to give
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgsCopy(t, "parser", "own the parser", 4, true)); err == nil ||
+		!strings.Contains(err.Error(), "not a git checkout") {
+		t.Fatalf("a copy outside a checkout = %v, want it refused", err)
+	}
+
+	// make the workspace a git checkout with one commit
+	run := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", e.cfg.Workspace.Root}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return string(out)
+	}
+	run("init", "-q")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "test")
+	run("config", "commit.gpgsign", "false")
+	if err := os.WriteFile(filepath.Join(e.cfg.Workspace.Root, "README.md"), []byte("# ws\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "README.md")
+	run("commit", "-q", "-m", "readme")
+
+	out, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgsCopy(t, "parser", "own the parser", 4, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "its own copy of the workspace") {
+		t.Fatalf("the add says %q", out)
+	}
+	child := startedChild(t, e, f.ID)
+	m, ok, _ := e.cfg.Store.MemberOfSession(ctx, child.ID)
+	if !ok || m.CopyPath == "" {
+		t.Fatalf("@parser reads %+v, want a copy path", m)
+	}
+	if _, err := os.Stat(m.CopyPath); err != nil {
+		t.Fatalf("@parser's copy: %v", err)
+	}
+	member, err := e.cfg.Store.GetSession(ctx, child.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wd, lerr := e.locate(ctx, member); lerr != nil || wd != m.CopyPath {
+		t.Fatalf("locate = %q (%v), want the copy %q", wd, lerr, m.CopyPath)
+	}
+	waitIdle(t, e, child.ID)
+	if _, err := e.swarmMemberRemoveText(ctx, f, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "parser"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(m.CopyPath); !os.IsNotExist(err) {
+		t.Fatalf("@parser's copy survived its removal: %v", err)
+	}
+}
+
+func memberArgsCopy(t *testing.T, name, brief string, envelope int, copy bool) json.RawMessage {
+	return jsonArgs(t, map[string]any{"name": name, "brief": brief, "envelope": envelope, "copy": copy})
+}

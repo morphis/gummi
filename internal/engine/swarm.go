@@ -1,0 +1,642 @@
+package engine
+
+// A swarm (DESIGN §3x) is a roster and a board: the session that named it
+// coordinates; the sessions it started for the pieces are members with
+// @names; every member reads and writes one shared board, and no worker
+// messages another privately. Everything here answers only for the swarm a
+// session coordinates or the one it sits on. gummi still decides two things
+// and nothing else — money (a member's envelope comes out of its
+// coordinator's pool by the same rule as any child's) and the person's say
+// (the allowance gates every member, and a member's question is the
+// person's, on the member's own page). The board carries the team's talk;
+// it is not a workflow: no stage, no gate, no plan is gummi's to hold.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/rmtree"
+	"github.com/morphis/gummi/internal/sessionmint"
+	"github.com/morphis/gummi/internal/state"
+)
+
+const (
+	swarmStartToolName       = "swarm_start"
+	swarmMemberAddToolName   = "swarm_member_add"
+	swarmMemberRemoveToolNm  = "swarm_member_remove"
+	swarmMemberModelToolName = "swarm_member_model"
+	boardPostToolName        = "board_post"
+	boardReadToolName        = "board_read"
+)
+
+// isSwarmTool reports whether name is one of a swarm's tools.
+func isSwarmTool(name string) bool {
+	switch name {
+	case swarmStartToolName, swarmMemberAddToolName, swarmMemberRemoveToolNm,
+		swarmMemberModelToolName, boardPostToolName, boardReadToolName:
+		return true
+	}
+	return false
+}
+
+// isMemberTool reports whether name is one of the board tools every member
+// carries. The coordinator's own tools name a swarm's shape; the board
+// tools are what membership rides with.
+func isMemberTool(name string) bool {
+	return name == boardPostToolName || name == boardReadToolName
+}
+
+// coordinatorSwarmTools are the swarm tools the coordinating session
+// carries: naming the swarm, its roster, and the board every member shares.
+func coordinatorSwarmTools() []agent.ToolDef {
+	member := str("The member's @name: 1–32 lowercase letters, digits or dashes — @parser, @api-tests; a numbered pool is @fix-1, @fix-2. The coordinator posts as \"coordinator\" and @all names everyone on the roster, so neither is a member's name.")
+	return []agent.ToolDef{
+		mkTool(swarmStartToolName,
+			"Name the swarm you coordinate. One name per swarm, lowercase-dashed, shown on its pane; call it once, early, before you add members.",
+			map[string]any{"name": str("The swarm's name, lowercase-dashed: test-lift, api-cleanup.")}, "name"),
+		mkTool(swarmMemberAddToolName,
+			"Add a named member to the swarm you coordinate: it starts as its own session with a public brief posted to the board. "+
+				"Its envelope comes out of yours by the same rule as any session you start, under the person's standing allowance. "+
+				"Give a member its own copy of the workspace (copy) only when it would edit or build at the same time as another: "+
+				"a copy is a git worktree gummi cuts and deletes with the member, so the workspace must be a git checkout.",
+			map[string]any{
+				"name":     member,
+				"brief":    str("The member's public brief, posted to the board: what it owns, what it must not touch, what done looks like, and how to report (say \"post @verifier [done] …\" when a verifier reads it)."),
+				"envelope": map[string]any{"type": "integer", "description": "The member's budget in credits (cents), carved from yours."},
+				"backend":  str("The agent the member runs on; empty for yours. A verifier on a different model catches what one model misses."),
+				"model":    str("The model the member runs on; empty for that agent's default."),
+				"copy":     map[string]any{"type": "boolean", "description": "Give the member its own working copy of the workspace (a git worktree) when it would collide with another."},
+			}, "name", "brief", "envelope"),
+		mkTool(swarmMemberRemoveToolNm,
+			"Remove a member of the swarm you coordinate, for good: a removed member cannot be revived — add a new one under a new name instead. "+
+				"It must not be mid-turn; when its work should reach the workspace, have it land its changes first, then remove it. "+
+				"Removing deletes its working copy. Retire your members when the work is done: a finished swarm's roster is you alone.",
+			map[string]any{"name": member}, "name"),
+		mkTool(swarmMemberModelToolName,
+			"Move a waiting member of the swarm you coordinate to another agent or model: it keeps its conversation and continues on the new one. "+
+				"A member mid-turn refuses until its turn ends.",
+			map[string]any{
+				"name":    member,
+				"backend": str("The agent it moves to; empty keeps its agent."),
+				"model":   str("The model it moves to."),
+			}, "name", "model"),
+		mkTool(boardPostToolName,
+			"Post to your swarm's board, where every member reads: assignments, questions, diff summaries, test results. "+
+				"Address the members the post is for with @name, a numbered pool's @prefix, or @all; a mention wakes a waiting member at no cost until then. "+
+				"Workers do not message each other privately: the board is the whole team's talk, in order.",
+			map[string]any{"text": str("The post. Name who it is for with @mentions in the words.")}, "text"),
+		mkTool(boardReadToolName,
+			"Read your swarm's board: the ordered feed of posts, each with its sender, number, mentions and time.",
+			map[string]any{"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."}}),
+	}
+}
+
+// memberBoardTools are the board tools a member carries — the board is the
+// only channel between members.
+func memberBoardTools() []agent.ToolDef {
+	return []agent.ToolDef{
+		mkTool(boardPostToolName,
+			"Post to your swarm's board, where the coordinator and every member read: your plan, questions, diff summaries, test results, and your reports. "+
+				"Address who the post is for with @name, a numbered pool's @prefix, @coordinator, or @all; a mention wakes a waiting member at no cost until then. "+
+				"Workers do not message each other privately: the board is the whole team's talk, in order. When your brief's report format says so, follow it (\"post @verifier [done] …\").",
+			map[string]any{"text": str("The post. Name who it is for with @mentions in the words.")}, "text"),
+		mkTool(boardReadToolName,
+			"Read your swarm's board: the ordered feed of posts, each with its sender, number, mentions and time.",
+			map[string]any{"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."}}),
+	}
+}
+
+const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts, and report to the person in this thread. Every member's envelope comes out of yours; you cannot raise one. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
+
+const swarmMemberHint = `You are a member of a swarm: the brief on the board (board_read) says what you own, what you must not touch, and what done looks like. Work in the workspace as it is; coordinate only on the board with board_post — address @coordinator, the member you mean, or @all — and never message another member privately. Keep the board fed in short posts: your plan when you start, what you found, your diff when you land it, your report in your brief's format. When you have nothing to do, say so on the board and wait: a member that is not mid-turn spends nothing, and a post that mentions you wakes you.`
+
+// swarmRole is what a session is to a swarm: its coordinator, a member on
+// the roster, or nothing.
+type swarmRole struct {
+	coordinator bool
+	swarm       domain.Swarm
+	member      domain.SwarmMember
+}
+
+// swarmRoleOf reads what session is to its swarm. A coordinator's swarm is
+// minted with it (a "/swarm" opening turn writes the row in sessionmint), a
+// member's roster row is written before it spawns — so the answer is
+// stable for a session's whole life and its tools are decided with it.
+func (e *Engine) swarmRoleOf(ctx context.Context, f domain.Session) (swarmRole, bool, error) {
+	if sw, ok, err := e.cfg.Store.SwarmOf(ctx, f.ID); err != nil {
+		return swarmRole{}, false, err
+	} else if ok {
+		return swarmRole{coordinator: true, swarm: sw}, true, nil
+	}
+	m, ok, err := e.cfg.Store.MemberOfSession(ctx, f.ID)
+	if err != nil || !ok {
+		return swarmRole{}, false, err
+	}
+	sw, err := e.cfg.Store.SwarmByID(ctx, m.Swarm)
+	if err != nil {
+		return swarmRole{}, false, err
+	}
+	return swarmRole{swarm: sw, member: m}, m.OnRoster(), nil
+}
+
+// handleSwarmTool serves a swarm's tools.
+func (e *Engine) handleSwarmTool(s *Conversation, tc *agent.ToolCall) {
+	f := s.Session
+	ctx := WithActor(context.Background(), agentActor(f.ID))
+	if fresh, err := e.cfg.Store.GetSession(ctx, f.ID); err == nil {
+		f = fresh
+	}
+	role, onBoard, err := e.swarmRoleOf(ctx, f)
+	if err != nil {
+		e.resolveNow(s, tc.ID, "error: "+err.Error())
+		return
+	}
+	var out string
+	switch tc.Name {
+	case boardPostToolName:
+		out, err = e.boardPostText(ctx, f, role, onBoard, tc.Args)
+	case boardReadToolName:
+		out, err = e.boardReadText(ctx, role, tc.Args)
+	case swarmStartToolName:
+		out, err = e.swarmStartText(ctx, f, role, tc.Args)
+	case swarmMemberAddToolName:
+		out, err = e.swarmMemberAddText(ctx, f, role, tc.Args)
+	case swarmMemberRemoveToolNm:
+		out, err = e.swarmMemberRemoveText(ctx, f, role, tc.Args)
+	case swarmMemberModelToolName:
+		out, err = e.swarmMemberModelText(ctx, role, tc.Args)
+	default:
+		err = fmt.Errorf("unknown swarm tool %q", tc.Name)
+	}
+	if err != nil {
+		out = "error: " + err.Error()
+	}
+	e.resolveNow(s, tc.ID, out)
+}
+
+// swarmStartText names the swarm the session coordinates. The swarm's row
+// exists from its mint; the name is the one thing a mint cannot know.
+func (e *Engine) swarmStartText(ctx context.Context, f domain.Session, role swarmRole, args json.RawMessage) (string, error) {
+	if !role.coordinator {
+		return "", errors.New("swarm_start names the swarm you coordinate; this session is not one")
+	}
+	var a struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return "", fmt.Errorf("arguments: %w", err)
+	}
+	name := strings.ToLower(strings.TrimSpace(a.Name))
+	slug, err := domain.Slugify(name)
+	if err != nil {
+		return "", fmt.Errorf("a swarm's name: %w", err)
+	}
+	if err := e.cfg.Store.NameSwarm(ctx, role.swarm.ID, slug); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("the swarm is named %s; add its members with swarm_member_add and post their briefs to the board", slug), nil
+}
+
+// swarmMemberAddText starts a member of the swarm the session coordinates:
+// the same mint as any session it starts (allowance, envelope out of its
+// pool), a roster row written before the member spawns so its board tools
+// ride with it, its own git-worktree copy of the workspace when copy says
+// so, and its brief on the board for everyone to see.
+func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Session, role swarmRole, args json.RawMessage) (string, error) {
+	if !role.coordinator {
+		return "", errors.New("swarm_member_add serves the swarm you coordinate; this session is not one")
+	}
+	if agentSession.Stage == domain.StageDone {
+		return "", errors.New("this agent is closed")
+	}
+	var a struct {
+		Name     string `json:"name"`
+		Brief    string `json:"brief"`
+		Envelope int    `json:"envelope"`
+		Backend  string `json:"backend"`
+		Model    string `json:"model"`
+		Copy     bool   `json:"copy"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return "", fmt.Errorf("arguments: %w", err)
+	}
+	name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.Name), "@")))
+	brief := strings.TrimSpace(a.Brief)
+	switch {
+	case !domain.ValidMemberName(name):
+		return "", fmt.Errorf("%q is not a member's name: 1–32 lowercase letters, digits or dashes, and not coordinator or all", a.Name)
+	case brief == "":
+		return "", errors.New("a member starts with a public brief: what it owns, what it must not touch, what done looks like")
+	case !e.MayStartSessions(ctx, agentSession.ID):
+		return "", errors.New("the person has turned off this agent's allowance to start sessions; they turn it back on from your session")
+	case a.Envelope <= 0:
+		return "", errors.New("a member needs an envelope above zero, carved from yours")
+	case agentSession.Budget.Envelope <= 0:
+		return "", errors.New("a member's envelope comes out of yours, and you have none: ask the person to give you one")
+	}
+	if left, _ := e.sessionPoolLeft(ctx, agentSession); float64(a.Envelope) > left {
+		return "", fmt.Errorf("an envelope of %s is more than the %s your pool has left, with your open sessions' envelopes held",
+			domain.FormatDollars(float64(a.Envelope)), domain.FormatDollars(max(0, left)))
+	}
+	if a.Backend != "" || a.Model != "" {
+		if err := CheckSessionModel(strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)); err != nil {
+			return "", err
+		}
+	}
+	// The member's copy, if any, is cut before its session exists, so a
+	// failed mint leaves only a worktree to drop; the roster row is written
+	// after the mint, carrying the session and the copy, still before the
+	// member spawns — its board tools are decided with its tools.
+	copyPath, err := e.swarmMemberCopy(role.swarm, name, a.Copy)
+	if err != nil {
+		return "", err
+	}
+	roster, rerr := e.cfg.Store.MembersOf(ctx, role.swarm.ID)
+	if rerr != nil {
+		e.dropWorktree(copyPath)
+		return "", rerr
+	}
+	for _, m := range roster {
+		if m.Name == name {
+			e.dropWorktree(copyPath)
+			return "", fmt.Errorf("@%s is already on the roster, and a name is never reused: add a fresh member under a fresh name", name)
+		}
+	}
+	prompt := fmt.Sprintf("You are @%s on the swarm %q. Your brief: %s\n\n%s", name, role.swarm.Name, brief, swarmMemberHint)
+	child, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description:    prompt,
+		Title:          fmt.Sprintf("@%s · %s", name, headOf(brief, 60)),
+		Envelope:       a.Envelope,
+		SessionBackend: strings.TrimSpace(a.Backend),
+		SessionModel:   strings.TrimSpace(a.Model),
+		Dispatch:       &state.Dispatch{Agent: agentSession.ID, Envelope: a.Envelope, CreatedAt: e.now()},
+	})
+	if err != nil {
+		e.dropWorktree(copyPath)
+		return "", fmt.Errorf("minted @%s's session: %w", name, err)
+	}
+	if err := e.cfg.Store.AddMember(ctx, domain.SwarmMember{Swarm: role.swarm.ID, Name: name, Session: child.ID, CopyPath: copyPath, AddedAt: e.now()}); err != nil {
+		e.dropWorktree(copyPath)
+		return "", fmt.Errorf("@%s (%s): %w", name, child.ID, err)
+	}
+	e.agentNote(agentSession.ID, fmt.Sprintf("added @%s to the swarm %s (%s) with an envelope of %s",
+		name, role.swarm.Name, child.ID, domain.FormatDollars(float64(a.Envelope))))
+	ff, err := e.OpenFreeform(ctx, child)
+	if err != nil {
+		return "", fmt.Errorf("added @%s (%s) but could not open it: %w", name, child.ID, err)
+	}
+	if err := ff.KickoffWith(ctx, prompt); err != nil {
+		return "", fmt.Errorf("added @%s (%s) but could not send its brief: %w", name, child.ID, err)
+	}
+	// The brief is the board's first word about the member: posted so every
+	// member sees who owns what. It names the member, but wakes nobody —
+	// the member's opening turn already carries it.
+	if _, err := e.cfg.Store.AppendPost(ctx, domain.SwarmPost{
+		Swarm: role.swarm.ID, From: domain.CoordinatorName,
+		Text: fmt.Sprintf("@%s your brief: %s", name, brief), Mentions: []string{name}, At: e.now(),
+	}); err != nil {
+		return "", fmt.Errorf("added @%s (%s) but could not post its brief: %w", name, child.ID, err)
+	}
+	e.send(Event{Session: child.ID, Stage: child.Stage, Kind: EventSessionCreated})
+	where := "the workspace"
+	if copyPath != "" {
+		where = "its own copy of the workspace"
+	}
+	return fmt.Sprintf("added @%s as session %s, working in %s; its brief is on the board; you are woken when it ends a turn", name, child.ID, where), nil
+}
+
+// swarmMemberCopy cuts a member's working copy of the workspace: a git
+// worktree under the workspace's own .gummi, the one narrow place gummi
+// runs git (DESIGN §3x, the amended no-git rule). A workspace that is not a
+// git checkout has no copies: its members share the one tree.
+func (e *Engine) swarmMemberCopy(sw domain.Swarm, name string, want bool) (string, error) {
+	if !want {
+		return "", nil
+	}
+	root := e.cfg.Workspace.Root
+	if out, err := exec.CommandContext(context.Background(), "git", "-C", root, "rev-parse", "--is-inside-work-tree").Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+		return "", errors.New("this workspace is not a git checkout, so it has no copies to give: its members share the one tree, or the person makes the workspace a checkout")
+	}
+	path := filepath.Join(root, ".gummi", "swarm", sw.ID, name)
+	cmd := e.gitCmd("worktree", "add", path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("cutting @%s's copy of the workspace: %w: %s", name, err, strings.TrimSpace(string(out)))
+	}
+	return path, nil
+}
+
+// dropWorktree removes a member's working copy, copy and record alike —
+// what the member left in it that was never landed goes with it.
+func (e *Engine) dropWorktree(path string) {
+	if path == "" {
+		return
+	}
+	cmd := e.gitCmd("worktree", "remove", path)
+	_, _ = cmd.CombinedOutput()
+	_ = rmtree.RemoveAll(path)
+}
+
+// gitCmd is one git command run in the workspace.
+func (e *Engine) gitCmd(args ...string) *exec.Cmd {
+	all := append([]string{"-C", e.cfg.Workspace.Root}, args...)
+	return exec.CommandContext(context.Background(), "git", all...)
+}
+
+// swarmMemberRemoveText retires a member for good: its session closes, its
+// working copy is deleted, its name is never reused. A member mid-turn
+// refuses until its turn ends — its work lands first.
+func (e *Engine) swarmMemberRemoveText(ctx context.Context, agentSession domain.Session, role swarmRole, args json.RawMessage) (string, error) {
+	if !role.coordinator {
+		return "", errors.New("swarm_member_remove serves the swarm you coordinate; this session is not one")
+	}
+	name, member, err := e.swarmMemberArg(ctx, role, args)
+	if err != nil {
+		return "", err
+	}
+	if ff := e.Freeform(member.Session); ff != nil && ff.Busy() {
+		return "", fmt.Errorf("@%s is mid-turn: have it land its changes first, then remove it", name)
+	}
+	f, err := e.cfg.Store.GetSession(ctx, member.Session)
+	if err != nil {
+		return "", err
+	}
+	if f.Stage != domain.StageDone {
+		if _, err := e.CloseSession(ctx, member.Session, agentActor(agentSession.ID)); err != nil {
+			return "", err
+		}
+	}
+	// The close above retires the roster row and drops the copy; these two
+	// are for a member the person closed earlier, and are no-ops otherwise.
+	if err := e.cfg.Store.RetireMember(ctx, role.swarm.ID, name, e.now()); err != nil {
+		return "", err
+	}
+	e.dropWorktree(member.CopyPath)
+	e.agentNote(agentSession.ID, fmt.Sprintf("removed @%s of the swarm %s (%s) — a removed member cannot come back", name, role.swarm.Name, member.Session))
+	return fmt.Sprintf("removed @%s (%s) for good; the roster carries the retired name and a new member takes a new one", name, member.Session), nil
+}
+
+// swarmMemberModelText moves a waiting member to another agent or model; it
+// keeps its conversation.
+func (e *Engine) swarmMemberModelText(ctx context.Context, role swarmRole, args json.RawMessage) (string, error) {
+	if !role.coordinator {
+		return "", errors.New("swarm_member_model serves the swarm you coordinate; this session is not one")
+	}
+	name, member, err := e.swarmMemberArg(ctx, role, args)
+	if err != nil {
+		return "", err
+	}
+	var a struct {
+		Backend string `json:"backend"`
+		Model   string `json:"model"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return "", fmt.Errorf("arguments: %w", err)
+	}
+	f, err := e.cfg.Store.GetSession(ctx, member.Session)
+	if err != nil {
+		return "", err
+	}
+	if f.Stage == domain.StageDone {
+		return "", fmt.Errorf("@%s is retired", name)
+	}
+	if err := e.SwitchSessionModel(ctx, member.Session, strings.TrimSpace(a.Backend), strings.TrimSpace(a.Model)); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("moved @%s to %s; it keeps its conversation and continues on it when next woken", name, strings.TrimSpace(a.Model)), nil
+}
+
+// swarmMemberArg reads a member-tool's @name argument and answers the
+// member's roster row, refusing a name that is nobody.
+func (e *Engine) swarmMemberArg(ctx context.Context, role swarmRole, args json.RawMessage) (string, domain.SwarmMember, error) {
+	var a struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return "", domain.SwarmMember{}, fmt.Errorf("arguments: %w", err)
+	}
+	name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.Name), "@")))
+	roster, err := e.cfg.Store.MembersOf(ctx, role.swarm.ID)
+	if err != nil {
+		return "", domain.SwarmMember{}, err
+	}
+	for _, m := range roster {
+		if m.Name == name {
+			if !m.OnRoster() {
+				return name, m, fmt.Errorf("@%s is retired; add a new member under a new name", name)
+			}
+			return name, m, nil
+		}
+	}
+	return name, domain.SwarmMember{}, fmt.Errorf("@%s is nobody on this swarm's roster", name)
+}
+
+// boardPostText appends a post to the swarm's board and wakes each member
+// the post mentions: the post becomes that member's next turn, queued
+// behind one in flight. A member waiting on the person stays asleep — the
+// person's say comes first — and the poster hears so.
+func (e *Engine) boardPostText(ctx context.Context, f domain.Session, role swarmRole, onBoard bool, args json.RawMessage) (string, error) {
+	if !onBoard {
+		return "", errors.New("board_post is a swarm member's tool; this session has no swarm board")
+	}
+	var a struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return "", fmt.Errorf("arguments: %w", err)
+	}
+	text := strings.TrimSpace(a.Text)
+	if text == "" {
+		return "", errors.New("a board post carries words")
+	}
+	roster, err := e.cfg.Store.MembersOf(ctx, role.swarm.ID)
+	if err != nil {
+		return "", err
+	}
+	names := make([]string, 0, len(roster))
+	for _, m := range roster {
+		if m.OnRoster() {
+			names = append(names, m.Name)
+		}
+	}
+	from := domain.CoordinatorName
+	if !role.coordinator {
+		from = role.member.Name
+	}
+	n, err := e.cfg.Store.AppendPost(ctx, domain.SwarmPost{Swarm: role.swarm.ID, From: from, Text: text, Mentions: domain.MentionsIn(text, names), At: e.now()})
+	if err != nil {
+		return "", err
+	}
+	e.send(Event{Session: f.ID, Stage: f.Stage, Kind: EventUpdated})
+	woken, held := e.wakeMentions(ctx, role.swarm, n, from, text)
+	switch {
+	case len(woken) == 0 && len(held) == 0:
+		return fmt.Sprintf("posted #%d to the board; nobody is named, so nobody wakes", n), nil
+	case len(held) == 0:
+		return fmt.Sprintf("posted #%d to the board; woke %s", n, strings.Join(woken, ", ")), nil
+	default:
+		return fmt.Sprintf("posted #%d to the board; woke %s; %s is waiting on the person and reads the board when answered",
+			n, strings.Join(woken, ", "), strings.Join(held, ", ")), nil
+	}
+}
+
+// wakeMentions delivers a post to each member it names: the post becomes
+// that member's next turn, queued behind one in flight. A member with a
+// question open for the person is held, not woken — the post is on the
+// board for it to read on its next wake.
+func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from, text string) (woken, held []string) {
+	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
+	if err != nil {
+		return nil, nil
+	}
+	var names []string
+	byName := map[string]domain.SwarmMember{}
+	for _, m := range roster {
+		if m.OnRoster() {
+			names = append(names, m.Name)
+			byName[m.Name] = m
+		}
+	}
+	for _, name := range domain.MentionsIn(text, names) {
+		m, ok := byName[name]
+		if !ok || m.Session == "" {
+			continue
+		}
+		ff := e.Freeform(m.Session)
+		if ff != nil && ff.Snapshot().PendingAsk != nil {
+			held = append(held, "@"+name)
+			continue
+		}
+		f, err := e.cfg.Store.GetSession(ctx, m.Session)
+		if err != nil || f.Stage == domain.StageDone {
+			continue
+		}
+		msg := fmt.Sprintf("Board post #%d from %s, naming you: %s", n, from, text)
+		woken = append(woken, "@"+name)
+		go func(id domain.SessionID, msg string) {
+			ctx := WithActor(context.Background(), "swarm:"+sw.ID)
+			_ = e.sendSessionTurn(ctx, id, msg)
+		}(m.Session, msg)
+	}
+	return woken, held
+}
+
+func keys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// boardReadText answers the board's feed from a post on.
+func (e *Engine) boardReadText(ctx context.Context, role swarmRole, args json.RawMessage) (string, error) {
+	var a struct {
+		Since int `json:"since"`
+	}
+	_ = json.Unmarshal(args, &a)
+	posts, err := e.cfg.Store.PostsSince(ctx, role.swarm.ID, a.Since)
+	if err != nil {
+		return "", err
+	}
+	if len(posts) == 0 {
+		return "the board is empty: no post since #" + fmt.Sprint(a.Since), nil
+	}
+	var b strings.Builder
+	for _, p := range posts {
+		fmt.Fprintf(&b, "#%d %s → %s: %s\n", p.N, p.From, mentionWords(p.Mentions), headOf(p.Text, 400))
+	}
+	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+func mentionWords(mentions []string) string {
+	if len(mentions) == 0 {
+		return "the board"
+	}
+	out := make([]string, len(mentions))
+	for i, m := range mentions {
+		out[i] = "@" + m
+	}
+	return strings.Join(out, " ")
+}
+
+// swarmQuietCheck is the @monitor's rule (DESIGN §3x): when every member of
+// a swarm has gone quiet — none mid-turn, none holding a queued line, none
+// waiting on the person — and the work is not retired, the monitor is woken
+// with the board to nudge whoever can get it moving. It fires once per
+// quiet spell: not again until a new post lands. It runs when any session
+// of the swarm ends a turn — a member's or the coordinator's — since either
+// can be the moment everything went still.
+func (e *Engine) swarmQuietCheck(ctx context.Context, id domain.SessionID) {
+	sw, ok, err := e.cfg.Store.SwarmOf(ctx, id)
+	if err != nil {
+		return
+	}
+	if !ok {
+		m, mok, err := e.cfg.Store.MemberOfSession(ctx, id)
+		if err != nil || !mok || !m.OnRoster() {
+			return
+		}
+		sw, err = e.cfg.Store.SwarmByID(ctx, m.Swarm)
+		if err != nil {
+			return
+		}
+	}
+	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
+	if err != nil {
+		return
+	}
+	var monitor *domain.SwarmMember
+	for i := range roster {
+		mm := roster[i]
+		if !mm.OnRoster() {
+			continue
+		}
+		if mm.Name == "monitor" {
+			monitor = &roster[i]
+			continue
+		}
+		if ff := e.Freeform(mm.Session); ff != nil && (ff.Busy() || len(ff.Queued()) > 0 || ff.Snapshot().PendingAsk != nil) {
+			return
+		}
+	}
+	if ff := e.Freeform(sw.Coordinator); ff != nil && ff.Busy() {
+		return
+	}
+	if monitor == nil {
+		return
+	}
+	last, err := e.cfg.Store.LastPostN(ctx, sw.ID)
+	if err != nil {
+		return
+	}
+	claimed, err := e.cfg.Store.ClaimMonitorWake(ctx, sw.ID, last)
+	if err != nil || !claimed {
+		return
+	}
+	msg := fmt.Sprintf("Board: every member of %q is quiet and the work may not be done. Read the board (board_read); if a piece is unfinished, post to whoever can get it moving and wake it with a mention; if the work is done, say so and wait.", sw.Name)
+	go func(id domain.SessionID, msg string) {
+		_ = e.sendSessionTurn(WithActor(context.Background(), "swarm:"+sw.ID), id, msg)
+	}(monitor.Session, msg)
+}
+
+// swarmRetireOnClose takes a member off its swarm's roster when its session
+// is closed by any hand: the person's, its coordinator's, an exhausted
+// envelope. A removed member cannot be revived.
+func (e *Engine) swarmRetireOnClose(ctx context.Context, id domain.SessionID) {
+	m, ok, err := e.cfg.Store.MemberOfSession(ctx, id)
+	if err != nil || !ok || !m.OnRoster() {
+		return
+	}
+	if err := e.cfg.Store.RetireMember(ctx, m.Swarm, m.Name, time.Now()); err != nil {
+		return
+	}
+	e.dropWorktree(m.CopyPath)
+}
