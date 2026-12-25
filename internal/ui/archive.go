@@ -77,6 +77,9 @@ func (m *Shell) groupOf(r sessionRow, splitDone bool) workspaceGroup {
 func (m *Shell) archiveCount() int {
 	var n int
 	for _, r := range m.rows {
+		if r.TeamChild {
+			continue
+		}
 		if r.settled() && !m.recentlySettled(r) {
 			n++
 		}

@@ -1732,6 +1732,9 @@ func (m *Shell) displayOrderNestedWithPrios() ([]int, map[int]int, []priorityGro
 			continue
 		}
 		g := m.priorityOfRow(m.rows[i])
+		if m.rows[i].TeamChild && g != prioNeeds {
+			continue
+		}
 		prios[i] = g
 		buckets[g] = append(buckets[g], i)
 	}

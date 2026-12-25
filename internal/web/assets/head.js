@@ -101,14 +101,14 @@ function status (c) {
 
 const childrenOf = (id) => rows().filter(r => r.dispatchedBy === id)
 const lineageKey = () => {
-  const r = row(state.sel)
+  const r = state.session || row(state.sel)
   return r && [r.dispatchedBy, r.dispatchedByTitle, r.orchestrates, r.dispatched, r.orchestrates && childrenOf(r.id).map(k => [k.id, k.title, k.status])]
 }
 
 // lineage is whose a session is, or what it started: on a session an agent
 // started, a way to the agent; on an agent, the list of its sessions.
 function lineage () {
-  const r = row(state.sel)
+  const r = state.session || row(state.sel)
   if (r?.dispatchedBy) {
     return h('span', { class: 'lineage', testid: 'session-parent' }, 'started by ',
       h('a', { href: `#${r.dispatchedBy}`, testid: 'session-parent-link', onclick: (e) => { e.preventDefault(); ctx.select(r.dispatchedBy) } }, r.dispatchedByTitle || ref(r.dispatchedBy)))

@@ -29,6 +29,11 @@ type sessionRow struct {
 	Dispatched       int
 	MayStartSessions bool
 	Orchestrates     bool
+	// TeamChild is true for a teamwork's Project Orchestrator and its roster
+	// members: they remain openable from the Teamwork pane's Members tab,
+	// while staying hidden from the main session rail unless they need the
+	// person.
+	TeamChild bool
 	// ClosedAt is when a closed session was closed (Store.ClosedAt); zero
 	// on an open one, or one the record cannot date.
 	ClosedAt time.Time
@@ -130,13 +135,23 @@ func (m *Shell) loadRows() tea.Msg {
 	if err != nil {
 		dispatches = nil // the badges are a nicety; a failed read draws none
 	}
-	// every session that has started one, open or closed
+	teamChildren, err := m.store.TeamworkChildSessions(ctx)
+	if err != nil {
+		teamChildren = nil
+	}
+	// every session that has started a non-teamwork child, open or closed
 	orchestrators := map[domain.SessionID]bool{}
-	for _, d := range dispatches {
+	for id, d := range dispatches {
+		if teamChildren[id] {
+			continue
+		}
 		orchestrators[d.Agent] = true
 	}
 	openChildren := map[domain.SessionID]int{}
 	for _, f := range feats {
+		if teamChildren[f.ID] {
+			continue
+		}
 		if d, ok := dispatches[f.ID]; ok && f.Stage != domain.StageDone {
 			openChildren[d.Agent]++
 		}
@@ -183,7 +198,7 @@ func (m *Shell) loadRows() tea.Msg {
 		if f.Kind == domain.KindGoal {
 			continue
 		}
-		row := sessionRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID], Orchestrates: orchestrators[f.ID]}
+		row := sessionRow{F: f, Dispatched: openChildren[f.ID], MayStartSessions: starters[f.ID], Orchestrates: orchestrators[f.ID], TeamChild: teamChildren[f.ID]}
 		row.LastAt, row.Schedule = last[f.ID].At, scheduled[f.ID]
 		row.LastReply = threadfold.FirstLine(last[f.ID].Reply)
 		if d, ok := dispatches[f.ID]; ok {

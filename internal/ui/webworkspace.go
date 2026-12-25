@@ -43,6 +43,9 @@ func (m *Shell) WebWorkspace() webapi.Workspace {
 	}
 	for _, r := range m.rows {
 		row := m.webRow(r)
+		if r.TeamChild && row.Status != webapi.StatusNeeds {
+			continue
+		}
 		switch row.Status {
 		case webapi.StatusNeeds:
 			b.Counts.Needs++

@@ -95,6 +95,34 @@ func (s *Store) TeamworkBySwarm(ctx context.Context, swarm string) (domain.Teamw
 	return tw, true, nil
 }
 
+// TeamworkChildSessions returns every session that belongs under a teamwork
+// (its Project Orchestrator and every member on its roster, active or
+// retired). These live inside the Teamwork pane and stay hidden from the
+// workspace session rail.
+func (s *Store) TeamworkChildSessions(ctx context.Context) (map[domain.SessionID]bool, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT orchestrator FROM teamworks WHERE orchestrator != ''
+		UNION
+		SELECT m.session FROM swarm_members m
+		JOIN teamworks t ON t.swarm = m.swarm
+		WHERE m.session != ''`)
+	if err != nil {
+		return nil, fmt.Errorf("listing teamwork child sessions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[domain.SessionID]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scanning teamwork child session: %w", err)
+		}
+		if id != "" {
+			out[domain.SessionID(id)] = true
+		}
+	}
+	return out, rows.Err()
+}
+
 func scanTeamwork(r rowScanner) (domain.Teamwork, error) {
 	var tw domain.Teamwork
 	var sentinel, orchestrator, created string
