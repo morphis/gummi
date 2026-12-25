@@ -48,6 +48,18 @@ func (b *Bridge) Composer(ctx context.Context, id, text string) (webapi.Composer
 	return c, nil
 }
 
+// DraftComposer is GET /api/draft/composer: what a line typed into the
+// new-session draft would do. The draft holds no session, so there is
+// nothing to project off the loop — the draft's slash words are a pure
+// list, the same one the TUI's draft offers.
+func (b *Bridge) DraftComposer(text string) webapi.Composer {
+	out := webapi.Composer{}
+	if word, ok := strings.CutPrefix(strings.TrimLeft(text, " \t\n"), "/"); ok && !strings.ContainsAny(word, " \t\n") {
+		out.Completions = draftSlashCompletions(word)
+	}
+	return out
+}
+
 // Answer is POST /api/sessions/{id}/answer: answer the pinned decision with
 // one of its options, as person.
 //

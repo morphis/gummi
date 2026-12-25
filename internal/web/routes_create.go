@@ -9,6 +9,14 @@ import (
 func (s *Server) createRoutes() {
 	s.api("POST /api/sessions", s.handleCreateSession)
 	s.api("GET /api/form", s.handleForm)
+	s.api("GET /api/draft/composer", s.handleDraftComposer)
+}
+
+// handleDraftComposer is GET /api/draft/composer?text=…: what a line typed
+// into the new-session draft would do — the draft holds no session, so it
+// is the draft's slash words and nothing more.
+func (s *Server) handleDraftComposer(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.opt.Workspace.DraftComposer(r.URL.Query().Get("text")))
 }
 
 // handleForm is GET /api/form: the new-session form's choices, the

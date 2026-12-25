@@ -15,7 +15,7 @@
 // the session's first message, and sending it creates the session.
 
 import { h, $, clear, sessionName, icon, isMobile } from './dom.js?v=__ASSET_V__'
-import { post, sessionPath, uploadAttachment } from './api.js?v=__ASSET_V__'
+import { get, post, sessionPath, uploadAttachment } from './api.js?v=__ASSET_V__'
 import { on, set, state } from './store.js?v=__ASSET_V__'
 import { toast } from './toast.js?v=__ASSET_V__'
 import { answer, openDecision, wordsOption, highlight, enterSays, sentence, togglePick, NONE } from './decision.js?v=__ASSET_V__'
@@ -27,6 +27,7 @@ import { initTranscribe, isDictating } from './transcribe.js?v=__ASSET_V__'
 
 let classify = true // POST …/composer is answered by this server
 let said = null // { id, text, says, route } for the open session
+let draftSaid = null // { text, completions } for the new-session draft
 let timer = 0
 let sending = false
 // enter was pressed again while a line was still being sent
@@ -115,7 +116,7 @@ export function initComposer (ctx) {
     const files = [...(e.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'))
     if (files.length) { e.preventDefault(); addFiles(files) }
   })
-  on(['sel'], () => { clearComposer(); said = null; setNote('') })
+  on(['sel'], () => { clearComposer(); said = null; draftSaid = null; setNote('') })
   on(['session', 'hi', 'conn', 'picked', 'sessionDraft'], renderSays)
   on(['session', 'sessionDraft'], renderAttachButton)
   ctx.clearComposer = clearComposer
@@ -229,10 +230,14 @@ function setNote (text, tone = 'warn') {
   if (text) el.append(text)
 }
 
-// ask has the server classify the line, debounced.
+// ask has the server classify the line, debounced. A draft has no session
+// to classify a line against, so it asks the draft composer instead: what
+// a "/word" in a new session could become (the swarm command lives here —
+// a swarm starts with the session it mints).
 function ask () {
   clearTimeout(timer)
-  if (!classify || !state.sel) return
+  if (!classify) return
+  if (!state.sel) { askDraft(); return }
   const id = state.sel
   const text = state.draft
   if (!text.trim()) return
@@ -251,9 +256,25 @@ async function classifyNow (id, text) {
   }
 }
 
+// askDraft completes a draft's half-typed "/word" off the server, the same
+// list the TUI's draft offers; a draft line itself needs no routing, so
+// nothing else is asked.
+function askDraft () {
+  const text = state.draft
+  if (!text.trim()) { draftSaid = null; renderSays(); return }
+  if (draftSaid && draftSaid.text === text) return
+  timer = setTimeout(async () => {
+    try {
+      const c = await get('/api/draft/composer?text=' + encodeURIComponent(text))
+      if (!state.sel && state.draft === text) { draftSaid = { text, ...c }; renderSays() }
+    } catch {}
+  }, 180)
+}
+
 // current is what the server said about the line in the field, if it has.
 function current () {
   if (!state.draft.trim()) return state.session?.composer || null
+  if (!state.sel) return draftSaid && draftSaid.text === state.draft ? draftSaid : null
   return said && said.id === state.sel && said.text === state.draft ? said : null
 }
 

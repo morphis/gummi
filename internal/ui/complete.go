@@ -260,6 +260,7 @@ func (m *Shell) localSlashCompletions(r sessionRow, word string) []webapi.Comple
 func draftSlashCompletions(word string) []webapi.Completion {
 	lower := strings.ToLower(word)
 	builtins := []webapi.Completion{
+		{Text: "/swarm ", Detail: "start a swarm: the task in the same breath", Group: "session"},
 		{Text: "/model ", Detail: "pick agent and model for this session", Group: "session"},
 		{Text: "/effort ", Detail: "pick reasoning effort for this model", Group: "session"},
 		{Text: "/budget ", Detail: "set dollar budget for this session", Group: "session"},
