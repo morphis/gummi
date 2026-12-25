@@ -135,6 +135,9 @@ func runWeb(fl cliFlags, args []string) error {
 		return err
 	}
 	defer h.Close()
+	if h.engine != nil {
+		go h.engine.ResumeInterruptedTeams(ctx)
+	}
 
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
 	if err != nil {

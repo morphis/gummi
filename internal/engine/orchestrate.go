@@ -853,6 +853,13 @@ func (e *Engine) childTurnEnded(ff *FreeformSession, sess *Conversation) {
 			what = "has spent its envelope and cannot take more work until the person tops it up"
 		}
 	}
+	// If this session already woke its parent via a board_post @mention
+	// during this turn, skip the redundant turn-end wake so the parent does
+	// not receive the same blocker/report twice (potentially after it has
+	// already replied).
+	if !exhausted && ff.takeWokeParent() {
+		return
+	}
 	// A teamwork's Project Orchestrator frequently ends turns while its
 	// roster members are actively working (e.g. "waiting on @worker"); do not
 	// wake Sentinel with chatter while members are still running — Sentinel

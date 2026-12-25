@@ -187,12 +187,17 @@ function members (d, tctx) {
   const active = roster.filter(m => m.state === 'active')
   const standing = roster.filter(m => m.state === 'waiting' || m.state === 'paused')
   const retired = all.filter(m => !onRoster(m))
+  const fmtCtx = (c) => {
+    if (!c || !c.tokens) return ''
+    if (c.limit > 0) return ` · ${Math.min(100, Math.round((c.tokens * 100) / c.limit))}% ctx`
+    return ` · ${c.tokens >= 1000 ? `${(c.tokens / 1000).toFixed(0)}k` : c.tokens} ctx`
+  }
   const card = (m) => h('div', { class: 'sw-card', testid: `swarm-member-${m.name}` },
     h('div', { class: 'sw-card-top' },
       h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
       h('b', null, '@' + m.name),
       h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, m.state),
-      h('span', { class: 'sw-mspend' }, m.envelope ? `$${(m.spent / 100).toFixed(2)} of $${(m.envelope / 100).toFixed(2)}` : `$${(m.spent / 100).toFixed(2)} spent`)),
+      h('span', { class: 'sw-mspend' }, (m.envelope ? `$${(m.spent / 100).toFixed(2)} of $${(m.envelope / 100).toFixed(2)}` : `$${(m.spent / 100).toFixed(2)} spent`) + fmtCtx(m.context))),
     m.name === 'coordinator'
       ? h('div', { class: 'sw-own' }, 'Holds the gate: split the task, posts briefs, wakes the verifier and the monitor, reports to you. Members share its budget.')
       : h('div', { class: 'sw-own' }, `${m.model || 'the workspace default'}${m.copy ? ' · its own copy of the workspace' : ''}`),

@@ -1032,3 +1032,112 @@ func TestTeamworkHandoffRestartsOrchestrator(t *testing.T) {
 	}
 	ag.waitTurn(t, orch.ID, handoffOpening+"R1 is done; start R2 now.")
 }
+
+func TestBoardPostSuppressesDuplicateChildTurnEndWake(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	ctx := context.Background()
+
+	sentinel, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/teamwork dedupe wake test",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.teamworkBeginText(ctx, sentinel, jsonArgs(t, map[string]any{
+		"project": "dedupe-wakes", "brief": "test board_post vs childTurnEnded dedupe",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	tw, _, _ := e.cfg.Store.TeamworkOf(ctx, sentinel.ID)
+	orch := mustSession(t, e, tw.Orchestrator)
+	ag.waitTurn(t, orch.ID, "Project Orchestrator")
+
+	sw := domain.Swarm{ID: tw.Swarm, Coordinator: orch.ID}
+	role := swarmRole{coordinator: true, swarm: sw}
+	if _, err := e.swarmMemberAddText(ctx, orch, role, jsonArgs(t, map[string]any{
+		"name": "worker", "brief": "do work",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	worker := mustSession(t, e, memberOf(t, e, sw, "worker"))
+	ag.waitTurn(t, worker.ID, "You are @worker")
+	// Wait for the opening turn's own childTurnEnded wake to land first.
+	ag.waitTurn(t, orch.ID, "ended its turn")
+
+	// Simulate worker calling board_post mentioning @orchestrator, then ending its turn.
+	if _, err := e.boardPostOnText(ctx, worker, sw, "worker", jsonArgs(t, map[string]string{
+		"text": "@orchestrator STATUS: BLOCKED on scope",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, orch.ID, "STATUS: BLOCKED on scope")
+	before := countTurns(ag, orch.ID, "ended its turn")
+	workerFF := e.Freeform(worker.ID)
+	e.childTurnEnded(workerFF, workerFF.Conversation())
+	time.Sleep(50 * time.Millisecond)
+	if after := countTurns(ag, orch.ID, "ended its turn"); after != before {
+		t.Fatalf("childTurnEnded sent a duplicate wake after board_post (@orchestrator): before=%d after=%d", before, after)
+	}
+}
+
+func TestInterruptedTeamsSavedAndResumedAcrossRestart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ws, store := newRepo(t)
+	ctx := context.Background()
+
+	// Engine 1: start a swarm with a worker that stays mid-turn until shutdown.
+	ag1 := newSwarmFake()
+	block := make(chan struct{})
+	orig1 := ag1.Responder
+	ag1.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
+		if strings.HasPrefix(msg, "You are @worker") {
+			ag1.mu.Lock()
+			ag1.opts[opts.GummiSessionID] = opts
+			ag1.turns[opts.GummiSessionID] = append(ag1.turns[opts.GummiSessionID], msg)
+			ag1.mu.Unlock()
+			<-block
+			return []agent.Event{{Kind: agent.EventMessage, Text: "done"}, {Kind: agent.EventIdle}}
+		}
+		return orig1(opts, msg)
+	}
+	e1 := New(Config{Store: store, Workspace: ws, Agents: map[string]agent.Agent{"": ag1}})
+	coord, err := sessionmint.Mint(ctx, store, ws, sessionmint.Input{
+		Description: "/swarm restart recovery",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sw, ok, err := store.SwarmOf(ctx, coord.ID)
+	if err != nil || !ok {
+		t.Fatalf("SwarmOf: %v, %v", ok, err)
+	}
+	if _, err := e1.swarmMemberAddText(ctx, coord, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{
+		"name": "worker", "brief": "long running task",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	workerID := memberOf(t, e1, sw, "worker")
+	ag1.waitTurn(t, workerID, "You are @worker")
+	// Close engine 1 while @worker is mid-turn (unblock responder right after Close captures it).
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		close(block)
+	}()
+	if err := e1.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Engine 2: ResumeInterruptedTeams wakes the coordinator naming @worker.
+	ag2 := newSwarmFake()
+	e2 := New(Config{Store: store, Workspace: ws, Agents: map[string]agent.Agent{"": ag2}})
+	defer func() { _ = e2.Close() }()
+	e2.ResumeInterruptedTeams(ctx)
+	ag2.waitTurn(t, coord.ID, "Gummi restarted while these team sessions were mid-turn: @worker")
+	if _, err := os.Stat(e2.interruptedTeamsPath()); !os.IsNotExist(err) {
+		t.Fatalf("interrupted-teams.json was not removed after resume: %v", err)
+	}
+}

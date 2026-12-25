@@ -687,6 +687,7 @@ func (e *Engine) Close() error {
 	}
 	e.freeform = map[domain.SessionID]*FreeformSession{}
 	e.mu.Unlock()
+	e.saveInterruptedTeams(freeforms)
 
 	e.stopCatalogProbes()
 	// A brief turn canceled above writes its "did not answer" note and any

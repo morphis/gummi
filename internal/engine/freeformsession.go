@@ -94,6 +94,10 @@ type FreeformSession struct {
 	// the turn ends (finishHandoff).
 	handingOff   context.Context
 	handoffBrief string
+	// wokeParentThisTurn is set when this session wakes its parent via a
+	// board_post @mention during the current turn, so childTurnEnded does
+	// not send a duplicate wake carrying the same reply moments later.
+	wokeParentThisTurn bool
 	// gummi's own watches (freeformwatch.go): running, and ended with an
 	// exit still to report. They outlive any one backend.
 	watches      []*freeformWatch
@@ -667,6 +671,7 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 		wire = grillMeTurnPrompt(args)
 	}
 	ff.mu.Lock()
+	ff.wokeParentThisTurn = false
 	compacts := ff.compacts
 	ff.mu.Unlock()
 	var sendErr error

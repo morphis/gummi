@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/morphis/gummi/internal/agent"
+	"github.com/morphis/gummi/internal/atomicfile"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/gummidir"
 	"github.com/morphis/gummi/internal/sessionmint"
@@ -360,6 +361,9 @@ func (e *Engine) teamworkMilestoneText(ctx context.Context, sentinel domain.Sess
 	if err := e.cfg.Store.UpdateMilestone(ctx, tw.ID, a.N, a.State, strings.TrimSpace(a.Notes)); err != nil {
 		return "", err
 	}
+	if a.State == domain.MilestoneDone && tw.Orchestrator != "" {
+		return fmt.Sprintf("milestone %d is done — ask the orchestrator (%s) to call teamwork_handoff before staffing the next milestone so its context stays fresh", a.N, tw.Orchestrator), nil
+	}
 	return fmt.Sprintf("milestone %d is %s", a.N, a.State), nil
 }
 
@@ -422,6 +426,103 @@ func (e *Engine) teamworkHandoffText(ctx context.Context, f domain.Session, args
 	}
 	ff.ScheduleHandoff(ctx, brief)
 	return "handoff scheduled: end your turn now and gummi will restart you on a fresh context with your handoff brief", nil
+}
+
+type interruptedTeam struct {
+	Coordinator domain.SessionID `json:"coordinator"`
+	Members     []string         `json:"members"`
+}
+
+func (e *Engine) interruptedTeamsPath() string {
+	if e.cfg.Workspace.Root == "" {
+		return ""
+	}
+	return gummidir.Path(e.cfg.Workspace.Root, "interrupted-teams.json")
+}
+
+// saveInterruptedTeams records any active swarm/teamwork coordinators whose
+// own turn or member turns were in flight when the engine shut down, so the
+// next startup can wake them once to resume cleanly.
+func (e *Engine) saveInterruptedTeams(freeforms []*FreeformSession) {
+	path := e.interruptedTeamsPath()
+	if path == "" || e.cfg.Store == nil {
+		return
+	}
+	ctx := context.Background()
+	byCoord := map[domain.SessionID][]string{}
+	seen := map[domain.SessionID]map[string]bool{}
+	add := func(coord domain.SessionID, name string) {
+		if coord == "" || name == "" {
+			return
+		}
+		if seen[coord] == nil {
+			seen[coord] = map[string]bool{}
+		}
+		if seen[coord][name] {
+			return
+		}
+		seen[coord][name] = true
+		byCoord[coord] = append(byCoord[coord], name)
+	}
+	for _, ff := range freeforms {
+		if ff == nil || (!ff.Busy() && len(ff.Queued()) == 0) {
+			continue
+		}
+		if sw, ok, err := e.cfg.Store.SwarmOf(ctx, ff.id); err == nil && ok {
+			add(sw.Coordinator, "coordinator")
+			continue
+		}
+		if m, ok, err := e.cfg.Store.MemberOfSession(ctx, ff.id); err == nil && ok && m.OnRoster() {
+			if sw, err := e.cfg.Store.SwarmByID(ctx, m.Swarm); err == nil {
+				add(sw.Coordinator, "@"+m.Name)
+			}
+		}
+	}
+	if len(byCoord) == 0 {
+		return
+	}
+	list := make([]interruptedTeam, 0, len(byCoord))
+	for coord, members := range byCoord {
+		list = append(list, interruptedTeam{Coordinator: coord, Members: members})
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		return
+	}
+	_ = atomicfile.Write(path, raw, 0o640)
+}
+
+// ResumeInterruptedTeams reads and removes the interrupted-teams snapshot left
+// by a prior graceful shutdown/restart, waking each open coordinator once so
+// it can check the board and resume its interrupted team members.
+func (e *Engine) ResumeInterruptedTeams(ctx context.Context) {
+	path := e.interruptedTeamsPath()
+	if path == "" || e.cfg.Store == nil {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	_ = os.Remove(path)
+	var list []interruptedTeam
+	if err := json.Unmarshal(raw, &list); err != nil || len(list) == 0 {
+		return
+	}
+	for _, item := range list {
+		f, err := e.cfg.Store.GetSession(ctx, item.Coordinator)
+		if err != nil || f.Stage == domain.StageDone {
+			continue
+		}
+		if left, bounded := e.sessionPoolLeft(ctx, f); bounded && left <= 0 {
+			continue
+		}
+		msg := fmt.Sprintf(
+			"Gummi restarted while these team sessions were mid-turn: %s. Check their latest state on the board and resume their work without discarding existing edits.",
+			strings.Join(item.Members, ", "),
+		)
+		_ = e.sendSessionTurn(WithActor(ctx, "gummi:restart"), item.Coordinator, msg)
+	}
 }
 
 // runTeamworkCommand answers a "/teamwork" line typed into a live session,

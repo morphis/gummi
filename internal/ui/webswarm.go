@@ -182,11 +182,18 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 		if _, dispatched := m.engine.StartedBy(ctx, mm.Session); dispatched {
 			envelope = 0
 		}
+		var ctxInfo *webapi.AgentContext
+		if mf := m.engine.Freeform(mm.Session); mf != nil {
+			if c := mf.Summary().Context; c.Tokens > 0 {
+				ctxInfo = &webapi.AgentContext{Tokens: c.Tokens, Limit: c.Limit}
+			}
+		}
 		out.Members = append(out.Members, webapi.SwarmMember{
 			Name: mm.Name, Session: string(mm.Session), State: st,
 			Model: model, Spent: spent, Envelope: envelope,
 			LastN: lp.n, LastWords: lp.words,
-			Copy: mm.OnRoster() && mm.Name != domain.CoordinatorName && mm.CopyPath != "",
+			Copy:    mm.OnRoster() && mm.Name != domain.CoordinatorName && mm.CopyPath != "",
+			Context: ctxInfo,
 		})
 	}
 	for _, p := range posts {

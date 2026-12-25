@@ -38,6 +38,8 @@ type SwarmMember struct {
 	LastWords string `json:"lastWords,omitempty"`
 	// Copy says the member works in its own copy of the workspace.
 	Copy bool `json:"copy,omitempty"`
+	// Context is the member's live context-window occupancy when reported.
+	Context *AgentContext `json:"context,omitempty"`
 }
 
 // SwarmPost is one post on the board.

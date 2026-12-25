@@ -360,6 +360,20 @@ func (ff *FreeformSession) ScheduleHandoff(ctx context.Context, brief string) {
 	ff.mu.Unlock()
 }
 
+func (ff *FreeformSession) noteWokeParent() {
+	ff.mu.Lock()
+	ff.wokeParentThisTurn = true
+	ff.mu.Unlock()
+}
+
+func (ff *FreeformSession) takeWokeParent() bool {
+	ff.mu.Lock()
+	v := ff.wokeParentThisTurn
+	ff.wokeParentThisTurn = false
+	ff.mu.Unlock()
+	return v
+}
+
 // finishHandoff empties the conversation once the agent has written its
 // handoff for /handoff (or supplied explicitBrief via teamwork_handoff),
 // restarts the backend, and sends the handoff to the fresh one as its first

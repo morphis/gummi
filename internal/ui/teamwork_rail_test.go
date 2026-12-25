@@ -134,3 +134,59 @@ func TestTeamworkChildSessionsHiddenFromRailButOpenable(t *testing.T) {
 		t.Fatalf("displayOrder() with escalated worker = %d, want 2", len(order))
 	}
 }
+
+func TestPlainSwarmMembersHiddenFromRailAndRolledUp(t *testing.T) {
+	ws, store := uiRepo(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 19, 0, 0, 0, time.UTC)
+
+	coord := domain.Session{
+		ID: "FF-010", Num: 10, Kind: domain.KindFreeform, Stage: domain.StageOpen,
+		Title: "clean up parser", Slug: "clean-up-parser", CreatedAt: now, UpdatedAt: now,
+	}
+	parser := domain.Session{
+		ID: "FF-011", Num: 11, Kind: domain.KindFreeform, Stage: domain.StageOpen,
+		Title: "@parser", Slug: "parser", Child: domain.ChildLink{Of: coord.ID},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	for _, s := range []domain.Session{coord, parser} {
+		if err := store.CreateSession(ctx, &s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.RecordDispatch(ctx, state.Dispatch{Session: parser.ID, Agent: coord.ID, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	swID := domain.SwarmID(coord.ID)
+	if err := store.CreateSwarm(ctx, domain.Swarm{ID: swID, Name: "parser-cleanup", Coordinator: coord.ID, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMember(ctx, domain.SwarmMember{Swarm: swID, Name: "parser", Session: parser.ID, AddedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewShell(theme.GummiDark(), "v0-test")
+	m.Attach(store, ws)
+	msg := m.loadRows().(rowsMsg)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	m.rows = msg.rows
+
+	webWS := m.WebWorkspace()
+	if len(webWS.Rows) != 1 || webWS.Rows[0].ID != string(coord.ID) {
+		t.Fatalf("WebWorkspace().Rows = %+v, want only coordinator %s", webWS.Rows, coord.ID)
+	}
+	if webWS.Rows[0].TeamKind != "swarm" || webWS.Rows[0].Team != "standing by" {
+		t.Fatalf("idle swarm row = kind %q team %q, want swarm / standing by", webWS.Rows[0].TeamKind, webWS.Rows[0].Team)
+	}
+	m.turnSending[parser.ID] = "working"
+	webWS = m.WebWorkspace()
+	if webWS.Rows[0].Status != webapi.StatusRunning || webWS.Rows[0].Team != "@parser working" || webWS.Rows[0].TeamKind != "swarm" {
+		t.Fatalf("busy swarm row = status %q kind %q team %q, want running / swarm / @parser working",
+			webWS.Rows[0].Status, webWS.Rows[0].TeamKind, webWS.Rows[0].Team)
+	}
+	if sess, ok := m.WebSession(string(parser.ID)); !ok || sess.ID != string(parser.ID) {
+		t.Fatalf("WebSession(%s) = (%+v, %v), want openable", parser.ID, sess, ok)
+	}
+}

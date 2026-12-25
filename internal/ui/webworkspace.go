@@ -127,6 +127,7 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 	ta := m.teamActivity(r)
 	if ta.HasTeam {
 		row.Team = ta.Summary
+		row.TeamKind = ta.Kind
 		if !isBusy && ta.Working > 0 {
 			isBusy = true
 		}
@@ -178,14 +179,15 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 
 type teamActivityState struct {
 	HasTeam  bool
+	Kind     string // "team" or "swarm"
 	Working  int
 	Open     int
 	Summary  string
 	ActiveAt time.Time
 }
 
-// teamActivity rolls up the live state of a teamwork Sentinel's hidden child
-// sessions (Project Orchestrator + active roster members) without doing IO.
+// teamActivity rolls up the live state of a teamwork Sentinel's or swarm
+// coordinator's hidden child sessions without doing IO.
 func (m *Shell) teamActivity(r sessionRow) teamActivityState {
 	if r.F.Stage == domain.StageDone || len(r.TeamMembers) == 0 {
 		return teamActivityState{}
@@ -199,6 +201,9 @@ func (m *Shell) teamActivity(r sessionRow) teamActivityState {
 	for _, tm := range r.TeamMembers {
 		if !tm.Active {
 			continue
+		}
+		if st.Kind == "" && tm.Kind != "" {
+			st.Kind = tm.Kind
 		}
 		childRow, ok := m.rowByID(tm.Session)
 		if ok && childRow.F.Stage == domain.StageDone {
@@ -231,6 +236,9 @@ func (m *Shell) teamActivity(r sessionRow) teamActivityState {
 	}
 	if openAll == 0 {
 		return teamActivityState{}
+	}
+	if st.Kind == "" {
+		st.Kind = "team"
 	}
 	st.HasTeam = true
 	st.Working = len(busyNames)

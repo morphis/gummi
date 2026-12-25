@@ -673,7 +673,7 @@ func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domai
 		return "", err
 	}
 	e.send(Event{Session: f.ID, Stage: f.Stage, Kind: EventUpdated})
-	woken, held := e.wakeMentions(ctx, sw, n, from, text, roleTargets)
+	woken, held := e.wakeMentions(ctx, sw, n, f.ID, from, text, roleTargets)
 	switch {
 	case len(woken) == 0 && len(held) == 0:
 		return fmt.Sprintf("posted #%d to the board; nobody is named, so nobody wakes", n), nil
@@ -753,11 +753,12 @@ func (e *Engine) swarmHasActiveMembers(ctx context.Context, swarmID string) bool
 // becomes that session's next turn, queued behind one in flight. A session
 // with a question open for the person is held, not woken — the post is on
 // the board for it to read on its next wake.
-func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from, text string, roleTargets []boardTarget) (woken, held []string) {
+func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromID domain.SessionID, from, text string, roleTargets []boardTarget) (woken, held []string) {
 	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
 	if err != nil {
 		return nil, nil
 	}
+	parentRec, hasParent, _ := e.cfg.Store.DispatchOf(ctx, fromID)
 	var names []string
 	byName := map[string]domain.SwarmMember{}
 	for _, m := range roster {
@@ -785,6 +786,11 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, from,
 		f, err := e.cfg.Store.GetSession(ctx, t.session)
 		if err != nil || f.Stage == domain.StageDone {
 			continue
+		}
+		if hasParent && t.session == parentRec.Agent {
+			if senderFF := e.Freeform(fromID); senderFF != nil {
+				senderFF.noteWokeParent()
+			}
 		}
 		msg := fmt.Sprintf("Board post #%d from %s, naming you: %s", n, from, text)
 		woken = append(woken, "@"+t.name)

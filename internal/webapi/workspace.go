@@ -107,10 +107,11 @@ type Row struct {
 	// stuck, exhausted, capped, failed), empty when it has none: the row's
 	// mark, coloured by it.
 	Objective string `json:"objective,omitempty"`
-	// Team is a teamwork Sentinel's live team activity summary (e.g.
+	// Team is a teamwork/swarm owner's live team activity summary (e.g.
 	// "@r2-worker working", "2 working", "2 standing by"), empty when the
-	// session has no active team.
-	Team string `json:"team,omitempty"`
+	// session has no active team. TeamKind is "team" or "swarm".
+	Team     string `json:"team,omitempty"`
+	TeamKind string `json:"teamKind,omitempty"`
 	// DispatchedBy is the agent (its id) that started this session;
 	// DispatchedByTitle its title. Dispatched is, on an agent, how many of
 	// the sessions it started are still open (DESIGN §29).

@@ -259,9 +259,10 @@ func (m *Shell) sessionLine(r sessionRow, shortcut int, selected, paneFocused bo
 	} else if o := m.freeformObjective(r); o != nil {
 		extra = " " + s.Info.Render("◆") + " " + faint.Render("objective "+string(o.State))
 	} else if ta := m.teamActivity(r); ta.HasTeam {
-		mark := faint.Render("◈ team")
+		label := "◈ " + ta.Kind
+		mark := faint.Render(label)
 		if ta.Working > 0 {
-			mark = s.Info.Render("◈ team")
+			mark = s.Info.Render(label)
 		}
 		extra = " " + mark + " " + faint.Render("· "+ta.Summary)
 	} else if wr.Status == webapi.StatusWatching {

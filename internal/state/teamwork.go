@@ -95,38 +95,45 @@ func (s *Store) TeamworkBySwarm(ctx context.Context, swarm string) (domain.Teamw
 	return tw, true, nil
 }
 
-// TeamworkChild is one child session belonging to a teamwork (either its
-// Project Orchestrator or a member on its roster).
+// TeamworkChild is one child session belonging to a teamwork or swarm
+// (either a teamwork's Project Orchestrator or a roster member).
 type TeamworkChild struct {
 	Session      domain.SessionID
 	Name         string
+	Kind         string // "team" or "swarm"
 	Orchestrator bool
 	Active       bool
 }
 
-// TeamworkChildrenBySentinel returns every teamwork's child sessions keyed by
-// Sentinel session ID (including the Project Orchestrator and all active or
-// retired roster members). Active is true for the orchestrator and on-roster
-// members, false for retired members.
+// TeamworkChildrenBySentinel returns every teamwork's and plain swarm's child
+// sessions keyed by the owning top-level session ID (Sentinel for teamworks,
+// coordinator for plain swarms). Active is true for the orchestrator and
+// on-roster members, false for retired members.
 func (s *Store) TeamworkChildrenBySentinel(ctx context.Context) (map[domain.SessionID][]TeamworkChild, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT sentinel, orchestrator, 'orchestrator', 1, 1
+		SELECT sentinel, orchestrator, 'orchestrator', 1, 1, 'team'
 		FROM teamworks
 		WHERE orchestrator != ''
 		UNION ALL
-		SELECT t.sentinel, m.session, '@' || m.name, 0, CASE WHEN m.removed_at = '' THEN 1 ELSE 0 END
+		SELECT t.sentinel, m.session, '@' || m.name, 0, CASE WHEN m.removed_at = '' THEN 1 ELSE 0 END, 'team'
 		FROM swarm_members m
 		JOIN teamworks t ON t.swarm = m.swarm
-		WHERE m.session != ''`)
+		WHERE m.session != ''
+		UNION ALL
+		SELECT s.coordinator, m.session, '@' || m.name, 0, CASE WHEN m.removed_at = '' THEN 1 ELSE 0 END, 'swarm'
+		FROM swarm_members m
+		JOIN swarms s ON s.id = m.swarm
+		LEFT JOIN teamworks t ON t.swarm = s.id
+		WHERE t.id IS NULL AND m.session != ''`)
 	if err != nil {
 		return nil, fmt.Errorf("listing teamwork children by sentinel: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	out := map[domain.SessionID][]TeamworkChild{}
 	for rows.Next() {
-		var sentinel, session, name string
+		var sentinel, session, name, kind string
 		var orch, active int
-		if err := rows.Scan(&sentinel, &session, &name, &orch, &active); err != nil {
+		if err := rows.Scan(&sentinel, &session, &name, &orch, &active, &kind); err != nil {
 			return nil, fmt.Errorf("scanning teamwork child: %w", err)
 		}
 		if sentinel == "" || session == "" {
@@ -136,6 +143,7 @@ func (s *Store) TeamworkChildrenBySentinel(ctx context.Context) (map[domain.Sess
 		out[sid] = append(out[sid], TeamworkChild{
 			Session:      domain.SessionID(session),
 			Name:         name,
+			Kind:         kind,
 			Orchestrator: orch != 0,
 			Active:       active != 0,
 		})

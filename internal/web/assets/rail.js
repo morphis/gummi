@@ -367,7 +367,7 @@ function rowEl (r, tid = 'rail-row', spare = '') {
       // an objective that is stuck, capped or failed is the thing to see first
       r.objective ? h('span', { class: ['obj', r.objective], testid: `rail-row-objective-${r.id}`, title: `Objective: ${r.objective}` }, `◎ ${r.objective}`) : null,
       r.objective && (showTeam || teamTail) ? ' · ' : null,
-      showTeam ? h('span', { class: 'tm-mark', testid: `rail-row-team-${r.id}` }, '◈ team') : null,
+      showTeam ? h('span', { class: 'tm-mark', testid: `rail-row-team-${r.id}` }, `◈ ${r.teamKind || 'team'}`) : null,
       showTeam && teamTail ? ' · ' : null,
       teamTail)
     : null)
