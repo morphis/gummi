@@ -9127,23 +9127,28 @@ and its plan live beside the workspace's own notes
 
 A **teamwork** is a swarm with three more things, for the work that runs
 hours or days: a **scoping interview** whose prompt artifact the person
-approves before anything is built; a **milestone ledger** whose gates are
-the person's decisions; and a **project directory of its own**,
-`.gummi/teamwork/<project>`, under `.gummi`, the work product, kept when
-the teamwork ends.
+approves before anything is built (persisted as `.gummi/teamwork/<project>/BRIEF.md`);
+a **milestone ledger** whose gates are the person's decisions; and a
+**project directory of its own**, defaulting to `.gummi/teamwork/<project>`
+under `.gummi` (kept when the teamwork ends), or an existing directory
+inside the workspace for migrations and refactors.
 
 **The roles are two agents, as Antigravity has them.** Sentinel — the
 session the person talked to — runs the interview, holds the ledger tools
-and the person's say, and reports. The **Project Orchestrator** is a child
-Sentinel starts on approval: it carries the orchestration tools
+(`teamwork_begin`, `teamwork_plan_set`, `teamwork_milestone_update`,
+`teamwork_finish`) and the person's say, spawns an independent **Success
+Auditor** before finishing, and reports. The **Project Orchestrator** is a
+child Sentinel starts on approval: it carries the orchestration tools
 (`swarm_member_add`, `swarm_member_remove`, `swarm_member_model`, the board
 pair), coordinates the roster — a swarm whose coordinator it is, so the
-swarm's every rule serves it — delegates every unit of work on the board,
-and hands off to a fresh successor of itself at each approved milestone
-boundary (its own `/handoff`), so its context never degrades across a long
-run. One roster, one board; the person's say bubbles worker → orchestrator →
-Sentinel → person; every envelope comes out of the pool above it by the
-existing rule.
+swarm's every rule serves it — delegates every unit of work on the board
+(including Critic, Challenger, and Auditor verification roles as needed,
+with each member directed to its own per-session scratch directory for
+temporary files), and hands off to a fresh successor of itself at each
+approved milestone boundary (`teamwork_handoff`), so its context never
+degrades across a long run. One roster, one board; the person's say bubbles
+worker → orchestrator → Sentinel → person; every envelope comes out of the
+pool above it by the existing rule.
 
 **The ledger is data, not a workflow.** Milestones are rows the Sentinel
 maintains with tools — title, state (pending, active, gated, done), the

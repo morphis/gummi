@@ -303,6 +303,9 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		e.dropWorktree(role.swarm.ID, copyPath)
 		return "", fmt.Errorf("minted @%s's session: %w", name, err)
 	}
+	if scratchDir := e.scratchFilesDirFor(child.ID); scratchDir != "" {
+		prompt = fmt.Sprintf("%s\n\nYour scratch directory for helper scripts, notes, and logs is %s — write temporary files there rather than in the project root.", prompt, scratchDir)
+	}
 	if err := e.cfg.Store.AddMember(ctx, domain.SwarmMember{Swarm: role.swarm.ID, Name: name, Session: child.ID, CopyPath: copyPath, AddedAt: e.now()}); err != nil {
 		e.dropWorktree(role.swarm.ID, copyPath)
 		return "", fmt.Errorf("@%s (%s): %w", name, child.ID, err)

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -569,6 +570,14 @@ func TestATeamworkRunsThroughItsPhases(t *testing.T) {
 	if _, err := os.Stat(tw.Dir); err != nil {
 		t.Fatalf("the teamwork's directory: %v", err)
 	}
+	wantBrief := filepath.Join(e.cfg.Workspace.Root, ".gummi", "teamwork", "fastify-migration", "BRIEF.md")
+	briefBytes, err := os.ReadFile(wantBrief)
+	if err != nil {
+		t.Fatalf("BRIEF.md was not written: %v", err)
+	}
+	if !strings.Contains(string(briefBytes), "migrate the REST API to Fastify") {
+		t.Fatalf("BRIEF.md contents = %q, want approved brief", string(briefBytes))
+	}
 	orchestrator := tw.Orchestrator
 	if orchestrator == "" {
 		t.Fatal("begin started no orchestrator")
@@ -608,16 +617,18 @@ func TestATeamworkRunsThroughItsPhases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(report, "phase executing") || !strings.Contains(report, "1. [active] scaffold the Fastify app") {
+	if !strings.Contains(report, "phase executing") || !strings.Contains(report, "1. [active] scaffold the Fastify app") || !strings.Contains(report, "BRIEF.md") {
 		t.Fatalf("the teamwork read says %q", report)
 	}
 	// the orchestrator staffs a member under Sentinel's standing allowance;
+	// its kickoff prompt includes its per-session scratch directory;
 	// a member is told it starts no teamwork
 	orchSession := mustSession(t, e, orchestrator)
 	if _, err := e.swarmMemberAddText(ctx, orchSession, swarmRole{coordinator: true, swarm: domain.Swarm{ID: tw.Swarm, Coordinator: orchestrator}}, memberArgs(t, "porter", "port the routes", 4)); err != nil {
 		t.Fatal(err)
 	}
 	member := memberOf(t, e, domain.Swarm{ID: tw.Swarm}, "porter")
+	ag.waitTurn(t, member, "scratch directory")
 	waitIdle(t, e, member)
 	if err := e.sendSessionTurn(ctx, member, "/teamwork own everything"); err != nil {
 		t.Fatal(err)
@@ -643,6 +654,89 @@ func mustSession(t *testing.T, e *Engine, id domain.SessionID) domain.Session {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func TestTeamworkCustomDirAndFinish(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	ctx := context.Background()
+
+	// Create an existing target subdirectory inside the workspace.
+	repoDir := filepath.Join(e.cfg.Workspace.Root, "services", "api")
+	if err := os.MkdirAll(repoDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	tf, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/teamwork refactor services/api",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// teamwork_finish refuses while still scoping.
+	if _, err := e.teamworkFinishText(ctx, tf, nil); err == nil {
+		t.Fatal("teamwork_finish in scoping succeeded, want error")
+	}
+
+	// teamwork_begin rejects a dir escaping the workspace root.
+	if _, err := e.teamworkBeginText(ctx, tf, jsonArgs(t, map[string]any{
+		"project": "api-refactor",
+		"dir":     "../outside",
+		"brief":   "refactor the API service",
+	})); err == nil {
+		t.Fatal("teamwork_begin accepted dir escaping workspace, want error")
+	}
+
+	// teamwork_begin accepts a relative dir inside the workspace and writes
+	// BRIEF.md under .gummi/teamwork/<slug>/ without polluting repoDir.
+	if _, err := e.teamworkBeginText(ctx, tf, jsonArgs(t, map[string]any{
+		"project": "api-refactor",
+		"dir":     "services/api",
+		"brief":   "refactor the API service cleanly",
+	})); err != nil {
+		t.Fatalf("teamwork_begin with custom dir: %v", err)
+	}
+	tw, ok, err := e.cfg.Store.TeamworkOf(ctx, tf.ID)
+	if err != nil || !ok {
+		t.Fatalf("TeamworkOf: ok=%v err=%v", ok, err)
+	}
+	if tw.Dir != repoDir {
+		t.Fatalf("tw.Dir = %q, want %q", tw.Dir, repoDir)
+	}
+	if _, err := os.Stat(filepath.Join(repoDir, "BRIEF.md")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("BRIEF.md should not be written into target repoDir, stat err = %v", err)
+	}
+	briefPath := filepath.Join(e.cfg.Workspace.Root, ".gummi", "teamwork", "api-refactor", "BRIEF.md")
+	if _, err := os.Stat(briefPath); err != nil {
+		t.Fatalf("BRIEF.md missing at %s: %v", briefPath, err)
+	}
+
+	// teamwork_finish transitions executing -> done and posts the closing summary.
+	out, err := e.teamworkFinishText(ctx, tf, jsonArgs(t, map[string]any{
+		"summary": "Success Auditor verified all tests green.",
+	}))
+	if err != nil {
+		t.Fatalf("teamwork_finish: %v", err)
+	}
+	if !strings.Contains(out, "marked done") {
+		t.Fatalf("teamwork_finish output = %q", out)
+	}
+	tw, _, _ = e.cfg.Store.TeamworkOf(ctx, tf.ID)
+	if tw.Phase != domain.PhaseDone {
+		t.Fatalf("tw.Phase = %q, want %q", tw.Phase, domain.PhaseDone)
+	}
+	posts, _ := e.cfg.Store.PostsSince(ctx, tw.Swarm, 0)
+	if len(posts) < 2 || posts[len(posts)-1].From != domain.SentinelName || !strings.Contains(posts[len(posts)-1].Text, "Success Auditor") {
+		t.Fatalf("closing summary post missing: %+v", posts)
+	}
+
+	// Second teamwork_finish is refused.
+	if _, err := e.teamworkFinishText(ctx, tf, nil); err == nil {
+		t.Fatal("second teamwork_finish succeeded, want error")
+	}
 }
 
 func TestSwarmConfiguredModels(t *testing.T) {

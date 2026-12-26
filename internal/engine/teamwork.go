@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/morphis/gummi/internal/agent"
@@ -32,6 +33,7 @@ const (
 	teamworkMilestoneToolName = "teamwork_milestone_update"
 	teamworkReadToolName      = "teamwork_read"
 	teamworkHandoffToolName   = "teamwork_handoff"
+	teamworkFinishToolName    = "teamwork_finish"
 )
 
 // teamworkToolsOf reports the tools a session carries for the teamwork it
@@ -57,20 +59,31 @@ func (e *Engine) teamworkToolsOf(ctx context.Context, f domain.Session) (tools [
 	return []agent.ToolDef{teamworkReadTool(), teamworkHandoffTool()}, fmt.Sprintf(teamworkOrchestratorHint, orchestrating.Project, brief, orchestrating.Integrity), true
 }
 
-// teamworkBriefOf digs the approved brief out of the roster's first posts:
-// the orchestrator's brief is the board's word about it, posted at begin.
+// teamworkBriefPath returns the gitignored path under .gummi/teamwork/<project>/
+// where the approved brief is persisted on disk.
+func (e *Engine) teamworkBriefPath(project string) string {
+	if e.cfg.Workspace.Root == "" || project == "" {
+		return ""
+	}
+	return gummidir.Path(e.cfg.Workspace.Root, "teamwork", project, "BRIEF.md")
+}
+
+// teamworkBriefOf tells the orchestrator where the approved brief lives:
+// both on disk (BRIEF.md) and as the first post on the board.
 func teamworkBriefOf(tw domain.Teamwork) string {
-	return "on the board (board_read) — the brief Sentinel posted when it started you"
+	return "on the board (board_read) and in BRIEF.md (path shown by teamwork_read)"
 }
 
 func teamworkSentinelTools() []agent.ToolDef {
 	return []agent.ToolDef{
 		mkTool(teamworkBeginToolName,
 			"Begin the teamwork you scoped, once the person has approved the prompt artifact: creates "+
-				".gummi/teamwork/<project>, starts the Project Orchestrator with the approved brief, and the team executes. "+
+				".gummi/teamwork/<project> (or targets an existing workspace directory via dir), writes BRIEF.md, "+
+				"starts the Project Orchestrator with the approved brief, and the team executes. "+
 				"Never begin without the person's yes.",
 			map[string]any{
-				"project":   str("The project's name, lowercase-dashed: the directory is .gummi/teamwork/<project>."),
+				"project":   str("The project's name, lowercase-dashed: default directory is .gummi/teamwork/<project>."),
+				"dir":       str("Optional working directory inside the workspace (e.g. \".\" or \"git/myrepo\") for refactors/migrations in an existing checkout; empty uses .gummi/teamwork/<project>."),
 				"brief":     str("The approved brief, as the orchestrator is to execute it: the goal, the requirements and their verifications, the acceptance criteria."),
 				"integrity": str("The interview's integrity mode: development (the default), demo or benchmark. The verification briefs carry what it forbids."),
 				"backend":   str("The agent the Project Orchestrator runs on; empty uses the workspace's configured swarm orchestrator default, else the workspace default."),
@@ -100,10 +113,19 @@ func teamworkSentinelTools() []agent.ToolDef {
 				"notes": str("Where it stands — the progress artifact's line."),
 			}, "n", "state"),
 		teamworkReadTool(),
+		teamworkFinishTool(),
 		swarmModelsTool(),
 		boardPostTool(),
 		boardReadTool(),
 	}
+}
+
+func teamworkFinishTool() agent.ToolDef {
+	return mkTool(teamworkFinishToolName,
+		"Mark the teamwork done once the Success Auditor has verified the work end-to-end and the team is retired: transitions phase to done and optionally posts a closing summary on the board.",
+		map[string]any{
+			"summary": str("Optional closing summary posted to the board as Sentinel."),
+		})
 }
 
 func teamworkReadTool() agent.ToolDef {
@@ -135,14 +157,14 @@ func boardReadTool() agent.ToolDef {
 		map[string]any{"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."}})
 }
 
-const teamworkSentinelHint = `You are Sentinel of a teamwork: the person's /teamwork turn is its goal, and nothing is built until they approve the plan. Interview them — scope and objectives, the requirements, an independent verification per requirement, the acceptance criteria, the project's name, and the integrity mode (development unless they say otherwise) — then draft the prompt artifact and post it on the board. Put it to the person as a question and begin ONLY on their yes, with teamwork_begin: it creates .gummi/teamwork/<project>, starts the Project Orchestrator with the approved brief, and the team executes. Set the ledger with teamwork_plan_set as the plan is approved, move its milestones with teamwork_milestone_update, and hold the gates: when a milestone's verification is reported, its result goes to the person as a question — they say whether the next milestone starts. You do none of the technical work: the orchestrator delegates, the members build, the board is where they talk. The orchestrator and all team members share your session's budget; you cannot raise it. When the work is done, report to the person here and retire the team through the orchestrator.`
+const teamworkSentinelHint = `You are Sentinel of a teamwork: the person's /teamwork turn is its goal, and nothing is built until they approve the plan. Interview them — scope and objectives, the requirements, an independent verification per requirement, the acceptance criteria, the project's name (and whether it targets an existing directory in the workspace or a new .gummi/teamwork/<project> directory), and the integrity mode (development unless they say otherwise) — then draft the prompt artifact and post it on the board. Put it to the person as a question and begin ONLY on their yes, with teamwork_begin: it prepares the project directory, writes BRIEF.md, starts the Project Orchestrator with the approved brief, and the team executes. Set the ledger with teamwork_plan_set as the plan is approved, move its milestones with teamwork_milestone_update, and hold the gates: when a milestone's verification is reported, its result goes to the person as a question — they say whether the next milestone starts. You do none of the technical work: the orchestrator delegates, the members build, the board is where they talk. The orchestrator and all team members share your session's budget; you cannot raise it. Before wrapping up, spawn an independent Success Auditor (via session_start, preferably on a different backend/model from swarm_models) to run a full end-to-end verification pass against the approved brief and integrity mode. Once the Success Auditor confirms everything passes, retire the team through the orchestrator, call teamwork_finish, and report the final result to the person here.`
 
-const teamworkOrchestratorHint = `You are the Project Orchestrator of the teamwork %q. The approved brief: %s Read the plan (teamwork_read) and run its milestones in order: staff each milestone's members with swarm_member_add (call swarm_models to inspect available backends and models) — Explorers read-only, Workers on tracks that never share a file, and spawn a milestone's independent verifier only after the implementing worker reports DONE (so verifiers do not loop waiting) — delegate on the board, and hold the integrity mode %q in the verification briefs: what it forbids is the briefs' law. Between milestones, call teamwork_handoff with a concise handoff brief before the next milestone begins, so your context never degrades. You and all members share Sentinel's session budget; you cannot raise it. You do not talk to the person: report to Sentinel on the board (@sentinel wakes Sentinel). When a worker asks a question, answer anything within the approved plan yourself with session_answer; only escalate out-of-scope or policy decisions up to Sentinel with session_escalate.`
+const teamworkOrchestratorHint = `You are the Project Orchestrator of the teamwork %q. The approved brief: %s Read the plan (teamwork_read) and run its milestones in order: staff each milestone's members with swarm_member_add (call swarm_models to inspect available backends and models) — Explorers read-only, Workers on tracks that never share a file, and independent verifiers spawned only after the implementing worker reports DONE (so verifiers do not loop waiting). Match verification roles to the milestone: a Critic for independent code review (correctness, completeness, robustness, style), a Challenger for adversarial edge-case and failure-path tests, and an Auditor to verify real command output against the integrity mode %q (what it forbids is the briefs' law). Delegate on the board. Between milestones, call teamwork_handoff with a concise handoff brief before the next milestone begins, so your context never degrades. You and all members share Sentinel's session budget; you cannot raise it. You do not talk to the person: report to Sentinel on the board (@sentinel wakes Sentinel). When a worker asks a question, answer anything within the approved plan yourself with session_answer; only escalate out-of-scope or policy decisions up to Sentinel with session_escalate.`
 
 // isTeamworkTool reports whether name is one of a teamwork's tools.
 func isTeamworkTool(name string) bool {
 	switch name {
-	case teamworkBeginToolName, teamworkPlanSetToolName, teamworkMilestoneToolName, teamworkReadToolName, teamworkHandoffToolName:
+	case teamworkBeginToolName, teamworkPlanSetToolName, teamworkMilestoneToolName, teamworkReadToolName, teamworkHandoffToolName, teamworkFinishToolName:
 		return true
 	}
 	return false
@@ -184,6 +206,8 @@ func (e *Engine) handleTeamworkTool(s *Conversation, tc *agent.ToolCall) {
 		out, err = e.teamworkReadText(ctx, f)
 	case teamworkHandoffToolName:
 		out, err = e.teamworkHandoffText(ctx, f, tc.Args)
+	case teamworkFinishToolName:
+		out, err = e.teamworkFinishText(ctx, f, tc.Args)
 	default:
 		err = fmt.Errorf("unknown teamwork tool %q", tc.Name)
 	}
@@ -213,6 +237,7 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 	}
 	var a struct {
 		Project   string `json:"project"`
+		Dir       string `json:"dir"`
 		Brief     string `json:"brief"`
 		Integrity string `json:"integrity"`
 		Backend   string `json:"backend"`
@@ -256,11 +281,21 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 			return "", err
 		}
 	}
-	dir := gummidir.Path(e.cfg.Workspace.Root, "teamwork", slug)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", fmt.Errorf("making %s: %w", dir, err)
+	dir, err := e.resolveTeamworkDir(slug, a.Dir)
+	if err != nil {
+		return "", err
 	}
-	prompt := fmt.Sprintf("You are the Project Orchestrator of the teamwork %q. The approved brief: %s\n\n%s", slug, brief, fmt.Sprintf(teamworkOrchestratorHint, slug, "on the board — the brief Sentinel posted when it started you.", integrity))
+	briefPath := e.teamworkBriefPath(slug)
+	if briefPath != "" {
+		if err := os.MkdirAll(filepath.Dir(briefPath), 0o750); err != nil {
+			return "", fmt.Errorf("making %s: %w", filepath.Dir(briefPath), err)
+		}
+		briefDoc := fmt.Sprintf("# %s\n\n- **Directory:** %s\n- **Integrity:** %s\n\n## Approved Brief\n\n%s\n", slug, dir, integrity, brief)
+		if err := atomicfile.Write(briefPath, []byte(briefDoc), 0o640); err != nil {
+			return "", fmt.Errorf("writing %s: %w", briefPath, err)
+		}
+	}
+	prompt := fmt.Sprintf("You are the Project Orchestrator of the teamwork %q. The approved brief: %s\n\n%s", slug, brief, fmt.Sprintf(teamworkOrchestratorHint, slug, "on the board (board_read) and in "+briefPath+".", integrity))
 	orchestrator, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
 		Description:    prompt,
 		Title:          fmt.Sprintf("orchestrator · %s", slug),
@@ -301,7 +336,46 @@ func (e *Engine) teamworkBeginText(ctx context.Context, sentinel domain.Session,
 		return "", fmt.Errorf("started the orchestrator (%s) but could not post its brief: %w", orchestrator.ID, err)
 	}
 	e.send(Event{Session: orchestrator.ID, Stage: orchestrator.Stage, Kind: EventSessionCreated})
-	return fmt.Sprintf("the teamwork is begun: the orchestrator is %s, the team works in %s, the ledger waits for the plan; you are woken when the orchestrator ends a turn", orchestrator.ID, dir), nil
+	return fmt.Sprintf("the teamwork is begun: the orchestrator is %s, the team works in %s (brief written to %s), the ledger waits for the plan; you are woken when the orchestrator ends a turn", orchestrator.ID, dir, briefPath), nil
+}
+
+// resolveTeamworkDir resolves the teamwork's working directory: default
+// .gummi/teamwork/<slug>, or a caller-supplied directory inside the
+// workspace root. Rejects paths that escape the workspace.
+func (e *Engine) resolveTeamworkDir(slug, rawDir string) (string, error) {
+	trimmed := strings.TrimSpace(rawDir)
+	if trimmed == "" {
+		dir := gummidir.Path(e.cfg.Workspace.Root, "teamwork", slug)
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return "", fmt.Errorf("making %s: %w", dir, err)
+		}
+		return dir, nil
+	}
+	root := filepath.Clean(e.cfg.Workspace.Root)
+	var candidate string
+	if filepath.IsAbs(trimmed) {
+		candidate = filepath.Clean(trimmed)
+	} else {
+		candidate = filepath.Clean(filepath.Join(root, trimmed))
+	}
+	rel, err := filepath.Rel(root, candidate)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("dir %q must stay inside the workspace (%s)", rawDir, root)
+	}
+	info, err := os.Stat(candidate)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if mkErr := os.MkdirAll(candidate, 0o750); mkErr != nil {
+				return "", fmt.Errorf("making %s: %w", candidate, mkErr)
+			}
+			return candidate, nil
+		}
+		return "", fmt.Errorf("checking %s: %w", candidate, err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("dir %q is not a directory", rawDir)
+	}
+	return candidate, nil
 }
 
 // teamworkPlanSetText sets the teamwork's milestone ledger: the plan
@@ -384,6 +458,11 @@ func (e *Engine) teamworkReadText(ctx context.Context, f domain.Session) (string
 	var b strings.Builder
 	fmt.Fprintf(&b, "teamwork %s · project %s · phase %s · integrity %s · dir %s · you are %s\n",
 		tw.ID, tw.Project, tw.Phase, tw.Integrity, tw.Dir, role)
+	if briefPath := e.teamworkBriefPath(tw.Project); briefPath != "" {
+		if _, err := os.Stat(briefPath); err == nil {
+			fmt.Fprintf(&b, "brief: %s\n", briefPath)
+		}
+	}
 	if len(milestones) == 0 {
 		b.WriteString("the ledger is empty: no plan is set")
 		return strings.TrimRight(b.String(), "\n"), nil
@@ -426,6 +505,58 @@ func (e *Engine) teamworkHandoffText(ctx context.Context, f domain.Session, args
 	}
 	ff.ScheduleHandoff(ctx, brief)
 	return "handoff scheduled: end your turn now and gummi will restart you on a fresh context with your handoff brief", nil
+}
+
+// teamworkFinishText transitions an executing teamwork to PhaseDone once
+// Sentinel has verified the work (via Success Auditor) and is ready to wrap up.
+func (e *Engine) teamworkFinishText(ctx context.Context, sentinel domain.Session, args json.RawMessage) (string, error) {
+	tw, ok, err := e.cfg.Store.TeamworkOf(ctx, sentinel.ID)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", errors.New("teamwork_finish serves the teamwork you run as Sentinel; this session runs none")
+	}
+	switch tw.Phase {
+	case domain.PhaseDone:
+		return "", errors.New("the teamwork is already done")
+	case domain.PhaseScoping:
+		return "", errors.New("the teamwork has not begun yet; nothing to finish")
+	}
+	var a struct {
+		Summary string `json:"summary"`
+	}
+	if len(args) > 0 {
+		if err := json.Unmarshal(args, &a); err != nil {
+			return "", fmt.Errorf("arguments: %w", err)
+		}
+	}
+	tw.Phase = domain.PhaseDone
+	if err := e.cfg.Store.UpdateTeamwork(ctx, tw); err != nil {
+		return "", err
+	}
+	if summary := strings.TrimSpace(a.Summary); summary != "" && tw.Swarm != "" {
+		_, _ = e.cfg.Store.AppendPost(ctx, domain.SwarmPost{
+			Swarm: tw.Swarm, From: domain.SentinelName,
+			Text: summary, At: e.now(),
+		})
+	}
+	activeMembers := 0
+	if tw.Swarm != "" {
+		if roster, err := e.cfg.Store.MembersOf(ctx, tw.Swarm); err == nil {
+			for _, m := range roster {
+				if m.OnRoster() {
+					activeMembers++
+				}
+			}
+		}
+	}
+	e.agentNote(sentinel.ID, fmt.Sprintf("finished the teamwork %s (%s)", tw.ID, tw.Project))
+	e.send(Event{Session: sentinel.ID, Stage: sentinel.Stage, Kind: EventUpdated})
+	if activeMembers > 0 {
+		return fmt.Sprintf("the teamwork %s is marked done (note: %d roster member(s) are still active — retire them through the orchestrator if you have not already)", tw.Project, activeMembers), nil
+	}
+	return fmt.Sprintf("the teamwork %s is marked done", tw.Project), nil
 }
 
 type interruptedTeam struct {
