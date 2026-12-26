@@ -10,6 +10,7 @@ import { toast } from './toast.js?v=__ASSET_V__'
 import { isRecommended, plainLabel, splitQuestion, answerBody } from './question.js?v=__ASSET_V__'
 import { on, set, state, rows } from './store.js?v=__ASSET_V__'
 import { openView, openMenu, retickMenu } from './views.js?v=__ASSET_V__'
+import { openSpend } from './spend.js?v=__ASSET_V__'
 import { openPush } from './push.js?v=__ASSET_V__'
 import { isDark, toggle as toggleTheme } from './theme.js?v=__ASSET_V__'
 
@@ -102,7 +103,7 @@ export function openMore (anchor, unpair, up = false) {
     item('schedules', 'Schedules', 'clock'),
     item('skills', 'Skills', 'skill'),
     item('memory', 'Global memory', 'memory'),
-    { label: 'Spend', icon: 'bars', testid: 'menu-spend', onClick: () => set({ page: 'spend' }) },
+    { label: 'Spend', icon: 'bars', testid: 'menu-spend', onClick: () => openSpend() },
     'sep',
     item('doctor', 'Doctor', 'doctor'),
     item('settings', 'Settings', 'settings'),

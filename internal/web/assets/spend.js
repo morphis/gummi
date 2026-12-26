@@ -8,6 +8,7 @@ import { $, h, clear, icon, cr, money, modelName, nearBudget, isMobile, sessionN
 import { get, sessionPath } from './api.js?v=__ASSET_V__'
 import { on, set, state, row } from './store.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
+import { pushLayer } from './back.js?v=__ASSET_V__'
 
 const RANGES = [
   ['today', 'Today', 'Today', 'Today', null, 1],
@@ -23,25 +24,41 @@ let all = false
 let seq = 0
 let ctx = {}
 
+let spendDone = null
+function syncLayer () {
+  const up = isMobile() && state.page === 'spend'
+  if (up && !spendDone) {
+    spendDone = pushLayer(() => { spendDone = null; if (state.page === 'spend') set({ page: null }) })
+  } else if (!up && spendDone) {
+    const d = spendDone
+    spendDone = null
+    d()
+  }
+}
+
 export function initSpend (c) {
   ctx = c
   on(['page'], () => {
     $('#app').classList.toggle('on-spend', state.page === 'spend')
     $('#spend').hidden = state.page !== 'spend'
+    syncLayer()
     if (state.page === 'spend') {
       if (location.hash !== '#spend') try { history.replaceState(history.state, '', '#spend') } catch {}
       render()
       load()
     } else if (location.hash === '#spend') {
-      try { history.replaceState(history.state, '', state.sel ? `#${state.sel}` : location.pathname) } catch {}
+      const next = state.sel && (!isMobile() || state.view !== 'sessions') ? `#${state.sel}` : location.pathname + location.search
+      try { history.replaceState(history.state, '', next) } catch {}
     }
   })
   let t = 0
   on(['workspace'], () => { if (state.page === 'spend' && !t) t = setTimeout(() => { t = 0; load() }, 1500) })
-  window.addEventListener('resize', () => { if (state.page === 'spend') render() })
+  window.addEventListener('resize', () => { syncLayer(); if (state.page === 'spend') render() })
 }
 
-export function openSpend () { set({ page: 'spend', sessionDraft: null, view: 'sessions' }) }
+export function openSpend ({ keepView = false } = {}) {
+  set({ page: 'spend', sessionDraft: null, ...(keepView && state.sel ? {} : { view: 'sessions' }) })
+}
 
 const midnight = (back = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return d }
 const window_ = (from, to) => get(`/api/fleet?from=${from ? encodeURIComponent(from.toISOString()) : 'all'}${to ? `&to=${encodeURIComponent(to.toISOString())}` : ''}`)

@@ -189,4 +189,144 @@ test.describe('back', () => {
     await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', b);
     expect(page.url()).toContain(`#${b}`);
   });
+
+  test('on a phone back closes popovers, Spend, and Schedules form before leaving', async ({ pairedPage, server }, info) => {
+    test.skip(info.project.name !== 'phone', 'the phone’s screens');
+    const page = await pairedPage.context().newPage();
+    await page.goto(server.url);
+    await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'sessions');
+
+    // Spend from the tab bar: back returns to the sessions instead of leaving the site
+    await page.getByTestId('tabbar-spend').click();
+    await expect(page.getByTestId('spend')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('spend')).toBeHidden();
+    await expect(page.getByTestId('rail')).toBeVisible();
+
+    // Schedules inline form: back closes the form first, then the Schedules page
+    await page.getByTestId('tabbar-schedules').click();
+    await expect(page.getByTestId('view-schedules')).toBeVisible();
+    await page.getByTestId('schedules-new').click();
+    await expect(page.getByTestId('schedules-new')).toHaveAttribute('aria-expanded', 'true');
+    await page.goBack();
+    await expect(page.getByTestId('schedules-new')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('view-schedules')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('view-schedules')).toHaveCount(0);
+    await expect(page.getByTestId('rail')).toBeVisible();
+
+    // Inside a session: budget popover, model picker, and All spend all step back to the thread
+    await page.getByTestId(`rail-row-${a}`).click();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
+
+    await page.getByTestId('session-spend').click();
+    await expect(page.getByTestId('budget-pop')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('budget-pop')).toHaveCount(0);
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+
+    await page.getByTestId('model-picker-btn').click();
+    await expect(page.getByTestId('model-picker')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('model-picker')).toHaveCount(0);
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+
+    await page.getByTestId('session-spend').click();
+    await page.getByTestId('budget-all').click();
+    await expect(page.getByTestId('spend')).toBeVisible();
+    await page.goBack();
+    await expect(page.getByTestId('spend')).toBeHidden();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', a);
+
+    // Next back returns to the sessions, then nothing left
+    await page.goBack();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'sessions');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => history.state?.gummiLayer ?? null)).toBeNull();
+    expect(await page.goBack()).toBeNull();
+    await page.close();
+  });
+});
+
+test.describe('back on phone panels and swarm', () => {
+  test.use({ serverArgs: ['--terminal'], workspaceEnv: { SHELL: '/bin/sh' } });
+
+  test('Terminal, Swarm, and worker sessions step back through thread before the roster', async ({ pairedPage, server, api }, info) => {
+    test.skip(info.project.name !== 'phone', 'the phone’s screens');
+    test.setTimeout(120_000);
+
+    const made = await api('POST', '/api/sessions', { kind: 'freeform', description: '/swarm back gesture check' });
+    expect(made.status, JSON.stringify(made.json)).toBe(201);
+    const coord = String(made.json?.id);
+
+    const page = await pairedPage.context().newPage();
+    await page.goto(server.url);
+    await expect(page.getByTestId('conn')).toHaveAttribute('data-state', 'live');
+    await page.getByTestId(`rail-row-${coord}`).click();
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', coord);
+    await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
+
+    const send = async (text: string) => {
+      const input = page.getByTestId('composer-input');
+      await input.click();
+      await input.fill(text);
+      await page.keyboard.press('Enter');
+      await expect(input).toHaveValue('');
+      await expect(page.getByTestId('composer-says')).not.toContainText('stop this turn', { timeout: 30_000 });
+    };
+    await send('[call swarm_start {"name":"back-test"}]');
+    await expect(page.getByTestId('thread')).toContainText('back-test', { timeout: 30_000 });
+    await send('[call swarm_member_add {"name":"worker","brief":"check back","envelope":5}]');
+    await expect(page.getByTestId('thread')).toContainText('added @worker', { timeout: 30_000 });
+
+    // Terminal panel -> back -> thread (not sessions)
+    await page.getByTestId('session-terminal').click();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'panel');
+    await page.goBack();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+
+    // Swarm panel via ⋯ menu -> back -> thread (not sessions)
+    await page.getByTestId('session-actions').click();
+    await page.getByTestId('action-swarm').click();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'panel');
+    await expect(page.locator('.sw-root')).toBeVisible({ timeout: 15_000 });
+    await page.goBack();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+
+    // Swarm panel -> header back arrow -> thread (not sessions)
+    await page.getByTestId('session-actions').click();
+    await page.getByTestId('action-swarm').click();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'panel');
+    await page.getByTestId('session-back').click();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+
+    // Swarm panel -> Members -> Open worker session -> back -> Swarm panel -> back -> coord thread -> back -> roster
+    await page.getByTestId('session-actions').click();
+    await page.getByTestId('action-swarm').click();
+    await expect(page.locator('.sw-root')).toBeVisible({ timeout: 15_000 });
+    await page.locator('.sw-seg button', { hasText: /^Members$/i }).click();
+    await expect(page.getByTestId('swarm-member-worker')).toBeVisible();
+    await page.getByTestId('swarm-member-worker').getByRole('button', { name: 'Open its session' }).click();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+    await expect(page.getByTestId('session-id')).not.toHaveAttribute('data-id', coord);
+
+    await page.goBack();
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', coord);
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'panel');
+    await expect(page.locator('.sw-root')).toBeVisible();
+
+    await page.goBack();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'thread');
+    await expect(page.getByTestId('session-id')).toHaveAttribute('data-id', coord);
+
+    await page.goBack();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-view', 'sessions');
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => history.state?.gummiLayer ?? null)).toBeNull();
+    expect(await page.goBack()).toBeNull();
+    await page.close();
+  });
 });

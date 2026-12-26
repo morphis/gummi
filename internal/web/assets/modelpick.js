@@ -6,6 +6,7 @@
 // workspace already runs, and the pairs sessions in the workspace use.
 
 import { h, clear, append, setVars } from './dom.js?v=__ASSET_V__'
+import { pushLayer } from './back.js?v=__ASSET_V__'
 
 let pop = null // the open popover: { kind, el, close }
 
@@ -73,6 +74,7 @@ export function openPop (kind, anchor, el, { alignLeft } = {}) {
   el.addEventListener('keydown', keys)
   window.addEventListener('resize', moved)
   document.addEventListener('scroll', scrolled, true)
+  let layerDone = null
   pop = {
     kind,
     el,
@@ -82,8 +84,12 @@ export function openPop (kind, anchor, el, { alignLeft } = {}) {
       window.removeEventListener('resize', moved)
       anchor.setAttribute('aria-expanded', 'false')
       el.remove()
+      const d = layerDone
+      layerDone = null
+      d?.()
     }
   }
+  layerDone = pushLayer(() => { layerDone = null; closePop() })
 }
 
 // modelShownMax bounds how many of one agent's rows the picker draws

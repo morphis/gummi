@@ -84,6 +84,24 @@ export function stepping () {
   return Date.now() < stepped.until && location.hash === stepped.hash
 }
 
+// skipDead steps past any dead layer entry we just landed on (one closed
+// programmatically while another stood over it) so the next back gesture is
+// never a silent no-op.
+function skipDead (to) {
+  while (stack.length && stack[stack.length - 1].dead) {
+    const l = stack[stack.length - 1]
+    if (!l.pushed || l.seq > to) { stack.pop(); continue }
+    if (l.seq === to) {
+      stack.pop()
+      ours++
+      history.back()
+      return true
+    }
+    break
+  }
+  return false
+}
+
 let inited = false
 export function initBack () {
   mark()
@@ -98,6 +116,7 @@ export function initBack () {
     if (ours && e.state?.gummiSeq != null) {
       ours--
       stamp() // our own step back arrived: its hash is not a navigation
+      if (!ours && skipDead(e.state.gummiSeq)) return
       if (!ours && overtaken != null) {
         // it went past a navigation made meanwhile: make that again
         const to = overtaken
@@ -110,15 +129,16 @@ export function initBack () {
     if (ours) { overtaken = location.hash; mark(); return }
     const to = e.state?.gummiSeq
     if (to == null) { mark(); return } // a new entry: a navigation
-    let closed = false
+    const closing = []
     while (stack.length && stack[stack.length - 1].seq > to) {
       const l = stack.pop()
-      if (!l.dead) {
-        closed = true
-        try { l.close() } catch (err) { console.error(err) }
-      }
+      if (!l.dead) closing.push(l)
     }
-    if (closed) stamp()
+    for (const l of closing) {
+      try { l.close() } catch (err) { console.error(err) }
+    }
+    if (closing.length) stamp()
+    skipDead(to)
   })
   // a browser that does not raise popstate for a new hash still numbers it
   window.addEventListener('hashchange', mark)

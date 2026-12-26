@@ -7,6 +7,7 @@
 
 import { h, clear } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
+import { pushLayer } from '../back.js?v=__ASSET_V__'
 import { choose, errorBox } from './kit.js?v=__ASSET_V__'
 
 registerView('firstrun', {
@@ -52,6 +53,21 @@ registerView('firstrun', {
     const skip = () => send({ skip: true })
     const save = () => send({ agent: v.agent, model: v.model || undefined })
 
+    let stepDone = null
+    function goModels () {
+      pick()
+      v.screen = 'models'
+      if (wiz.askAgent && !stepDone) {
+        stepDone = pushLayer(() => { stepDone = null; v.screen = 'agent'; draw() })
+      }
+      draw()
+    }
+    function goAgent () {
+      v.screen = 'agent'
+      if (stepDone) { const d = stepDone; stepDone = null; d() }
+      draw()
+    }
+
     function agentScreen () {
       if (!usable.length) {
         return [
@@ -63,7 +79,7 @@ registerView('firstrun', {
       return [
         h('p', { class: 'frs-lede' }, 'Which agent should gummi run?'),
         agentList(),
-        foot({ label: 'Continue', testid: 'firstrun-continue', onclick: () => { pick(); v.screen = 'models'; draw() } })
+        foot({ label: 'Continue', testid: 'firstrun-continue', onclick: goModels })
       ]
     }
 
@@ -87,7 +103,7 @@ registerView('firstrun', {
           choose(a.models, { value: v.model, testid: 'firstrun-model', label: 'model', onchange: (e) => { v.model = e.target.value } })),
         h('p', { class: 'frs-note' }, 'Written to agent in .gummi/config.yaml. A session can still pick its own.'),
         foot({ label: 'Save', testid: 'firstrun-save', onclick: save },
-          wiz.askAgent ? () => { v.screen = 'agent'; draw() } : null)
+          wiz.askAgent ? goAgent : null)
       ]
     }
 
@@ -120,6 +136,7 @@ registerView('firstrun', {
 
     return () => {
       body.removeEventListener('keydown', onKey)
+      if (stepDone) { const d = stepDone; stepDone = null; d() }
       // closed any other way: a skip, so the workspace stops offering it
       if (!v.done && !v.busy) ctx.api.post('/api/firstrun', { skip: true }).catch(() => {})
     }

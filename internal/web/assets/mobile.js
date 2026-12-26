@@ -10,6 +10,8 @@ import { write as writeHash } from './router.js?v=__ASSET_V__'
 import { openView, closeOverlay, overlayOpen } from './views.js?v=__ASSET_V__'
 import { openSpend } from './spend.js?v=__ASSET_V__'
 import { cancelDraft } from './session.js?v=__ASSET_V__'
+import { closePop } from './modelpick.js?v=__ASSET_V__'
+import { select } from './selection.js?v=__ASSET_V__'
 
 export function initMobile ({ more }) {
   const bar = $('#tabbar')
@@ -17,9 +19,9 @@ export function initMobile ({ more }) {
     icon(ic), h('span', null, label), name === 'sessions' ? h('b', { class: 'bd', testid: 'tabbar-needs', hidden: true }) : null)
   bar.append(
     tab('sessions', 'Sessions', 'list', () => { closeOverlay(); set({ page: null, view: 'sessions' }) }),
-    tab('schedules', 'Schedules', 'clock', () => openView('schedules')),
-    tab('spend', 'Spend', 'bars', openSpend),
-    tab('skills', 'Skills', 'star', () => openView('skills')),
+    tab('schedules', 'Schedules', 'clock', () => openView('schedules', { fromTab: true })),
+    tab('spend', 'Spend', 'bars', () => openSpend()),
+    tab('skills', 'Skills', 'star', () => openView('skills', { fromTab: true })),
     tab('more', 'More', 'more', (b) => more(b, true)))
   // escape leaves the draft's screen, once nothing stands over it
   document.addEventListener('keydown', (e) => {
@@ -51,18 +53,61 @@ function place () {
   }
 }
 
-// On a phone the sessions are the root, and a session's screen sits on them as
-// one layer (back.js): back from it returns to the sessions, and back from
-// the sessions leaves the page.
-let viewDone = null
+// On a phone the sessions are the root. Opening a session pushes a thread
+// layer, opening a panel (Teamwork, Swarm, Terminal) pushes a panel layer
+// over it, and jumping to another session from inside one pushes a return
+// entry so back walks back through where you came from before returning
+// to the sessions.
+let threadDone = null
+let panelDone = null
+const trail = [] // [{ id, view, tab, done }]
+
+function restoreSession (entry) {
+  select(entry.id, { tab: entry.view === 'panel' ? entry.tab : null, view: true, fromBack: true })
+}
+
+export function pushSessionReturn (prev) {
+  if (!isMobile() || !prev?.id) return
+  const entry = { id: prev.id, view: prev.view, tab: prev.tab, done: null }
+  entry.done = pushLayer(() => {
+    const i = trail.indexOf(entry)
+    if (i >= 0) trail.splice(i)
+    restoreSession(entry)
+  })
+  trail.push(entry)
+}
+
+export function stepBack () {
+  if (state.view === 'panel') { set({ view: 'thread' }); return }
+  if (trail.length) {
+    const entry = trail.pop()
+    const d = entry.done
+    entry.done = null
+    d?.()
+    restoreSession(entry)
+    return
+  }
+  set({ view: 'sessions' })
+}
+
 function layer () {
   const up = isMobile() && state.view !== 'sessions'
-  if (up && !viewDone) {
-    viewDone = pushLayer(() => { viewDone = null; set({ view: 'sessions' }) })
-  } else if (!up && viewDone) {
-    const done = viewDone
-    viewDone = null
-    done()
+  const panel = isMobile() && state.view === 'panel'
+  if (!up) {
+    if (panelDone) { const d = panelDone; panelDone = null; d() }
+    while (trail.length) { const e = trail.pop(); const d = e.done; e.done = null; d?.() }
+    if (threadDone) { const d = threadDone; threadDone = null; d() }
+    return
+  }
+  if (!threadDone) {
+    threadDone = pushLayer(() => { threadDone = null; set({ view: 'sessions' }) })
+  }
+  if (panel && !panelDone) {
+    panelDone = pushLayer(() => { panelDone = null; set({ view: 'thread' }) })
+  } else if (!panel && panelDone) {
+    const d = panelDone
+    panelDone = null
+    d()
   }
 }
 
@@ -77,6 +122,7 @@ function address () {
 function apply () {
   // back from a new session's screen leaves it: the draft goes with it
   if (isMobile() && state.view === 'sessions' && state.sessionDraft && !state.sel) { cancelDraft(); return }
+  if (isMobile() && state.view === 'sessions') closePop()
   const app = $('#app')
   app.dataset.view = state.view
   app.classList.toggle('drafting', !!state.sessionDraft && !state.sel)

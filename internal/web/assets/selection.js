@@ -10,6 +10,7 @@ import { write as writeHash } from './router.js?v=__ASSET_V__'
 import { isMobile } from './dom.js?v=__ASSET_V__'
 import { readAt } from './events.js?v=__ASSET_V__'
 import { cached, keep, drop } from './threadcache.js?v=__ASSET_V__'
+import { pushSessionReturn } from './mobile.js?v=__ASSET_V__'
 
 export async function loadWorkspace () {
   try {
@@ -58,9 +59,12 @@ const picked = new Map() // session id -> the tab a person chose on it
 // panel's setTab), which a later visit to the session returns to.
 export function rememberTab (id, tab) { if (id && tab) picked.set(id, tab) }
 
-export async function select (id, { tab = null, view = true, named = true } = {}) {
+export async function select (id, { tab = null, view = true, named = true, fromBack = false } = {}) {
   if (!id) return
   const changed = id !== state.sel
+  const prev = isMobile() && view && changed && !fromBack && state.sel && state.view !== 'sessions'
+    ? { id: state.sel, view: state.view, tab: state.tab }
+    : null
   if (changed) {
     // a session opened before draws its thread as this browser last saw it,
     // marked cached, until the read below replaces it (threadcache.js)
@@ -71,6 +75,7 @@ export async function select (id, { tab = null, view = true, named = true } = {}
   // on a phone a link that names a tab opens that document, not the
   // thread; a remembered tab only says which document waits behind it
   if (view && isMobile()) set({ view: tab ? 'panel' : 'thread' })
+  if (prev) pushSessionReturn(prev)
   // a link that names a tab opens the surface it is on; a remembered tab
   // only says which one waits behind the icon
   if (tab && !isMobile() && state.rightHidden) set({ rightHidden: false })

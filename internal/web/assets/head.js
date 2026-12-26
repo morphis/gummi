@@ -6,6 +6,9 @@
 import { $, h, icon, clear, append, cr, money, ring, nearBudget, modelName, clock, ago, isMobile, ref } from './dom.js?v=__ASSET_V__'
 import { on, set, state, row, rows } from './store.js?v=__ASSET_V__'
 import { openMenu } from './views.js?v=__ASSET_V__'
+import { pushLayer } from './back.js?v=__ASSET_V__'
+import { stepBack } from './mobile.js?v=__ASSET_V__'
+import { openSpend } from './spend.js?v=__ASSET_V__'
 import { liveLine } from './rail.js?v=__ASSET_V__'
 import { runAction } from './actions.js?v=__ASSET_V__'
 import { draftHead } from './session.js?v=__ASSET_V__'
@@ -13,15 +16,28 @@ import { get, sessionPath } from './api.js?v=__ASSET_V__'
 
 let ctx = {}
 let popOpen = false
+let popDone = null
 let tokens = { id: null, data: null }
+
+function setPopOpen (on) {
+  if (on === popOpen) return
+  popOpen = on
+  if (on) {
+    popDone = pushLayer(() => { popDone = null; popOpen = false; render() })
+  } else if (popDone) {
+    const d = popDone
+    popDone = null
+    d()
+  }
+}
 
 export function initHead (c) {
   ctx = c
-  on(['sel'], () => { popOpen = false })
+  on(['sel', 'view'], () => { setPopOpen(false) })
   on(['session', 'sel', 'workspace', 'sessionErr', 'view', 'sessionDraft', 'live'], render)
   window.addEventListener('resize', render)
-  document.addEventListener('pointerdown', (e) => { if (popOpen && !e.target.closest('.budget')) { popOpen = false; render() } })
-  document.addEventListener('keydown', (e) => { if (popOpen && e.key === 'Escape') { popOpen = false; render() } })
+  document.addEventListener('pointerdown', (e) => { if (popOpen && !e.target.closest('.budget')) { setPopOpen(false); render() } })
+  document.addEventListener('keydown', (e) => { if (popOpen && e.key === 'Escape') { setPopOpen(false); render() } })
 }
 
 let drawn = ''
@@ -30,7 +46,7 @@ function render () {
   const el = $('#head')
   const draft = !state.sel && state.sessionDraft
   const c = state.session || row(state.sel)
-  const sig = JSON.stringify([draft && state.sessionDraft, state.sel, c && [c.title, c.status, c.spend, c.envelope, c.model, c.started, c.terminal, c.running?.verb],
+  const sig = JSON.stringify([draft && state.sessionDraft, state.sel, state.view, c && [c.title, c.status, c.spend, c.envelope, c.model, c.started, c.terminal, c.running?.verb],
     state.session?.swarm, state.session?.teamwork, state.session?.actions, lineageKey(), state.sessionErr?.message, popOpen, popOpen && tokens, state.live?.freeform?.lastTurn, isMobile(), state.workspace?.repo])
   if (sig === drawn && el.firstChild) return
   drawn = sig
@@ -40,8 +56,9 @@ function render () {
     append(el, draftHead())
     return
   }
+  const backLabel = state.view === 'panel' ? 'Back to the thread' : 'Back to the sessions'
   const back = isMobile()
-    ? h('button', { class: 'iconbtn mback', type: 'button', testid: 'session-back', title: 'Back to the sessions', 'aria-label': 'Back to the sessions', onclick: () => set({ view: 'sessions' }) }, icon('back'))
+    ? h('button', { class: 'iconbtn mback', type: 'button', testid: 'session-back', title: backLabel, 'aria-label': backLabel, onclick: stepBack }, icon('back'))
     : null
   if (!c) {
     append(el, [back, h('div', { class: 'who' }, h('h1', { testid: 'session-title' }, !state.sel ? 'No session open' : state.gone === state.sel ? `${ref(state.sel)} · deleted` : ref(state.sel)))])
@@ -138,7 +155,7 @@ function budget (c) {
     title: shared ? 'Spend for this session (shares parent budget)' : 'Spend and budget for this session',
     'aria-haspopup': 'dialog',
     'aria-expanded': String(popOpen),
-    onclick: () => { popOpen = !popOpen; if (popOpen) loadTokens(c.id); render() }
+    onclick: () => { setPopOpen(!popOpen); if (popOpen) loadTokens(c.id); render() }
   }, shared ? null : ring(c.spend, env), h('span', null, label))
   return h('div', { class: 'budget' }, btn, popOpen ? popover(c, env, raise, shared) : null)
 }
@@ -165,8 +182,8 @@ function popover (c, env, raise, shared) {
     kv('Last turn', last ? cr(last) : '—', 'budget-last'),
     kv('Tokens', t ? `${kilo((t.input || 0) + (t.cached || 0))} in · ${kilo(t.output)} out` : '—', 'budget-tokens'),
     h('div', { class: 'ra' },
-      !shared && raise ? h('button', { class: 'p', type: 'button', testid: 'budget-raise', onclick: () => { popOpen = false; render(); runAction(state.session, raise) } }, 'Raise budget') : null,
-      h('button', { class: 's', type: 'button', testid: 'budget-all', onclick: () => { popOpen = false; set({ page: 'spend' }) } }, 'All spend')))
+      !shared && raise ? h('button', { class: 'p', type: 'button', testid: 'budget-raise', onclick: () => { setPopOpen(false); render(); runAction(state.session, raise) } }, 'Raise budget') : null,
+      h('button', { class: 's', type: 'button', testid: 'budget-all', onclick: () => { setPopOpen(false); render(); openSpend({ keepView: true }) } }, 'All spend')))
 }
 
 // openActions drops the session's menu from the head's "⋯". With a line (a

@@ -12,6 +12,7 @@
 
 import { h, clear, plural, cr, dollarsInput, parseDollars, sessionName } from '../dom.js?v=__ASSET_V__'
 import { registerView } from '../views.js?v=__ASSET_V__'
+import { pushLayer } from '../back.js?v=__ASSET_V__'
 import { errorBox, confirmStrip, field, segmented } from './kit.js?v=__ASSET_V__'
 import { pairField } from '../modelpick.js?v=__ASSET_V__'
 
@@ -131,15 +132,18 @@ registerView('schedules', {
         'A mint starts a new freeform session on a cadence; a heartbeat sends a recurring turn into one session. Every schedule is off until you enable it, and an edit turns it off again.'),
       formSlot, list)
 
+    let formDone = null
     function closeForm () {
       v.formOpen = false
       v.editing = null
+      if (formDone) { const d = formDone; formDone = null; d() }
       drawForm()
     }
 
     async function openForm (row) {
       v.editing = row || null
       v.formOpen = true
+      if (!formDone) formDone = pushLayer(() => { formDone = null; closeForm() })
       // the catalog is fetched before the first draw, so the form the
       // person starts typing into is the one that stays
       if (!v.catalog) {
@@ -212,7 +216,10 @@ registerView('schedules', {
     drawForm()
     load()
     const off = ctx.onEvent('workspace', debounce(load))
-    return () => { off() }
+    return () => {
+      off()
+      if (formDone) { const d = formDone; formDone = null; d() }
+    }
   }
 })
 

@@ -93,7 +93,6 @@ test.describe('swarm and teamwork end to end', () => {
     // Back to coordinator and prove Terminal still opens cleanly
     if (phone) {
       await page.getByTestId('session-back').click();
-      await page.locator(`[data-id="${id}"]`).first().click();
     } else {
       await page.goto(`${server.url}/#${id}`);
     }

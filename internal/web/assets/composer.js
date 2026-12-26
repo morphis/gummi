@@ -24,6 +24,7 @@ import { newSession, startSession, draftTakesImages, openEffortPicker, setDraftE
 import { runAction } from './actions.js?v=__ASSET_V__'
 import { sendOut, sendTaken, sendFailed } from './selection.js?v=__ASSET_V__'
 import { initTranscribe, isDictating } from './transcribe.js?v=__ASSET_V__'
+import { pushLayer } from './back.js?v=__ASSET_V__'
 
 let classify = true // POST …/composer is answered by this server
 let said = null // { id, text, says, route } for the open session
@@ -42,6 +43,7 @@ let attachments = []
 // .Completions), as last offered, and which one tab would take
 let offered = []
 let pick = 0
+let compDone = null
 
 export function initComposer (ctx) {
   ctxRef = ctx
@@ -311,6 +313,13 @@ function renderCompletions (c) {
   if (pick >= offered.length) pick = 0
   clear(box)
   box.hidden = offered.length === 0
+  if (offered.length && !compDone) {
+    compDone = pushLayer(() => { compDone = null; offered = []; renderCompletions() })
+  } else if (!offered.length && compDone) {
+    const d = compDone
+    compDone = null
+    d()
+  }
   const GROUP = { session: 'Session', project: 'Project', agent: 'Agent' }
   offered.forEach((o, i) => {
     // a heading where the kind of command changes

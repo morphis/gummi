@@ -24,6 +24,7 @@
 
 import { $, h, clear, icon, ago, decisionWord, decisionColor, needsColor, isMobile, plural, sessionName } from './dom.js?v=__ASSET_V__'
 import { post, sessionPath } from './api.js?v=__ASSET_V__'
+import { pushLayer } from './back.js?v=__ASSET_V__'
 import { on, set, state, rows, row } from './store.js?v=__ASSET_V__'
 import { toast, hush } from './toast.js?v=__ASSET_V__'
 import { isRecommended, plainLabel, splitQuestion } from './question.js?v=__ASSET_V__'
@@ -64,6 +65,8 @@ export function initDecision (c) {
   on(['session', 'hi', 'conn', 'sel', 'picked', 'decNote', 'decConfirm', 'decAll'], renderDecision)
   on(['showNext', 'workspace', 'sel'], renderNext)
   on(['session', 'hi', 'conn', 'view', 'mdecOpen', 'sel', 'picked', 'decNote', 'decConfirm', 'showNext', 'workspace'], renderMdec)
+  on(['mdecOpen', 'view'], syncMdecLayer)
+  window.addEventListener('resize', syncMdecLayer)
   // a note is about the session it was said on
   on(['sel'], () => { explained = null; set({ decNote: null, decConfirm: null, picked: [], hiUser: false }) })
   // a different decision (or none) drops what was picked for the last one,
@@ -384,6 +387,19 @@ function renderNext () {
   clear(box)
   const nx = nextRow()
   if (nx) box.append(nextChip(nx))
+}
+
+let mdecDone = null
+function syncMdecLayer () {
+  if (state.view !== 'panel' && state.mdecOpen) { set({ mdecOpen: false }); return }
+  const up = isMobile() && state.view === 'panel' && state.mdecOpen
+  if (up && !mdecDone) {
+    mdecDone = pushLayer(() => { mdecDone = null; if (state.mdecOpen) set({ mdecOpen: false }) })
+  } else if (!up && mdecDone) {
+    const d = mdecDone
+    mdecDone = null
+    d()
+  }
 }
 
 function renderMdec () {

@@ -110,7 +110,8 @@ function openPage (name, def, title, params) {
   host.hidden = false
   host.scrollTop = 0
   page = { name, close }
-  set({ page: `view:${name}`, sessionDraft: null, view: 'sessions' })
+  const keepView = !params?.fromTab && state.view !== 'sessions' && !!state.sel
+  set({ page: `view:${name}`, sessionDraft: null, ...(keepView ? {} : { view: 'sessions' }) })
   layerDone = pushLayer(close)
   const ctx = { ...ctxFactory(), params, close }
   try {
