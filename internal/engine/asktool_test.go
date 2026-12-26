@@ -9,6 +9,7 @@ import (
 
 	"github.com/morphis/gummi/internal/agent"
 	"github.com/morphis/gummi/internal/domain"
+	"github.com/morphis/gummi/internal/state"
 )
 
 // fixedNow is a deterministic clock for spec-capture marker dates.
@@ -188,6 +189,89 @@ func TestConventionAskPath(t *testing.T) {
 	// answering a convention ask delivers it as the next turn
 	if err := e.Answer(ctx, "FF-001", "synced"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConventionAskOnChildRoutesToParent(t *testing.T) {
+	block := "Need input.\n```gummi-ask\n" +
+		`{"question":"Which port?","options":[{"label":"8080"},{"label":"9090"}]}` +
+		"\n```"
+	ag := agent.NewFake("")
+	ag.Caps = agent.Capabilities{} // no ClientTools
+	ag.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
+		if strings.Contains(msg, "start child") {
+			return []agent.Event{{Kind: agent.EventMessage, Text: block}, {Kind: agent.EventIdle}}
+		}
+		return []agent.Event{{Kind: agent.EventMessage, Text: "ack"}, {Kind: agent.EventIdle}}
+	}
+	e := newEngine(t, ag)
+	ctx := context.Background()
+
+	parent := freeformSession(1, "Parent")
+	child := freeformSession(2, "Child")
+	child.Child = domain.ChildLink{Of: parent.ID}
+	seedSession(t, e, parent)
+	seedSession(t, e, child)
+	if err := e.cfg.Store.RecordDispatch(ctx, state.Dispatch{
+		Session: child.ID, Agent: parent.ID, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ffParent, err := e.OpenFreeform(ctx, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ffChild, err := e.OpenFreeform(ctx, child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ffChild.SendTurn(ctx, "start child", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.After(testWaitTimeout)
+	for ffChild.Snapshot().PendingAsk == nil {
+		select {
+		case ev := <-e.Events():
+			if ev.Session == child.ID && ev.Kind == EventQuestion {
+				t.Fatalf("child convention ask must not emit EventQuestion directly")
+			}
+		case <-deadline:
+			t.Fatal("child convention ask never became pending")
+		}
+	}
+
+	// No human-facing decision_open row should be written for the child.
+	open, err := e.cfg.Store.OpenDecisions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open[child.ID]) != 0 {
+		t.Fatalf("OpenDecisions[%s] = %+v, want none while parent is open", child.ID, open[child.ID])
+	}
+
+	// Parent should be woken with the child's question.
+	parentDeadline := time.After(testWaitTimeout)
+	for {
+		woke := false
+		for _, m := range ffParent.Snapshot().Transcript {
+			if strings.Contains(m.Content, "Which port?") {
+				woke = true
+				break
+			}
+		}
+		if woke {
+			break
+		}
+		select {
+		case ev := <-e.Events():
+			if ev.Session == child.ID && ev.Kind == EventQuestion {
+				t.Fatalf("child convention ask must not emit EventQuestion directly")
+			}
+		case <-parentDeadline:
+			t.Fatalf("parent was not woken with child's convention ask; transcript = %+v", ffParent.Snapshot().Transcript)
+		}
 	}
 }
 

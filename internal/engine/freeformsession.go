@@ -1439,9 +1439,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		// instead of a finished turn — maybeConventionAsk's own doc
 		// (asktool.go), unchanged by which kind of session it is reading.
 		if e.maybeConventionAsk(sess) {
-			e.persist(sess)
 			ff.armIdleTimer()
-			e.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventQuestion})
 			return
 		}
 		// a turn that ended with its question still open has not finished:

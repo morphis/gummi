@@ -857,6 +857,32 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		// store with no event of its own. Reload rows the same way
 		// EventIdle does for a finished stage.
 		return m.loadRows
+	case engine.EventUpdated:
+		// Reconcile stale needs-you items when the engine moved on without a
+		// UI action (e.g. a parent/Sentinel answering an escalated child's
+		// question via session_answer, or a failed session resuming a new turn).
+		it, hasAttn := m.inbox.get(ev.Session)
+		if !hasAttn || m.engine == nil {
+			return nil
+		}
+		ff := m.engine.Freeform(ev.Session)
+		if ff == nil {
+			return nil
+		}
+		switch it.Kind {
+		case attnQuestion:
+			if s := ff.Conversation(); s != nil && s.PendingAsk() == nil {
+				m.inbox.remove(ev.Session)
+				if m.store != nil {
+					return m.reseedSessionDecisions(ev.Session)
+				}
+			}
+		case attnFailure:
+			if busy, auditing := ff.BusyOrAuditing(); busy || auditing {
+				m.inbox.remove(ev.Session)
+			}
+		}
+		return nil
 	case engine.EventStopped:
 		// a session closed (e.g. a swarm member retired by its coordinator):
 		// drop any stale needs-you item (budget stop, question) so a closed
@@ -948,9 +974,15 @@ func (m *Shell) handleEngineEvent(ev engine.Event) tea.Cmd {
 		// answer lands, so the redundancy while you are looking straight
 		// at the question costs one row and is at least true.
 		q := "the agent has a question"
-		if ff := m.engine.Freeform(ev.Session); ff != nil {
-			if s := ff.Conversation(); s != nil {
-				if a := s.PendingAsk(); a != nil {
+		if m.engine != nil {
+			if ff := m.engine.Freeform(ev.Session); ff != nil {
+				if s := ff.Conversation(); s != nil {
+					a := s.PendingAsk()
+					if a == nil {
+						// Stale EventQuestion: the ask was already answered
+						// before this event was processed.
+						return nil
+					}
 					q = "asks: " + a.Question
 				}
 			}

@@ -509,8 +509,9 @@ func parseAskConvention(text string) (ask *Ask, stripped string, ok bool) {
 
 // maybeConventionAsk checks a just-idle non-client-tool session's last
 // assistant message for a gummi-ask block; if present it becomes the
-// pending question (block stripped from the transcript) and reports true
-// so the caller surfaces EventQuestion instead of a plain idle.
+// pending question (block stripped from the transcript), routes it to the
+// parent agent first when the session has one (matching installAsk), and
+// otherwise opens the durable decision and surfaces EventQuestion.
 func (e *Engine) maybeConventionAsk(s *Conversation) bool {
 	// only interactive stages carry the convention hint and have a picker
 	// to answer with (cf. tool gating in newAgentSession).
@@ -530,7 +531,15 @@ func (e *Engine) maybeConventionAsk(s *Conversation) bool {
 	ask.DecisionID = decisionIDFor(s, ask)
 	s.replaceMessage(idx, stripped)
 	s.setPendingAsk(ask)
+	if e.hasOpenParentAgent(context.Background(), s.Session.ID) {
+		e.persist(s)
+		e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventUpdated})
+		e.wakeParentOnAsk(s.Session, ask)
+		return true
+	}
 	e.openAskDecision(s, ask)
+	e.persist(s)
+	e.send(Event{Session: s.Session.ID, Stage: s.Session.Stage, Kind: EventQuestion})
 	return true
 }
 

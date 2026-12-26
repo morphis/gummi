@@ -369,3 +369,57 @@ func TestWorkspaceEventsSince(t *testing.T) {
 		t.Fatalf("a zero cutoff returned %d events, want all 3", len(all))
 	}
 }
+
+func TestFailureDecisionClosedByMessageOrPause(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	f := &domain.Session{
+		ID: "FF-001", Num: 1, Kind: domain.KindFreeform, Stage: domain.StageOpen,
+		Title: "worker", Slug: "worker", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := s.CreateSession(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	if err := s.OpenDecision(ctx, f.ID, domain.StageOpen, DecisionPayload{
+		ID: "ask-1", Kind: DecisionKindAsk, Question: "Proceed?",
+	}, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.OpenDecision(ctx, f.ID, domain.StageOpen, DecisionPayload{
+		ID: "fail-1", Kind: DecisionKindFailure, Question: "backend died",
+	}, t0.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	// A subsequent turn message closes the failure decision but leaves the ask open.
+	if err := s.AppendEvent(ctx, SessionEvent{
+		Session: f.ID, Stage: domain.StageOpen, Kind: EventMessage, At: t0.Add(2 * time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	open, err := s.OpenDecisions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open[f.ID]) != 1 || open[f.ID][0].ID != "ask-1" {
+		t.Fatalf("OpenDecisions after message = %+v, want only ask-1", open[f.ID])
+	}
+
+	// A new failure decision is closed by a person pause (settle), while ask-1 remains open.
+	if err := s.OpenDecision(ctx, f.ID, domain.StageOpen, DecisionPayload{
+		ID: "fail-2", Kind: DecisionKindFailure, Question: "backend died again",
+	}, t0.Add(3*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendPause(ctx, f.ID, domain.StageOpen, ActorUser, t0.Add(4*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	open, err = s.OpenDecisions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open[f.ID]) != 1 || open[f.ID][0].ID != "ask-1" {
+		t.Fatalf("OpenDecisions after pause = %+v, want only ask-1", open[f.ID])
+	}
+}

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/morphis/gummi/internal/domain"
@@ -136,10 +138,18 @@ func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
 	case "settle":
 		// "stop here" on a failed session (nextsteps.go's failure arm):
 		// the turn already stopped, so what stops is the session asking for
-		// you. The failure stays on record.
+		// you. Record a pause so the durable DecisionKindFailure stays settled
+		// across restarts and refreshes.
 		if r, ok := m.selected(); ok {
 			m.inbox.remove(r.F.ID)
 			m.notice = noticeMsg{text: r.F.Name() + ": left as it is — your next line starts a fresh turn", id: r.F.ID}
+			if m.store != nil {
+				store, id, stage, actor, at := m.store, r.F.ID, r.F.Stage, m.humanActor(), m.now()
+				return func() tea.Msg {
+					_ = store.AppendPause(context.Background(), id, stage, actor, at)
+					return nil
+				}
+			}
 		}
 		return nil
 	case "newbug":

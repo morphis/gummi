@@ -196,6 +196,10 @@ func (s *Store) OpenDecisions(ctx context.Context) (map[domain.SessionID][]OpenD
 		if err != nil {
 			return nil, err
 		}
+		failureSettled, err := s.failureResolvedSeq(ctx, fid, cur)
+		if err != nil {
+			return nil, err
+		}
 		for _, d := range pendings {
 			if answered[d.dec.ID] {
 				continue // answered: it lives in the history now
@@ -213,6 +217,12 @@ func (s *Store) OpenDecisions(ctx context.Context) (map[domain.SessionID][]OpenD
 				// open ask must survive a restore to be re-armed into the
 				// restored session, and that session writes a stage_enter of
 				// its own — closing asks here would strand the reopen path.
+				continue
+			}
+			if d.dec.Kind == DecisionKindFailure && failureSettled > d.seq {
+				// A failure on a freeform session is also resolved when the
+				// session runs a subsequent turn (EventMessage) or the person
+				// settles it ("stop here", EventPause).
 				continue
 			}
 			out[fid] = append(out[fid], d.dec)
@@ -268,6 +278,22 @@ func (s *Store) stageRerunSeq(ctx context.Context, id domain.SessionID, stage do
 		}
 	}
 	return 0, rows.Err()
+}
+
+// failureResolvedSeq is the seq of the newest turn message or person pause on
+// (id, stage), or 0 when none exists. Used by OpenDecisions to close a
+// DecisionKindFailure once the session resumes taking turns or the person
+// settles the failure.
+func (s *Store) failureResolvedSeq(ctx context.Context, id domain.SessionID, stage domain.Stage) (int64, error) {
+	var seq sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `
+		SELECT MAX(seq) FROM session_events
+		WHERE session_id = ? AND stage = ? AND (kind = ? OR kind = ?)`,
+		string(id), string(stage), EventMessage, EventPause).Scan(&seq)
+	if err != nil {
+		return 0, fmt.Errorf("reading %s's %s failure resolution: %w", id, stage, err)
+	}
+	return seq.Int64, nil
 }
 
 // rowQuerier is the part of *sql.DB and *sql.Tx that the answered-set
