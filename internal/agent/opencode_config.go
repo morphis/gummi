@@ -52,7 +52,7 @@ import (
 // Every pattern map relies on opencode letting the LAST matching rule
 // win and on encoding/json writing keys sorted: "*" sorts before any
 // absolute path, so the catch-all deny lands first and each allow after.
-func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extraReadAllows []string, readOnly bool, openDirs []string) ([]byte, error) {
+func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extraReadAllows []string, readOnly bool, openDirs []string, disableSubagents bool) ([]byte, error) {
 	workdirOnly := workdirCage(workdir)
 	var external any = "deny"
 	var opened []string
@@ -95,6 +95,14 @@ func buildOpencodeConfig(workdir, mcpSock, gummiSessionID, execPath string, extr
 	}
 	perm["*"] = "allow"
 	perm["question"] = "deny"
+	if disableSubagents {
+		// Swarm/teamwork workers already run under gummi's coordinator;
+		// letting opencode spawn internal subagents (1.x "task", 2.x
+		// "subagent") silently multiplies concurrent LLM streams past
+		// local inference slot limits.
+		perm["task"] = "deny"
+		perm["subagent"] = "deny"
+	}
 
 	out := map[string]any{"permission": perm}
 	if mcpSock != "" && gummiSessionID != "" {

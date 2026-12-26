@@ -116,7 +116,7 @@ func (o *Opencode) NewSession(_ context.Context, opts SessionOpts) (Session, err
 	if err != nil {
 		return nil, fmt.Errorf("opencode adapter: locating own executable: %w", err)
 	}
-	cfg, err := buildOpencodeConfig(opts.WorkDir, opts.MCPSockPath, opts.GummiSessionID, exe, append(slices.Clone(opts.ExtraReadAllows), opts.SkillDirs...), opts.ReadOnly, append([]string{opts.ScratchDir}, opts.WriteDirs...))
+	cfg, err := buildOpencodeConfig(opts.WorkDir, opts.MCPSockPath, opts.GummiSessionID, exe, append(slices.Clone(opts.ExtraReadAllows), opts.SkillDirs...), opts.ReadOnly, append([]string{opts.ScratchDir}, opts.WriteDirs...), opts.DisableSubagents)
 	if err != nil {
 		return nil, fmt.Errorf("opencode adapter: building session config: %w", err)
 	}

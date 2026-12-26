@@ -1235,3 +1235,61 @@ func TestInterruptedTeamsSavedAndResumedAcrossRestart(t *testing.T) {
 		t.Fatalf("interrupted-teams.json was not removed after resume: %v", err)
 	}
 }
+
+func TestSwarmMemberSessionOptsAndPrefixHintOrder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	e := newEngine(t, ag)
+	ctx := context.Background()
+
+	coord, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
+		Description: "/swarm verify worker opts and hint order",
+		Envelope:    40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ffCoord, err := e.OpenFreeform(ctx, coord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ffCoord.SendTurn(ctx, "start", nil); err != nil {
+		t.Fatal(err)
+	}
+	sw, ok, err := e.cfg.Store.SwarmOf(ctx, coord.ID)
+	if err != nil || !ok {
+		t.Fatalf("SwarmOf: %v, %v", ok, err)
+	}
+	if _, err := e.swarmMemberAddText(ctx, coord, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{
+		"name": "worker-a", "brief": "implement module A",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	workerID := memberOf(t, e, sw, "worker-a")
+	ag.waitTurn(t, workerID, "You are @worker-a")
+
+	ag.mu.Lock()
+	coordOpts := ag.opts[string(coord.ID)]
+	workerOpts := ag.opts[string(workerID)]
+	ag.mu.Unlock()
+
+	if coordOpts.DisableSubagents {
+		t.Errorf("coordinator DisableSubagents = true, want false")
+	}
+	if !workerOpts.DisableSubagents {
+		t.Errorf("worker DisableSubagents = false, want true")
+	}
+	if workerOpts.OutputTokenMax != swarmMemberOutputTokenMax {
+		t.Errorf("worker OutputTokenMax = %d, want %d", workerOpts.OutputTokenMax, swarmMemberOutputTokenMax)
+	}
+	joined := strings.Join(workerOpts.SystemHints, "\n\n")
+	idxTool := strings.Index(joined, freeformToolHint)
+	idxMember := strings.Index(joined, swarmMemberHint)
+	idxSessionID := strings.Index(joined, "You are working on "+string(workerID))
+	if idxTool < 0 || idxMember < 0 || idxSessionID < 0 {
+		t.Fatalf("missing expected hints: tool=%d member=%d sessionID=%d", idxTool, idxMember, idxSessionID)
+	}
+	if idxTool > idxSessionID || idxMember > idxSessionID {
+		t.Errorf("static hints must precede per-session contract hint for KV prefix sharing: tool=%d member=%d sessionID=%d", idxTool, idxMember, idxSessionID)
+	}
+}

@@ -301,21 +301,12 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	sess.setBudget(budget)
 	e.seedSessionSpend(sess)
 
-	hints := e.freeformHints(ctx, f, workDir, budget, ag)
-	// The context a person comes back to. Two ways, and which one applies
-	// is the backend's to decide, not ours to guess:
-	//
-	//   - A backend that can continue its OWN conversation is asked to
-	//     (ResumeID below, from the row this session was restored from).
-	//     Full fidelity, nothing replayed, nothing paid for twice.
-	//   - One that cannot — no Resume capability (headless/BYOK), or no
-	//     recorded conversation to continue — is handed the conversation as
-	//     text instead. Without this the transcript on screen would be a
-	//     record the model does not share, and the first turn after a
-	//     restart would answer as though nothing had been said.
-	if replay := freeformReplayHint(seed, ag.Capabilities().Resume && resumeID != ""); replay != "" {
-		hints = append(hints, replay)
-	}
+	// Place static workspace/environment hints first, then static tool/role
+	// hints, and append per-session dynamic hints (session memory, session ID,
+	// opening prompt, budget, replay) last so sibling workers share the
+	// longest possible KV prefix cache on local inference backends.
+	hints := e.freeformStaticHints()
+	replay := freeformReplayHint(seed, ag.Capabilities().Resume && resumeID != "")
 
 	// gummi's tools reach the model by whichever of the two routes the
 	// backend supports: natively, or over this session's own inbound MCP
@@ -324,6 +315,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	var tools []agent.ToolDef
 	var mcpPath string
 	var mcpTeardown func()
+	isSwarmMember := false
 	if caps := ag.Capabilities(); caps.ClientTools || caps.MCPTools {
 		tools = freeformTools()
 		hints = append(hints, freeformToolHint)
@@ -379,6 +371,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 				swarm = coordinatorSwarmTools()
 				hints = append(hints, swarmCoordinatorHint)
 			} else {
+				isSwarmMember = true
 				swarm = memberBoardTools()
 				hints = append(hints, swarmMemberHint)
 			}
@@ -402,17 +395,30 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	} else {
 		hints = append(hints, askConventionHint)
 	}
+	hints = append(hints, e.freeformDynamicHints(ctx, f, workDir, budget, ag)...)
+	if replay != "" {
+		hints = append(hints, replay)
+	}
+
+	var outputTokenMax int
+	if isSwarmMember {
+		// Cap single-step output on swarm workers so runaway thinking loops
+		// cannot pin a local inference slot for 10+ minutes.
+		outputTokenMax = swarmMemberOutputTokenMax
+	}
 
 	agentSess, err := ag.NewSession(ctx, agent.SessionOpts{
-		WorkDir:        workDir,
-		Role:           agent.RoleImplementer,
-		Model:          rc.Model,
-		Effort:         rc.Effort,
-		SystemHints:    hints,
-		MaxCredits:     backendCap(f, budget),
-		Tools:          tools,
-		MCPSockPath:    mcpPath,
-		GummiSessionID: string(ff.id),
+		WorkDir:          workDir,
+		Role:             agent.RoleImplementer,
+		Model:            rc.Model,
+		Effort:           rc.Effort,
+		SystemHints:      hints,
+		MaxCredits:       backendCap(f, budget),
+		Tools:            tools,
+		OutputTokenMax:   outputTokenMax,
+		DisableSubagents: isSwarmMember,
+		MCPSockPath:      mcpPath,
+		GummiSessionID:   string(ff.id),
 		// The session lives past its turns, so the backend's own watch
 		// and backgrounded commands have somewhere to report back to.
 		Watch:      true,
@@ -482,10 +488,14 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 //     one has nothing to earn, and saying so is what keeps it from
 //     inventing ceremony nobody asked for.
 //
-// What it keeps is everything about the machine it is standing in: the
-// operator's environment, the workspace's own instructions, the shared
-// workspace, the budget, and how the person will steer it.
-func (e *Engine) freeformHints(_ context.Context, f domain.Session, workDir string, budget float64, ag agent.Agent) []string {
+// swarmMemberOutputTokenMax caps per-step output on swarm/teamwork workers
+// (honored by opencode via OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX) so a
+// single runaway reasoning loop cannot hold a local GPU slot for 10+ minutes.
+const swarmMemberOutputTokenMax = 16384
+
+// freeformStaticHints returns the workspace-wide static hints shared across
+// all sessions in this workspace so they form a cacheable prefix.
+func (e *Engine) freeformStaticHints() []string {
 	var hints []string
 	if session := e.environmentNote(); session != "" {
 		hints = append(hints, session)
@@ -495,6 +505,15 @@ func (e *Engine) freeformHints(_ context.Context, f domain.Session, workDir stri
 			hints = append(hints, session)
 		}
 	}
+	hints = append(hints, repoInstructionsPrecedenceFreeform)
+	return hints
+}
+
+// freeformDynamicHints returns the per-session dynamic hints (session memory,
+// session ID/opening prompt/workdir contract, and remaining budget), placed
+// after static workspace and tool hints to maximize KV prefix cache sharing.
+func (e *Engine) freeformDynamicHints(_ context.Context, f domain.Session, workDir string, budget float64, ag agent.Agent) []string {
+	var hints []string
 	// Project memory — the workspace's global memory and this session's
 	// session memory — is the read-at-the-start half; it rides only a
 	// backend that has a tool route, because its own text promises the
@@ -504,7 +523,7 @@ func (e *Engine) freeformHints(_ context.Context, f domain.Session, workDir stri
 			hints = append(hints, session)
 		}
 	}
-	hints = append(hints, repoInstructionsPrecedenceFreeform, freeformContractHint(f, workDir))
+	hints = append(hints, freeformContractHint(f, workDir))
 	if budget > 0 {
 		hints = append(hints, budgetHintFreeform(budget))
 	}

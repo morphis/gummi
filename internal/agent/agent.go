@@ -110,10 +110,15 @@ type SessionOpts struct {
 	// Tools are gummi-owned client tools (ignored by adapters without
 	// the ClientTools capability; the orchestrator gates on it).
 	Tools []ToolDef
-	// OutputTokenMax, when >0, raises the per-step output-token cap.
+	// OutputTokenMax, when >0, sets the per-step output-token cap.
 	// Only the opencode adapter honors it (exported as
 	// OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX); other backends ignore it.
 	OutputTokenMax int
+	// DisableSubagents, when true, denies the backend's own internal
+	// subagent-spawning tools (e.g. opencode's task/subagent) so swarm
+	// and teamwork workers cannot multiply LLM concurrency behind the
+	// coordinator's back.
+	DisableSubagents bool
 	// MCPSockPath is the absolute unix socket path of the session's
 	// inbound MCP endpoint, stamped by the engine when the backend's
 	// Capabilities().ClientTools is false so the child can serve gummi's

@@ -10,7 +10,7 @@ import (
 
 func buildConfig(t *testing.T, extra []string) map[string]any {
 	t.Helper()
-	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", extra, false, nil)
+	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", extra, false, nil, false)
 	if err != nil {
 		t.Fatalf("buildOpencodeConfig: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestBuildOpencodeConfigNoMCP(t *testing.T) {
 		"no sock":    {"FD-011", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			raw, err := buildOpencodeConfig("/tmp/wt", args[1], args[0], "/opt/gummi", nil, false, nil)
+			raw, err := buildOpencodeConfig("/tmp/wt", args[1], args[0], "/opt/gummi", nil, false, nil, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +132,7 @@ func TestBuildOpencodeConfigExtraReads(t *testing.T) {
 // pattern map), while read stays open — the deny is structural, so
 // enforce/warn/off sandbox modes cannot re-arm the write tools.
 func TestBuildOpencodeConfigReadOnly(t *testing.T) {
-	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", nil, true, nil)
+	raw, err := buildOpencodeConfig("/tmp/wt", "/tmp/mcp/FD-011.sock", "FD-011", "/opt/gummi", nil, true, nil, false)
 	if err != nil {
 		t.Fatalf("buildOpencodeConfig: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestBuildOpencodeConfigOpensTheScratchDir(t *testing.T) {
 	const scratch = "/ws/.gummi/state/scratch/FD-025"
 	perm := func(readOnly bool, extra []string) map[string]any {
 		t.Helper()
-		raw, err := buildOpencodeConfig("/tmp/wt", "", "FD-025", "/opt/gummi", extra, readOnly, []string{scratch})
+		raw, err := buildOpencodeConfig("/tmp/wt", "", "FD-025", "/opt/gummi", extra, readOnly, []string{scratch}, false)
 		if err != nil {
 			t.Fatalf("buildOpencodeConfig: %v", err)
 		}
@@ -230,7 +230,7 @@ func TestWorktreeCageAllowsRelativeInWorktreePaths(t *testing.T) {
 // API gummi does not drive, so it is denied — after the catch-all, since
 // the last matching rule wins.
 func TestBuildOpencodeConfigDeniesTheQuestionTool(t *testing.T) {
-	raw, err := buildOpencodeConfig("/tmp/wt", "", "", "/opt/gummi", nil, false, nil)
+	raw, err := buildOpencodeConfig("/tmp/wt", "", "", "/opt/gummi", nil, false, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestBuildOpencodeConfigDeniesTheQuestionTool(t *testing.T) {
 // the worktree is.
 func TestBuildOpencodeConfigOpensAStepsRunDir(t *testing.T) {
 	const scratch, runDir = "/ws/.gummi/state/scratch/FF-002", "/ws/.gummi/runs/FF-001/2"
-	raw, err := buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", []string{"/ws/skill"}, false, []string{scratch, runDir})
+	raw, err := buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", []string{"/ws/skill"}, false, []string{scratch, runDir}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,10 +270,44 @@ func TestBuildOpencodeConfigOpensAStepsRunDir(t *testing.T) {
 	}
 	// external_directory is "allow" outright with read allowances, as before;
 	// without them it opens the two directories alone
-	raw, _ = buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", nil, false, []string{"", runDir})
+	raw, _ = buildOpencodeConfig("/tmp/wt", "", "FF-002", "/opt/gummi", nil, false, []string{"", runDir}, false)
 	_ = json.Unmarshal(raw, &m)
 	ext, _ := m["permission"].(map[string]any)["external_directory"].(map[string]any)
 	if ext["*"] != "deny" || ext[runDir+"/**"] != "allow" || len(ext) != 2 {
 		t.Errorf("external_directory = %v, want the run dir alone", ext)
+	}
+}
+
+func TestBuildOpencodeConfigDisableSubagents(t *testing.T) {
+	raw, err := buildOpencodeConfig("/tmp/wt", "", "FF-010", "/opt/gummi", nil, false, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"task", "subagent"} {
+		if got := m["permission"][key]; got != "deny" {
+			t.Errorf("permission.%s = %v, want deny when disableSubagents=true", key, got)
+		}
+		s := string(raw)
+		if strings.Index(s, `"`+key+`"`) < strings.Index(s, `"*":`) {
+			t.Errorf("%s rule precedes catch-all: %s", key, s)
+		}
+	}
+
+	rawOff, err := buildOpencodeConfig("/tmp/wt", "", "FF-010", "/opt/gummi", nil, false, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mOff map[string]map[string]any
+	if err := json.Unmarshal(rawOff, &mOff); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"task", "subagent"} {
+		if _, present := mOff["permission"][key]; present {
+			t.Errorf("permission.%s present when disableSubagents=false: %v", key, mOff["permission"][key])
+		}
 	}
 }
