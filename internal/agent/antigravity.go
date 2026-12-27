@@ -60,7 +60,8 @@ const antigravityHandshakeTimeout = 90 * time.Second
 // tool roster gummi can narrow (its plan mode is a prompt, not a cage),
 // and its file tools are not caged to the workspace (WriteCageCwd).
 type Antigravity struct {
-	bin string
+	bin     string
+	pricing *openRouterPricingCache
 
 	mu       sync.Mutex
 	sessions []*agySession
@@ -77,7 +78,7 @@ func NewAntigravity(bin string) (*Antigravity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("antigravity binary %q not found: %w", bin, err)
 	}
-	return &Antigravity{bin: resolved}, nil
+	return &Antigravity{bin: resolved, pricing: newOpenRouterPricingCache()}, nil
 }
 
 // Name implements Agent.
@@ -92,7 +93,9 @@ func (a *Antigravity) Capabilities() Capabilities {
 }
 
 // CreditRate implements Agent: agy reports tokens only (its plans meter
-// quota, not money), so the engine's default token pricing applies.
+// quota, not money). Per-turn spend is estimated from OpenRouter's public
+// model pricing in endTurn; returning 0 leaves the engine's default token
+// pricing as the offline/unknown-model fallback.
 func (a *Antigravity) CreditRate(string) float64 { return 0 }
 
 // ModelCatalog implements ModelCataloger.
@@ -256,8 +259,8 @@ func (a *Antigravity) NewSession(ctx context.Context, opts SessionOpts) (Session
 	}
 	s := &agySession{
 		cmd: cmd, cancel: cancel, stdin: stdin, stderr: stderr,
-		workdir: opts.WorkDir,
-		raw:     make(chan Event, 64), events: make(chan Event),
+		workdir: opts.WorkDir, pricing: a.pricing,
+		raw: make(chan Event, 64), events: make(chan Event),
 		stop: make(chan struct{}), readDone: make(chan struct{}),
 		calls:     map[string]chan agyResponse{},
 		toolsDone: map[string]bool{}, skillRoot: skillRoot,
@@ -271,6 +274,7 @@ func (a *Antigravity) NewSession(ctx context.Context, opts SessionOpts) (Session
 		_ = s.Close()
 		return nil, &RunFailure{Backend: "antigravity", Diagnostic: strings.TrimSpace(stderr.String()), FirstTurn: true, Err: err}
 	}
+	a.pricing.Warm()
 
 	a.mu.Lock()
 	if a.closed {
@@ -467,6 +471,7 @@ type agySession struct {
 	stdin   io.WriteCloser
 	stderr  *capWriter
 	workdir string
+	pricing *openRouterPricingCache
 	// skillRoot is the temp directory holding the pack's skills under
 	// .agents/skills, removed at Close; empty when no skill reached the
 	// session.
@@ -921,12 +926,24 @@ func (s *agySession) endTurn(result json.RawMessage, rpcErr error) {
 	var res agyPromptResult
 	_ = json.Unmarshal(result, &res)
 	if res.Usage != nil {
-		out = append(out, Event{Kind: EventUsage, Usage: Usage{
+		u := Usage{
 			InputTokens:  res.Usage.InputTokens + res.Usage.CachedWriteTokens,
 			OutputTokens: res.Usage.OutputTokens,
 			CachedTokens: res.Usage.CachedReadTokens,
 			Model:        model,
-		}})
+		}
+		if s.pricing != nil {
+			lctx, lcancel := context.WithTimeout(context.Background(), openRouterLookupTimeout)
+			p, ok := s.pricing.Lookup(lctx, model)
+			lcancel()
+			if ok {
+				if usd := p.costUSD(res.Usage.InputTokens, res.Usage.CachedWriteTokens, res.Usage.CachedReadTokens, res.Usage.OutputTokens); usd > 0 {
+					u.Credits = usd * creditsPerUSD
+					u.Estimate = true
+				}
+			}
+		}
+		out = append(out, Event{Kind: EventUsage, Usage: u})
 	}
 	if res.StopReason == "refusal" && !aborted {
 		s.emit(append(out, Event{Kind: EventError, Err: &RunFailure{

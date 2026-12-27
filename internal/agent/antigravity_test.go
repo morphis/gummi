@@ -84,6 +84,7 @@ func newFakeAgy(t *testing.T) (*Antigravity, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ag.pricing = nil // tests must not hit the network
 	t.Cleanup(func() { _ = ag.Close() })
 	return ag, log
 }
