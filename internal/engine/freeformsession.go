@@ -113,6 +113,12 @@ type FreeformSession struct {
 	// because it was interrupted, which is how "stop, and do this
 	// instead" is said — and until then each can be taken back.
 	queue []queuedTurn
+	// deferDrain pauses drainQueue while SendOrInterrupt is issuing an
+	// interrupt so an EventIdle racing on the pump cannot start the queued
+	// steering turn before Interrupt returns. drainPending records that
+	// EventIdle arrived while deferred so SendOrInterrupt drains afterward.
+	deferDrain   bool
+	drainPending bool
 
 	// objective is the session's objective (objective.go), read from the
 	// store once (objLoaded) and kept here so a render does not query it;
@@ -945,6 +951,13 @@ func joinQueue(q []queuedTurn) (queuedBatch, bool) {
 // drainQueue sends the waiting lines off the pump, since a send can block
 // on the backend the pump is draining.
 func (ff *FreeformSession) drainQueue(sess *Conversation) {
+	ff.mu.Lock()
+	if ff.deferDrain {
+		ff.drainPending = true
+		ff.mu.Unlock()
+		return
+	}
+	ff.mu.Unlock()
 	b, ok := ff.takeQueue(sess)
 	if !ok {
 		// nothing the person said is waiting: the objective, if one is
@@ -956,6 +969,40 @@ func (ff *FreeformSession) drainQueue(sess *Conversation) {
 		// an error is the session's own and already on it (SendTurn)
 		_ = ff.SendTurn(b.ctx, b.text, b.images)
 	}()
+}
+
+// SendOrInterrupt delivers msg to ff, interrupting any in-flight turn so msg
+// runs next as soon as the interrupted turn settles. If no turn is in flight,
+// msg is sent directly without interrupting.
+func (ff *FreeformSession) SendOrInterrupt(ctx context.Context, msg string) error {
+	sess, err := ff.ensureBackend(ctx)
+	if err != nil {
+		return err
+	}
+	if sess.Snapshot().PendingAsk != nil {
+		return fmt.Errorf("%s is waiting on your answer: %w", ff.id, agent.ErrBusy)
+	}
+	ff.mu.Lock()
+	if !sess.Busy() {
+		ff.mu.Unlock()
+		return ff.SendTurn(ctx, msg, nil)
+	}
+	ff.queue = append(ff.queue, queuedTurn{ctx: context.WithoutCancel(ctx), text: msg})
+	ff.deferDrain = true
+	ff.mu.Unlock()
+	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+
+	err = ff.engine.InterruptFreeform(ctx, ff.id)
+
+	ff.mu.Lock()
+	ff.deferDrain = false
+	shouldDrain := ff.drainPending
+	ff.drainPending = false
+	ff.mu.Unlock()
+	if shouldDrain {
+		ff.drainQueue(sess)
+	}
+	return err
 }
 
 // Kickoff sends the session's brief as the session's first turn, and does

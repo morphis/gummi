@@ -34,6 +34,7 @@ import (
 const (
 	swarmStartToolName       = "swarm_start"
 	swarmMemberAddToolName   = "swarm_member_add"
+	swarmMemberStopToolName  = "swarm_member_stop"
 	swarmMemberRemoveToolNm  = "swarm_member_remove"
 	swarmMemberModelToolName = "swarm_member_model"
 	swarmModelsToolName      = "swarm_models"
@@ -42,10 +43,10 @@ const (
 )
 
 // isSwarmTool reports whether name is one of a swarm's tools: the
-// coordinator's six, or the board pair every member carries.
+// coordinator's seven, or the board pair every member carries.
 func isSwarmTool(name string) bool {
 	switch name {
-	case swarmStartToolName, swarmMemberAddToolName, swarmMemberRemoveToolNm,
+	case swarmStartToolName, swarmMemberAddToolName, swarmMemberStopToolName, swarmMemberRemoveToolNm,
 		swarmMemberModelToolName, swarmModelsToolName, boardPostToolName, boardReadToolName:
 		return true
 	}
@@ -80,9 +81,13 @@ func coordinatorSwarmTools() []agent.ToolDef {
 				"model":   str("The model the member runs on; empty uses the configured executor default, else that agent's default."),
 				"copy":    map[string]any{"type": "boolean", "description": "Give the member its own working copy of the workspace (a git worktree) when it would collide with another."},
 			}, "name", "brief"),
+		mkTool(swarmMemberStopToolName,
+			"Interrupt the turn a member of the swarm you coordinate is currently taking. "+
+				"The member stays on the roster and keeps what it wrote; you can then steer it on the board, switch its model, or remove it.",
+			map[string]any{"name": member}, "name"),
 		mkTool(swarmMemberRemoveToolNm,
 			"Remove a member of the swarm you coordinate, for good: a removed member cannot be revived — add a new one under a new name instead. "+
-				"It must not be mid-turn; when its work should reach the workspace, have it land its changes first, then remove it. "+
+				"It must not be mid-turn (call swarm_member_stop first if you need to abort it); when its work should reach the workspace, have it land its changes first, then remove it. "+
 				"Removing deletes its working copy. Retire your members when the work is done: a finished swarm's roster is you alone.",
 			map[string]any{"name": member}, "name"),
 		mkTool(swarmMemberModelToolName,
@@ -97,8 +102,15 @@ func coordinatorSwarmTools() []agent.ToolDef {
 		mkTool(boardPostToolName,
 			"Post to your swarm's board, where every member reads: assignments, questions, diff summaries, test results. "+
 				"Address the members the post is for with @name, a numbered pool's @prefix, or @all; a mention wakes a waiting member at no cost until then. "+
+				"A mention of a mid-turn member queues behind its current turn unless interrupt is true. "+
 				"Workers do not message each other privately: the board is the whole team's talk, in order.",
-			map[string]any{"text": str("The post. Name who it is for with @mentions in the words.")}, "text"),
+			map[string]any{
+				"text": str("The post. Name who it is for with @mentions in the words."),
+				"interrupt": map[string]any{
+					"type":        "boolean",
+					"description": "When true, interrupt any mentioned member that is mid-turn so it stops its current turn and picks up this post immediately instead of waiting for its turn to finish. Use for urgent course corrections, stand-downs, or time-saving redirects.",
+				},
+			}, "text"),
 		mkTool(boardReadToolName,
 			"Read your swarm's board: the ordered feed of posts, each with its sender, number, mentions and time.",
 			map[string]any{"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."}}),
@@ -120,7 +132,7 @@ func memberBoardTools() []agent.ToolDef {
 	}
 }
 
-const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Match active worker concurrency to the target backend's slot capacity (for local inference servers like skoll/puder, keep at most 3 active workers at once, and retire finished workers promptly instead of holding idle wave barriers). Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts, and report to the person in this thread. All members share your session's budget; you cannot raise it. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
+const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Match active worker concurrency to the target backend's slot capacity (for local inference servers like skoll/puder, keep at most 3 active workers at once, and retire finished workers promptly instead of holding idle wave barriers). Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts (pass interrupt: true on board_post when a mid-turn worker needs an urgent redirect or stand-down, or call swarm_member_stop to halt a stuck/obsolete worker), and report to the person in this thread. All members share your session's budget; you cannot raise it. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
 
 const swarmMemberHint = `You are a member of a swarm: the brief on the board (board_read) says what you own, what you must not touch, and what done looks like. Work in the workspace as it is; coordinate only on the board with board_post — address @coordinator, @orchestrator, the member you mean, or @all — and never message another member privately. Do not spawn internal subagents (coordinate parallelism through @coordinator/@orchestrator on the board). Keep reasoning and single-turn outputs focused rather than writing multi-minute monologues, and use shell rather than file read/glob tools when inspecting paths outside your workspace (such as system headers or cargo/go caches). Keep the board fed in short posts: your plan when you start, what you found, your diff when you land it, your report in your brief's format. When you have nothing to do, say so once on the board and wait — do not post repeated "still waiting" acknowledgments when nothing has changed: a member that is not mid-turn spends nothing, and a post that mentions you wakes you. Raise questions or blockers to @coordinator or @orchestrator on the board before calling ask_user.`
 
@@ -185,6 +197,8 @@ func (e *Engine) handleSwarmTool(s *Conversation, tc *agent.ToolCall) {
 		out, err = e.swarmStartText(ctx, role, tc.Args)
 	case swarmMemberAddToolName:
 		out, err = e.swarmMemberAddText(ctx, f, role, tc.Args)
+	case swarmMemberStopToolName:
+		out, err = e.swarmMemberStopText(ctx, f, role, tc.Args)
 	case swarmMemberRemoveToolNm:
 		out, err = e.swarmMemberRemoveText(ctx, f, role, tc.Args)
 	case swarmMemberModelToolName:
@@ -384,6 +398,29 @@ func (e *Engine) gitCmd(dir string, args ...string) *exec.Cmd {
 	return exec.CommandContext(context.Background(), "git", all...)
 }
 
+// swarmMemberStopText interrupts a member's in-flight turn without
+// retiring it: the member stays on the roster and keeps its workspace
+// edits, ready for steering, model switching, or removal.
+func (e *Engine) swarmMemberStopText(ctx context.Context, agentSession domain.Session, role swarmRole, args json.RawMessage) (string, error) {
+	if !role.coordinator {
+		return "", errors.New("swarm_member_stop serves the swarm you coordinate; this session is not one")
+	}
+	name, member, err := e.swarmMemberArg(ctx, role, args)
+	if err != nil {
+		return "", err
+	}
+	ff := e.Freeform(member.Session)
+	if ff == nil || !ff.Busy() {
+		return fmt.Sprintf("@%s (%s) is not mid-turn", name, member.Session), nil
+	}
+	if err := e.InterruptFreeform(ctx, member.Session); err != nil {
+		return "", err
+	}
+	e.noteChild(member.Session, "its turn was stopped by "+agentSession.Name())
+	e.agentNote(agentSession.ID, fmt.Sprintf("stopped @%s's turn (%s)", name, member.Session))
+	return fmt.Sprintf("stopped the turn of @%s (%s); it stays on the roster and keeps what it wrote", name, member.Session), nil
+}
+
 // swarmMemberRemoveText retires a member for good: its session closes, its
 // working copy is deleted, its name is never reused. A member mid-turn
 // refuses until its turn ends — its work lands first.
@@ -396,7 +433,7 @@ func (e *Engine) swarmMemberRemoveText(ctx context.Context, agentSession domain.
 		return "", err
 	}
 	if ff := e.Freeform(member.Session); ff != nil && ff.Busy() {
-		return "", fmt.Errorf("@%s is mid-turn: have it land its changes first, then remove it", name)
+		return "", fmt.Errorf("@%s is mid-turn: have it land its changes first (or call swarm_member_stop to interrupt it), then remove it", name)
 	}
 	f, err := e.cfg.Store.GetSession(ctx, member.Session)
 	if err != nil {
@@ -643,11 +680,14 @@ func (e *Engine) boardOf(ctx context.Context, f domain.Session) (domain.Swarm, s
 
 // boardPostOnText appends a post to the board named, and wakes each member
 // the post mentions: the post becomes that member's next turn, queued
-// behind one in flight. A member waiting on the person stays asleep — the
-// person's say comes first — and the poster hears so.
+// behind one in flight unless a coordinator, orchestrator, or Sentinel sets
+// interrupt: true to abort the in-flight turn and deliver the post next. A
+// member waiting on the person stays asleep — the person's say comes first —
+// and the poster hears so.
 func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domain.Swarm, from string, args json.RawMessage) (string, error) {
 	var a struct {
-		Text string `json:"text"`
+		Text      string `json:"text"`
+		Interrupt bool   `json:"interrupt"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return "", fmt.Errorf("arguments: %w", err)
@@ -656,6 +696,8 @@ func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domai
 	if text == "" {
 		return "", errors.New("a board post carries words")
 	}
+	canInterrupt := from == domain.CoordinatorName || from == domain.OrchestratorName || from == domain.SentinelName
+	interrupt := a.Interrupt && canInterrupt
 	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
 	if err != nil {
 		return "", err
@@ -676,16 +718,28 @@ func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domai
 		return "", err
 	}
 	e.send(Event{Session: f.ID, Stage: f.Stage, Kind: EventUpdated})
-	woken, held := e.wakeMentions(ctx, sw, n, f.ID, from, text, roleTargets)
-	switch {
-	case len(woken) == 0 && len(held) == 0:
-		return fmt.Sprintf("posted #%d to the board; nobody is named, so nobody wakes", n), nil
-	case len(held) == 0:
-		return fmt.Sprintf("posted #%d to the board; woke %s", n, strings.Join(woken, ", ")), nil
-	default:
-		return fmt.Sprintf("posted #%d to the board; woke %s; %s is waiting on the person and reads the board when answered",
-			n, strings.Join(woken, ", "), strings.Join(held, ", ")), nil
+	res := e.wakeMentions(ctx, sw, n, f.ID, from, text, roleTargets, interrupt)
+	var parts []string
+	if len(res.woken) > 0 {
+		parts = append(parts, "woke "+strings.Join(res.woken, ", "))
 	}
+	if len(res.interrupted) > 0 {
+		parts = append(parts, "interrupted and steered "+strings.Join(res.interrupted, ", "))
+	}
+	if len(res.queued) > 0 {
+		if canInterrupt {
+			parts = append(parts, "queued for "+strings.Join(res.queued, ", ")+" (mid-turn; pass interrupt: true to steer immediately)")
+		} else {
+			parts = append(parts, "queued for "+strings.Join(res.queued, ", ")+" (mid-turn)")
+		}
+	}
+	if len(res.held) > 0 {
+		parts = append(parts, strings.Join(res.held, ", ")+" is waiting on the person and reads the board when answered")
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("posted #%d to the board; nobody is named, so nobody wakes", n), nil
+	}
+	return fmt.Sprintf("posted #%d to the board; %s", n, strings.Join(parts, "; ")), nil
 }
 
 type boardTarget struct {
@@ -752,14 +806,23 @@ func (e *Engine) swarmHasActiveMembers(ctx context.Context, swarmID string) bool
 	return false
 }
 
+type wakeResult struct {
+	woken       []string
+	interrupted []string
+	queued      []string
+	held        []string
+}
+
 // wakeMentions delivers a post to each member or role it names: the post
-// becomes that session's next turn, queued behind one in flight. A session
-// with a question open for the person is held, not woken — the post is on
-// the board for it to read on its next wake.
-func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromID domain.SessionID, from, text string, roleTargets []boardTarget) (woken, held []string) {
+// becomes that session's next turn, queued behind one in flight unless
+// interrupt is true (in which case a busy target's in-flight turn is
+// interrupted so it picks up the post next). A session with a question open
+// for the person is held, not woken — the post is on the board for it to
+// read on its next wake.
+func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromID domain.SessionID, from, text string, roleTargets []boardTarget, interrupt bool) wakeResult {
 	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
 	if err != nil {
-		return nil, nil
+		return wakeResult{}
 	}
 	parentRec, hasParent, _ := e.cfg.Store.DispatchOf(ctx, fromID)
 	var names []string
@@ -780,10 +843,11 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromI
 		}
 	}
 	targets = append(targets, roleTargets...)
+	var res wakeResult
 	for _, t := range targets {
 		ff := e.Freeform(t.session)
 		if ff != nil && ff.Snapshot().PendingAsk != nil {
-			held = append(held, "@"+t.name)
+			res.held = append(res.held, "@"+t.name)
 			continue
 		}
 		f, err := e.cfg.Store.GetSession(ctx, t.session)
@@ -796,16 +860,24 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromI
 			}
 		}
 		msg := fmt.Sprintf("Board post #%d from %s, naming you: %s", n, from, text)
-		woken = append(woken, "@"+t.name)
+		busy := ff != nil && ff.Busy()
+		switch {
+		case busy && interrupt:
+			res.interrupted = append(res.interrupted, "@"+t.name)
+		case busy:
+			res.queued = append(res.queued, "@"+t.name)
+		default:
+			res.woken = append(res.woken, "@"+t.name)
+		}
 		// off the pump and past the tool call: a delivery opens a sleeping
 		// member's backend, too slow to hold the tool call, and carries its
 		// own actor so the member's thread shows where the line came from
 		dctx := WithActor(ctx, "swarm:"+sw.ID)
-		go func(ctx context.Context, id domain.SessionID, msg string) {
-			_ = e.sendSessionTurn(ctx, id, msg)
-		}(dctx, t.session, msg)
+		go func(ctx context.Context, id domain.SessionID, msg string, doInterrupt bool) {
+			_ = e.steerSessionTurn(ctx, id, msg, doInterrupt)
+		}(dctx, t.session, msg, interrupt)
 	}
-	return woken, held
+	return res
 }
 
 // boardReadText answers the board's feed from a post on.

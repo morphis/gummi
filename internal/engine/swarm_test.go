@@ -1293,3 +1293,215 @@ func TestSwarmMemberSessionOptsAndPrefixHintOrder(t *testing.T) {
 		t.Errorf("static hints must precede per-session contract hint for KV prefix sharing: tool=%d member=%d sessionID=%d", idxTool, idxMember, idxSessionID)
 	}
 }
+
+func TestBoardPostInterruptsBusyMember(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	blockFirst := make(chan struct{})
+	var unblockOnce sync.Once
+	var interrupts int
+	var mu sync.Mutex
+	ag.OnInterrupt = func() {
+		mu.Lock()
+		interrupts++
+		mu.Unlock()
+		unblockOnce.Do(func() { close(blockFirst) })
+	}
+	baseResponder := ag.Responder
+	ag.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
+		if strings.Contains(msg, "You are @worker") {
+			ag.mu.Lock()
+			ag.opts[opts.GummiSessionID] = opts
+			ag.turns[opts.GummiSessionID] = append(ag.turns[opts.GummiSessionID], msg)
+			ag.mu.Unlock()
+			<-blockFirst
+			return []agent.Event{{Kind: agent.EventTextDelta, Text: "partial"}, {Kind: agent.EventIdle}}
+		}
+		return baseResponder(opts, msg)
+	}
+
+	e := newEngine(t, ag)
+	ctx := context.Background()
+	f := freeformSession(1, "steer busy worker")
+	f.Budget.Envelope = 20
+	createSession(t, e.cfg.Store, f)
+	sw := domain.Swarm{ID: domain.SwarmID(f.ID), Coordinator: f.ID, CreatedAt: time.Now()}
+	if err := e.cfg.Store.CreateSwarm(ctx, sw); err != nil {
+		t.Fatal(err)
+	}
+	sw, _, _ = e.cfg.Store.SwarmOf(ctx, f.ID)
+	role := swarmRole{coordinator: true, swarm: sw}
+
+	if _, err := e.swarmMemberAddText(ctx, f, role, memberArgs(t, "worker", "long task", 4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.swarmMemberAddText(ctx, f, role, memberArgs(t, "peer", "other task", 4)); err != nil {
+		t.Fatal(err)
+	}
+	workerID := memberOf(t, e, sw, "worker")
+	peerID := memberOf(t, e, sw, "peer")
+	peer, err := e.cfg.Store.GetSession(ctx, peerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, workerID, "You are @worker")
+	ag.waitTurn(t, peerID, "You are @peer")
+	waitIdle(t, e, peerID)
+
+	// 1. Coordinator post without interrupt queues behind the in-flight turn.
+	out, err := e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, jsonArgs(t, map[string]any{
+		"text": "@worker fyi note",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "queued for @worker") || !strings.Contains(out, "interrupt: true") {
+		t.Fatalf("coordinator non-interrupt post = %q, want queued hint", out)
+	}
+
+	// 2. Peer worker passing interrupt: true is ignored; post still queues without interrupting.
+	out, err = e.boardPostOnText(ctx, peer, sw, "peer", jsonArgs(t, map[string]any{
+		"text":      "@worker peer ping",
+		"interrupt": true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "queued for @worker (mid-turn)") || strings.Contains(out, "interrupted") {
+		t.Fatalf("peer interrupt post = %q, want plain queued", out)
+	}
+	mu.Lock()
+	gotInterrupts := interrupts
+	mu.Unlock()
+	if gotInterrupts != 0 {
+		t.Fatalf("interrupts before coordinator interrupt = %d, want 0", gotInterrupts)
+	}
+
+	// 3. Coordinator post with interrupt: true interrupts @worker and delivers the queued + steering posts.
+	out, err = e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, jsonArgs(t, map[string]any{
+		"text":      "@worker skip timeouts and run parity now",
+		"interrupt": true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "interrupted and steered @worker") {
+		t.Fatalf("coordinator interrupt post = %q, want interrupted and steered", out)
+	}
+	ag.waitTurn(t, workerID, "skip timeouts and run parity now")
+	mu.Lock()
+	gotInterrupts = interrupts
+	mu.Unlock()
+	if gotInterrupts == 0 {
+		t.Fatal("expected backend Interrupt to be called")
+	}
+
+	// 4. When @worker is idle, interrupt: true wakes it directly without interrupting.
+	waitIdle(t, e, workerID)
+	before := gotInterrupts
+	out, err = e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, jsonArgs(t, map[string]any{
+		"text":      "@worker follow-up while idle",
+		"interrupt": true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "woke @worker") {
+		t.Fatalf("idle interrupt post = %q, want woke @worker", out)
+	}
+	ag.waitTurn(t, workerID, "follow-up while idle")
+	mu.Lock()
+	after := interrupts
+	mu.Unlock()
+	if after != before {
+		t.Fatalf("idle post triggered interrupt: before=%d after=%d", before, after)
+	}
+}
+
+func TestSwarmMemberStopInterruptsAndUnblocksRemove(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	blockFirst := make(chan struct{})
+	var unblockOnce sync.Once
+	ag.OnInterrupt = func() {
+		unblockOnce.Do(func() { close(blockFirst) })
+	}
+	baseResponder := ag.Responder
+	ag.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
+		if strings.Contains(msg, "You are @worker") {
+			ag.mu.Lock()
+			ag.opts[opts.GummiSessionID] = opts
+			ag.turns[opts.GummiSessionID] = append(ag.turns[opts.GummiSessionID], msg)
+			ag.mu.Unlock()
+			<-blockFirst
+			return []agent.Event{{Kind: agent.EventIdle}}
+		}
+		return baseResponder(opts, msg)
+	}
+
+	e := newEngine(t, ag)
+	ctx := context.Background()
+	f := freeformSession(1, "stop a stuck worker")
+	f.Budget.Envelope = 20
+	createSession(t, e.cfg.Store, f)
+	sw := domain.Swarm{ID: domain.SwarmID(f.ID), Coordinator: f.ID, CreatedAt: time.Now()}
+	if err := e.cfg.Store.CreateSwarm(ctx, sw); err != nil {
+		t.Fatal(err)
+	}
+	sw, _, _ = e.cfg.Store.SwarmOf(ctx, f.ID)
+	role := swarmRole{coordinator: true, swarm: sw}
+
+	if _, err := e.OpenFreeform(ctx, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Freeform(f.ID).SendTurn(ctx, "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, f.ID, "hello")
+	if !hasTool(ag.toolsOf(f.ID), swarmMemberStopToolName) {
+		t.Fatalf("coordinator tools = %v, want %s", ag.toolsOf(f.ID), swarmMemberStopToolName)
+	}
+
+	if _, err := e.swarmMemberAddText(ctx, f, role, memberArgs(t, "worker", "stuck task", 4)); err != nil {
+		t.Fatal(err)
+	}
+	workerID := memberOf(t, e, sw, "worker")
+	ag.waitTurn(t, workerID, "You are @worker")
+	if hasTool(ag.toolsOf(workerID), swarmMemberStopToolName) {
+		t.Fatalf("worker carries %s", swarmMemberStopToolName)
+	}
+
+	// Non-coordinator cannot call swarm_member_stop.
+	if _, err := e.swarmMemberStopText(ctx, f, swarmRole{coordinator: false, swarm: sw}, jsonArgs(t, map[string]any{"name": "worker"})); err == nil {
+		t.Fatal("non-coordinator swarm_member_stop succeeded, want error")
+	}
+
+	// While busy, remove refuses and mentions swarm_member_stop.
+	if _, err := e.swarmMemberRemoveText(ctx, f, role, jsonArgs(t, map[string]any{"name": "worker"})); err == nil || !strings.Contains(err.Error(), "swarm_member_stop") {
+		t.Fatalf("busy remove = %v, want refusal mentioning swarm_member_stop", err)
+	}
+
+	// Stop interrupts the busy worker and keeps it on the roster.
+	out, err := e.swarmMemberStopText(ctx, f, role, jsonArgs(t, map[string]any{"name": "worker"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "stopped the turn of @worker") {
+		t.Fatalf("stop output = %q", out)
+	}
+	waitIdle(t, e, workerID)
+
+	// Stopping an idle worker reports not mid-turn.
+	out, err = e.swarmMemberStopText(ctx, f, role, jsonArgs(t, map[string]any{"name": "worker"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "is not mid-turn") {
+		t.Fatalf("idle stop output = %q", out)
+	}
+
+	// Now removal succeeds cleanly.
+	if _, err := e.swarmMemberRemoveText(ctx, f, role, jsonArgs(t, map[string]any{"name": "worker"})); err != nil {
+		t.Fatalf("remove after stop failed: %v", err)
+	}
+}

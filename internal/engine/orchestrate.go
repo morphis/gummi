@@ -524,6 +524,12 @@ func (e *Engine) sessionSendText(ctx context.Context, agentSession domain.Sessio
 // sendSessionTurn sends msg as the next turn of an open session, opening
 // its backend if none is up.
 func (e *Engine) sendSessionTurn(ctx context.Context, session domain.SessionID, msg string) error {
+	return e.steerSessionTurn(ctx, session, msg, false)
+}
+
+// steerSessionTurn sends msg to an open session, interrupting an in-flight
+// turn first when interrupt is true so msg runs next as soon as it settles.
+func (e *Engine) steerSessionTurn(ctx context.Context, session domain.SessionID, msg string, interrupt bool) error {
 	sess, err := e.cfg.Store.GetSession(ctx, session)
 	if err != nil || sess.Stage == domain.StageDone {
 		return err
@@ -531,6 +537,9 @@ func (e *Engine) sendSessionTurn(ctx context.Context, session domain.SessionID, 
 	ff, err := e.OpenFreeform(ctx, sess)
 	if err != nil {
 		return err
+	}
+	if interrupt {
+		return ff.SendOrInterrupt(ctx, msg)
 	}
 	return ff.SendTurn(ctx, msg, nil)
 }
