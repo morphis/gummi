@@ -402,6 +402,24 @@ type Session interface {
 	Close() error
 }
 
+// ErrSteerUnsupported reports that a session cannot soft-steer an in-flight
+// turn (for example, the backend lacks mid-turn steering or no turn is
+// currently active). Callers fall back to SendTurn or Interrupt.
+var ErrSteerUnsupported = errors.New("soft mid-turn steering unsupported")
+
+// Steerer is implemented by sessions whose backend can inject a steering
+// message into an in-flight turn (at the next step/model-call boundary)
+// without aborting an active tool execution. CanSoftSteer reports whether
+// this live session currently supports soft steering (for example,
+// opencode 2.x does while 1.x does not). Steer returns nil once the
+// backend has accepted the steering message into the running turn, or an
+// error (wrapping ErrSteerUnsupported when unsupported or no turn is
+// active) so callers fall back cleanly to SendTurn or Interrupt.
+type Steerer interface {
+	CanSoftSteer() bool
+	Steer(ctx context.Context, msg string) error
+}
+
 // Image is one attachment carried natively with a Turn: an absolute host
 // path to a file already written to the attachment store (see
 // internal/attachment), plus its sniffed media type.

@@ -144,6 +144,14 @@ for line in sys.stdin:
             notif("item/completed", {"threadId": tid, "turnId": turn_id, "item": {"type": "agentMessage", "id": "m-echo", "text": "ok"}})
             notif("turn/completed", {"threadId": tid, "turn": {"id": turn_id, "status": "completed"}})
             active_turn = None
+    elif meth == "turn/steer":
+        if active_turn is None or params.get("expectedTurnId") != active_turn:
+            send({"id": rid, "error": {"code": -32602, "message": "turn mismatch"}})
+        else:
+            send({"id": rid, "result": {"turnId": active_turn}})
+            notif("item/completed", {"threadId": params["threadId"], "turnId": active_turn, "item": {"type": "agentMessage", "id": "m-steer", "text": "steered"}})
+            notif("turn/completed", {"threadId": params["threadId"], "turn": {"id": active_turn, "status": "completed"}})
+            active_turn = None
     elif meth == "turn/interrupt":
         send({"id": rid, "result": {}})
         if active_turn is not None:
@@ -397,6 +405,43 @@ func TestCodexInterruptEndsIdle(t *testing.T) {
 	}
 	if last := collectTurn(t, s); last[len(last)-1].Kind != EventIdle {
 		t.Fatalf("turn after interrupt ended %+v", last[len(last)-1])
+	}
+}
+
+func TestCodexSoftSteerMidTurn(t *testing.T) {
+	ag, logPath, _, _ := newFakeCodex(t)
+	s, err := ag.NewSession(context.Background(), SessionOpts{WorkDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, ok := s.(Steerer)
+	if !ok || !st.CanSoftSteer() {
+		t.Fatal("codex session must advertise CanSoftSteer() == true")
+	}
+	if err := st.Steer(context.Background(), "while idle"); !errors.Is(err, ErrSteerUnsupported) {
+		t.Fatalf("Steer while idle = %v, want ErrSteerUnsupported", err)
+	}
+
+	if err := s.Send(context.Background(), "slow"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Steer(context.Background(), "redirect mid-turn"); err != nil {
+		t.Fatalf("Steer mid-turn: %v", err)
+	}
+	evs := collectTurn(t, s)
+	if last := evs[len(evs)-1]; last.Kind != EventIdle {
+		t.Fatalf("steered turn ended %+v", last)
+	}
+	if ints := codexReceived(t, logPath, "turn/interrupt"); len(ints) != 0 {
+		t.Fatalf("soft steer sent %d turn/interrupts, want 0", len(ints))
+	}
+	steers := codexReceived(t, logPath, "turn/steer")
+	if len(steers) != 1 {
+		t.Fatalf("turn/steer sent %d times, want 1", len(steers))
+	}
+	params, _ := steers[0]["params"].(map[string]any)
+	if params["expectedTurnId"] != "turn-1" {
+		t.Fatalf("expectedTurnId = %v, want turn-1", params["expectedTurnId"])
 	}
 }
 

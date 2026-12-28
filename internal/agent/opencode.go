@@ -1037,6 +1037,51 @@ func (s *opencodeSession) Interrupt(ctx context.Context) error {
 	return nil
 }
 
+// CanSoftSteer reports whether this opencode session supports soft mid-turn
+// steering without aborting an active tool execution (opencode 2.x only).
+func (s *opencodeSession) CanSoftSteer() bool {
+	return s.srv.v2
+}
+
+// Steer injects msg into an in-flight opencode 2.x turn at the next model
+// call boundary (delivery="steer", resume=false) without aborting an active
+// tool execution. Returns ErrSteerUnsupported on 1.x or when no turn is
+// active so the caller falls back cleanly to SendTurn or Interrupt.
+func (s *opencodeSession) Steer(ctx context.Context, msg string) error {
+	s.mu.Lock()
+	if s.closed || !s.srv.v2 {
+		s.mu.Unlock()
+		return ErrSteerUnsupported
+	}
+	t := s.turn
+	id := s.sessionID
+	ex := s.exec
+	if t == nil || t.finishing || id == "" || ex == nil || ex.ended {
+		s.mu.Unlock()
+		return ErrSteerUnsupported
+	}
+	srv := s.srv
+	s.mu.Unlock()
+
+	inboxID, err := srv.steerV2(ctx, id, msg)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	stillActive := s.turn == t && !t.finishing && s.exec == ex && !ex.ended
+	s.mu.Unlock()
+	if !stillActive {
+		if inboxID != "" {
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			_ = srv.cancelInboxV2(cctx, id, inboxID)
+		}
+		return ErrSteerUnsupported
+	}
+	return nil
+}
+
 func (s *opencodeSession) sessionIDValue() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

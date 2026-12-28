@@ -1201,6 +1201,29 @@ func (s *codexSession) Compact(ctx context.Context) error {
 	return nil
 }
 
+// CanSoftSteer reports that codex app-server supports mid-turn turn/steer.
+func (s *codexSession) CanSoftSteer() bool { return true }
+
+// Steer injects msg into the active turn via turn/steer without aborting an
+// in-flight tool execution. Returns ErrSteerUnsupported when no active turn
+// id is known so the caller can fall back cleanly.
+func (s *codexSession) Steer(ctx context.Context, msg string) error {
+	s.mu.Lock()
+	if s.stopping() || !s.inTurn || s.turnID == "" {
+		s.mu.Unlock()
+		return ErrSteerUnsupported
+	}
+	tid, activeTurn := s.threadID, s.turnID
+	s.mu.Unlock()
+
+	_, err := s.call(ctx, "turn/steer", map[string]any{
+		"threadId":       tid,
+		"expectedTurnId": activeTurn,
+		"input":          []map[string]any{{"type": "text", "text": msg}},
+	})
+	return err
+}
+
 // Interrupt cancels the in-flight turn via turn/interrupt.
 func (s *codexSession) Interrupt(_ context.Context) error {
 	s.mu.Lock()

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -572,6 +573,54 @@ func TestOpencodeV2InterruptYieldsIdle(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
+}
+
+// TestOpencodeV2SoftSteerMidTurn: a 2.x session advertises soft steering and
+// injects mid-turn steering via POST /prompt with delivery="steer" and
+// resume=false without aborting the in-flight execution.
+func TestOpencodeV2SoftSteerMidTurn(t *testing.T) {
+	f, _ := stubServeOpencodeV2(t)
+	sess := ocSessionV2(t, SessionOpts{WorkDir: t.TempDir(), Model: "opencode/x"})
+	st, ok := any(sess).(Steerer)
+	if !ok || !st.CanSoftSteer() {
+		t.Fatal("opencode 2.x session must advertise CanSoftSteer() == true")
+	}
+	if err := st.Steer(context.Background(), "too early"); !errors.Is(err, ErrSteerUnsupported) {
+		t.Fatalf("Steer while idle = %v, want ErrSteerUnsupported", err)
+	}
+
+	if err := sess.Send(context.Background(), "run long build"); err != nil {
+		t.Fatal(err)
+	}
+	f.waitPrompts(t, 1)
+	f.pushOurs("session.execution.started", "")
+	f.pushOurs("session.text.delta", `"assistantMessageID":"m1","ordinal":0,"delta":"working"`)
+
+	if err := st.Steer(context.Background(), "change scope now"); err != nil {
+		t.Fatalf("Steer mid-turn: %v", err)
+	}
+	f.waitPrompts(t, 2)
+
+	f.mu.Lock()
+	steerBody := f.prompts[1].Body
+	ints := len(f.interrupts)
+	f.mu.Unlock()
+	if ints != 0 {
+		t.Fatalf("soft steer triggered %d interrupts, want 0", ints)
+	}
+	if steerBody["text"] != "change scope now" {
+		t.Fatalf("steer text = %v, want %q", steerBody["text"], "change scope now")
+	}
+	if steerBody["delivery"] != "steer" {
+		t.Fatalf("steer delivery = %v, want %q", steerBody["delivery"], "steer")
+	}
+	if steerBody["resume"] != false {
+		t.Fatalf("steer resume = %v, want false", steerBody["resume"])
+	}
+
+	f.pushOurs("session.text.delta", `"assistantMessageID":"m2","ordinal":0,"delta":"adjusted"`)
+	f.pushOurs("session.execution.succeeded", "")
+	waitTurnEnd(t, sess)
 }
 
 // TestOpencodeV2ChildSessionSpend: a child session's step spend is relayed

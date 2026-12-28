@@ -109,13 +109,19 @@ func coordinatorSwarmTools() []agent.ToolDef {
 		mkTool(boardPostToolName,
 			"Post to your swarm's board, where every member reads: assignments, questions, diff summaries, test results. "+
 				"Address the members the post is for with @name, a numbered pool's @prefix, or @all; a mention wakes a waiting member at no cost until then. "+
-				"A mention of a mid-turn member queues behind its current turn unless interrupt is true. "+
+				"Worker turns can last 30-90+ minutes: mentions from the coordinator steer mid-turn members immediately by default (injecting at the next step boundary without aborting an active tool when the backend supports soft steering, or interrupting the turn otherwise). "+
+				"Pass queue: true (or interrupt: false) only for non-urgent FYIs that can wait until the member's current turn finishes. "+
+				"Use swarm_member_stop to hard-abort a stuck or obsolete worker. "+
 				"Workers do not message each other privately: the board is the whole team's talk, in order.",
 			map[string]any{
 				"text": str("The post. Name who it is for with @mentions in the words."),
+				"queue": map[string]any{
+					"type":        "boolean",
+					"description": "When true, queue this post behind any mentioned mid-turn member's current turn instead of steering it immediately (default false — authority posts steer immediately because worker turns can last tens of minutes).",
+				},
 				"interrupt": map[string]any{
 					"type":        "boolean",
-					"description": "When true, interrupt any mentioned member that is mid-turn so it stops its current turn and picks up this post immediately instead of waiting for its turn to finish. Use for urgent course corrections, stand-downs, or time-saving redirects.",
+					"description": "Defaults to true for coordinator/orchestrator/sentinel (steers mid-turn members immediately, using soft steering when supported or interrupting otherwise). Pass false to queue behind the current turn instead.",
 				},
 			}, "text"),
 		swarmBoardReadTool(),
@@ -146,7 +152,7 @@ func memberBoardTools() []agent.ToolDef {
 	}
 }
 
-const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Match active worker concurrency to the target backend's slot capacity (for local inference servers like skoll/puder, keep at most 3 active workers at once, and retire finished workers promptly instead of holding idle wave barriers). Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts (pass interrupt: true on board_post when a mid-turn worker needs an urgent redirect or stand-down, or call swarm_member_stop to halt a stuck/obsolete worker), and report to the person in this thread. All members share your session's budget; you cannot raise it. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
+const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Match active worker concurrency to the target backend's slot capacity (for local inference servers like skoll/puder, keep at most 3 active workers at once, and retire finished workers promptly instead of holding idle wave barriers). Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts (worker turns can last 30-90+ minutes, so your board_post @mentions steer mid-turn workers immediately by default — injecting at the next step boundary without aborting an active build/test when supported, or interrupting otherwise; pass queue: true / interrupt: false only for non-urgent FYIs, and call swarm_member_stop to hard-abort a stuck/obsolete worker), and report to the person in this thread. All members share your session's budget; you cannot raise it. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
 
 const swarmReadOnlyHint = `READ-ONLY CONSTRAINT: You are assigned as a read-only member. Do NOT create, edit, delete, or rename any files in the workspace, and do NOT run commands that mutate repository state (note: this backend does not structurally enforce read-only mode, so you must honor this constraint strictly).`
 
@@ -983,15 +989,18 @@ func (e *Engine) boardOf(ctx context.Context, f domain.Session) (domain.Swarm, s
 }
 
 // boardPostOnText appends a post to the board named, and wakes each member
-// the post mentions: the post becomes that member's next turn, queued
-// behind one in flight unless a coordinator, orchestrator, or Sentinel sets
-// interrupt: true to abort the in-flight turn and deliver the post next. A
-// member waiting on the person stays asleep — the person's say comes first —
-// and the poster hears so.
+// the post mentions. For authority roles (coordinator, orchestrator,
+// Sentinel), mentions of mid-turn targets steer immediately by default
+// (injecting at the next step boundary when the backend supports soft
+// steering, or interrupting otherwise) unless the caller opts out with
+// queue: true or interrupt: false. Peer worker mentions always queue behind
+// an in-flight turn. A member waiting on the person stays asleep — the
+// person's say comes first — and the poster hears so.
 func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domain.Swarm, from string, args json.RawMessage) (string, error) {
 	var a struct {
 		Text      string `json:"text"`
-		Interrupt bool   `json:"interrupt"`
+		Interrupt *bool  `json:"interrupt"`
+		Queue     bool   `json:"queue"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return "", fmt.Errorf("arguments: %w", err)
@@ -1000,8 +1009,11 @@ func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domai
 	if text == "" {
 		return "", errors.New("a board post carries words")
 	}
-	canInterrupt := from == domain.CoordinatorName || from == domain.OrchestratorName || from == domain.SentinelName
-	interrupt := a.Interrupt && canInterrupt
+	canSteer := from == domain.CoordinatorName || from == domain.OrchestratorName || from == domain.SentinelName
+	steer := false
+	if canSteer {
+		steer = !a.Queue && (a.Interrupt == nil || *a.Interrupt)
+	}
 	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
 	if err != nil {
 		return "", err
@@ -1022,17 +1034,20 @@ func (e *Engine) boardPostOnText(ctx context.Context, f domain.Session, sw domai
 		return "", err
 	}
 	e.send(Event{Session: f.ID, Stage: f.Stage, Kind: EventUpdated})
-	res := e.wakeMentions(ctx, sw, n, f.ID, from, text, roleTargets, interrupt)
+	res := e.wakeMentions(ctx, sw, n, f.ID, from, text, roleTargets, steer)
 	var parts []string
 	if len(res.woken) > 0 {
 		parts = append(parts, "woke "+strings.Join(res.woken, ", "))
+	}
+	if len(res.steered) > 0 {
+		parts = append(parts, "steered "+strings.Join(res.steered, ", ")+" (mid-turn)")
 	}
 	if len(res.interrupted) > 0 {
 		parts = append(parts, "interrupted and steered "+strings.Join(res.interrupted, ", "))
 	}
 	if len(res.queued) > 0 {
-		if canInterrupt {
-			parts = append(parts, "queued for "+strings.Join(res.queued, ", ")+" (mid-turn; pass interrupt: true to steer immediately)")
+		if canSteer {
+			parts = append(parts, "queued for "+strings.Join(res.queued, ", ")+" (mid-turn; omit queue/interrupt: false to steer immediately)")
 		} else {
 			parts = append(parts, "queued for "+strings.Join(res.queued, ", ")+" (mid-turn)")
 		}
@@ -1115,6 +1130,7 @@ func (e *Engine) swarmHasActiveMembers(ctx context.Context, swarmID string) bool
 
 type wakeResult struct {
 	woken       []string
+	steered     []string
 	interrupted []string
 	queued      []string
 	held        []string
@@ -1122,11 +1138,11 @@ type wakeResult struct {
 
 // wakeMentions delivers a post to each member or role it names: the post
 // becomes that session's next turn, queued behind one in flight unless
-// interrupt is true (in which case a busy target's in-flight turn is
-// interrupted so it picks up the post next). A session with a question open
-// for the person is held, not woken — the post is on the board for it to
-// read on its next wake.
-func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromID domain.SessionID, from, text string, roleTargets []boardTarget, interrupt bool) wakeResult {
+// steer is true (in which case a busy target is soft-steered mid-turn when
+// supported, or interrupted so it picks up the post next). A session with a
+// question open for the person is held, not woken — the post is on the
+// board for it to read on its next wake.
+func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromID domain.SessionID, from, text string, roleTargets []boardTarget, steer bool) wakeResult {
 	roster, err := e.cfg.Store.MembersOf(ctx, sw.ID)
 	if err != nil {
 		return wakeResult{}
@@ -1169,8 +1185,12 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromI
 		msg := fmt.Sprintf("Board post #%d from %s, naming you: %s", n, from, text)
 		busy := ff != nil && ff.Busy()
 		switch {
-		case busy && interrupt:
-			res.interrupted = append(res.interrupted, "@"+t.name)
+		case busy && steer:
+			if ff.CanSoftSteer() {
+				res.steered = append(res.steered, "@"+t.name)
+			} else {
+				res.interrupted = append(res.interrupted, "@"+t.name)
+			}
 		case busy:
 			res.queued = append(res.queued, "@"+t.name)
 		default:
@@ -1180,9 +1200,9 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromI
 		// member's backend, too slow to hold the tool call, and carries its
 		// own actor so the member's thread shows where the line came from
 		dctx := WithActor(ctx, "swarm:"+sw.ID)
-		go func(ctx context.Context, id domain.SessionID, msg string, doInterrupt bool) {
-			_ = e.steerSessionTurn(ctx, id, msg, doInterrupt)
-		}(dctx, t.session, msg, interrupt)
+		go func(ctx context.Context, id domain.SessionID, msg string, doSteer bool) {
+			_ = e.steerSessionTurn(ctx, id, msg, doSteer)
+		}(dctx, t.session, msg, steer)
 	}
 	return res
 }

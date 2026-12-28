@@ -1006,6 +1006,45 @@ func (ff *FreeformSession) drainQueue(sess *Conversation) {
 	}()
 }
 
+// CanSoftSteer reports whether ff currently has a live backend that supports
+// injecting a steering message mid-turn without aborting an active tool call.
+func (ff *FreeformSession) CanSoftSteer() bool {
+	ff.mu.Lock()
+	sess := ff.sess
+	ff.mu.Unlock()
+	if sess == nil {
+		return false
+	}
+	st, ok := sess.agent().(agent.Steerer)
+	return ok && st.CanSoftSteer()
+}
+
+// SendOrSteer delivers msg to ff. If a turn is in flight and the backend
+// supports soft mid-turn steering (agent.Steerer), msg is injected at the
+// next step boundary without aborting an active tool execution. Otherwise,
+// it falls back to SendOrInterrupt (or SendTurn when idle).
+func (ff *FreeformSession) SendOrSteer(ctx context.Context, msg string) error {
+	sess, err := ff.ensureBackend(ctx)
+	if err != nil {
+		return err
+	}
+	if sess.Snapshot().PendingAsk != nil {
+		return fmt.Errorf("%s is waiting on your answer: %w", ff.id, agent.ErrBusy)
+	}
+	if !sess.Busy() {
+		return ff.SendTurn(ctx, msg, nil)
+	}
+	if st, ok := sess.agent().(agent.Steerer); ok && st.CanSoftSteer() {
+		if err := st.Steer(ctx, msg); err == nil {
+			sess.appendUserImages(msg, actorOf(ctx), nil)
+			ff.engine.persist(sess)
+			ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
+			return nil
+		}
+	}
+	return ff.SendOrInterrupt(ctx, msg)
+}
+
 // SendOrInterrupt delivers msg to ff, interrupting any in-flight turn so msg
 // runs next as soon as the interrupted turn settles. If no turn is in flight,
 // msg is sent directly without interrupting.

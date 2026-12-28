@@ -527,9 +527,12 @@ func (e *Engine) sendSessionTurn(ctx context.Context, session domain.SessionID, 
 	return e.steerSessionTurn(ctx, session, msg, false)
 }
 
-// steerSessionTurn sends msg to an open session, interrupting an in-flight
-// turn first when interrupt is true so msg runs next as soon as it settles.
-func (e *Engine) steerSessionTurn(ctx context.Context, session domain.SessionID, msg string, interrupt bool) error {
+// steerSessionTurn sends msg to an open session. When steer is true and a
+// turn is in flight, it injects msg via soft mid-turn steering if the
+// backend supports it (avoiding aborting an active tool execution), falling
+// back to interrupting the in-flight turn so msg runs next as soon as it
+// settles.
+func (e *Engine) steerSessionTurn(ctx context.Context, session domain.SessionID, msg string, steer bool) error {
 	sess, err := e.cfg.Store.GetSession(ctx, session)
 	if err != nil || sess.Stage == domain.StageDone {
 		return err
@@ -538,8 +541,8 @@ func (e *Engine) steerSessionTurn(ctx context.Context, session domain.SessionID,
 	if err != nil {
 		return err
 	}
-	if interrupt {
-		return ff.SendOrInterrupt(ctx, msg)
+	if steer {
+		return ff.SendOrSteer(ctx, msg)
 	}
 	return ff.SendTurn(ctx, msg, nil)
 }

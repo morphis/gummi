@@ -1378,18 +1378,29 @@ func TestBoardPostInterruptsBusyMember(t *testing.T) {
 	ag.waitTurn(t, peerID, "You are @peer")
 	waitIdle(t, e, peerID)
 
-	// 1. Coordinator post without interrupt queues behind the in-flight turn.
+	// 1. Coordinator explicit opt-outs (interrupt: false and queue: true) queue behind the in-flight turn.
 	out, err := e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, jsonArgs(t, map[string]any{
-		"text": "@worker fyi note",
+		"text":      "@worker fyi note",
+		"interrupt": false,
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "queued for @worker") || !strings.Contains(out, "interrupt: true") {
-		t.Fatalf("coordinator non-interrupt post = %q, want queued hint", out)
+	if !strings.Contains(out, "queued for @worker") {
+		t.Fatalf("coordinator interrupt:false post = %q, want queued", out)
+	}
+	out, err = e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, jsonArgs(t, map[string]any{
+		"text":  "@worker second fyi",
+		"queue": true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "queued for @worker") {
+		t.Fatalf("coordinator queue:true post = %q, want queued", out)
 	}
 
-	// 2. Peer worker passing interrupt: true is ignored; post still queues without interrupting.
+	// 2. Peer worker (with or without interrupt: true) is always queued without interrupting.
 	out, err = e.boardPostOnText(ctx, peer, sw, "peer", jsonArgs(t, map[string]any{
 		"text":      "@worker peer ping",
 		"interrupt": true,
@@ -1397,26 +1408,26 @@ func TestBoardPostInterruptsBusyMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "queued for @worker (mid-turn)") || strings.Contains(out, "interrupted") {
+	if !strings.Contains(out, "queued for @worker (mid-turn)") || strings.Contains(out, "interrupted") || strings.Contains(out, "steered") {
 		t.Fatalf("peer interrupt post = %q, want plain queued", out)
 	}
 	mu.Lock()
 	gotInterrupts := interrupts
 	mu.Unlock()
 	if gotInterrupts != 0 {
-		t.Fatalf("interrupts before coordinator interrupt = %d, want 0", gotInterrupts)
+		t.Fatalf("interrupts before authority default steer = %d, want 0", gotInterrupts)
 	}
 
-	// 3. Coordinator post with interrupt: true interrupts @worker and delivers the queued + steering posts.
+	// 3. Authority post with default args (omitting interrupt/queue) steers immediately,
+	// falling back to Interrupt when the backend does not support soft steering.
 	out, err = e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, jsonArgs(t, map[string]any{
-		"text":      "@worker skip timeouts and run parity now",
-		"interrupt": true,
+		"text": "@worker skip timeouts and run parity now",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "interrupted and steered @worker") {
-		t.Fatalf("coordinator interrupt post = %q, want interrupted and steered", out)
+		t.Fatalf("coordinator default post = %q, want interrupted and steered", out)
 	}
 	ag.waitTurn(t, workerID, "skip timeouts and run parity now")
 	mu.Lock()
@@ -1426,18 +1437,17 @@ func TestBoardPostInterruptsBusyMember(t *testing.T) {
 		t.Fatal("expected backend Interrupt to be called")
 	}
 
-	// 4. When @worker is idle, interrupt: true wakes it directly without interrupting.
+	// 4. When @worker is idle, default authority post wakes it directly without interrupting.
 	waitIdle(t, e, workerID)
 	before := gotInterrupts
 	out, err = e.boardPostOnText(ctx, f, sw, domain.CoordinatorName, jsonArgs(t, map[string]any{
-		"text":      "@worker follow-up while idle",
-		"interrupt": true,
+		"text": "@worker follow-up while idle",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "woke @worker") {
-		t.Fatalf("idle interrupt post = %q, want woke @worker", out)
+		t.Fatalf("idle default post = %q, want woke @worker", out)
 	}
 	ag.waitTurn(t, workerID, "follow-up while idle")
 	mu.Lock()
@@ -1446,6 +1456,130 @@ func TestBoardPostInterruptsBusyMember(t *testing.T) {
 	if after != before {
 		t.Fatalf("idle post triggered interrupt: before=%d after=%d", before, after)
 	}
+}
+
+func TestBoardPostSoftSteerMidTurn(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ag := newSwarmFake()
+	blockFirst := make(chan struct{})
+	var unblockOnce sync.Once
+	var mu sync.Mutex
+	var interrupts int
+	var steered []string
+	steeredCh := make(chan string, 4)
+
+	ag.OnInterrupt = func() {
+		mu.Lock()
+		interrupts++
+		mu.Unlock()
+		unblockOnce.Do(func() { close(blockFirst) })
+	}
+	ag.OnSteer = func(_ agent.SessionOpts, msg string) error {
+		mu.Lock()
+		steered = append(steered, msg)
+		mu.Unlock()
+		steeredCh <- msg
+		return nil
+	}
+	baseResponder := ag.Responder
+	ag.Responder = func(opts agent.SessionOpts, msg string) []agent.Event {
+		if strings.Contains(msg, "You are @worker") {
+			ag.mu.Lock()
+			ag.opts[opts.GummiSessionID] = opts
+			ag.turns[opts.GummiSessionID] = append(ag.turns[opts.GummiSessionID], msg)
+			ag.mu.Unlock()
+			<-blockFirst
+			return []agent.Event{{Kind: agent.EventTextDelta, Text: "done after steer"}, {Kind: agent.EventIdle}}
+		}
+		return baseResponder(opts, msg)
+	}
+
+	e := newEngine(t, ag)
+	ctx := context.Background()
+	f := freeformSession(1, "soft-steer busy worker")
+	f.Budget.Envelope = 20
+	createSession(t, e.cfg.Store, f)
+	sw := domain.Swarm{ID: domain.SwarmID(f.ID), Coordinator: f.ID, CreatedAt: time.Now()}
+	if err := e.cfg.Store.CreateSwarm(ctx, sw); err != nil {
+		t.Fatal(err)
+	}
+	sw, _, _ = e.cfg.Store.SwarmOf(ctx, f.ID)
+	role := swarmRole{coordinator: true, swarm: sw}
+
+	if _, err := e.swarmMemberAddText(ctx, f, role, memberArgs(t, "worker", "long task", 4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.swarmMemberAddText(ctx, f, role, memberArgs(t, "peer", "other task", 4)); err != nil {
+		t.Fatal(err)
+	}
+	workerID := memberOf(t, e, sw, "worker")
+	peerID := memberOf(t, e, sw, "peer")
+	peer, err := e.cfg.Store.GetSession(ctx, peerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag.waitTurn(t, workerID, "You are @worker")
+	ag.waitTurn(t, peerID, "You are @peer")
+	waitIdle(t, e, peerID)
+
+	// 1. Peer post still queues without soft-steering or interrupting.
+	out, err := e.boardPostOnText(ctx, peer, sw, "peer", jsonArgs(t, map[string]any{
+		"text":      "@worker peer fyi",
+		"interrupt": true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "queued for @worker (mid-turn)") {
+		t.Fatalf("peer post = %q, want queued", out)
+	}
+
+	// 2. Orchestrator and Sentinel authority roles default to soft mid-turn steering without Interrupt.
+	for _, authority := range []string{domain.OrchestratorName, domain.SentinelName} {
+		out, err = e.boardPostOnText(ctx, f, sw, authority, jsonArgs(t, map[string]any{
+			"text": "@worker redirect from " + authority,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, "steered @worker (mid-turn)") {
+			t.Fatalf("%s default post = %q, want steered @worker (mid-turn)", authority, out)
+		}
+		select {
+		case got := <-steeredCh:
+			if !strings.Contains(got, "redirect from "+authority) {
+				t.Fatalf("soft-steered msg = %q, want redirect from %s", got, authority)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for soft steer from %s", authority)
+		}
+	}
+
+	// 3. Explicit queue: true opt-out queues without calling OnSteer or Interrupt.
+	out, err = e.boardPostOnText(ctx, f, sw, domain.OrchestratorName, jsonArgs(t, map[string]any{
+		"text":  "@worker low-priority note",
+		"queue": true,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "queued for @worker") {
+		t.Fatalf("orchestrator queue:true post = %q, want queued", out)
+	}
+
+	mu.Lock()
+	gotInterrupts := interrupts
+	gotSteered := len(steered)
+	mu.Unlock()
+	if gotInterrupts != 0 {
+		t.Fatalf("soft steer triggered %d interrupts, want 0", gotInterrupts)
+	}
+	if gotSteered != 2 {
+		t.Fatalf("soft steer count = %d, want 2", gotSteered)
+	}
+
+	unblockOnce.Do(func() { close(blockFirst) })
+	waitIdle(t, e, workerID)
 }
 
 func TestSwarmMemberStopInterruptsAndUnblocksRemove(t *testing.T) {

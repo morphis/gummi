@@ -670,6 +670,43 @@ func (o opencodeServer) promptV2(ctx context.Context, id string, body any) error
 	return err
 }
 
+// steerV2 enqueues a mid-turn steering message into a running 2.x session's
+// inbox with delivery="steer" and resume=false, so the active loop injects
+// it before the next model call without aborting an in-flight tool call.
+// Returns the admitted inbox item id (if present) so the caller can cancel
+// it if the turn ended while the request was in flight.
+func (o opencodeServer) steerV2(ctx context.Context, id, msg string) (string, error) {
+	resp, err := o.do(ctx, http.MethodPost, v2Session(id)+"/prompt", map[string]any{
+		"text":     msg,
+		"delivery": "steer",
+		"resume":   false,
+	})
+	if err != nil {
+		return "", err
+	}
+	body, err := readV2(resp, "steering the session", id, http.StatusOK)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Data struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal(body, &out)
+	return out.Data.ID, nil
+}
+
+// cancelInboxV2 cancels a pending inbox item that has not yet been delivered.
+func (o opencodeServer) cancelInboxV2(ctx context.Context, sessionID, inboxID string) error {
+	resp, err := o.do(ctx, http.MethodDelete, v2Session(sessionID)+"/inbox/"+url.PathEscape(inboxID), nil)
+	if err != nil {
+		return err
+	}
+	_, err = readV2(resp, "cancelling inbox item", sessionID, http.StatusNoContent, http.StatusOK)
+	return err
+}
+
 // activeV2 reports whether session id's loop is running: the server
 // lists every session whose loop is, and none other.
 func (o opencodeServer) activeV2(ctx context.Context, id string) (bool, error) {

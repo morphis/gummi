@@ -22,6 +22,9 @@ type Fake struct {
 	// OnInterrupt, if set, is called each time a session is interrupted
 	// (lets a test observe orchestrator-side budget enforcement).
 	OnInterrupt func()
+	// OnSteer, if set, advertises soft mid-turn steering on fake sessions
+	// and is called when Steer is invoked while a turn is in flight.
+	OnSteer func(opts SessionOpts, msg string) error
 	// OnNewSession, if set, is called with the opts of each session as it
 	// opens — the seam for asserting what the engine asked the backend
 	// for (a resumed conversation id, a read-only session) when the
@@ -346,6 +349,23 @@ func (s *fakeSession) send(_ context.Context, turn Turn) error {
 		}
 	}()
 	return nil
+}
+
+func (s *fakeSession) CanSoftSteer() bool {
+	return s.agent.OnSteer != nil
+}
+
+func (s *fakeSession) Steer(_ context.Context, msg string) error {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return errors.New("session closed")
+	}
+	if s.agent.OnSteer == nil {
+		return ErrSteerUnsupported
+	}
+	return s.agent.OnSteer(s.opts, msg)
 }
 
 func (s *fakeSession) Interrupt(_ context.Context) error {
