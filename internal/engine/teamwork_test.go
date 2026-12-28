@@ -237,10 +237,11 @@ func TestTeamworkP1IntegrityRulesAndHints(t *testing.T) {
 	if !strings.Contains(teamworkOrchestratorHint, "read_only: true") || !strings.Contains(teamworkOrchestratorHint, "owns") {
 		t.Fatalf("teamworkOrchestratorHint missing read_only / owns guidance: %s", teamworkOrchestratorHint)
 	}
-	if !strings.Contains(teamworkOrchestratorHint, "vertical end-to-end testable slices") ||
+	if !strings.Contains(teamworkOrchestratorHint, "small vertical end-to-end testable slices") ||
 		!strings.Contains(teamworkOrchestratorHint, "behavioral contract checklist") ||
-		!strings.Contains(teamworkOrchestratorHint, "full mechanical preflight") {
-		t.Fatalf("teamworkOrchestratorHint missing vertical-slice / behavioral-checklist / preflight guidance: %s", teamworkOrchestratorHint)
+		!strings.Contains(teamworkOrchestratorHint, "full mechanical preflight") ||
+		!strings.Contains(teamworkOrchestratorHint, "soft-steer it to checkpoint") {
+		t.Fatalf("teamworkOrchestratorHint missing vertical-slice / behavioral-checklist / preflight / checkpoint guidance: %s", teamworkOrchestratorHint)
 	}
 }
 
