@@ -162,3 +162,113 @@ func TestWebSwarmPlainSwarmKeepsCoordinator(t *testing.T) {
 		t.Fatalf("plain swarm Members = %+v, want [coordinator, fix]", got.Members)
 	}
 }
+
+func TestWebSwarmProjectsP1Fields(t *testing.T) {
+	ws, store := uiRepo(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 28, 6, 0, 0, 0, time.UTC)
+
+	sentinel := domain.Session{
+		ID: "FF-301", Num: 301, Kind: domain.KindFreeform, Stage: domain.StageOpen,
+		Title: "p1 ship", Slug: "p1-ship", CreatedAt: now, UpdatedAt: now,
+	}
+	orch := domain.Session{
+		ID: "FF-302", Num: 302, Kind: domain.KindFreeform, Stage: domain.StageOpen,
+		Title: "orchestrator · p1-ship", Slug: "orchestrator-p1-ship",
+		Child: domain.ChildLink{Of: sentinel.ID}, CreatedAt: now, UpdatedAt: now,
+	}
+	critic := domain.Session{
+		ID: "FF-303", Num: 303, Kind: domain.KindFreeform, Stage: domain.StageOpen,
+		Title: "@critic", Slug: "critic",
+		Child: domain.ChildLink{Of: orch.ID}, CreatedAt: now, UpdatedAt: now,
+	}
+	for _, s := range []domain.Session{sentinel, orch, critic} {
+		if err := store.CreateSession(ctx, &s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	swID := domain.SwarmID(orch.ID)
+	if err := store.CreateSwarm(ctx, domain.Swarm{ID: swID, Name: "p1-ship", Coordinator: orch.ID, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMember(ctx, domain.SwarmMember{
+		Swarm: swID, Name: "critic", Session: critic.ID, AddedAt: now,
+		ReadOnly: true, Owns: []string{"internal/ui/**", "internal/web/routes_swarm.go"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tw := domain.Teamwork{
+		ID: domain.TeamworkID(sentinel.ID), Sentinel: sentinel.ID,
+		Swarm: swID, Orchestrator: orch.ID,
+		Project: "p1-ship", Dir: "/tmp/p1-ship", Phase: domain.PhaseExecuting,
+		Integrity: domain.IntegrityDemo, GateMode: domain.GateModeHuman, Generation: 3,
+		CreatedAt: now,
+	}
+	if err := store.CreateTeamwork(ctx, tw); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateTeamwork(ctx, tw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddMilestone(ctx, domain.Milestone{
+		Teamwork: tw.ID, N: 1, Title: "Core API", State: domain.MilestoneGated,
+		Gate: "tests green", DependsOn: []int{}, Track: "backend",
+		Assignees: []string{"builder"}, Evidence: []string{"board:#4", "artifact:PROGRESS.md"},
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AddMilestone(ctx, domain.Milestone{
+		Teamwork: tw.ID, N: 2, Title: "UI Controls", State: domain.MilestonePending,
+		Gate: "manual check", DependsOn: []int{1}, Track: "ui",
+		Assignees: []string{"ui-worker"}, Evidence: []string{},
+		UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	eng := engine.New(engine.Config{Workspace: ws, Store: store, Agents: singleAgent(agent.NewFake("ok")), Model: "fake-model"})
+	t.Cleanup(func() { _ = eng.Close() })
+	m := NewShell(theme.GummiDark(), "v0-test")
+	m.Attach(store, ws)
+	m.AttachEngine(eng)
+
+	sum := m.webTeamworkSummary(ctx, sentinel.ID)
+	if sum == nil || sum.GateMode != domain.GateModeHuman || sum.Generation != 3 || sum.Milestones != 2 {
+		t.Fatalf("webTeamworkSummary = %+v, want gateMode=human gen=3 milestones=2", sum)
+	}
+
+	got, ok, err := m.webSwarm(ctx, sentinel.ID)
+	if err != nil || !ok {
+		t.Fatalf("webSwarm = (%v, %v), want ok", ok, err)
+	}
+	if got.Teamwork == nil {
+		t.Fatal("expected Teamwork ledger")
+	}
+	if got.Teamwork.GateMode != domain.GateModeHuman || got.Teamwork.Generation != 3 || got.Teamwork.Dir != "/tmp/p1-ship" {
+		t.Fatalf("Teamwork = %+v, want gateMode=human gen=3 dir=/tmp/p1-ship", got.Teamwork)
+	}
+	if len(got.Teamwork.Milestones) != 2 {
+		t.Fatalf("Milestones len = %d, want 2", len(got.Teamwork.Milestones))
+	}
+	m2 := got.Teamwork.Milestones[1]
+	if m2.Track != "ui" || len(m2.DependsOn) != 1 || m2.DependsOn[0] != 1 || len(m2.Assignees) != 1 || m2.Assignees[0] != "ui-worker" {
+		t.Fatalf("Milestone[1] = %+v, want track=ui dependsOn=[1] assignees=[ui-worker]", m2)
+	}
+	m1 := got.Teamwork.Milestones[0]
+	if len(m1.Evidence) != 2 || m1.Evidence[0] != "board:#4" {
+		t.Fatalf("Milestone[0].Evidence = %+v, want [board:#4 artifact:PROGRESS.md]", m1.Evidence)
+	}
+	var foundCritic bool
+	for _, mem := range got.Members {
+		if mem.Name == "critic" {
+			foundCritic = true
+			if !mem.ReadOnly || len(mem.Owns) != 2 || mem.Owns[0] != "internal/ui/**" {
+				t.Fatalf("critic member = %+v, want ReadOnly=true Owns=[internal/ui/** ...]", mem)
+			}
+		}
+	}
+	if !foundCritic {
+		t.Fatalf("critic not found in Members: %+v", got.Members)
+	}
+}

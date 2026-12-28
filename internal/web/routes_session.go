@@ -9,7 +9,7 @@ import (
 
 func (s *Server) sessionRoutes() {
 	s.api("GET /api/sessions/{id}", s.handleSession)
-	s.api("GET /api/sessions/{id}/swarm", s.handleSwarm)
+	s.swarmRoutes()
 	s.api("POST /api/sessions/{id}/composer", s.handleComposer)
 	s.api("POST /api/sessions/{id}/answer", s.handleAnswer)
 	s.api("POST /api/sessions/{id}/send", s.handleSend)

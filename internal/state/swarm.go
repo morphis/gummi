@@ -91,15 +91,21 @@ func (s *Store) NameSwarm(ctx context.Context, id, name string) error {
 	return nil
 }
 
+const memberCols = `swarm, name, session, copy_path, read_only, owns, added_at, removed_at`
+
 // AddMember puts a member on a swarm's roster. The @name must be free on
 // that swarm, and the session must not already play a member of it.
 func (s *Store) AddMember(ctx context.Context, m domain.SwarmMember) error {
 	if m.AddedAt.IsZero() {
 		m.AddedAt = time.Now().UTC()
 	}
+	readOnly := 0
+	if m.ReadOnly {
+		readOnly = 1
+	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO swarm_members (swarm, name, session, copy_path, added_at) VALUES (?, ?, ?, ?, ?)`,
-		m.Swarm, m.Name, string(m.Session), m.CopyPath, m.AddedAt.UTC().Format(timeFmt))
+		`INSERT INTO swarm_members (`+memberCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, '')`,
+		m.Swarm, m.Name, string(m.Session), m.CopyPath, readOnly, marshalJSONStrings(m.Owns), m.AddedAt.UTC().Format(timeFmt))
 	if err != nil {
 		return fmt.Errorf("adding @%s to the swarm %s: %w", m.Name, m.Swarm, err)
 	}
@@ -147,7 +153,7 @@ func (s *Store) RetireMember(ctx context.Context, swarm, name string, at time.Ti
 // they were added.
 func (s *Store) MembersOf(ctx context.Context, swarm string) ([]domain.SwarmMember, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT swarm, name, session, copy_path, added_at, removed_at FROM swarm_members WHERE swarm = ? ORDER BY added_at, name`,
+		`SELECT `+memberCols+` FROM swarm_members WHERE swarm = ? ORDER BY added_at, name`,
 		swarm)
 	if err != nil {
 		return nil, fmt.Errorf("reading the roster of the swarm %s: %w", swarm, err)
@@ -155,15 +161,9 @@ func (s *Store) MembersOf(ctx context.Context, swarm string) ([]domain.SwarmMemb
 	defer rows.Close()
 	var out []domain.SwarmMember
 	for rows.Next() {
-		var m domain.SwarmMember
-		var session, added, removed string
-		if err := rows.Scan(&m.Swarm, &m.Name, &session, &m.CopyPath, &added, &removed); err != nil {
+		m, err := scanMember(rows)
+		if err != nil {
 			return nil, fmt.Errorf("reading the roster of the swarm %s: %w", swarm, err)
-		}
-		m.Session = domain.SessionID(session)
-		m.AddedAt, _ = time.Parse(timeFmt, added)
-		if removed != "" {
-			m.RemovedAt, _ = time.Parse(timeFmt, removed)
 		}
 		out = append(out, m)
 	}
@@ -176,7 +176,7 @@ func (s *Store) MembersOf(ctx context.Context, swarm string) ([]domain.SwarmMemb
 // finds a member's working copy.
 func (s *Store) MemberOfSession(ctx context.Context, session domain.SessionID) (domain.SwarmMember, bool, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT swarm, name, session, copy_path, added_at, removed_at FROM swarm_members WHERE session = ?`, string(session))
+		`SELECT `+memberCols+` FROM swarm_members WHERE session = ?`, string(session))
 	m, err := scanMember(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.SwarmMember{}, false, nil
@@ -199,11 +199,14 @@ func (s *Store) MemberCopyOf(ctx context.Context, session domain.SessionID) (str
 
 func scanMember(r rowScanner) (domain.SwarmMember, error) {
 	var m domain.SwarmMember
-	var session, added, removed string
-	if err := r.Scan(&m.Swarm, &m.Name, &session, &m.CopyPath, &added, &removed); err != nil {
+	var session, owns, added, removed string
+	var readOnly int
+	if err := r.Scan(&m.Swarm, &m.Name, &session, &m.CopyPath, &readOnly, &owns, &added, &removed); err != nil {
 		return m, err
 	}
 	m.Session = domain.SessionID(session)
+	m.ReadOnly = readOnly != 0
+	m.Owns = unmarshalJSONStrings(owns)
 	m.AddedAt, _ = time.Parse(timeFmt, added)
 	if removed != "" {
 		m.RemovedAt, _ = time.Parse(timeFmt, removed)

@@ -319,11 +319,13 @@ CREATE TABLE IF NOT EXISTS swarms (
 	monitor_wake_n INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS swarm_members (
-	swarm     TEXT NOT NULL,
-	name      TEXT NOT NULL,
-	session   TEXT NOT NULL UNIQUE,
-	copy_path TEXT NOT NULL DEFAULT '',
-	added_at  TEXT NOT NULL,
+	swarm      TEXT NOT NULL,
+	name       TEXT NOT NULL,
+	session    TEXT NOT NULL UNIQUE,
+	copy_path  TEXT NOT NULL DEFAULT '',
+	read_only  INTEGER NOT NULL DEFAULT 0,
+	owns       TEXT NOT NULL DEFAULT '[]',
+	added_at   TEXT NOT NULL,
 	removed_at TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (swarm, name)
 );
@@ -352,6 +354,8 @@ CREATE TABLE IF NOT EXISTS teamworks (
 	dir             TEXT NOT NULL DEFAULT '',
 	phase           TEXT NOT NULL DEFAULT 'scoping',
 	integrity       TEXT NOT NULL DEFAULT 'development',
+	gate_mode       TEXT NOT NULL DEFAULT 'autonomous',
+	generation      INTEGER NOT NULL DEFAULT 1,
 	created_at      TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS teamwork_milestones (
@@ -361,6 +365,10 @@ CREATE TABLE IF NOT EXISTS teamwork_milestones (
 	state      TEXT NOT NULL DEFAULT 'pending',
 	gate       TEXT NOT NULL DEFAULT '',
 	notes      TEXT NOT NULL DEFAULT '',
+	depends_on TEXT NOT NULL DEFAULT '[]',
+	track      TEXT NOT NULL DEFAULT '',
+	assignees  TEXT NOT NULL DEFAULT '[]',
+	evidence   TEXT NOT NULL DEFAULT '[]',
 	updated_at TEXT NOT NULL,
 	PRIMARY KEY (teamwork, n)
 );
@@ -1162,6 +1170,17 @@ var migrations = []string{
 	// Bounded JSON tool-call input arguments for tool-authored transcript rows.
 	// Empty on every row from before and on non-tool rows.
 	`ALTER TABLE conversation_messages ADD COLUMN tool_input TEXT NOT NULL DEFAULT ''`,
+	// Teamwork P1: gate mode and orchestrator handoff generation.
+	`ALTER TABLE teamworks ADD COLUMN gate_mode TEXT NOT NULL DEFAULT 'autonomous'`,
+	`ALTER TABLE teamworks ADD COLUMN generation INTEGER NOT NULL DEFAULT 1`,
+	// Teamwork P1: rich milestone fields.
+	`ALTER TABLE teamwork_milestones ADD COLUMN depends_on TEXT NOT NULL DEFAULT '[]'`,
+	`ALTER TABLE teamwork_milestones ADD COLUMN track TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE teamwork_milestones ADD COLUMN assignees TEXT NOT NULL DEFAULT '[]'`,
+	`ALTER TABLE teamwork_milestones ADD COLUMN evidence TEXT NOT NULL DEFAULT '[]'`,
+	// Teamwork P1: swarm member role enforcement fields.
+	`ALTER TABLE swarm_members ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE swarm_members ADD COLUMN owns TEXT NOT NULL DEFAULT '[]'`,
 }
 
 // Close releases the database.

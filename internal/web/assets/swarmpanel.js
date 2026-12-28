@@ -1,11 +1,10 @@
-// swarmpanel.js — the Swarm beside the thread: Overview, Board, Members and
-// Graph, one surface on a session that coordinates a swarm or sits on one
-// (DESIGN §3x). The board is the swarm's one conversation; the person never
-// posts on it — they steer the coordinator in the thread and message a
-// member on the member's own page, so every read here is just that: a read.
+// swarmpanel.js — the Swarm beside the thread: Overview, Milestones, Board,
+// Members, Artifacts and Graph, one surface on a session that coordinates a
+// swarm or sits on one (DESIGN §3x, DESIGN-teamwork-p1.md §3.6).
 
-import { h, clear, isMobile, storage, ago } from './dom.js?v=__ASSET_V__'
-import { get, sessionPath } from './api.js?v=__ASSET_V__'
+import { h, clear, storage, ago } from './dom.js?v=__ASSET_V__'
+import { get, post, sessionPath } from './api.js?v=__ASSET_V__'
+import { markdown } from './markdown.js?v=__ASSET_V__'
 
 let styles = false
 function ensureStyles () {
@@ -17,7 +16,27 @@ function ensureStyles () {
 // what the pane is looking at, kept across renders: the sub-view, the
 // graph's replay position and mode, the board's search and follow — reset
 // when the pane turns to a different swarm
-const look = { view: 'overview', at: null, mode: 'mentions', search: '', follow: true, retired: false, playing: null }
+const look = {
+  view: 'overview',
+  at: null,
+  mode: 'mentions',
+  search: '',
+  follow: true,
+  retired: false,
+  playing: null,
+  jumpPost: null,
+  confirmRetire: null,
+  holdOpen: null,
+  holdNote: '',
+  actionErr: '',
+  busyAction: '',
+  artList: null,
+  artFor: null,
+  artName: '',
+  artContent: '',
+  artErr: '',
+  artLoading: false
+}
 let lastSwarm = null
 
 // the newest post the person has read, per swarm: the board's NEW divider
@@ -47,6 +66,18 @@ function render (pane, e, tctx) {
     look.search = ''
     look.retired = false
     look.mode = 'mentions'
+    look.jumpPost = null
+    look.confirmRetire = null
+    look.holdOpen = null
+    look.holdNote = ''
+    look.actionErr = ''
+    look.busyAction = ''
+    look.artList = null
+    look.artFor = null
+    look.artName = ''
+    look.artContent = ''
+    look.artErr = ''
+    look.artLoading = false
     lastSwarm = d.id
   }
   const box = h('div', { class: 'sw-root' })
@@ -56,11 +87,19 @@ function render (pane, e, tctx) {
   box.append(head(d, tctx))
   box.append(views[look.view]?.(d, tctx) || views.overview(d, tctx))
   pane.append(box)
-  if (look.view === 'board' && look.follow) {
+  if (look.view === 'board') {
     const feed = pane.querySelector('.sw-feed')
-    if (feed) feed.scrollTop = feed.scrollHeight
-    readN[d.id] = d.lastN
-    storage.set(readKey(d.id), d.lastN)
+    if (look.jumpPost !== null) {
+      const target = pane.querySelector(`[data-testid="swarm-post-${look.jumpPost}"]`)
+      if (target) {
+        target.scrollIntoView({ block: 'center' })
+      }
+      look.jumpPost = null
+    } else if (look.follow && feed) {
+      feed.scrollTop = feed.scrollHeight
+      readN[d.id] = d.lastN
+      storage.set(readKey(d.id), d.lastN)
+    }
   }
   if (look.playing && look.at !== null && look.at >= (d.posts || []).length) {
     clearInterval(look.playing)
@@ -98,41 +137,162 @@ const ROLE_INFO = {
 }
 const isLeadName = (name) => LEAD_NAMES.has(name)
 
+async function runSwarmAction (key, fn, tctx) {
+  look.busyAction = key
+  look.actionErr = ''
+  tctx.rerender()
+  try {
+    await fn()
+    look.confirmRetire = null
+    look.holdOpen = null
+    look.holdNote = ''
+    look.busyAction = ''
+    tctx.swap(null)
+  } catch (err) {
+    look.busyAction = ''
+    look.actionErr = err?.message || String(err)
+    tctx.rerender()
+  }
+}
+
+function jumpToBoardPost (n, tctx) {
+  look.view = 'board'
+  look.search = ''
+  look.follow = false
+  look.jumpPost = n
+  tctx.rerender()
+}
+
+function evidenceChip (ev, tctx) {
+  const s = String(ev || '').trim()
+  const bm = /^board:#?(\d+)$/i.exec(s)
+  if (bm) {
+    const n = Number(bm[1])
+    return h('button', {
+      class: 'sw-chip',
+      type: 'button',
+      title: `Jump to board post #${n}`,
+      testid: `swarm-evidence-board-${n}`,
+      onclick: () => jumpToBoardPost(n, tctx)
+    }, `board:#${n}`)
+  }
+  const am = /^artifact:(.+)$/i.exec(s)
+  if (am) {
+    const name = am[1].trim()
+    return h('button', {
+      class: 'sw-chip',
+      type: 'button',
+      title: `Open artifact ${name}`,
+      onclick: () => {
+        look.view = 'artifacts'
+        openArtifact(name, tctx)
+      }
+    }, s)
+  }
+  return h('span', { class: 'sw-chip' }, s)
+}
+
 // milestones is the teamwork's ledger, when the roster serves one: one
 // card per milestone in plan order — what it delivers, the gate the person
-// reviews, and where it stands.
-function milestones (d) {
+// reviews, P1 metadata (track, depends_on, assignees, evidence), and
+// Approve / Hold actions on gated milestones.
+function milestones (d, tctx) {
   const tw = d.teamwork
   if (!tw) return null
-  const stateWord = { pending: 'pending', active: 'active', gated: 'gated — the person decides next', done: 'done' }
+  const stateWord = { pending: 'pending', active: 'active', gated: 'gated — awaiting approval', done: 'done' }
+  const gateMode = tw.gateMode || tw.gate_mode || 'autonomous'
   const wrap = h('div', { class: 'sw-cards', testid: 'swarm-milestones' },
-    h('div', { class: 'sw-grouplab' }, `Phase ${tw.phase}`, tw.integrity ? h('span', null, ` · integrity ${tw.integrity}`) : null))
+    h('div', { class: 'sw-grouplab' },
+      `Phase ${tw.phase}`,
+      tw.integrity ? h('span', null, ` · integrity ${tw.integrity}`) : null,
+      h('span', { class: ['sw-badge', gateMode === 'human' ? 'human' : 'auto'] }, gateMode)))
+  if (look.actionErr) {
+    wrap.append(h('div', { class: 'sw-err', role: 'alert' }, look.actionErr))
+  }
   for (const m of tw.milestones || []) {
+    const deps = m.dependsOn || m.depends_on || []
+    const assignees = m.assignees || []
+    const evidence = m.evidence || []
+    const isGated = m.state === 'gated'
+    const holdKey = `hold-${m.n}`
+    const approveKey = `approve-${m.n}`
     wrap.append(h('div', { class: 'sw-card', testid: `swarm-milestone-${m.n}` },
       h('div', { class: 'sw-card-top' },
-        h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
+        h('span', { class: ['sw-dot', m.state === 'active' && 'run', isGated && 'needs'] }),
         h('b', null, `${m.n}. ${m.title}`),
+        m.track ? h('span', { class: 'sw-badge track' }, m.track) : null,
         h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, stateWord[m.state] || m.state)),
+      (deps.length || assignees.length)
+        ? h('div', { class: 'sw-chips' },
+            deps.length ? h('span', { class: 'sw-chip' }, `depends: ${deps.map(x => '#' + x).join(', ')}`) : null,
+            ...assignees.map(a => h('span', { class: 'sw-chip' }, a.startsWith('@') ? a : '@' + a)))
+        : null,
       m.gate ? h('div', { class: 'sw-own' }, 'Gate: ', h('b', null, m.gate)) : null,
-      m.notes ? h('div', { class: 'sw-last' }, m.notes) : null))
+      evidence.length
+        ? h('div', { class: 'sw-chips' },
+            h('span', { class: 'sw-n' }, 'Evidence:'),
+            ...evidence.map(ev => evidenceChip(ev, tctx)))
+        : null,
+      m.notes ? h('div', { class: 'sw-last' }, m.notes) : null,
+      isGated
+        ? h('div', { class: 'sw-actions' },
+            h('button', {
+              class: 'btn primary',
+              type: 'button',
+              testid: `swarm-milestone-approve-${m.n}`,
+              disabled: look.busyAction === approveKey,
+              onclick: () => runSwarmAction(approveKey, () => post(sessionPath(tctx.id, `teamwork/milestones/${encodeURIComponent(String(m.n))}/approve`)), tctx)
+            }, look.busyAction === approveKey ? 'Approving…' : 'Approve'),
+            h('button', {
+              class: 'btn danger',
+              type: 'button',
+              testid: `swarm-milestone-hold-${m.n}`,
+              onclick: () => {
+                look.holdOpen = look.holdOpen === m.n ? null : m.n
+                look.holdNote = ''
+                tctx.rerender()
+              }
+            }, look.holdOpen === m.n ? 'Cancel hold' : 'Hold'))
+        : null,
+      isGated && look.holdOpen === m.n
+        ? h('div', { class: 'sw-hold-form' },
+            h('input', {
+              type: 'text',
+              placeholder: 'Reason / requested changes (optional)',
+              value: look.holdNote,
+              testid: `swarm-milestone-hold-note-${m.n}`,
+              oninput: (ev) => { look.holdNote = ev.target.value }
+            }),
+            h('button', {
+              class: 'btn danger',
+              type: 'button',
+              testid: `swarm-milestone-hold-submit-${m.n}`,
+              disabled: look.busyAction === holdKey,
+              onclick: () => runSwarmAction(holdKey, () => post(sessionPath(tctx.id, `teamwork/milestones/${encodeURIComponent(String(m.n))}/hold`), { note: look.holdNote }), tctx)
+            }, look.busyAction === holdKey ? 'Holding…' : 'Send hold'))
+        : null))
   }
   if (!(tw.milestones || []).length) {
     wrap.append(h('div', { class: 'sw-hint' }, 'The ledger is empty: no plan is set yet.'))
   }
-  wrap.append(h('div', { class: 'sw-hint' }, 'A gate reached is the person\'s decision, in the session\'s thread.'))
+  wrap.append(h('div', { class: 'sw-hint' }, gateMode === 'human'
+    ? 'Human gate mode: approve or hold gated milestones here or in the thread.'
+    : 'Autonomous mode: milestones advance automatically after verification passes.'))
   return wrap
 }
 
 function head (d, tctx) {
-  const tabs = d.teamwork ? ['overview', 'milestones', 'board', 'members', 'graph'] : ['overview', 'board', 'members', 'graph']
+  const tabs = d.teamwork
+    ? ['overview', 'milestones', 'board', 'members', 'artifacts', 'graph']
+    : ['overview', 'board', 'members', 'graph']
   return h('div', { class: 'sw-head' },
     h('span', { class: 'sw-name' }, d.teamwork?.project || d.name || 'swarm'),
     live(d) ? h('span', { class: 'sw-live' }, h('i'), 'Live') : null,
-    seg(tabs, look.view, (v) => { look.view = v; tctx.rerender() }))
+    seg(tabs, look.view, (v) => { look.view = v; look.actionErr = ''; tctx.rerender() }))
 }
 
 function seg (names, on, pick) {
-  const words = { overview: 'Overview', milestones: 'Milestones', board: 'Board', members: 'Members', graph: 'Graph', mentions: 'Mentions', hive: 'Hive' }
+  const words = { overview: 'Overview', milestones: 'Milestones', board: 'Board', members: 'Members', artifacts: 'Artifacts', graph: 'Graph', mentions: 'Mentions', hive: 'Hive' }
   return h('div', { class: 'sw-seg', role: 'tablist' },
     names.map(n => h('button', { class: n === on && 'on', type: 'button', onclick: () => pick(n) }, words[n] || n)))
 }
@@ -145,22 +305,43 @@ function overview (d, tctx) {
   for (const m of roster) if (counts[m.state] !== undefined) counts[m.state]++
   const copies = roster.filter(m => m.copy).length
   const waiting = roster.find(m => m.state === 'waiting' && !isLeadName(m.name) && m.lastN === 0)
+  const tw = d.teamwork
+  const gateMode = tw ? (tw.gateMode || tw.gate_mode || 'autonomous') : ''
+  const gen = tw ? (tw.generation || 1) : 0
   const tiles = [
     h('div', { class: 'tile' }, h('b', null, counts.active ? `${counts.active} active` : 'quiet'), h('span', null, `${counts.waiting} waiting · ${counts.paused} paused`)),
     h('div', { class: 'tile' }, h('b', null, `${d.lastN} posts`), h('span', null, 'on the board')),
     h('div', { class: 'tile' }, h('b', null, copies ? `${copies} ${copies === 1 ? 'copy' : 'copies'}` : 'one workspace'), h('span', null, copies ? 'of the workspace, for the builders' : 'everyone shares the tree'))
   ]
-  if (d.teamwork) {
-    tiles.push(h('div', { class: 'tile' }, h('b', null, `phase ${d.teamwork.phase}`), h('span', null, `${(d.teamwork.milestones || []).length} milestones · integrity ${d.teamwork.integrity || 'development'}`)))
+  if (tw) {
+    tiles.push(h('div', { class: 'tile' }, h('b', null, `phase ${tw.phase}`), h('span', null, `${(tw.milestones || []).length} milestones · integrity ${tw.integrity || 'development'}`)))
   }
+  const badges = tw
+    ? h('div', { class: 'sw-badges', testid: 'swarm-teamwork-badges' },
+        h('span', { class: ['sw-badge', gateMode === 'human' ? 'human' : 'auto'], testid: 'swarm-gate-mode' }, gateMode),
+        h('span', { class: 'sw-badge', testid: 'swarm-generation' }, `gen ${gen}`),
+        tw.dir ? h('span', { class: 'sw-chip', title: tw.dir }, tw.dir) : null)
+    : null
+  const actions = tw?.dir && tctx.setTab
+    ? h('div', { class: 'sw-ovactions' },
+        h('button', {
+          class: 'btn',
+          type: 'button',
+          testid: 'swarm-open-terminal',
+          title: `Open terminal in ${tw.dir}`,
+          onclick: () => tctx.setTab('terminal')
+        }, 'Open Terminal'))
+    : null
   return h('div', { class: 'sw-view' },
     h('div', { class: 'sw-ovwrap' },
       h('div', { class: 'sw-ovtiles' }, tiles),
+      badges,
+      actions,
       h('p', { class: 'sw-ovnote' },
         d.name ? h('span', null, `The swarm's roster is `, h('b', null, roster.filter(m => !isLeadName(m.name)).map(m => '@' + m.name).join(', ') || 'being formed'), '. ') : null,
         waiting ? h('span', null, h('b', null, '@' + waiting.name), ' has not posted yet. ') : null,
-        d.teamwork ? h('span', null, 'A gate reached is your decision, in the thread. ') : null,
-        d.teamwork ? 'Steer Sentinel in the thread; message the orchestrator or a member on its own page.' : 'Steer the coordinator in the thread; message a member on its own page.')))
+        tw ? h('span', null, gateMode === 'human' ? 'A gate reached is your decision, in Milestones or the thread. ' : 'Milestones advance autonomously after verification. ') : null,
+        tw ? 'Steer Sentinel in the thread; message the orchestrator or a member on its own page.' : 'Steer the coordinator in the thread; message a member on its own page.')))
 }
 
 // ---- board ----
@@ -177,7 +358,7 @@ function board (d, tctx) {
       feed.append(h('div', { class: 'sw-new' }, 'New'))
       dividerDone = true
     }
-    feed.append(post(p, membersOf(d)))
+    feed.append(renderPost(p, membersOf(d), look.jumpPost === p.n))
   }
   wrap.append(
     h('div', { class: 'sw-tools' },
@@ -188,7 +369,7 @@ function board (d, tctx) {
   return wrap
 }
 
-function post (p, members) {
+function renderPost (p, members, highlighted) {
   const retired = !members.find(m => m.name === p.from && onRoster(m))
   const body = h('div', { class: 'sw-body' })
   // the words, with the @mentions drawn as chips over a plain copy
@@ -196,7 +377,7 @@ function post (p, members) {
     if (/^@[A-Za-z0-9-]+$/.test(part)) body.append(h('span', { class: 'sw-ment' }, part))
     else body.append(document.createTextNode(part))
   }
-  return h('div', { class: 'sw-post', testid: `swarm-post-${p.n}` },
+  return h('div', { class: ['sw-post', highlighted && 'highlight'], testid: `swarm-post-${p.n}` },
     h('div', { class: 'sw-gut' },
       h('span', { class: ['sw-from', isLeadName(p.from) && 'coord', retired && 'retired'] }, p.from),
       h('span', { class: 'sw-n' }, `#${p.n}`),
@@ -223,20 +404,69 @@ function members (d, tctx) {
     const desc = info
       ? `${info.desc}${m.model ? ` (${m.model})` : ''}`
       : `${m.model || 'the workspace default'}${m.copy ? ' · its own copy of the workspace' : ''}`
+    const owns = m.owns || []
+    const isRO = !!(m.readOnly ?? m.read_only)
+    const canManage = !isLeadName(m.name) && onRoster(m)
+    const stopKey = `stop-${m.name}`
+    const retireKey = `retire-${m.name}`
+    const acts = []
+    if (m.state !== 'retired' && m.session && m.session !== tctx.id) {
+      acts.push(h('button', { class: 'btn', type: 'button', onclick: () => tctx.select(m.session) }, 'Open its session'))
+    }
+    if (canManage && m.state === 'active') {
+      acts.push(h('button', {
+        class: 'btn',
+        type: 'button',
+        testid: `swarm-member-stop-${m.name}`,
+        disabled: look.busyAction === stopKey,
+        onclick: () => runSwarmAction(stopKey, () => post(sessionPath(tctx.id, `swarm/members/${encodeURIComponent(m.name)}/stop`)), tctx)
+      }, look.busyAction === stopKey ? 'Stopping…' : 'Stop turn'))
+    }
+    if (canManage) {
+      if (look.confirmRetire === m.name) {
+        acts.push(h('span', { class: 'sw-confirm' },
+          'Retire?',
+          h('button', {
+            class: 'btn danger',
+            type: 'button',
+            testid: `swarm-member-retire-confirm-${m.name}`,
+            disabled: look.busyAction === retireKey,
+            onclick: () => runSwarmAction(retireKey, () => post(sessionPath(tctx.id, `swarm/members/${encodeURIComponent(m.name)}/retire`)), tctx)
+          }, look.busyAction === retireKey ? 'Retiring…' : 'Confirm'),
+          h('button', {
+            class: 'btn',
+            type: 'button',
+            onclick: () => { look.confirmRetire = null; tctx.rerender() }
+          }, 'Cancel')))
+      } else {
+        acts.push(h('button', {
+          class: 'btn danger',
+          type: 'button',
+          testid: `swarm-member-retire-${m.name}`,
+          onclick: () => { look.confirmRetire = m.name; tctx.rerender() }
+        }, 'Retire'))
+      }
+    }
     return h('div', { class: 'sw-card', testid: `swarm-member-${m.name}` },
       h('div', { class: 'sw-card-top' },
         h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
         h('b', null, '@' + m.name),
         info ? h('span', { class: 'sw-from coord' }, info.badge) : null,
+        isRO ? h('span', { class: 'sw-badge ro', testid: `swarm-member-ro-${m.name}` }, 'read-only') : null,
         h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, m.state),
         h('span', { class: 'sw-mspend' }, (m.envelope ? `$${(m.spent / 100).toFixed(2)} of $${(m.envelope / 100).toFixed(2)}` : `$${(m.spent / 100).toFixed(2)} spent`) + fmtCtx(m.context))),
       h('div', { class: 'sw-own' }, desc),
+      owns.length
+        ? h('div', { class: 'sw-chips', testid: `swarm-member-owns-${m.name}` },
+            ...owns.map(p => h('span', { class: 'sw-chip' }, p)))
+        : null,
       h('div', { class: 'sw-last' }, m.lastN ? [h('span', { class: 'sw-n' }, `#${m.lastN}`), document.createTextNode(`“${m.lastWords}”`)] : 'never posted'),
-      m.state !== 'retired' && m.session && m.session !== tctx.id
-        ? h('button', { class: 'btn', type: 'button', onclick: () => tctx.select(m.session) }, 'Open its session')
-        : null)
+      acts.length ? h('div', { class: 'sw-actions' }, acts) : null)
   }
   const wrap = h('div', { class: 'sw-cards', testid: 'swarm-members' })
+  if (look.actionErr) {
+    wrap.append(h('div', { class: 'sw-err', role: 'alert' }, look.actionErr))
+  }
   for (const m of leads) wrap.append(card(m))
   if (active.length) {
     wrap.append(h('div', { class: 'sw-grouplab' }, 'Active ', h('span', null, String(active.length))))
@@ -253,6 +483,81 @@ function members (d, tctx) {
   wrap.append(h('div', { class: 'sw-hint' }, d.teamwork
     ? 'A removed member is gone for good — the orchestrator adds a new one instead of reviving it.'
     : 'A removed member is gone for good — the coordinator adds a new one instead of reviving it.'))
+  return wrap
+}
+
+// ---- artifacts ----
+
+function loadArtifactList (tctx) {
+  if (look.artFor === tctx.id && (look.artList !== null || look.artLoading)) return
+  look.artFor = tctx.id
+  look.artLoading = true
+  look.artErr = ''
+  get(sessionPath(tctx.id, 'teamwork/artifacts')).then((res) => {
+    const files = Array.isArray(res) ? res : (res?.files || res?.artifacts || [])
+    look.artList = files
+    look.artLoading = false
+    if (!look.artName && files.length) {
+      const first = typeof files[0] === 'string' ? files[0] : (files[0]?.name || '')
+      if (first) openArtifact(first, tctx)
+      else tctx.rerender()
+    } else {
+      tctx.rerender()
+    }
+  }).catch((err) => {
+    look.artList = []
+    look.artLoading = false
+    look.artErr = err?.message || 'Could not load artifacts'
+    tctx.rerender()
+  })
+}
+
+function openArtifact (name, tctx) {
+  look.artName = name
+  look.artContent = ''
+  look.artErr = ''
+  look.artLoading = true
+  tctx.rerender()
+  const encoded = String(name).split('/').map(encodeURIComponent).join('/')
+  get(sessionPath(tctx.id, `teamwork/artifacts/${encoded}`)).then((res) => {
+    look.artContent = typeof res === 'string' ? res : (res?.content || '')
+    look.artLoading = false
+    tctx.rerender()
+  }).catch((err) => {
+    look.artErr = err?.message || 'Could not load artifact'
+    look.artLoading = false
+    tctx.rerender()
+  })
+}
+
+function artifacts (d, tctx) {
+  if (!d.teamwork) return null
+  loadArtifactList(tctx)
+  const wrap = h('div', { class: 'sw-art-wrap', testid: 'swarm-artifacts' })
+  const list = look.artList || []
+  if (list.length) {
+    wrap.append(h('div', { class: 'sw-art-list' },
+      list.map((entry) => {
+        const name = typeof entry === 'string' ? entry : (entry?.name || '')
+        return h('button', {
+          class: ['sw-art-item', name === look.artName && 'on'],
+          type: 'button',
+          testid: `swarm-artifact-${name}`,
+          onclick: () => openArtifact(name, tctx)
+        }, name)
+      })))
+  }
+  const body = h('div', { class: 'sw-art-body' })
+  if (look.artLoading) {
+    body.append(h('div', { class: 'sw-hint' }, 'Loading…'))
+  } else if (look.artErr) {
+    body.append(h('div', { class: 'sw-err', role: 'alert' }, look.artErr))
+  } else if (look.artName) {
+    body.append(markdown(look.artContent))
+  } else {
+    body.append(h('div', { class: 'sw-hint' }, 'No artifacts yet.'))
+  }
+  wrap.append(body)
   return wrap
 }
 
@@ -429,4 +734,4 @@ function hive (nodes) {
   return svg
 }
 
-const views = { overview, board, members, graph, milestones }
+const views = { overview, board, members, graph, milestones, artifacts }

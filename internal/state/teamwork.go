@@ -3,12 +3,18 @@ package state
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/morphis/gummi/internal/domain"
+)
+
+const (
+	teamworkCols  = `id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, gate_mode, generation, created_at`
+	milestoneCols = `teamwork, n, title, state, gate, notes, depends_on, track, assignees, evidence, updated_at`
 )
 
 // A teamwork's rows (DESIGN §3y): the teamwork itself — Sentinel, the
@@ -32,11 +38,17 @@ func (s *Store) CreateTeamwork(ctx context.Context, tw domain.Teamwork) error {
 	if tw.Integrity == "" {
 		tw.Integrity = domain.IntegrityDevelopment
 	}
+	if tw.GateMode == "" {
+		tw.GateMode = domain.GateModeAutonomous
+	}
+	if tw.Generation <= 0 {
+		tw.Generation = 1
+	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO teamworks (id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO teamworks (`+teamworkCols+`)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		tw.ID, string(tw.Sentinel), tw.Swarm, string(tw.Orchestrator), string(tw.SuccessAuditor), tw.Project, tw.Dir,
-		tw.Phase, tw.Integrity, tw.CreatedAt.UTC().Format(timeFmt))
+		tw.Phase, tw.Integrity, tw.GateMode, tw.Generation, tw.CreatedAt.UTC().Format(timeFmt))
 	if err != nil {
 		return fmt.Errorf("recording the teamwork of %s: %w", tw.Sentinel, err)
 	}
@@ -47,7 +59,7 @@ func (s *Store) CreateTeamwork(ctx context.Context, tw domain.Teamwork) error {
 // for a session that runs none.
 func (s *Store) TeamworkOf(ctx context.Context, sentinel domain.SessionID) (domain.Teamwork, bool, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE sentinel = ?`,
+		`SELECT `+teamworkCols+` FROM teamworks WHERE sentinel = ?`,
 		string(sentinel)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Teamwork{}, false, nil
@@ -61,7 +73,7 @@ func (s *Store) TeamworkOf(ctx context.Context, sentinel domain.SessionID) (doma
 // TeamworkByOrchestrator reads the teamwork a session orchestrates.
 func (s *Store) TeamworkByOrchestrator(ctx context.Context, orchestrator domain.SessionID) (domain.Teamwork, bool, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE orchestrator = ?`,
+		`SELECT `+teamworkCols+` FROM teamworks WHERE orchestrator = ?`,
 		string(orchestrator)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Teamwork{}, false, nil
@@ -78,7 +90,7 @@ func (s *Store) TeamworkBySuccessAuditor(ctx context.Context, auditor domain.Ses
 		return domain.Teamwork{}, false, nil
 	}
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE success_auditor = ?`,
+		`SELECT `+teamworkCols+` FROM teamworks WHERE success_auditor = ?`,
 		string(auditor)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Teamwork{}, false, nil
@@ -103,10 +115,26 @@ func (s *Store) SetTeamworkSuccessAuditor(ctx context.Context, teamworkID string
 	return nil
 }
 
+// IncrementTeamworkGeneration atomically increments a teamwork's orchestrator
+// handoff generation and returns the new generation number.
+func (s *Store) IncrementTeamworkGeneration(ctx context.Context, teamworkID string) (int, error) {
+	var gen int
+	err := s.db.QueryRowContext(ctx,
+		`UPDATE teamworks
+		 SET generation = CASE WHEN generation < 1 THEN 2 ELSE generation + 1 END
+		 WHERE id = ?
+		 RETURNING generation`,
+		teamworkID).Scan(&gen)
+	if err != nil {
+		return 0, fmt.Errorf("incrementing generation of teamwork %s: %w", teamworkID, err)
+	}
+	return gen, nil
+}
+
 // TeamworkByID reads one teamwork.
 func (s *Store) TeamworkByID(ctx context.Context, id string) (domain.Teamwork, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE id = ?`, id))
+		`SELECT `+teamworkCols+` FROM teamworks WHERE id = ?`, id))
 	if err != nil {
 		return domain.Teamwork{}, fmt.Errorf("reading the teamwork %s: %w", id, err)
 	}
@@ -116,7 +144,7 @@ func (s *Store) TeamworkByID(ctx context.Context, id string) (domain.Teamwork, e
 // TeamworkBySwarm reads the teamwork a roster serves, when it serves one.
 func (s *Store) TeamworkBySwarm(ctx context.Context, swarm string) (domain.Teamwork, bool, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE swarm = ?`, swarm))
+		`SELECT `+teamworkCols+` FROM teamworks WHERE swarm = ?`, swarm))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Teamwork{}, false, nil
 	}
@@ -207,12 +235,18 @@ func (s *Store) TeamworkChildSessions(ctx context.Context) (map[domain.SessionID
 func scanTeamwork(r rowScanner) (domain.Teamwork, error) {
 	var tw domain.Teamwork
 	var sentinel, orchestrator, successAuditor, created string
-	if err := r.Scan(&tw.ID, &sentinel, &tw.Swarm, &orchestrator, &successAuditor, &tw.Project, &tw.Dir, &tw.Phase, &tw.Integrity, &created); err != nil {
+	if err := r.Scan(&tw.ID, &sentinel, &tw.Swarm, &orchestrator, &successAuditor, &tw.Project, &tw.Dir, &tw.Phase, &tw.Integrity, &tw.GateMode, &tw.Generation, &created); err != nil {
 		return tw, err
 	}
 	tw.Sentinel = domain.SessionID(sentinel)
 	tw.Orchestrator = domain.SessionID(orchestrator)
 	tw.SuccessAuditor = domain.SessionID(successAuditor)
+	if tw.GateMode == "" {
+		tw.GateMode = domain.GateModeAutonomous
+	}
+	if tw.Generation <= 0 {
+		tw.Generation = 1
+	}
 	parsed, terr := time.Parse(timeFmt, created)
 	if terr != nil {
 		return tw, fmt.Errorf("parsing the teamwork's creation: %w", terr)
@@ -223,11 +257,19 @@ func scanTeamwork(r rowScanner) (domain.Teamwork, error) {
 
 // UpdateTeamwork writes the fields a teamwork's own tools change: the
 // roster, the orchestrator, the success auditor, the project, the directory,
-// the phase and the integrity mode.
+// the phase, the integrity mode, the gate mode and the generation.
 func (s *Store) UpdateTeamwork(ctx context.Context, tw domain.Teamwork) error {
+	gateMode := tw.GateMode
+	if gateMode == "" {
+		gateMode = domain.GateModeAutonomous
+	}
+	gen := tw.Generation
+	if gen <= 0 {
+		gen = 1
+	}
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE teamworks SET swarm = ?, orchestrator = ?, success_auditor = ?, project = ?, dir = ?, phase = ?, integrity = ? WHERE id = ?`,
-		tw.Swarm, string(tw.Orchestrator), string(tw.SuccessAuditor), tw.Project, tw.Dir, tw.Phase, tw.Integrity, tw.ID)
+		`UPDATE teamworks SET swarm = ?, orchestrator = ?, success_auditor = ?, project = ?, dir = ?, phase = ?, integrity = ?, gate_mode = ?, generation = ? WHERE id = ?`,
+		tw.Swarm, string(tw.Orchestrator), string(tw.SuccessAuditor), tw.Project, tw.Dir, tw.Phase, tw.Integrity, gateMode, gen, tw.ID)
 	if err != nil {
 		return fmt.Errorf("updating the teamwork %s: %w", tw.ID, err)
 	}
@@ -258,8 +300,9 @@ func (s *Store) SetPlan(ctx context.Context, teamwork string, milestones []domai
 			state = domain.MilestonePending
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO teamwork_milestones (teamwork, n, title, state, gate, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			teamwork, i+1, m.Title, state, m.Gate, m.Notes, now); err != nil {
+			`INSERT INTO teamwork_milestones (`+milestoneCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			teamwork, i+1, m.Title, state, m.Gate, m.Notes,
+			marshalJSONInts(m.DependsOn), m.Track, marshalJSONStrings(m.Assignees), marshalJSONStrings(m.Evidence), now); err != nil {
 			return fmt.Errorf("setting the plan of %s: %w", teamwork, err)
 		}
 	}
@@ -269,10 +312,49 @@ func (s *Store) SetPlan(ctx context.Context, teamwork string, milestones []domai
 	return nil
 }
 
+// AddMilestone appends a milestone to a teamwork's ledger, preserving all
+// existing rows. When m.N <= 0 it assigns max(n)+1.
+func (s *Store) AddMilestone(ctx context.Context, m domain.Milestone) (domain.Milestone, error) {
+	if m.Teamwork == "" {
+		return domain.Milestone{}, errors.New("a milestone needs a teamwork id")
+	}
+	if strings.TrimSpace(m.Title) == "" {
+		return domain.Milestone{}, fmt.Errorf("adding milestone to %s: title is required", m.Teamwork)
+	}
+	if m.State == "" {
+		m.State = domain.MilestonePending
+	}
+	now := time.Now().UTC()
+	m.UpdatedAt = now
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return domain.Milestone{}, fmt.Errorf("adding milestone to %s: %w", m.Teamwork, err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	if m.N <= 0 {
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COALESCE(MAX(n), 0) + 1 FROM teamwork_milestones WHERE teamwork = ?`,
+			m.Teamwork).Scan(&m.N); err != nil {
+			return domain.Milestone{}, fmt.Errorf("adding milestone to %s: %w", m.Teamwork, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO teamwork_milestones (`+milestoneCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.Teamwork, m.N, m.Title, m.State, m.Gate, m.Notes,
+		marshalJSONInts(m.DependsOn), m.Track, marshalJSONStrings(m.Assignees), marshalJSONStrings(m.Evidence),
+		now.Format(timeFmt)); err != nil {
+		return domain.Milestone{}, fmt.Errorf("adding milestone %d to %s: %w", m.N, m.Teamwork, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.Milestone{}, fmt.Errorf("adding milestone %d to %s: %w", m.N, m.Teamwork, err)
+	}
+	return m, nil
+}
+
 // Milestones reads a teamwork's ledger in plan order.
 func (s *Store) Milestones(ctx context.Context, teamwork string) ([]domain.Milestone, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT teamwork, n, title, state, gate, notes, updated_at FROM teamwork_milestones WHERE teamwork = ? ORDER BY n`, teamwork)
+		`SELECT `+milestoneCols+` FROM teamwork_milestones WHERE teamwork = ? ORDER BY n`, teamwork)
 	if err != nil {
 		return nil, fmt.Errorf("reading the milestones of %s: %w", teamwork, err)
 	}
@@ -302,12 +384,130 @@ func (s *Store) UpdateMilestone(ctx context.Context, teamwork string, n int, sta
 	return nil
 }
 
+// MilestonePatch carries optional fields to update on a milestone row.
+// Nil fields are left untouched.
+type MilestonePatch struct {
+	Title     *string
+	State     *string
+	Gate      *string
+	Notes     *string
+	DependsOn *[]int
+	Track     *string
+	Assignees *[]string
+	Evidence  *[]string
+}
+
+// PatchMilestone updates the non-nil fields of one milestone row.
+func (s *Store) PatchMilestone(ctx context.Context, teamwork string, n int, patch MilestonePatch) error {
+	if patch.Title != nil && strings.TrimSpace(*patch.Title) == "" {
+		return fmt.Errorf("patching milestone %d of %s: title cannot be empty", n, teamwork)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("patching milestone %d of %s: %w", n, teamwork, err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+
+	m, err := scanMilestone(tx.QueryRowContext(ctx,
+		`SELECT `+milestoneCols+` FROM teamwork_milestones WHERE teamwork = ? AND n = ?`, teamwork, n))
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("patching milestone %d of %s: no such milestone", n, teamwork)
+	}
+	if err != nil {
+		return fmt.Errorf("patching milestone %d of %s: %w", n, teamwork, err)
+	}
+	if patch.Title != nil {
+		m.Title = *patch.Title
+	}
+	if patch.State != nil {
+		m.State = *patch.State
+	}
+	if patch.Gate != nil {
+		m.Gate = *patch.Gate
+	}
+	if patch.Notes != nil {
+		m.Notes = *patch.Notes
+	}
+	if patch.DependsOn != nil {
+		m.DependsOn = *patch.DependsOn
+	}
+	if patch.Track != nil {
+		m.Track = *patch.Track
+	}
+	if patch.Assignees != nil {
+		m.Assignees = *patch.Assignees
+	}
+	if patch.Evidence != nil {
+		m.Evidence = *patch.Evidence
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE teamwork_milestones
+		 SET title = ?, state = ?, gate = ?, notes = ?, depends_on = ?, track = ?, assignees = ?, evidence = ?, updated_at = ?
+		 WHERE teamwork = ? AND n = ?`,
+		m.Title, m.State, m.Gate, m.Notes,
+		marshalJSONInts(m.DependsOn), m.Track, marshalJSONStrings(m.Assignees), marshalJSONStrings(m.Evidence),
+		time.Now().UTC().Format(timeFmt), teamwork, n); err != nil {
+		return fmt.Errorf("patching milestone %d of %s: %w", n, teamwork, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("patching milestone %d of %s: %w", n, teamwork, err)
+	}
+	return nil
+}
+
 func scanMilestone(r rowScanner) (domain.Milestone, error) {
 	var m domain.Milestone
-	var updated string
-	if err := r.Scan(&m.Teamwork, &m.N, &m.Title, &m.State, &m.Gate, &m.Notes, &updated); err != nil {
+	var dependsOn, assignees, evidence, updated string
+	if err := r.Scan(&m.Teamwork, &m.N, &m.Title, &m.State, &m.Gate, &m.Notes, &dependsOn, &m.Track, &assignees, &evidence, &updated); err != nil {
 		return m, err
 	}
+	m.DependsOn = unmarshalJSONInts(dependsOn)
+	m.Assignees = unmarshalJSONStrings(assignees)
+	m.Evidence = unmarshalJSONStrings(evidence)
 	m.UpdatedAt, _ = time.Parse(timeFmt, updated)
 	return m, nil
+}
+
+func marshalJSONInts(in []int) string {
+	if len(in) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func unmarshalJSONInts(raw string) []int {
+	if raw == "" || raw == "[]" {
+		return nil
+	}
+	var out []int
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func marshalJSONStrings(in []string) string {
+	if len(in) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(in)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
+func unmarshalJSONStrings(raw string) []string {
+	if raw == "" || raw == "[]" {
+		return nil
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || len(out) == 0 {
+		return nil
+	}
+	return out
 }

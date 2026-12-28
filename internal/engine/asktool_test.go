@@ -572,6 +572,32 @@ func TestDispatchClientToolSwarmMemberStop(t *testing.T) {
 	}
 }
 
+// TestDispatchClientToolTeamworkP1Tools verifies teamwork_milestone_add and
+// teamwork_note_append route through handleTeamworkTool instead of returning
+// "unknown tool".
+func TestDispatchClientToolTeamworkP1Tools(t *testing.T) {
+	e := newEngine(t, agent.NewFake("ack"))
+	f := freeformSession(1, "Sentinel")
+	seedSession(t, e, f)
+	s := attach(t, e, f)
+	waitTurn(t, e)
+	for _, tc := range []struct {
+		name string
+		args string
+	}{
+		{teamworkMilestoneAddToolName, `{"title":"M1"}`},
+		{teamworkNoteAppendToolName, `{"file":"knowledge","entry":"fact"}`},
+	} {
+		res, err := e.DispatchClientTool(context.Background(), s, tc.name, json.RawMessage(tc.args))
+		if err != nil {
+			t.Fatalf("%s dispatch err = %v", tc.name, err)
+		}
+		if strings.Contains(res, "unknown tool") {
+			t.Fatalf("%s was rejected as unknown tool: %q", tc.name, res)
+		}
+	}
+}
+
 // seedSession stores f, once, for a test whose engine has not seen it yet.
 func seedSession(t *testing.T, e *Engine, f domain.Session) {
 	t.Helper()

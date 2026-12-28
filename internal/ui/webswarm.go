@@ -76,7 +76,11 @@ func (m *Shell) webTeamworkSummary(ctx context.Context, id domain.SessionID) *we
 	if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
 		n = len(ms)
 	}
-	return &webapi.TeamworkSummary{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Milestones: n}
+	return &webapi.TeamworkSummary{
+		Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity,
+		GateMode: tw.GateMode, Generation: tw.Generation,
+		Milestones: n,
+	}
 }
 
 func isSwarmCommandName(name string) bool {
@@ -245,18 +249,27 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 			Name: mm.Name, Session: string(mm.Session), State: st,
 			Model: model, Spent: spent, Envelope: envelope,
 			LastN: lp.n, LastWords: lp.words,
-			Copy:    mm.OnRoster() && !isSwarmLeadName(mm.Name) && mm.CopyPath != "",
-			Context: ctxInfo,
+			Copy:     mm.OnRoster() && !isSwarmLeadName(mm.Name) && mm.CopyPath != "",
+			ReadOnly: mm.ReadOnly,
+			Owns:     mm.Owns,
+			Context:  ctxInfo,
 		})
 	}
 	for _, p := range posts {
 		out.Posts = append(out.Posts, webapi.SwarmPost{N: p.N, From: p.From, Text: p.Text, Mentions: p.Mentions, At: p.At})
 	}
 	if isTeamwork {
-		ledger := &webapi.TeamworkLedger{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Dir: tw.Dir, Orchestrator: string(tw.Orchestrator)}
+		ledger := &webapi.TeamworkLedger{
+			Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity,
+			GateMode: tw.GateMode, Generation: tw.Generation,
+			Dir: tw.Dir, Orchestrator: string(tw.Orchestrator),
+		}
 		if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
 			for _, mm := range ms {
-				ledger.Milestones = append(ledger.Milestones, webapi.TeamworkMilestone{N: mm.N, Title: mm.Title, State: mm.State, Gate: mm.Gate, Notes: mm.Notes})
+				ledger.Milestones = append(ledger.Milestones, webapi.TeamworkMilestone{
+					N: mm.N, Title: mm.Title, State: mm.State, Gate: mm.Gate, Notes: mm.Notes,
+					DependsOn: mm.DependsOn, Track: mm.Track, Assignees: mm.Assignees, Evidence: mm.Evidence,
+				})
 			}
 		}
 		out.Teamwork = ledger
@@ -309,10 +322,17 @@ func (m *Shell) teamworkShell(ctx context.Context, tw domain.Teamwork) (webapi.S
 	addLead(domain.SentinelName, tw.Sentinel)
 	addLead(domain.OrchestratorName, tw.Orchestrator)
 	addLead(domain.SuccessAuditorName, tw.SuccessAuditor)
-	ledger := &webapi.TeamworkLedger{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Dir: tw.Dir, Orchestrator: string(tw.Orchestrator)}
+	ledger := &webapi.TeamworkLedger{
+		Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity,
+		GateMode: tw.GateMode, Generation: tw.Generation,
+		Dir: tw.Dir, Orchestrator: string(tw.Orchestrator),
+	}
 	if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
 		for _, mm := range ms {
-			ledger.Milestones = append(ledger.Milestones, webapi.TeamworkMilestone{N: mm.N, Title: mm.Title, State: mm.State, Gate: mm.Gate, Notes: mm.Notes})
+			ledger.Milestones = append(ledger.Milestones, webapi.TeamworkMilestone{
+				N: mm.N, Title: mm.Title, State: mm.State, Gate: mm.Gate, Notes: mm.Notes,
+				DependsOn: mm.DependsOn, Track: mm.Track, Assignees: mm.Assignees, Evidence: mm.Evidence,
+			})
 		}
 	}
 	out.Teamwork = ledger
@@ -353,4 +373,99 @@ func (b *Bridge) Swarm(ctx context.Context, id string) (webapi.Swarm, error) {
 		return webapi.Swarm{}, refuse(WebNotFound, "no swarm on session "+id)
 	}
 	return out, nil
+}
+
+// StopSwarmMember interrupts the in-flight turn of memberName on id's swarm.
+func (b *Bridge) StopSwarmMember(ctx context.Context, id, memberName string) error {
+	var oerr error
+	err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if m.engine == nil {
+			oerr = refuse(WebNotFound, "no engine attached")
+			return nil
+		}
+		oerr = m.engine.StopSwarmMember(ctx, webID(id), memberName)
+		return nil
+	})
+	if err == nil {
+		err = oerr
+	}
+	return err
+}
+
+// RetireSwarmMember removes memberName from id's swarm and cleans up its worktree.
+func (b *Bridge) RetireSwarmMember(ctx context.Context, id, memberName string) error {
+	var oerr error
+	err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if m.engine == nil {
+			oerr = refuse(WebNotFound, "no engine attached")
+			return nil
+		}
+		oerr = m.engine.RetireSwarmMember(ctx, webID(id), memberName)
+		return nil
+	})
+	if err == nil {
+		err = oerr
+	}
+	return err
+}
+
+// ApproveMilestone approves a gated milestone on id's teamwork.
+func (b *Bridge) ApproveMilestone(ctx context.Context, id string, n int) error {
+	var oerr error
+	err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if m.engine == nil {
+			oerr = refuse(WebNotFound, "no engine attached")
+			return nil
+		}
+		oerr = m.engine.ApproveMilestone(ctx, webID(id), n)
+		return nil
+	})
+	if err == nil {
+		err = oerr
+	}
+	return err
+}
+
+// HoldMilestone holds a gated milestone on id's teamwork with an optional note.
+func (b *Bridge) HoldMilestone(ctx context.Context, id string, n int, note string) error {
+	var oerr error
+	err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if m.engine == nil {
+			oerr = refuse(WebNotFound, "no engine attached")
+			return nil
+		}
+		oerr = m.engine.HoldMilestone(ctx, webID(id), n, note)
+		return nil
+	})
+	if err == nil {
+		err = oerr
+	}
+	return err
+}
+
+// TeamworkArtifactsDir returns the teamwork artifacts directory for session id.
+func (b *Bridge) TeamworkArtifactsDir(ctx context.Context, id string) (string, error) {
+	var (
+		dir  string
+		ok   bool
+		oerr error
+	)
+	err := b.Do(ctx, func(m *Shell) tea.Cmd {
+		if m.engine == nil {
+			oerr = refuse(WebNotFound, "no engine attached")
+			return nil
+		}
+		dir, ok, oerr = m.engine.TeamworkArtifactsDir(ctx, webID(id))
+		return nil
+	})
+	if err == nil {
+		err = oerr
+	}
+	if err != nil {
+		return "", err
+	}
+	if !ok || dir == "" {
+		return "", refuse(WebNotFound, "no teamwork artifacts for session "+id)
+	}
+	return dir, nil
 }

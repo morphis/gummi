@@ -83,6 +83,7 @@ type Shell struct {
 	modelCatalog *webapi.SessionModels
 	spendReport  *fleetrun.Report
 	spendWindow  int
+	gPending     bool
 	// threadInput is the session page's persistent message/verb box
 	// (thread.go, threadinput.go): a Shell field rather than one rebuilt
 	// per render so an unsent draft survives leaving and returning to the
@@ -1512,6 +1513,16 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if key == "alt+[" || key == "[" || key == "ctrl+]" || key == "f2" {
 		m.toggleFocusMode()
+		return nil
+	}
+	if m.gPending {
+		m.gPending = false
+		if key == "w" && !m.textEntry() {
+			return m.openSwarmOverlay()
+		}
+	}
+	if key == "g" && !m.textEntry() {
+		m.gPending = true
 		return nil
 	}
 	if key == "S" {

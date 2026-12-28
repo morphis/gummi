@@ -32,7 +32,13 @@ type Teamwork struct {
 	// default), demo or benchmark. The verification briefs carry what it
 	// forbids; gummi stores and renders it, and does not enforce it.
 	Integrity string
-	CreatedAt time.Time
+	// GateMode is autonomous (the default) or human. In autonomous mode,
+	// Orchestrator advances verified milestones directly; in human mode,
+	// milestones pause at gated until the person approves them.
+	GateMode string
+	// Generation is the orchestrator handoff generation, starting at 1.
+	Generation int
+	CreatedAt  time.Time
 }
 
 // Teamwork phases.
@@ -47,6 +53,12 @@ const (
 	IntegrityDevelopment = "development"
 	IntegrityDemo        = "demo"
 	IntegrityBenchmark   = "benchmark"
+)
+
+// Gate modes for milestone progression.
+const (
+	GateModeAutonomous = "autonomous"
+	GateModeHuman      = "human"
 )
 
 // TeamworkID is the id a teamwork carries: "tw-" and Sentinel's id.
@@ -71,6 +83,10 @@ type Milestone struct {
 	State     string
 	Gate      string
 	Notes     string
+	DependsOn []int
+	Track     string
+	Assignees []string
+	Evidence  []string
 	UpdatedAt time.Time
 }
 
@@ -87,6 +103,15 @@ const (
 func ValidIntegrity(mode string) bool {
 	switch mode {
 	case IntegrityDevelopment, IntegrityDemo, IntegrityBenchmark:
+		return true
+	}
+	return false
+}
+
+// ValidGateMode reports whether mode is one of the teamwork's gate modes.
+func ValidGateMode(mode string) bool {
+	switch mode {
+	case GateModeAutonomous, GateModeHuman:
 		return true
 	}
 	return false

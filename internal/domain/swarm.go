@@ -36,6 +36,8 @@ type SwarmMember struct {
 	Name     string
 	Session  SessionID
 	CopyPath string
+	ReadOnly bool
+	Owns     []string
 	AddedAt  time.Time
 	// RemovedAt is when the member left the roster, or zero while it is on
 	// it.

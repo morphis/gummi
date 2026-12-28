@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -79,11 +80,13 @@ func coordinatorSwarmTools() []agent.ToolDef {
 				"Give a member its own copy of the workspace (copy) only when it would edit or build at the same time as another: "+
 				"a copy is a git worktree gummi cuts and deletes with the member, so the workspace must be a git checkout.",
 			map[string]any{
-				"name":    member,
-				"brief":   str("The member's public brief, posted to the board: what it owns, what it must not touch, what done looks like, and how to report (say \"post @verifier [done] …\" when a verifier reads it)."),
-				"backend": str("The agent the member runs on; empty uses the workspace's configured swarm executor default, else yours. A verifier on a different model catches what one model misses."),
-				"model":   str("The model the member runs on; empty uses the configured executor default, else that agent's default."),
-				"copy":    map[string]any{"type": "boolean", "description": "Give the member its own working copy of the workspace (a git worktree) when it would collide with another."},
+				"name":      member,
+				"brief":     str("The member's public brief, posted to the board: what it owns, what it must not touch, what done looks like, and how to report (say \"post @verifier [done] …\" when a verifier reads it)."),
+				"backend":   str("The agent the member runs on; empty uses the workspace's configured swarm executor default, else yours. A verifier on a different model catches what one model misses."),
+				"model":     str("The model the member runs on; empty uses the configured executor default, else that agent's default."),
+				"copy":      map[string]any{"type": "boolean", "description": "Give the member its own working copy of the workspace (a git worktree) when it would collide with another."},
+				"read_only": map[string]any{"type": "boolean", "description": "Restrict the member to read-only inspection (e.g. explorers, critics). Structurally enforced when the backend supports ReadOnlyEnforce; otherwise prompt-enforced with a warning."},
+				"owns":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Exclusive file/glob patterns relative to the workdir that this member may edit (e.g. [\"internal/engine/swarm.go\", \"internal/ui/**\"]). Overlaps with other active non-read-only non-copy members are rejected at spawn time."},
 			}, "name", "brief"),
 		mkTool(swarmMemberStopToolName,
 			"Interrupt the turn a member of the swarm you coordinate is currently taking. "+
@@ -144,6 +147,8 @@ func memberBoardTools() []agent.ToolDef {
 }
 
 const swarmCoordinatorHint = `You coordinate a swarm: the person's /swarm turn is its task, and you split it into pieces that don't collide and hand each to a named member of your own. Name the swarm with swarm_start, then add each member with swarm_member_add — a public brief per member: what it owns, what it must not touch, what done looks like, and how to report. Call swarm_models to see which backends and models are available when picking a model for a member or verifier. Match active worker concurrency to the target backend's slot capacity (for local inference servers like skoll/puder, keep at most 3 active workers at once, and retire finished workers promptly instead of holding idle wave barriers). Add one @verifier for every two to four workers (a different model catches what one misses) and one @monitor, which gummi wakes if every member goes quiet before the work is done. You do none of the technical work yourself: members report on the board, you judge what comes back, steer with more posts (pass interrupt: true on board_post when a mid-turn worker needs an urgent redirect or stand-down, or call swarm_member_stop to halt a stuck/obsolete worker), and report to the person in this thread. All members share your session's budget; you cannot raise it. Give a member its own copy of the workspace (swarm_member_add's copy) only when it would edit or build at the same time as another. When the work is done, post the result to the board and retire the members: swarm_member_remove is permanent, so a fresh worker takes a fallen piece's place instead. The person steers you here, never the board.`
+
+const swarmReadOnlyHint = `READ-ONLY CONSTRAINT: You are assigned as a read-only member. Do NOT create, edit, delete, or rename any files in the workspace, and do NOT run commands that mutate repository state (note: this backend does not structurally enforce read-only mode, so you must honor this constraint strictly).`
 
 const swarmMemberHint = `You are a member of a swarm: the brief on the board (board_read) says what you own, what you must not touch, and what done looks like. Work in the workspace as it is; coordinate only on the board with board_post — address @coordinator, @orchestrator, the member you mean, or @all — and never message another member privately. Do not spawn internal subagents (coordinate parallelism through @coordinator/@orchestrator on the board). Keep reasoning and single-turn outputs focused rather than writing multi-minute monologues, and use shell rather than file read/glob tools when inspecting paths outside your workspace (such as system headers or cargo/go caches). Keep the board fed in short posts: your plan when you start, what you found, your diff when you land it, your report in your brief's format. When you have nothing to do, say so once on the board and wait — do not post repeated "still waiting" acknowledgments when nothing has changed: a member that is not mid-turn spends nothing, and a post that mentions you wakes you. Raise questions or blockers to @coordinator or @orchestrator on the board before calling ask_user.`
 
@@ -261,17 +266,20 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 		return "", errors.New("this agent is closed")
 	}
 	var a struct {
-		Name    string `json:"name"`
-		Brief   string `json:"brief"`
-		Backend string `json:"backend"`
-		Model   string `json:"model"`
-		Copy    bool   `json:"copy"`
+		Name     string   `json:"name"`
+		Brief    string   `json:"brief"`
+		Backend  string   `json:"backend"`
+		Model    string   `json:"model"`
+		Copy     bool     `json:"copy"`
+		ReadOnly bool     `json:"read_only"`
+		Owns     []string `json:"owns"`
 	}
 	if err := json.Unmarshal(args, &a); err != nil {
 		return "", fmt.Errorf("arguments: %w", err)
 	}
 	name := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(a.Name), "@")))
 	brief := strings.TrimSpace(a.Brief)
+	owns := normalizeOwns(a.Owns)
 	switch {
 	case !domain.ValidMemberName(name):
 		return "", fmt.Errorf("%q is not a member's name: 1–32 lowercase letters, digits or dashes, and not coordinator or all", a.Name)
@@ -297,6 +305,36 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 			return "", err
 		}
 	}
+	roster, rerr := e.cfg.Store.MembersOf(ctx, role.swarm.ID)
+	if rerr != nil {
+		return "", rerr
+	}
+	for _, m := range roster {
+		if m.Name == name {
+			return "", fmt.Errorf("@%s is already on the roster, and a name is never reused: add a fresh member under a fresh name", name)
+		}
+	}
+	// Hard spawn-time exclusive file ownership check (DESIGN-teamwork-p1 §3.3).
+	if !a.ReadOnly && len(owns) > 0 && !a.Copy {
+		for _, m := range roster {
+			if !m.OnRoster() || m.ReadOnly || m.CopyPath != "" || len(m.Owns) == 0 {
+				continue
+			}
+			if pa, pb, ok := ownsOverlap(owns, m.Owns); ok {
+				return "", fmt.Errorf("owns pattern %q overlaps @%s's %q; assign disjoint paths, set read_only: true, or set copy: true", pa, m.Name, pb)
+			}
+		}
+	}
+	var readOnlyNote string
+	if a.ReadOnly {
+		checkBackend := backend
+		if checkBackend == "" {
+			checkBackend, _ = e.SessionModel(agentSession)
+		}
+		if ag, aerr := e.sessionAgent(checkBackend); aerr == nil && !ag.Capabilities().ReadOnlyEnforce {
+			readOnlyNote = fmt.Sprintf("; note: backend %s lacks ReadOnlyEnforce; read-only is prompt-enforced only", ag.Name())
+		}
+	}
 	// The member's copy, if any, is cut before its session exists, so a
 	// failed mint leaves only a worktree to drop; the roster row is written
 	// after the mint, carrying the session and the copy, still before the
@@ -304,17 +342,6 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	copyPath, err := e.swarmMemberCopy(role.swarm, name, a.Copy)
 	if err != nil {
 		return "", err
-	}
-	roster, rerr := e.cfg.Store.MembersOf(ctx, role.swarm.ID)
-	if rerr != nil {
-		e.dropWorktree(role.swarm.ID, copyPath)
-		return "", rerr
-	}
-	for _, m := range roster {
-		if m.Name == name {
-			e.dropWorktree(role.swarm.ID, copyPath)
-			return "", fmt.Errorf("@%s is already on the roster, and a name is never reused: add a fresh member under a fresh name", name)
-		}
 	}
 	prompt := fmt.Sprintf("You are @%s on the swarm %q. Your brief: %s\n\n%s", name, role.swarm.Name, brief, swarmMemberHint)
 	child, err := sessionmint.Mint(ctx, e.cfg.Store, e.cfg.Workspace, sessionmint.Input{
@@ -331,7 +358,15 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	if scratchDir := e.scratchFilesDirFor(child.ID); scratchDir != "" {
 		prompt = fmt.Sprintf("%s\n\nYour scratch directory for helper scripts, notes, and logs is %s — write temporary files there rather than in the project root.", prompt, scratchDir)
 	}
-	if err := e.cfg.Store.AddMember(ctx, domain.SwarmMember{Swarm: role.swarm.ID, Name: name, Session: child.ID, CopyPath: copyPath, AddedAt: e.now()}); err != nil {
+	if err := e.cfg.Store.AddMember(ctx, domain.SwarmMember{
+		Swarm:    role.swarm.ID,
+		Name:     name,
+		Session:  child.ID,
+		CopyPath: copyPath,
+		ReadOnly: a.ReadOnly,
+		Owns:     owns,
+		AddedAt:  e.now(),
+	}); err != nil {
 		e.dropWorktree(role.swarm.ID, copyPath)
 		return "", fmt.Errorf("@%s (%s): %w", name, child.ID, err)
 	}
@@ -361,7 +396,7 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	if copyPath != "" {
 		where = "its own copy of the workspace"
 	}
-	return fmt.Sprintf("added @%s as session %s, working in %s; its brief is on the board; you are woken when it ends a turn", name, child.ID, where), nil
+	return fmt.Sprintf("added @%s as session %s, working in %s; its brief is on the board; you are woken when it ends a turn%s", name, child.ID, where, readOnlyNote), nil
 }
 
 const (
@@ -572,16 +607,98 @@ func (e *Engine) swarmMemberStopText(ctx context.Context, agentSession domain.Se
 	if err != nil {
 		return "", err
 	}
-	ff := e.Freeform(member.Session)
-	if ff == nil || !ff.Busy() {
-		return fmt.Sprintf("@%s (%s) is not mid-turn", name, member.Session), nil
-	}
-	if err := e.InterruptFreeform(ctx, member.Session); err != nil {
+	stopped, err := e.stopSwarmMember(ctx, agentActor(agentSession.ID), agentSession.Name(), member)
+	if err != nil {
 		return "", err
 	}
-	e.noteChild(member.Session, "its turn was stopped by "+agentSession.Name())
-	e.agentNote(agentSession.ID, fmt.Sprintf("stopped @%s's turn (%s)", name, member.Session))
+	if !stopped {
+		return fmt.Sprintf("@%s (%s) is not mid-turn", name, member.Session), nil
+	}
 	return fmt.Sprintf("stopped the turn of @%s (%s); it stays on the roster and keeps what it wrote", name, member.Session), nil
+}
+
+func (e *Engine) stopSwarmMember(ctx context.Context, actor, actorName string, member domain.SwarmMember) (bool, error) {
+	ff := e.Freeform(member.Session)
+	if ff == nil || !ff.Busy() {
+		return false, nil
+	}
+	if err := e.InterruptFreeform(ctx, member.Session); err != nil {
+		return false, err
+	}
+	e.noteChild(member.Session, "its turn was stopped by "+actorName)
+	if actor != "" {
+		if id := domain.SessionID(strings.TrimPrefix(actor, "agent:")); id != "" && strings.HasPrefix(actor, "agent:") {
+			e.agentNote(id, fmt.Sprintf("stopped @%s's turn (%s)", member.Name, member.Session))
+		}
+	}
+	return true, nil
+}
+
+// resolveSwarmForControl resolves the swarm managed by (or associated with)
+// sessionID for UI control actions (StopSwarmMember / RetireSwarmMember).
+func (e *Engine) resolveSwarmForControl(ctx context.Context, sessionID domain.SessionID) (domain.Swarm, error) {
+	if sw, ok, err := e.cfg.Store.SwarmOf(ctx, sessionID); err != nil {
+		return domain.Swarm{}, err
+	} else if ok {
+		return sw, nil
+	}
+	if tw, _, ok, err := e.teamworkOfSession(ctx, sessionID); err != nil {
+		return domain.Swarm{}, err
+	} else if ok && tw.Swarm != "" {
+		return e.cfg.Store.SwarmByID(ctx, tw.Swarm)
+	}
+	if m, ok, err := e.cfg.Store.MemberOfSession(ctx, sessionID); err != nil {
+		return domain.Swarm{}, err
+	} else if ok {
+		return e.cfg.Store.SwarmByID(ctx, m.Swarm)
+	}
+	return domain.Swarm{}, fmt.Errorf("%s does not belong to a swarm", sessionID)
+}
+
+// StopSwarmMember interrupts the in-flight turn of memberName in the swarm
+// associated with sessionID without retiring it from the roster.
+func (e *Engine) StopSwarmMember(ctx context.Context, sessionID domain.SessionID, memberName string) error {
+	sw, err := e.resolveSwarmForControl(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	name, member, err := e.swarmMemberArg(ctx, swarmRole{coordinator: true, swarm: sw}, mustJSONName(memberName))
+	if err != nil {
+		return err
+	}
+	_ = name
+	actorName := "the user"
+	if act := actorOf(ctx); act != "" {
+		actorName = act
+	}
+	_, err = e.stopSwarmMember(ctx, actorOf(ctx), actorName, member)
+	return err
+}
+
+// RetireSwarmMember permanently retires memberName from the swarm associated
+// with sessionID, closing its session and deleting its working copy. A member
+// that is mid-turn is refused until its turn stops.
+func (e *Engine) RetireSwarmMember(ctx context.Context, sessionID domain.SessionID, memberName string) error {
+	sw, err := e.resolveSwarmForControl(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	_, member, err := e.swarmMemberArg(ctx, swarmRole{coordinator: true, swarm: sw}, mustJSONName(memberName))
+	if err != nil {
+		return err
+	}
+	actor := actorOf(ctx)
+	if actor == "" {
+		actor = "user"
+	}
+	return e.retireSwarmMember(ctx, actor, sw, member)
+}
+
+func mustJSONName(name string) json.RawMessage {
+	b, _ := json.Marshal(struct {
+		Name string `json:"name"`
+	}{Name: name})
+	return b
 }
 
 // swarmMemberRemoveText retires a member for good: its session closes, its
@@ -595,26 +712,33 @@ func (e *Engine) swarmMemberRemoveText(ctx context.Context, agentSession domain.
 	if err != nil {
 		return "", err
 	}
+	if err := e.retireSwarmMember(ctx, agentActor(agentSession.ID), role.swarm, member); err != nil {
+		return "", err
+	}
+	e.agentNote(agentSession.ID, fmt.Sprintf("removed @%s of the swarm %s (%s) — a removed member cannot come back", name, role.swarm.Name, member.Session))
+	return fmt.Sprintf("removed @%s (%s) for good; the roster carries the retired name and a new member takes a new one", name, member.Session), nil
+}
+
+func (e *Engine) retireSwarmMember(ctx context.Context, actor string, sw domain.Swarm, member domain.SwarmMember) error {
 	if ff := e.Freeform(member.Session); ff != nil && ff.Busy() {
-		return "", fmt.Errorf("@%s is mid-turn: have it land its changes first (or call swarm_member_stop to interrupt it), then remove it", name)
+		return fmt.Errorf("@%s is mid-turn: have it land its changes first (or call swarm_member_stop to interrupt it), then remove it", member.Name)
 	}
 	f, err := e.cfg.Store.GetSession(ctx, member.Session)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if f.Stage != domain.StageDone {
-		if _, err := e.CloseSession(ctx, member.Session, agentActor(agentSession.ID)); err != nil {
-			return "", err
+		if _, err := e.CloseSession(ctx, member.Session, actor); err != nil {
+			return err
 		}
 	}
 	// The close above retires the roster row and drops the copy; these two
 	// are for a member the person closed earlier, and are no-ops otherwise.
-	if err := e.cfg.Store.RetireMember(ctx, role.swarm.ID, name, e.now()); err != nil {
-		return "", err
+	if err := e.cfg.Store.RetireMember(ctx, sw.ID, member.Name, e.now()); err != nil {
+		return err
 	}
-	e.dropWorktree(role.swarm.ID, member.CopyPath)
-	e.agentNote(agentSession.ID, fmt.Sprintf("removed @%s of the swarm %s (%s) — a removed member cannot come back", name, role.swarm.Name, member.Session))
-	return fmt.Sprintf("removed @%s (%s) for good; the roster carries the retired name and a new member takes a new one", name, member.Session), nil
+	e.dropWorktree(sw.ID, member.CopyPath)
+	return nil
 }
 
 // swarmMemberModelText moves a waiting member to another agent or model; it
@@ -1217,4 +1341,98 @@ func (e *Engine) swarmRetireOnClose(ctx context.Context, id domain.SessionID) {
 		return
 	}
 	e.dropWorktree(m.Swarm, m.CopyPath)
+}
+
+// gitDirtyPaths returns the normalized workspace-relative paths reported by
+// `git status --porcelain -uall` in dir. ok is false when dir is not a git
+// checkout or git fails.
+func gitDirtyPaths(dir string) (map[string]struct{}, bool) {
+	if dir == "" {
+		return nil, false
+	}
+	cmd := exec.CommandContext(context.Background(), "git", "-C", dir, "status", "--porcelain", "-uall")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, false
+	}
+	return parsePorcelainPaths(string(out)), true
+}
+
+func parsePorcelainPaths(out string) map[string]struct{} {
+	paths := make(map[string]struct{})
+	for _, line := range strings.Split(out, "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		rest := line[3:]
+		if idx := strings.Index(rest, " -> "); idx >= 0 {
+			rest = rest[idx+4:]
+		}
+		rest = strings.Trim(rest, `"`)
+		p := normalizeRelPath(rest)
+		if p == "" {
+			continue
+		}
+		paths[p] = struct{}{}
+	}
+	return paths
+}
+
+// auditSwarmMemberOwns performs the advisory post-turn diff audit
+// (DESIGN-teamwork-p1 §3.3): any newly dirty file outside the member's Owns
+// patterns triggers an advisory warning post on the swarm board naming
+// @orchestrator (for teamwork) or @coordinator, plus @<member>.
+func (e *Engine) auditSwarmMemberOwns(ctx context.Context, id domain.SessionID, preDirty map[string]struct{}) {
+	if preDirty == nil || e.cfg.Store == nil {
+		return
+	}
+	m, ok, err := e.cfg.Store.MemberOfSession(ctx, id)
+	if err != nil || !ok || !m.OnRoster() || m.ReadOnly || len(m.Owns) == 0 {
+		return
+	}
+	dir := m.CopyPath
+	if dir == "" {
+		if f, ferr := e.cfg.Store.GetSession(ctx, id); ferr == nil {
+			if wd, lerr := e.locate(ctx, f); lerr == nil {
+				dir = wd
+			}
+		}
+	}
+	if dir == "" {
+		dir = e.cfg.Workspace.Root
+	}
+	postDirty, ok := gitDirtyPaths(dir)
+	if !ok {
+		return
+	}
+	var outside []string
+	for p := range postDirty {
+		if _, existed := preDirty[p]; existed {
+			continue
+		}
+		if p == ".gummi" || strings.HasPrefix(p, ".gummi/") {
+			continue
+		}
+		if !matchesOwns(p, m.Owns) {
+			outside = append(outside, p)
+		}
+	}
+	if len(outside) == 0 {
+		return
+	}
+	slices.Sort(outside)
+	target := domain.CoordinatorName
+	if _, isTW, _ := e.cfg.Store.TeamworkBySwarm(ctx, m.Swarm); isTW {
+		target = domain.OrchestratorName
+	}
+	text := fmt.Sprintf("@%s @%s advisory: post-turn diff audit found modified/created file(s) outside @%s's owns (%s): %s",
+		target, m.Name, m.Name, strings.Join(m.Owns, ", "), strings.Join(outside, ", "))
+	_, _ = e.cfg.Store.AppendPost(ctx, domain.SwarmPost{
+		Swarm:    m.Swarm,
+		From:     "gummi",
+		Text:     text,
+		Mentions: []string{target, m.Name},
+		At:       e.now(),
+	})
+	e.send(Event{Session: id, Stage: domain.StageOpen, Kind: EventUpdated})
 }

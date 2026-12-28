@@ -213,8 +213,8 @@ func (e *Engine) handleClientTool(s *Conversation, tc *agent.ToolCall) {
 	case swarmStartToolName, swarmMemberAddToolName, swarmMemberStopToolName, swarmMemberRemoveToolNm, swarmMemberModelToolName,
 		swarmModelsToolName, boardPostToolName, boardReadToolName:
 		e.handleSwarmTool(s, tc)
-	case teamworkBeginToolName, teamworkBriefDraftToolName, teamworkPlanSetToolName, teamworkMilestoneToolName, teamworkReadToolName,
-		teamworkHandoffToolName, teamworkAuditStartToolName, teamworkFinishToolName:
+	case teamworkBeginToolName, teamworkBriefDraftToolName, teamworkPlanSetToolName, teamworkMilestoneAddToolName, teamworkMilestoneToolName, teamworkReadToolName,
+		teamworkHandoffToolName, teamworkAuditStartToolName, teamworkFinishToolName, teamworkNoteAppendToolName:
 		e.handleTeamworkTool(s, tc)
 	case skillReadTool, skillManageTool:
 		e.handleSkillTool(s, tc)

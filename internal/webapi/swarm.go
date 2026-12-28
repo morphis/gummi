@@ -38,6 +38,10 @@ type SwarmMember struct {
 	LastWords string `json:"lastWords,omitempty"`
 	// Copy says the member works in its own copy of the workspace.
 	Copy bool `json:"copy,omitempty"`
+	// ReadOnly says the member cannot modify workspace files.
+	ReadOnly bool `json:"readOnly,omitempty"`
+	// Owns lists exclusive path/glob patterns assigned to the member.
+	Owns []string `json:"owns,omitempty"`
 	// Context is the member's live context-window occupancy when reported.
 	Context *AgentContext `json:"context,omitempty"`
 }
@@ -65,6 +69,8 @@ type TeamworkSummary struct {
 	Phase      string `json:"phase"`
 	Project    string `json:"project,omitempty"`
 	Integrity  string `json:"integrity,omitempty"`
+	GateMode   string `json:"gateMode,omitempty"`
+	Generation int    `json:"generation,omitempty"`
 	Milestones int    `json:"milestones"`
 }
 
@@ -74,6 +80,8 @@ type TeamworkLedger struct {
 	Phase        string              `json:"phase"`
 	Project      string              `json:"project,omitempty"`
 	Integrity    string              `json:"integrity,omitempty"`
+	GateMode     string              `json:"gateMode,omitempty"`
+	Generation   int                 `json:"generation,omitempty"`
 	Dir          string              `json:"dir,omitempty"`
 	Orchestrator string              `json:"orchestrator,omitempty"`
 	Milestones   []TeamworkMilestone `json:"milestones"`
@@ -81,9 +89,29 @@ type TeamworkLedger struct {
 
 // TeamworkMilestone is one row of the ledger.
 type TeamworkMilestone struct {
-	N     int    `json:"n"`
-	Title string `json:"title"`
-	State string `json:"state"`
-	Gate  string `json:"gate,omitempty"`
-	Notes string `json:"notes,omitempty"`
+	N         int      `json:"n"`
+	Title     string   `json:"title"`
+	State     string   `json:"state"`
+	Gate      string   `json:"gate,omitempty"`
+	Notes     string   `json:"notes,omitempty"`
+	DependsOn []int    `json:"dependsOn,omitempty"`
+	Track     string   `json:"track,omitempty"`
+	Assignees []string `json:"assignees,omitempty"`
+	Evidence  []string `json:"evidence,omitempty"`
+}
+
+// MilestoneHoldRequest is the body of POST /api/sessions/{id}/teamwork/milestones/{n}/hold.
+type MilestoneHoldRequest struct {
+	Note string `json:"note"`
+}
+
+// TeamworkArtifactList is the response of GET /api/sessions/{id}/teamwork/artifacts.
+type TeamworkArtifactList struct {
+	Files []string `json:"files"`
+}
+
+// TeamworkArtifactContent is the response of GET /api/sessions/{id}/teamwork/artifacts/{name...}.
+type TeamworkArtifactContent struct {
+	Name    string `json:"name"`
+	Content string `json:"content"`
 }

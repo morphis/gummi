@@ -124,6 +124,7 @@ func (m *Shell) draftBindings() []binding {
 		{key: m.focusKeyHint(), label: "focus", help: "toggle session rail (focus mode)", bar: true},
 		{key: m.editorKeyHint(), label: "editor", help: "open the composer draft in $VISUAL / $EDITOR (fallback vi)"},
 		{key: "ctrl+k", label: "palette", help: "open command palette"},
+		{key: "g w", label: "swarm", help: "open teamwork/swarm overlay"},
 		{key: m.helpKeyHint(), label: "help", help: "this table", bar: true},
 		{key: "esc", label: escLabel, help: "move focus to the session list", bar: true},
 	}
@@ -135,6 +136,7 @@ func (m *Shell) workspaceBindings() []binding {
 		{key: "n", label: "new", help: "open a new session thread", bar: true},
 		{key: "ctrl+k", label: "palette", help: "jump to any session or command", bar: true},
 		{key: "S", label: "spend", help: "workspace spend overview", bar: true},
+		{key: "g w", label: "swarm", help: "open teamwork/swarm overlay"},
 		{key: "j/k ↓↑", label: "select", help: "select session"},
 		{key: "pgup/pgdn", label: "ends", help: "jump to the first/last session"},
 		{key: "1..9", label: "jump", help: "jump to session"},
@@ -181,6 +183,7 @@ func (m *Shell) sessionPageBindings() []binding {
 		{key: "alt+y", label: "copy", help: "copy the last agent message"},
 		{key: "alt+c", label: "select", help: "select a message or code block to copy"},
 		{key: "ctrl+k", label: "palette", help: "open command palette"},
+		{key: "g w", label: "swarm", help: "open teamwork/swarm overlay"},
 		{key: "j/k ↓↑", label: "move", help: "move the action cursor"},
 		{key: "enter", label: "run", help: "run the highlighted action"},
 		{key: "p", label: "stop", help: "stop the session's turn in flight"},

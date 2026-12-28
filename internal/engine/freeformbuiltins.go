@@ -393,6 +393,34 @@ func (ff *FreeformSession) finishHandoff(ctx context.Context, sess *Conversation
 			return false
 		}
 	}
+	if ff.engine.cfg.Store != nil {
+		if tw, ok, err := ff.engine.cfg.Store.TeamworkByOrchestrator(ctx, ff.id); err == nil && ok {
+			oldGen := tw.Generation
+			if oldGen <= 0 {
+				oldGen = 1
+			}
+			archivePath, aerr := ff.engine.archiveTeamworkGeneration(tw, sess, brief)
+			if newGen, gerr := ff.engine.cfg.Store.IncrementTeamworkGeneration(ctx, tw.ID); gerr == nil {
+				tw.Generation = newGen
+				handoffNudgedGens.Delete(ff.id)
+			} else {
+				tw.Generation = oldGen + 1
+			}
+			_ = ff.engine.projectTeamworkArtifacts(ctx, tw)
+			if tw.Swarm != "" {
+				note := fmt.Sprintf("handed off to generation %d", tw.Generation)
+				if aerr == nil && archivePath != "" {
+					note = fmt.Sprintf("handed off to generation %d; archived gen-%d transcript to %s", tw.Generation, oldGen, archivePath)
+				}
+				_, _ = ff.engine.cfg.Store.AppendPost(ctx, domain.SwarmPost{
+					Swarm: tw.Swarm,
+					From:  domain.OrchestratorName,
+					Text:  note,
+					At:    ff.engine.now(),
+				})
+			}
+		}
+	}
 	sess.truncateAll()
 	ff.restartBackend(sess)
 	// an error is the session's own and already on it (SendTurn)

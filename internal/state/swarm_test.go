@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,5 +179,59 @@ func TestSwarmMonitorWakeAndCopy(t *testing.T) {
 	}
 	if _, ok, _ := s.MemberCopyOf(ctx, "FF-201"); ok {
 		t.Fatal("a retired member still reads a copy")
+	}
+}
+
+func TestSwarmMemberReadOnlyAndOwns(t *testing.T) {
+	s := openStore(t)
+	ctx := context.Background()
+	sw := swarmRow("", "FF-500")
+	if err := s.CreateSwarm(ctx, sw); err != nil {
+		t.Fatal(err)
+	}
+
+	ro := memberRow(sw.ID, "critic", "FF-501")
+	ro.ReadOnly = true
+	if err := s.AddMember(ctx, ro); err != nil {
+		t.Fatal(err)
+	}
+
+	rw := memberRow(sw.ID, "writer", "FF-502")
+	rw.Owns = []string{"internal/engine/swarm.go", "internal/ui/**"}
+	if err := s.AddMember(ctx, rw); err != nil {
+		t.Fatal(err)
+	}
+
+	gotRO, ok, err := s.MemberOfSession(ctx, "FF-501")
+	if err != nil || !ok {
+		t.Fatalf("MemberOfSession(critic): ok=%v err=%v", ok, err)
+	}
+	if !gotRO.ReadOnly || gotRO.Owns != nil {
+		t.Fatalf("critic = %+v, want ReadOnly=true Owns=nil", gotRO)
+	}
+
+	gotRW, ok, err := s.MemberOfSession(ctx, "FF-502")
+	if err != nil || !ok {
+		t.Fatalf("MemberOfSession(writer): ok=%v err=%v", ok, err)
+	}
+	if gotRW.ReadOnly || !slices.Equal(gotRW.Owns, rw.Owns) {
+		t.Fatalf("writer = %+v, want ReadOnly=false Owns=%v", gotRW, rw.Owns)
+	}
+
+	roster, err := s.MembersOf(ctx, sw.ID)
+	if err != nil || len(roster) != 2 {
+		t.Fatalf("MembersOf = (%d, %v), want 2", len(roster), err)
+	}
+	for _, m := range roster {
+		switch m.Name {
+		case "critic":
+			if !m.ReadOnly || m.Owns != nil {
+				t.Fatalf("roster critic = %+v", m)
+			}
+		case "writer":
+			if m.ReadOnly || !slices.Equal(m.Owns, rw.Owns) {
+				t.Fatalf("roster writer = %+v", m)
+			}
+		}
 	}
 }

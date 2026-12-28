@@ -98,6 +98,10 @@ type FreeformSession struct {
 	// board_post @mention during the current turn, so childTurnEnded does
 	// not send a duplicate wake carrying the same reply moments later.
 	wokeParentThisTurn bool
+	// preTurnDirty snapshots git status paths at turn start for non-read-only
+	// swarm members with Owns patterns so post-turn diff audits flag only
+	// newly modified/created out-of-scope files.
+	preTurnDirty map[string]struct{}
 	// gummi's own watches (freeformwatch.go): running, and ended with an
 	// exit still to report. They outlive any one backend.
 	watches      []*freeformWatch
@@ -322,6 +326,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	var mcpPath string
 	var mcpTeardown func()
 	isSwarmMember := false
+	readOnly := false
 	if caps := ag.Capabilities(); caps.ClientTools || caps.MCPTools {
 		tools = freeformTools()
 		hints = append(hints, freeformToolHint)
@@ -389,6 +394,19 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 				isSwarmMember = true
 				swarm = memberBoardTools()
 				hints = append(hints, swarmMemberHint)
+				if tw, ok, terr := e.cfg.Store.TeamworkBySwarm(ctx, role.swarm.ID); terr == nil && ok {
+					swarm = append(swarm, teamworkNoteAppendTool())
+					if ah := teamworkArtifactsHint(e.teamworkArtifactsRoot(tw.Project)); ah != "" {
+						hints = append(hints, ah)
+					}
+				}
+				if role.member.ReadOnly {
+					if caps.ReadOnlyEnforce {
+						readOnly = true
+					} else {
+						hints = append(hints, swarmReadOnlyHint)
+					}
+				}
 			}
 			extra = append(extra, swarm...)
 			tools = append(tools, swarm...)
@@ -436,6 +454,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		SystemHints:      hints,
 		MaxCredits:       backendCap(f, budget),
 		Tools:            tools,
+		ReadOnly:         readOnly,
 		OutputTokenMax:   outputTokenMax,
 		DisableSubagents: disableSubagents,
 		MCPSockPath:      mcpPath,
@@ -702,6 +721,7 @@ func (ff *FreeformSession) SendTurn(ctx context.Context, msg string, images []At
 	sess.appendUserImages(msg, actorOf(ctx), images)
 	ff.engine.persist(sess)
 	sess.setBusy(true)
+	ff.capturePreTurnDirty(ctx)
 	ff.armIdleTimer()
 	ff.engine.send(Event{Session: ff.id, Stage: domain.StageOpen, Kind: EventUpdated})
 	// the transcript keeps the line as typed; the agent hears what a
@@ -1485,6 +1505,7 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 		// working until that turn's idle, so a line sent meanwhile queues
 		// and the faces say so
 		sess.setBusy(true)
+		ff.capturePreTurnDirty(context.Background())
 		ff.armIdleTimer()
 	case agent.EventUsage:
 		ff.armIdleTimer()
@@ -1535,6 +1556,17 @@ func (e *Engine) handleFreeform(ff *FreeformSession, sess *Conversation, ev agen
 				}
 			}()
 			break
+		}
+		preDirty := ff.takePreTurnDirty()
+		if preDirty != nil {
+			go e.auditSwarmMemberOwns(context.Background(), ff.id, preDirty)
+		}
+		if c := sess.Context(); c.Limit > 0 {
+			pct := int((c.Tokens * 100) / c.Limit)
+			if nudge := e.maybeNudgeOrchestratorHandoff(context.Background(), ff.id, pct); nudge != "" {
+				sess.appendSystem(nudge)
+				e.persist(sess)
+			}
 		}
 		ff.drainQueue(sess)
 		e.childTurnEnded(ff, sess)
@@ -1807,6 +1839,36 @@ func freeformReplayHint(seed []Message, resuming bool) string {
 		"earlier session of yours — treat it as your own work, not as someone else's\n" +
 		"report of it, and do not redo what it already did:\n\n" +
 		strings.Join(kept, "\n\n")
+}
+
+func (ff *FreeformSession) takePreTurnDirty() map[string]struct{} {
+	ff.mu.Lock()
+	defer ff.mu.Unlock()
+	snap := ff.preTurnDirty
+	ff.preTurnDirty = nil
+	return snap
+}
+
+func (ff *FreeformSession) capturePreTurnDirty(ctx context.Context) {
+	if ff.engine.cfg.Store == nil {
+		return
+	}
+	m, ok, err := ff.engine.cfg.Store.MemberOfSession(ctx, ff.id)
+	if err != nil || !ok || !m.OnRoster() || m.ReadOnly || len(m.Owns) == 0 {
+		return
+	}
+	dir := ff.WorkDir()
+	if dir == "" {
+		dir = m.CopyPath
+	}
+	if dir == "" {
+		dir = ff.engine.cfg.Workspace.Root
+	}
+	if paths, ok := gitDirtyPaths(dir); ok {
+		ff.mu.Lock()
+		ff.preTurnDirty = paths
+		ff.mu.Unlock()
+	}
 }
 
 // replayLine renders one transcript entry for the replay: what was SAID,

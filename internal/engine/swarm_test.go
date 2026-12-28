@@ -1535,3 +1535,254 @@ func TestSwarmMemberStopInterruptsAndUnblocksRemove(t *testing.T) {
 		t.Fatalf("remove after stop failed: %v", err)
 	}
 }
+
+func TestSwarmMemberReadOnlyEnforceAndFallback(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Backend WITH ReadOnlyEnforce: sets opts.ReadOnly = true, no fallback warning or hint.
+	t.Run("enforced", func(t *testing.T) {
+		e, ag, f, sw := swarmEngine(t)
+		ag.Caps.ReadOnlyEnforce = true
+		role := swarmRole{coordinator: true, swarm: sw}
+
+		out, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+			"name":      "explorer",
+			"brief":     "inspect the codebase",
+			"read_only": true,
+		}))
+		if err != nil {
+			t.Fatalf("swarmMemberAddText(read_only=true) failed: %v", err)
+		}
+		if strings.Contains(out, "lacks ReadOnlyEnforce") {
+			t.Errorf("unexpected fallback warning on enforcing backend: %q", out)
+		}
+		expID := memberOf(t, e, sw, "explorer")
+		ag.waitTurn(t, expID, "You are @explorer")
+
+		m, ok, _ := e.cfg.Store.MemberOfSession(ctx, expID)
+		if !ok || !m.ReadOnly {
+			t.Fatalf("member ReadOnly not persisted: ok=%v m=%+v", ok, m)
+		}
+		ag.mu.Lock()
+		opts := ag.opts[string(expID)]
+		ag.mu.Unlock()
+		if !opts.ReadOnly {
+			t.Errorf("opts.ReadOnly = false, want true on ReadOnlyEnforce backend")
+		}
+		for _, h := range opts.SystemHints {
+			if strings.Contains(h, "READ-ONLY CONSTRAINT") {
+				t.Errorf("unexpected prompt-enforced hint on ReadOnlyEnforce backend: %q", h)
+			}
+		}
+	})
+
+	// 2. Backend WITHOUT ReadOnlyEnforce: succeeds, sets opts.ReadOnly = false, injects hint + warning.
+	t.Run("fallback", func(t *testing.T) {
+		e, ag, f, sw := swarmEngine(t)
+		ag.Caps.ReadOnlyEnforce = false
+		role := swarmRole{coordinator: true, swarm: sw}
+
+		out, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+			"name":      "critic",
+			"brief":     "review diffs read-only",
+			"read_only": true,
+		}))
+		if err != nil {
+			t.Fatalf("swarmMemberAddText(read_only=true) failed on non-enforcing backend: %v", err)
+		}
+		if !strings.Contains(out, "lacks ReadOnlyEnforce; read-only is prompt-enforced only") {
+			t.Errorf("missing ReadOnlyEnforce fallback warning in %q", out)
+		}
+		criticID := memberOf(t, e, sw, "critic")
+		ag.waitTurn(t, criticID, "You are @critic")
+
+		ag.mu.Lock()
+		opts := ag.opts[string(criticID)]
+		ag.mu.Unlock()
+		if opts.ReadOnly {
+			t.Errorf("opts.ReadOnly = true, want false on non-enforcing backend")
+		}
+		var sawHint bool
+		for _, h := range opts.SystemHints {
+			if strings.Contains(h, "READ-ONLY CONSTRAINT") {
+				sawHint = true
+				break
+			}
+		}
+		if !sawHint {
+			t.Errorf("expected READ-ONLY CONSTRAINT hint in SystemHints on non-enforcing backend")
+		}
+	})
+}
+
+func TestSwarmMemberOwnsOverlapAndExemptions(t *testing.T) {
+	e, ag, f, sw := swarmEngine(t)
+	ctx := context.Background()
+	role := swarmRole{coordinator: true, swarm: sw}
+
+	// Add first writer owning internal/engine/**.
+	if _, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+		"name":  "eng",
+		"brief": "own engine",
+		"owns":  []string{"internal/engine/"},
+	})); err != nil {
+		t.Fatalf("add eng failed: %v", err)
+	}
+	engID := memberOf(t, e, sw, "eng")
+	ag.waitTurn(t, engID, "You are @eng")
+	m, ok, _ := e.cfg.Store.MemberOfSession(ctx, engID)
+	if !ok || len(m.Owns) != 1 || m.Owns[0] != "internal/engine/**" {
+		t.Fatalf("eng.Owns = %v, want [internal/engine/**]", m.Owns)
+	}
+
+	// Overlapping writer without copy or read_only must be rejected naming @eng and patterns.
+	if _, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+		"name":  "dup",
+		"brief": "try overlapping file",
+		"owns":  []string{"internal/engine/swarm.go"},
+	})); err == nil {
+		t.Fatal("expected overlapping owns to be rejected")
+	} else if !strings.Contains(err.Error(), "@eng") || !strings.Contains(err.Error(), "internal/engine/swarm.go") {
+		t.Fatalf("overlap error = %q, want mention of @eng and pattern", err.Error())
+	}
+
+	// Disjoint writer is allowed.
+	if _, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+		"name":  "ui",
+		"brief": "own ui",
+		"owns":  []string{"internal/ui/**"},
+	})); err != nil {
+		t.Fatalf("disjoint add ui failed: %v", err)
+	}
+
+	// Read-only member with overlapping owns is exempt.
+	if _, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+		"name":      "reviewer",
+		"brief":     "review engine",
+		"read_only": true,
+		"owns":      []string{"internal/engine/swarm.go"},
+	})); err != nil {
+		t.Fatalf("read_only overlapping member should be exempt, got: %v", err)
+	}
+
+	// Copy: true member with overlapping owns is exempt.
+	if _, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+		"name":  "forked",
+		"brief": "isolated worktree writer",
+		"copy":  true,
+		"owns":  []string{"internal/engine/swarm.go"},
+	})); err != nil {
+		t.Fatalf("copy: true overlapping member should be exempt, got: %v", err)
+	}
+}
+
+func TestSwarmMemberPostTurnOwnsAudit(t *testing.T) {
+	e, ag, f, sw := swarmEngine(t)
+	ctx := context.Background()
+	root := e.cfg.Workspace.Root
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "test")
+	run("config", "commit.gpgsign", "false")
+	if err := os.WriteFile(filepath.Join(root, "allowed.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "outside.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "preexisting.txt"), []byte("base\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+
+	// Pre-existing dirty file should NOT trigger a false positive.
+	if err := os.WriteFile(filepath.Join(root, "preexisting.txt"), []byte("dirty before turn\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	preDirty, ok := gitDirtyPaths(root)
+	if !ok {
+		t.Fatal("gitDirtyPaths returned false in git repo")
+	}
+
+	role := swarmRole{coordinator: true, swarm: sw}
+	if _, err := e.swarmMemberAddText(ctx, f, role, jsonArgs(t, map[string]any{
+		"name":  "scoped",
+		"brief": "only edit allowed.txt",
+		"owns":  []string{"allowed.txt"},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	scopedID := memberOf(t, e, sw, "scoped")
+	ag.waitTurn(t, scopedID, "You are @scoped")
+
+	// Edit both allowed.txt (in scope) and outside.txt (out of scope).
+	if err := os.WriteFile(filepath.Join(root, "allowed.txt"), []byte("edited in scope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "outside.txt"), []byte("edited out of scope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	e.auditSwarmMemberOwns(ctx, scopedID, preDirty)
+
+	posts, err := e.cfg.Store.PostsSince(ctx, sw.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, p := range posts {
+		if p.From == "gummi" && strings.Contains(p.Text, "outside.txt") {
+			found = true
+			if !strings.Contains(p.Text, "@coordinator") || !strings.Contains(p.Text, "@scoped") {
+				t.Errorf("advisory post missing @coordinator/@scoped: %q", p.Text)
+			}
+			if strings.Contains(p.Text, "preexisting.txt") {
+				t.Errorf("advisory post falsely flagged preexisting.txt: %q", p.Text)
+			}
+			_, listed, hasList := strings.Cut(p.Text, "): ")
+			if !hasList || strings.Contains(listed, "allowed.txt") || !strings.Contains(listed, "outside.txt") {
+				t.Errorf("advisory post listed paths = %q (full: %q), want only outside.txt", listed, p.Text)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected advisory diff audit post mentioning outside.txt, got %+v", posts)
+	}
+}
+
+func TestEngineStopAndRetireSwarmMember(t *testing.T) {
+	e, ag, f, sw := swarmEngine(t)
+	ctx := context.Background()
+	role := swarmRole{coordinator: true, swarm: sw}
+
+	if _, err := e.swarmMemberAddText(ctx, f, role, memberArgs(t, "worker", "do work", 4)); err != nil {
+		t.Fatal(err)
+	}
+	wID := memberOf(t, e, sw, "worker")
+	ag.waitTurn(t, wID, "You are @worker")
+	waitIdle(t, e, wID)
+
+	// StopSwarmMember succeeds on an idle member (no-op).
+	if err := e.StopSwarmMember(ctx, f.ID, "worker"); err != nil {
+		t.Fatalf("StopSwarmMember failed: %v", err)
+	}
+	// RetireSwarmMember retires the member and closes its session.
+	if err := e.RetireSwarmMember(ctx, f.ID, "worker"); err != nil {
+		t.Fatalf("RetireSwarmMember failed: %v", err)
+	}
+	m, ok, _ := e.cfg.Store.MemberOfSession(ctx, wID)
+	if !ok || m.OnRoster() {
+		t.Fatalf("member should be retired, got ok=%v m=%+v", ok, m)
+	}
+	if got := mustSession(t, e, wID); got.Stage != domain.StageDone {
+		t.Fatalf("retired member session stage = %v, want done", got.Stage)
+	}
+}
