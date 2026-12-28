@@ -253,6 +253,13 @@ The node's identity lives in `.gummi/state/web/tsnet/` (0700). Keep it,
 and the workspace keeps its name and login across restarts; delete it to
 start as a new node.
 
+If the node's Tailscale key has expiry enabled, `gummi web` logs a warning
+when expiry is within 7 days and again within 24 hours. If the key expires
+while `gummi web` is running, it requests a fresh login URL from Tailscale
+and prints it so you can re-authenticate without restarting. To avoid key
+expiry altogether, disable key expiry for the node (or tag it) in the
+Tailscale admin console.
+
 `--ts-tls` needs **MagicDNS** and **HTTPS certificates** enabled for the
 tailnet, one switch each in the Tailscale admin console (DNS page). It is
 also what Web Push needs: notifications and the installed page want a

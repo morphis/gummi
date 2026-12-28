@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 )
 
@@ -23,7 +24,8 @@ import (
 // your hand.
 type Tailnet struct {
 	srv *tsnet.Server
-	// stop ends work the node started for itself (the certificate fetch).
+	// stop ends work the node started for itself (the certificate fetch
+	// and the post-startup key-expiry / re-auth watcher).
 	stop context.CancelFunc
 	// Listener carries HTTP (or HTTPS with TLS) on the tailnet.
 	Listener net.Listener
@@ -67,10 +69,18 @@ type TailnetOptions struct {
 	Verbose bool
 }
 
-// loginPoll is how often a node waiting for its first login is asked for
-// the URL a person has to open. The URL appears a moment after the node
-// starts and may be replaced while it waits.
-const loginPoll = time.Second
+// loginPoll is how often a node waiting for login or re-authentication is
+// asked for the URL a person has to open. The URL appears a moment after
+// the node starts (or asks control for a fresh login) and may be replaced
+// while it waits.
+const (
+	loginPoll  = time.Second
+	statusPoll = time.Minute
+	loginRetry = 5 * time.Minute
+
+	expiryWarnSoon   = 7 * 24 * time.Hour
+	expiryWarnUrgent = 24 * time.Hour
+)
 
 // ListenTailnet brings the node up and starts listening. It blocks until
 // the node is on the tailnet or ctx ends, reporting the login URL through
@@ -164,20 +174,178 @@ func ListenTailnet(ctx context.Context, o TailnetOptions) (*Tailnet, error) {
 		}
 		return fail(fmt.Errorf("listening on %s of your tailnet: %w", addr, err))
 	}
+	runCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
+	t.stop = stop
 	if o.TLS && t.DNSName != "" {
 		// The certificate is otherwise fetched on the first browser's
 		// handshake, which then waits on Let's Encrypt; fetch it now, and
 		// say so here if it cannot be had rather than in a browser's
 		// certificate error.
-		warm, stop := context.WithCancel(context.WithoutCancel(ctx))
-		t.stop = stop
 		go func() {
-			if _, _, err := lc.CertPair(warm, t.DNSName); err != nil && warm.Err() == nil {
+			if _, _, err := lc.CertPair(runCtx, t.DNSName); err != nil && runCtx.Err() == nil {
 				o.Logf("tailscale: fetching the certificate for %s: %v", t.DNSName, err)
 			}
 		}()
 	}
+	w := &tailnetWatcher{
+		onLogin: o.OnLogin,
+		logf:    o.Logf,
+		now:     time.Now,
+	}
+	go w.run(runCtx, lc, statusPoll, loginPoll)
 	return t, nil
+}
+
+// tailnetStatusClient is the slice of Tailscale's local client that the
+// post-startup watcher needs, kept narrow so tests can drive it without a
+// real tailnet.
+type tailnetStatusClient interface {
+	StatusWithoutPeers(ctx context.Context) (*ipnstate.Status, error)
+	StartLoginInteractive(ctx context.Context) error
+}
+
+// tailnetWatcher watches a running tsnet node for an approaching node-key
+// expiry or a mid-run drop into NeedsLogin. Tailscale will not renew an
+// expired user-owned key on its own, so the watcher warns ahead of expiry,
+// asks control for a fresh login URL if the key expires while serving, and
+// notes when the node is back on the tailnet.
+type tailnetWatcher struct {
+	onLogin func(url string)
+	logf    func(format string, args ...any)
+	now     func() time.Time
+
+	seenAuthURL      string
+	warnLevel        int
+	needsReauth      bool
+	loginRequestedAt time.Time
+}
+
+func (w *tailnetWatcher) run(ctx context.Context, lc tailnetStatusClient, slowInterval, fastInterval time.Duration) {
+	// Check right away so a node that starts with a soon-to-expire key
+	// warns immediately rather than waiting for the first tick.
+	interval := slowInterval
+	if w.step(ctx, lc) {
+		interval = fastInterval
+	}
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			if w.step(ctx, lc) {
+				timer.Reset(fastInterval)
+			} else {
+				timer.Reset(slowInterval)
+			}
+		}
+	}
+}
+
+// step inspects the node's status once and reports whether the watcher
+// should poll at the faster re-authentication cadence.
+func (w *tailnetWatcher) step(ctx context.Context, lc tailnetStatusClient) bool {
+	st, err := lc.StatusWithoutPeers(ctx)
+	if err != nil || st == nil {
+		return w.needsReauth
+	}
+	now := w.now()
+
+	var expiry time.Time
+	if st.Self != nil && st.Self.KeyExpiry != nil {
+		expiry = *st.Self.KeyExpiry
+	}
+	hasExpiry := !expiry.IsZero()
+	expired := hasExpiry && !expiry.After(now)
+	needsLogin := st.BackendState == "NeedsLogin" || expired || (st.AuthURL != "" && st.BackendState != "Running")
+
+	if needsLogin {
+		if !w.needsReauth {
+			w.needsReauth = true
+			w.warnLevel = 2
+			if expired {
+				w.logf("tailscale: node key expired — re-authenticate to restore tailnet access")
+			} else {
+				w.logf("tailscale: node needs re-authentication to restore tailnet access")
+			}
+		}
+		if st.AuthURL != "" {
+			if st.AuthURL != w.seenAuthURL {
+				w.seenAuthURL = st.AuthURL
+				w.onLogin(st.AuthURL)
+			}
+		} else if w.loginRequestedAt.IsZero() || now.Sub(w.loginRequestedAt) >= loginRetry {
+			w.loginRequestedAt = now
+			if err := lc.StartLoginInteractive(ctx); err != nil && ctx.Err() == nil {
+				w.logf("tailscale: requesting re-authentication URL: %v", err)
+			}
+		}
+		return true
+	}
+
+	if w.needsReauth {
+		if st.BackendState != "Running" {
+			return true
+		}
+		w.needsReauth = false
+		w.seenAuthURL = ""
+		w.loginRequestedAt = time.Time{}
+		w.warnLevel = 0
+		w.logf("tailscale: node is back on the tailnet")
+	}
+
+	if !hasExpiry {
+		w.warnLevel = 0
+		return false
+	}
+	remaining := expiry.Sub(now)
+	level := expiryWarnLevel(remaining)
+	switch {
+	case level == 0:
+		w.warnLevel = 0
+	case level > w.warnLevel:
+		w.warnLevel = level
+		w.logf("tailscale: node key expires in %s (%s) — disable key expiry in the Tailscale admin console or re-authenticate before then",
+			formatExpiryRemaining(remaining), expiry.UTC().Format("2006-01-02 15:04 UTC"))
+	case level < w.warnLevel:
+		w.warnLevel = level
+	}
+	return false
+}
+
+func expiryWarnLevel(remaining time.Duration) int {
+	switch {
+	case remaining <= expiryWarnUrgent:
+		return 2
+	case remaining <= expiryWarnSoon:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func formatExpiryRemaining(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour:
+		days := int(d / (24 * time.Hour))
+		if days == 1 {
+			return "1 day"
+		}
+		return fmt.Sprintf("%d days", days)
+	case d >= time.Hour:
+		hours := int(d / time.Hour)
+		if hours == 1 {
+			return "1 hour"
+		}
+		return fmt.Sprintf("%d hours", hours)
+	default:
+		mins := max(1, int(d/time.Minute))
+		if mins == 1 {
+			return "1 minute"
+		}
+		return fmt.Sprintf("%d minutes", mins)
+	}
 }
 
 // URL is where a browser on your tailnet reaches the workspace.
