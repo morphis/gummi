@@ -48,7 +48,8 @@ func (m *Shell) webSwarmSummary(ctx context.Context, id domain.SessionID) *webap
 }
 
 // webTeamworkSummary is the one line of teamwork a session's head carries,
-// when it runs one as Sentinel or serves on its team.
+// when it runs one as Sentinel, Orchestrator, Success Auditor, or serves on
+// its team.
 func (m *Shell) webTeamworkSummary(ctx context.Context, id domain.SessionID) *webapi.TeamworkSummary {
 	if m.store == nil {
 		return nil
@@ -57,6 +58,8 @@ func (m *Shell) webTeamworkSummary(ctx context.Context, id domain.SessionID) *we
 	if t, ok, _ := m.store.TeamworkOf(ctx, id); ok {
 		tw = t
 	} else if t, ok, _ := m.store.TeamworkByOrchestrator(ctx, id); ok {
+		tw = t
+	} else if t, ok, _ := m.store.TeamworkBySuccessAuditor(ctx, id); ok {
 		tw = t
 	} else {
 		mm, ok, _ := m.store.MemberOfSession(ctx, id)
@@ -74,6 +77,14 @@ func (m *Shell) webTeamworkSummary(ctx context.Context, id domain.SessionID) *we
 		n = len(ms)
 	}
 	return &webapi.TeamworkSummary{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Milestones: n}
+}
+
+func isSwarmCommandName(name string) bool {
+	return name == domain.CoordinatorName || name == domain.SentinelName || name == domain.OrchestratorName
+}
+
+func isSwarmLeadName(name string) bool {
+	return isSwarmCommandName(name) || name == domain.SuccessAuditorName
 }
 
 // webSwarm projects a session's swarm: the roster with every member's
@@ -118,6 +129,14 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 			if err != nil {
 				return webapi.Swarm{}, false, err
 			}
+		} else if tw, tok, _ := m.store.TeamworkBySuccessAuditor(ctx, id); tok {
+			if tw.Swarm == "" {
+				return m.teamworkShell(ctx, tw)
+			}
+			sw, err = m.store.SwarmByID(ctx, tw.Swarm)
+			if err != nil {
+				return webapi.Swarm{}, false, err
+			}
 		} else {
 			return webapi.Swarm{}, false, nil
 		}
@@ -146,11 +165,43 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 			lastBy[p.From] = l
 		}
 	}
+	tw, isTeamwork, _ := m.store.TeamworkBySwarm(ctx, sw.ID)
 	out := webapi.Swarm{ID: sw.ID, Name: sw.Name, Coordinator: string(sw.Coordinator), LastN: last}
-	// The coordinator is the roster's first row: the Members tab draws it
-	// above the workers, the way the swarm's own pane does.
-	members := make([]domain.SwarmMember, 0, len(roster)+1)
-	if _, err := m.store.GetSession(ctx, sw.Coordinator); err == nil {
+	// Lead rows sit above the workers: Sentinel, Orchestrator (and optional
+	// Success Auditor) for a teamwork; coordinator for a plain swarm.
+	members := make([]domain.SwarmMember, 0, len(roster)+3)
+	if isTeamwork {
+		if tw.Sentinel != "" {
+			if _, err := m.store.GetSession(ctx, tw.Sentinel); err == nil {
+				members = append(members, domain.SwarmMember{
+					Swarm: sw.ID, Name: domain.SentinelName, Session: tw.Sentinel, AddedAt: tw.CreatedAt,
+				})
+			}
+		}
+		if sw.Coordinator != "" {
+			if _, err := m.store.GetSession(ctx, sw.Coordinator); err == nil {
+				members = append(members, domain.SwarmMember{
+					Swarm: sw.ID, Name: domain.OrchestratorName, Session: sw.Coordinator, AddedAt: sw.CreatedAt,
+				})
+			}
+		}
+		if tw.SuccessAuditor != "" {
+			onRoster := false
+			for _, rm := range roster {
+				if rm.Name == domain.SuccessAuditorName || rm.Session == tw.SuccessAuditor {
+					onRoster = true
+					break
+				}
+			}
+			if !onRoster {
+				if _, err := m.store.GetSession(ctx, tw.SuccessAuditor); err == nil {
+					members = append(members, domain.SwarmMember{
+						Swarm: sw.ID, Name: domain.SuccessAuditorName, Session: tw.SuccessAuditor, AddedAt: tw.CreatedAt,
+					})
+				}
+			}
+		}
+	} else if _, err := m.store.GetSession(ctx, sw.Coordinator); err == nil {
 		members = append(members, domain.SwarmMember{
 			Swarm: sw.ID, Name: domain.CoordinatorName, Session: sw.Coordinator, AddedAt: sw.CreatedAt,
 		})
@@ -161,9 +212,11 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 		if err != nil {
 			return webapi.Swarm{}, false, err
 		}
+		isCommand := isSwarmCommandName(mm.Name)
+		isSyntheticAuditor := isTeamwork && mm.Name == domain.SuccessAuditorName && mm.Session == tw.SuccessAuditor
 		st := "waiting"
 		switch {
-		case mm.Name != domain.CoordinatorName && (!mm.OnRoster() || row.Stage == domain.StageDone):
+		case !isCommand && ((!isSyntheticAuditor && !mm.OnRoster()) || row.Stage == domain.StageDone):
 			st = "retired"
 		default:
 			if mf := m.engine.Freeform(mm.Session); mf != nil && (mf.Busy() || len(mf.Queued()) > 0) {
@@ -175,7 +228,7 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 		_, model := m.engine.SessionModel(row)
 		lp := lastBy[mm.Name]
 		spent := row.Spend.CreditEquivalent()
-		if mm.Name == domain.CoordinatorName {
+		if isCommand {
 			spent = m.engine.SessionPoolSpent(ctx, row)
 		}
 		envelope := row.Budget.Envelope
@@ -192,14 +245,14 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 			Name: mm.Name, Session: string(mm.Session), State: st,
 			Model: model, Spent: spent, Envelope: envelope,
 			LastN: lp.n, LastWords: lp.words,
-			Copy:    mm.OnRoster() && mm.Name != domain.CoordinatorName && mm.CopyPath != "",
+			Copy:    mm.OnRoster() && !isSwarmLeadName(mm.Name) && mm.CopyPath != "",
 			Context: ctxInfo,
 		})
 	}
 	for _, p := range posts {
 		out.Posts = append(out.Posts, webapi.SwarmPost{N: p.N, From: p.From, Text: p.Text, Mentions: p.Mentions, At: p.At})
 	}
-	if tw, ok, _ := m.store.TeamworkBySwarm(ctx, sw.ID); ok {
+	if isTeamwork {
 		ledger := &webapi.TeamworkLedger{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Dir: tw.Dir, Orchestrator: string(tw.Orchestrator)}
 		if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
 			for _, mm := range ms {
@@ -212,10 +265,51 @@ func (m *Shell) webSwarm(ctx context.Context, id domain.SessionID) (webapi.Swarm
 }
 
 // teamworkShell is the read a scoping teamwork serves: no roster yet, so
-// the payload carries the teamwork's own id and its ledger alone.
+// the payload carries the teamwork's own id, its ledger, and Sentinel (plus
+// Orchestrator / Success Auditor if already started).
 func (m *Shell) teamworkShell(ctx context.Context, tw domain.Teamwork) (webapi.Swarm, bool, error) {
 	out := webapi.Swarm{ID: tw.ID, Name: tw.Project, Coordinator: string(tw.Sentinel)}
-	ledger := &webapi.TeamworkLedger{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Dir: tw.Dir}
+	addLead := func(name string, sid domain.SessionID) {
+		if sid == "" {
+			return
+		}
+		row, err := m.store.GetSession(ctx, sid)
+		if err != nil {
+			return
+		}
+		st := "waiting"
+		if !isSwarmCommandName(name) && row.Stage == domain.StageDone {
+			st = "retired"
+		} else if mf := m.engine.Freeform(sid); mf != nil && (mf.Busy() || len(mf.Queued()) > 0) {
+			st = "active"
+		} else if left, bounded := m.engine.SessionPoolLeft(ctx, row); bounded && left <= 0 {
+			st = "paused"
+		}
+		_, model := m.engine.SessionModel(row)
+		spent := row.Spend.CreditEquivalent()
+		if isSwarmCommandName(name) {
+			spent = m.engine.SessionPoolSpent(ctx, row)
+		}
+		envelope := row.Budget.Envelope
+		if _, dispatched := m.engine.StartedBy(ctx, sid); dispatched {
+			envelope = 0
+		}
+		var ctxInfo *webapi.AgentContext
+		if mf := m.engine.Freeform(sid); mf != nil {
+			if c := mf.Summary().Context; c.Tokens > 0 {
+				ctxInfo = &webapi.AgentContext{Tokens: c.Tokens, Limit: c.Limit}
+			}
+		}
+		out.Members = append(out.Members, webapi.SwarmMember{
+			Name: name, Session: string(sid), State: st,
+			Model: model, Spent: spent, Envelope: envelope,
+			Context: ctxInfo,
+		})
+	}
+	addLead(domain.SentinelName, tw.Sentinel)
+	addLead(domain.OrchestratorName, tw.Orchestrator)
+	addLead(domain.SuccessAuditorName, tw.SuccessAuditor)
+	ledger := &webapi.TeamworkLedger{Phase: tw.Phase, Project: tw.Project, Integrity: tw.Integrity, Dir: tw.Dir, Orchestrator: string(tw.Orchestrator)}
 	if ms, err := m.store.Milestones(ctx, tw.ID); err == nil {
 		for _, mm := range ms {
 			ledger.Milestones = append(ledger.Milestones, webapi.TeamworkMilestone{N: mm.N, Title: mm.Title, State: mm.State, Gate: mm.Gate, Notes: mm.Notes})

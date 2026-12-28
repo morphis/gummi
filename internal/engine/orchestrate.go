@@ -706,8 +706,10 @@ func (e *Engine) scheduleProposeText(ctx context.Context, agentSession domain.Se
 }
 
 // CloseSession ends a session: its backend stops and the session moves to
-// done. Whatever it left in the workspace stays. The session that started
-// it hears of it.
+// done. Whatever it left in the workspace stays. If it is a swarm member, its
+// roster row is retired and its worktree copy is dropped. If it is a swarm
+// coordinator, teamwork Orchestrator, or Sentinel, active child sessions are
+// cascade-closed so they don't stay alive and keep spending.
 func (e *Engine) CloseSession(ctx context.Context, id domain.SessionID, actor string) (domain.Session, error) {
 	f, err := e.cfg.Store.GetSession(ctx, id)
 	if err != nil {
@@ -723,9 +725,45 @@ func (e *Engine) CloseSession(ctx context.Context, id domain.SessionID, actor st
 	if err != nil {
 		return domain.Session{}, err
 	}
+	e.swarmRetireOnClose(ctx, id)
+	e.cascadeCloseChildren(ctx, id, actor)
 	e.NoteParentClosed(ctx, id)
 	e.send(Event{Session: id, Stage: domain.StageDone, Kind: EventStopped})
 	return closed, nil
+}
+
+// cascadeCloseChildren closes running child sessions when a swarm coordinator,
+// teamwork Orchestrator, or Sentinel closes so they do not keep spending.
+func (e *Engine) cascadeCloseChildren(ctx context.Context, id domain.SessionID, actor string) {
+	if e.cfg.Store == nil {
+		return
+	}
+	if tw, isSentinel, err := e.cfg.Store.TeamworkOf(ctx, id); err == nil && isSentinel {
+		if tw.Orchestrator != "" && tw.Orchestrator != id {
+			_, _ = e.CloseSession(ctx, tw.Orchestrator, actor)
+		}
+		if tw.SuccessAuditor != "" && tw.SuccessAuditor != id {
+			_, _ = e.CloseSession(ctx, tw.SuccessAuditor, actor)
+		}
+		if tw.Swarm != "" {
+			if roster, err := e.cfg.Store.MembersOf(ctx, tw.Swarm); err == nil {
+				for _, m := range roster {
+					if m.OnRoster() && m.Session != "" && m.Session != id {
+						_, _ = e.CloseSession(ctx, m.Session, actor)
+					}
+				}
+			}
+		}
+	}
+	if sw, ok, err := e.cfg.Store.SwarmOf(ctx, id); err == nil && ok {
+		if roster, err := e.cfg.Store.MembersOf(ctx, sw.ID); err == nil {
+			for _, m := range roster {
+				if m.OnRoster() && m.Session != "" && m.Session != id {
+					_, _ = e.CloseSession(ctx, m.Session, actor)
+				}
+			}
+		}
+	}
 }
 
 // rootSession walks the dispatch parent chain up to the root session that

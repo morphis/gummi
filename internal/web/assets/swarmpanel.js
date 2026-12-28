@@ -27,7 +27,7 @@ const readKey = (id) => `swarm-read-${id}`
 export const swarmTab = {
   name: 'swarm',
   label: 'Swarm',
-  key: 'g s',
+  key: 'g w',
   hidden: (session) => !session?.swarm && !session?.teamwork,
   fetch: (id) => get(sessionPath(id, 'swarm')),
   empty: () => false,
@@ -71,6 +71,32 @@ function render (pane, e, tctx) {
 const membersOf = (d) => d.members || []
 const onRoster = (m) => m.state !== 'retired'
 const live = (d) => membersOf(d).some(m => onRoster(m) && m.state === 'active')
+
+const ROLE_ORDER = ['sentinel', 'orchestrator', 'success-auditor', 'coordinator']
+const LEAD_NAMES = new Set(ROLE_ORDER)
+const ROLE_INFO = {
+  coordinator: {
+    badge: 'Coordinator',
+    desc: 'Holds the gate: split the task, posts briefs, wakes the verifier and the monitor, reports to you. Members share its budget.',
+    hiveLabel: 'coord'
+  },
+  sentinel: {
+    badge: 'Sentinel',
+    desc: 'Your point of contact: scopes the project, tracks milestones, approves gates with you, and steers the Project Orchestrator.',
+    hiveLabel: 'sentinel'
+  },
+  orchestrator: {
+    badge: 'Orchestrator',
+    desc: 'Staffs and runs the team on the shared board, dispatches workers, and reports milestones to Sentinel.',
+    hiveLabel: 'orch'
+  },
+  'success-auditor': {
+    badge: 'Auditor',
+    desc: 'Independently checks deliverables against the project criteria and reports findings on the board.',
+    hiveLabel: 'auditor'
+  }
+}
+const isLeadName = (name) => LEAD_NAMES.has(name)
 
 // milestones is the teamwork's ledger, when the roster serves one: one
 // card per milestone in plan order — what it delivers, the gate the person
@@ -118,7 +144,7 @@ function overview (d, tctx) {
   const counts = { active: 0, waiting: 0, paused: 0 }
   for (const m of roster) if (counts[m.state] !== undefined) counts[m.state]++
   const copies = roster.filter(m => m.copy).length
-  const waiting = roster.find(m => m.state === 'waiting' && m.name !== 'coordinator' && m.lastN === 0)
+  const waiting = roster.find(m => m.state === 'waiting' && !isLeadName(m.name) && m.lastN === 0)
   const tiles = [
     h('div', { class: 'tile' }, h('b', null, counts.active ? `${counts.active} active` : 'quiet'), h('span', null, `${counts.waiting} waiting · ${counts.paused} paused`)),
     h('div', { class: 'tile' }, h('b', null, `${d.lastN} posts`), h('span', null, 'on the board')),
@@ -131,10 +157,10 @@ function overview (d, tctx) {
     h('div', { class: 'sw-ovwrap' },
       h('div', { class: 'sw-ovtiles' }, tiles),
       h('p', { class: 'sw-ovnote' },
-        d.name ? h('span', null, `The swarm's roster is `, h('b', null, roster.filter(m => m.name !== 'coordinator').map(m => '@' + m.name).join(', ') || 'being formed'), '. ') : null,
+        d.name ? h('span', null, `The swarm's roster is `, h('b', null, roster.filter(m => !isLeadName(m.name)).map(m => '@' + m.name).join(', ') || 'being formed'), '. ') : null,
         waiting ? h('span', null, h('b', null, '@' + waiting.name), ' has not posted yet. ') : null,
         d.teamwork ? h('span', null, 'A gate reached is your decision, in the thread. ') : null,
-        'Steer the coordinator in the thread; message a member on its own page.')))
+        d.teamwork ? 'Steer Sentinel in the thread; message the orchestrator or a member on its own page.' : 'Steer the coordinator in the thread; message a member on its own page.')))
 }
 
 // ---- board ----
@@ -172,7 +198,7 @@ function post (p, members) {
   }
   return h('div', { class: 'sw-post', testid: `swarm-post-${p.n}` },
     h('div', { class: 'sw-gut' },
-      h('span', { class: ['sw-from', p.from === 'coordinator' && 'coord', retired && 'retired'] }, p.from),
+      h('span', { class: ['sw-from', isLeadName(p.from) && 'coord', retired && 'retired'] }, p.from),
       h('span', { class: 'sw-n' }, `#${p.n}`),
       h('span', { class: 'sw-when' }, ago(p.at))),
     body)
@@ -182,8 +208,8 @@ function post (p, members) {
 
 function members (d, tctx) {
   const all = membersOf(d)
-  const coord = all.find(m => m.name === 'coordinator')
-  const roster = all.filter(m => onRoster(m) && m.name !== 'coordinator')
+  const leads = ROLE_ORDER.map(name => all.find(m => m.name === name && onRoster(m))).filter(Boolean)
+  const roster = all.filter(m => onRoster(m) && !isLeadName(m.name))
   const active = roster.filter(m => m.state === 'active')
   const standing = roster.filter(m => m.state === 'waiting' || m.state === 'paused')
   const retired = all.filter(m => !onRoster(m))
@@ -192,21 +218,26 @@ function members (d, tctx) {
     if (c.limit > 0) return ` · ${Math.min(100, Math.round((c.tokens * 100) / c.limit))}% ctx`
     return ` · ${c.tokens >= 1000 ? `${(c.tokens / 1000).toFixed(0)}k` : c.tokens} ctx`
   }
-  const card = (m) => h('div', { class: 'sw-card', testid: `swarm-member-${m.name}` },
-    h('div', { class: 'sw-card-top' },
-      h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
-      h('b', null, '@' + m.name),
-      h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, m.state),
-      h('span', { class: 'sw-mspend' }, (m.envelope ? `$${(m.spent / 100).toFixed(2)} of $${(m.envelope / 100).toFixed(2)}` : `$${(m.spent / 100).toFixed(2)} spent`) + fmtCtx(m.context))),
-    m.name === 'coordinator'
-      ? h('div', { class: 'sw-own' }, 'Holds the gate: split the task, posts briefs, wakes the verifier and the monitor, reports to you. Members share its budget.')
-      : h('div', { class: 'sw-own' }, `${m.model || 'the workspace default'}${m.copy ? ' · its own copy of the workspace' : ''}`),
-    h('div', { class: 'sw-last' }, m.lastN ? [h('span', { class: 'sw-n' }, `#${m.lastN}`), document.createTextNode(`“${m.lastWords}”`)] : 'never posted'),
-    m.state !== 'retired' && m.name !== 'coordinator'
-      ? h('button', { class: 'btn', type: 'button', onclick: () => tctx.select(m.session) }, 'Open its session')
-      : null)
+  const card = (m) => {
+    const info = ROLE_INFO[m.name]
+    const desc = info
+      ? `${info.desc}${m.model ? ` (${m.model})` : ''}`
+      : `${m.model || 'the workspace default'}${m.copy ? ' · its own copy of the workspace' : ''}`
+    return h('div', { class: 'sw-card', testid: `swarm-member-${m.name}` },
+      h('div', { class: 'sw-card-top' },
+        h('span', { class: ['sw-dot', m.state === 'active' && 'run'] }),
+        h('b', null, '@' + m.name),
+        info ? h('span', { class: 'sw-from coord' }, info.badge) : null,
+        h('span', { class: ['sw-state', m.state === 'active' && 'run'] }, m.state),
+        h('span', { class: 'sw-mspend' }, (m.envelope ? `$${(m.spent / 100).toFixed(2)} of $${(m.envelope / 100).toFixed(2)}` : `$${(m.spent / 100).toFixed(2)} spent`) + fmtCtx(m.context))),
+      h('div', { class: 'sw-own' }, desc),
+      h('div', { class: 'sw-last' }, m.lastN ? [h('span', { class: 'sw-n' }, `#${m.lastN}`), document.createTextNode(`“${m.lastWords}”`)] : 'never posted'),
+      m.state !== 'retired' && m.session && m.session !== tctx.id
+        ? h('button', { class: 'btn', type: 'button', onclick: () => tctx.select(m.session) }, 'Open its session')
+        : null)
+  }
   const wrap = h('div', { class: 'sw-cards', testid: 'swarm-members' })
-  if (coord) wrap.append(card(coord))
+  for (const m of leads) wrap.append(card(m))
   if (active.length) {
     wrap.append(h('div', { class: 'sw-grouplab' }, 'Active ', h('span', null, String(active.length))))
     for (const m of active) wrap.append(card(m))
@@ -219,7 +250,9 @@ function members (d, tctx) {
     wrap.append(h('div', { class: 'sw-grouplab retired', onclick: () => { look.retired = !look.retired; tctx.rerender() } }, 'Retired ', h('span', null, String(retired.length)), h('i', null, look.retired ? '▾' : '▸')))
     if (look.retired) for (const m of retired) wrap.append(card(m))
   }
-  wrap.append(h('div', { class: 'sw-hint' }, 'A removed member is gone for good — the coordinator adds a new one instead of reviving it.'))
+  wrap.append(h('div', { class: 'sw-hint' }, d.teamwork
+    ? 'A removed member is gone for good — the orchestrator adds a new one instead of reviving it.'
+    : 'A removed member is gone for good — the coordinator adds a new one instead of reviving it.'))
   return wrap
 }
 
@@ -248,8 +281,13 @@ function graph (d, tctx) {
     h('span', { class: 'sw-n2' }, `post ${at} of ${(d.posts || []).length}`),
     h('span', { class: 'sw-scrub' }, h('i', { style: `width:${(d.posts || []).length ? Math.round(at * 100 / d.posts.length) : 0}%` })),
     h('span', { class: ['sw-follow', 'on'] }, h('i'), 'Live'))
-  const nodes = [{ name: 'coordinator' }, ...roster.filter(m => m.name !== 'coordinator')]
-  wrap.append(bar, h('div', { class: 'sw-graph' }, look.mode === 'hive' ? hive(nodes) : mentions(nodes, counts, retiredNames(d))))
+  const nodes = d.teamwork
+    ? [
+        ...ROLE_ORDER.map(name => roster.find(m => m.name === name)).filter(Boolean),
+        ...roster.filter(m => !isLeadName(m.name))
+      ]
+    : [roster.find(m => m.name === 'coordinator') || { name: 'coordinator' }, ...roster.filter(m => m.name !== 'coordinator')]
+  wrap.append(bar, h('div', { class: 'sw-graph' }, look.mode === 'hive' ? hive(nodes) : mentions(nodes, counts, retiredNames(d), !!d.teamwork)))
   return wrap
 }
 
@@ -267,16 +305,31 @@ function retiredNames (d) {
   return new Set(membersOf(d).filter(m => !onRoster(m)).map(m => m.name))
 }
 
-function mentions (nodes, counts, retired) {
+function mentions (nodes, counts, retired, isTeamwork) {
   const W = 460, H = 300
   const pos = new Map()
-  pos.set('coordinator', [70, 150])
-  const others = nodes.filter(n => n.name !== 'coordinator')
-  others.forEach((m, i) => {
-    const col = i % 3
-    const row = Math.floor(i / 3)
-    pos.set(m.name, [255 + col * 130, 55 + row * 90])
-  })
+  if (isTeamwork) {
+    const hasSentinel = nodes.some(n => n.name === 'sentinel')
+    const hasOrch = nodes.some(n => n.name === 'orchestrator')
+    const hasAuditor = nodes.some(n => n.name === 'success-auditor')
+    if (hasSentinel) pos.set('sentinel', [68, hasOrch ? 95 : 150])
+    if (hasOrch) pos.set('orchestrator', [68, hasSentinel ? 205 : 150])
+    if (hasAuditor) pos.set('success-auditor', [168, 255])
+    const workers = nodes.filter(n => !isLeadName(n.name))
+    workers.forEach((m, i) => {
+      const col = i % 2
+      const row = Math.floor(i / 2)
+      pos.set(m.name, [265 + col * 125, 55 + row * 90])
+    })
+  } else {
+    pos.set('coordinator', [70, 150])
+    const others = nodes.filter(n => n.name !== 'coordinator')
+    others.forEach((m, i) => {
+      const col = i % 3
+      const row = Math.floor(i / 3)
+      pos.set(m.name, [255 + col * 130, 55 + row * 90])
+    })
+  }
   const svgNS = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(svgNS, 'svg')
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`)
@@ -310,13 +363,15 @@ function mentions (nodes, counts, retired) {
     if (pos.has(from) && pos.has(to)) edge(from, to, n)
   }
   for (const n of nodes) {
+    if (!pos.has(n.name)) continue
     const [x, y] = pos.get(n.name)
+    const lead = isLeadName(n.name)
     const c = document.createElementNS(svgNS, 'circle')
     c.setAttribute('cx', String(x))
     c.setAttribute('cy', String(y))
     c.setAttribute('r', '13')
-    c.setAttribute('fill', n.name === 'coordinator' ? 'var(--accent-soft)' : 'var(--panel)')
-    c.setAttribute('stroke', n.name === 'coordinator' ? 'var(--accent)' : n.state === 'active' ? 'var(--q-run)' : 'var(--fg3)')
+    c.setAttribute('fill', lead ? 'var(--accent-soft)' : 'var(--panel)')
+    c.setAttribute('stroke', lead ? 'var(--accent)' : n.state === 'active' ? 'var(--q-run)' : 'var(--fg3)')
     c.setAttribute('stroke-width', n.state === 'retired' ? '1.5' : n.state === 'active' ? '2' : '1.5')
     if (retired.has(n.name)) { c.setAttribute('stroke-dasharray', '4 3'); c.setAttribute('fill', 'var(--sunk)') }
     svg.append(c)
@@ -328,7 +383,7 @@ function mentions (nodes, counts, retired) {
     t.setAttribute('text-anchor', 'middle')
     t.setAttribute('fill', retired.has(n.name) ? 'var(--fg4)' : 'var(--fg2)')
     if (retired.has(n.name)) t.setAttribute('text-decoration', 'line-through')
-    t.textContent = n.name === 'coordinator' ? 'coordinator' : '@' + n.name
+    t.textContent = lead ? n.name : '@' + n.name
     svg.append(t)
   }
   const defs = document.createElementNS(svgNS, 'defs')
@@ -368,7 +423,7 @@ function hive (nodes) {
     t.setAttribute('text-anchor', 'middle')
     t.setAttribute('fill', 'var(--fg2)')
     t.setAttribute('font-family', 'var(--mono)')
-    t.textContent = n.name === 'coordinator' ? 'coord' : n.name
+    t.textContent = ROLE_INFO[n.name]?.hiveLabel || n.name
     svg.append(t)
   })
   return svg

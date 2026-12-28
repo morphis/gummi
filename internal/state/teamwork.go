@@ -33,9 +33,9 @@ func (s *Store) CreateTeamwork(ctx context.Context, tw domain.Teamwork) error {
 		tw.Integrity = domain.IntegrityDevelopment
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO teamworks (id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		tw.ID, string(tw.Sentinel), tw.Swarm, string(tw.Orchestrator), tw.Project, tw.Dir,
+		`INSERT INTO teamworks (id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tw.ID, string(tw.Sentinel), tw.Swarm, string(tw.Orchestrator), string(tw.SuccessAuditor), tw.Project, tw.Dir,
 		tw.Phase, tw.Integrity, tw.CreatedAt.UTC().Format(timeFmt))
 	if err != nil {
 		return fmt.Errorf("recording the teamwork of %s: %w", tw.Sentinel, err)
@@ -47,7 +47,7 @@ func (s *Store) CreateTeamwork(ctx context.Context, tw domain.Teamwork) error {
 // for a session that runs none.
 func (s *Store) TeamworkOf(ctx context.Context, sentinel domain.SessionID) (domain.Teamwork, bool, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE sentinel = ?`,
+		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE sentinel = ?`,
 		string(sentinel)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Teamwork{}, false, nil
@@ -61,7 +61,7 @@ func (s *Store) TeamworkOf(ctx context.Context, sentinel domain.SessionID) (doma
 // TeamworkByOrchestrator reads the teamwork a session orchestrates.
 func (s *Store) TeamworkByOrchestrator(ctx context.Context, orchestrator domain.SessionID) (domain.Teamwork, bool, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE orchestrator = ?`,
+		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE orchestrator = ?`,
 		string(orchestrator)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Teamwork{}, false, nil
@@ -72,10 +72,41 @@ func (s *Store) TeamworkByOrchestrator(ctx context.Context, orchestrator domain.
 	return tw, true, nil
 }
 
+// TeamworkBySuccessAuditor reads the teamwork a session audits as Success Auditor.
+func (s *Store) TeamworkBySuccessAuditor(ctx context.Context, auditor domain.SessionID) (domain.Teamwork, bool, error) {
+	if auditor == "" {
+		return domain.Teamwork{}, false, nil
+	}
+	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
+		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE success_auditor = ?`,
+		string(auditor)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Teamwork{}, false, nil
+	}
+	if err != nil {
+		return domain.Teamwork{}, false, fmt.Errorf("reading the teamwork %s audits: %w", auditor, err)
+	}
+	return tw, true, nil
+}
+
+// SetTeamworkSuccessAuditor records the Success Auditor session for a teamwork.
+func (s *Store) SetTeamworkSuccessAuditor(ctx context.Context, teamworkID string, auditor domain.SessionID) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE teamworks SET success_auditor = ? WHERE id = ?`,
+		string(auditor), teamworkID)
+	if err != nil {
+		return fmt.Errorf("setting success auditor of teamwork %s: %w", teamworkID, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("setting success auditor of teamwork %s: %w", teamworkID, sql.ErrNoRows)
+	}
+	return nil
+}
+
 // TeamworkByID reads one teamwork.
 func (s *Store) TeamworkByID(ctx context.Context, id string) (domain.Teamwork, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE id = ?`, id))
+		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE id = ?`, id))
 	if err != nil {
 		return domain.Teamwork{}, fmt.Errorf("reading the teamwork %s: %w", id, err)
 	}
@@ -85,7 +116,7 @@ func (s *Store) TeamworkByID(ctx context.Context, id string) (domain.Teamwork, e
 // TeamworkBySwarm reads the teamwork a roster serves, when it serves one.
 func (s *Store) TeamworkBySwarm(ctx context.Context, swarm string) (domain.Teamwork, bool, error) {
 	tw, err := scanTeamwork(s.db.QueryRowContext(ctx,
-		`SELECT id, sentinel, swarm, orchestrator, project, dir, phase, integrity, created_at FROM teamworks WHERE swarm = ?`, swarm))
+		`SELECT id, sentinel, swarm, orchestrator, success_auditor, project, dir, phase, integrity, created_at FROM teamworks WHERE swarm = ?`, swarm))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Teamwork{}, false, nil
 	}
@@ -114,6 +145,10 @@ func (s *Store) TeamworkChildrenBySentinel(ctx context.Context) (map[domain.Sess
 		SELECT sentinel, orchestrator, 'orchestrator', 1, 1, 'team'
 		FROM teamworks
 		WHERE orchestrator != ''
+		UNION ALL
+		SELECT sentinel, success_auditor, 'success-auditor', 0, 1, 'team'
+		FROM teamworks
+		WHERE success_auditor != ''
 		UNION ALL
 		SELECT t.sentinel, m.session, '@' || m.name, 0, CASE WHEN m.removed_at = '' THEN 1 ELSE 0 END, 'team'
 		FROM swarm_members m
@@ -171,12 +206,13 @@ func (s *Store) TeamworkChildSessions(ctx context.Context) (map[domain.SessionID
 
 func scanTeamwork(r rowScanner) (domain.Teamwork, error) {
 	var tw domain.Teamwork
-	var sentinel, orchestrator, created string
-	if err := r.Scan(&tw.ID, &sentinel, &tw.Swarm, &orchestrator, &tw.Project, &tw.Dir, &tw.Phase, &tw.Integrity, &created); err != nil {
+	var sentinel, orchestrator, successAuditor, created string
+	if err := r.Scan(&tw.ID, &sentinel, &tw.Swarm, &orchestrator, &successAuditor, &tw.Project, &tw.Dir, &tw.Phase, &tw.Integrity, &created); err != nil {
 		return tw, err
 	}
 	tw.Sentinel = domain.SessionID(sentinel)
 	tw.Orchestrator = domain.SessionID(orchestrator)
+	tw.SuccessAuditor = domain.SessionID(successAuditor)
 	parsed, terr := time.Parse(timeFmt, created)
 	if terr != nil {
 		return tw, fmt.Errorf("parsing the teamwork's creation: %w", terr)
@@ -186,12 +222,12 @@ func scanTeamwork(r rowScanner) (domain.Teamwork, error) {
 }
 
 // UpdateTeamwork writes the fields a teamwork's own tools change: the
-// roster, the orchestrator, the project, the directory, the phase and the
-// integrity mode.
+// roster, the orchestrator, the success auditor, the project, the directory,
+// the phase and the integrity mode.
 func (s *Store) UpdateTeamwork(ctx context.Context, tw domain.Teamwork) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE teamworks SET swarm = ?, orchestrator = ?, project = ?, dir = ?, phase = ?, integrity = ? WHERE id = ?`,
-		tw.Swarm, string(tw.Orchestrator), tw.Project, tw.Dir, tw.Phase, tw.Integrity, tw.ID)
+		`UPDATE teamworks SET swarm = ?, orchestrator = ?, success_auditor = ?, project = ?, dir = ?, phase = ?, integrity = ? WHERE id = ?`,
+		tw.Swarm, string(tw.Orchestrator), string(tw.SuccessAuditor), tw.Project, tw.Dir, tw.Phase, tw.Integrity, tw.ID)
 	if err != nil {
 		return fmt.Errorf("updating the teamwork %s: %w", tw.ID, err)
 	}

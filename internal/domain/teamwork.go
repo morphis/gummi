@@ -17,12 +17,13 @@ import (
 // session id (one teamwork per session, as one swarm per coordinator); the
 // roster is a swarm whose coordinator is the orchestrator.
 type Teamwork struct {
-	ID           string
-	Sentinel     SessionID
-	Swarm        string // the roster's swarm id
-	Orchestrator SessionID
-	Project      string // the slug; the directory is .gummi/teamwork/<project>
-	Dir          string
+	ID             string
+	Sentinel       SessionID
+	Swarm          string // the roster's swarm id
+	Orchestrator   SessionID
+	SuccessAuditor SessionID
+	Project        string // the slug; the directory is .gummi/teamwork/<project>
+	Dir            string
 	// Phase is scoping, executing or done. Scoping is the interview and
 	// the prompt artifact; executing begins when the person approves and
 	// the orchestrator starts.
@@ -51,11 +52,12 @@ const (
 // TeamworkID is the id a teamwork carries: "tw-" and Sentinel's id.
 func TeamworkID(sentinel SessionID) string { return "tw-" + string(sentinel) }
 
-// Board names a teamwork's two roles post under, beside the members'
+// Board names a teamwork's roles post under, beside the members'
 // @names. A plain swarm's coordinating session posts as "coordinator".
 const (
-	SentinelName     = "sentinel"
-	OrchestratorName = "orchestrator"
+	SentinelName       = "sentinel"
+	OrchestratorName   = "orchestrator"
+	SuccessAuditorName = "success-auditor"
 )
 
 // Milestone is one row of the ledger: the plan's milestone, its gate (what

@@ -12,12 +12,16 @@ package engine
 // it is not a workflow: no stage, no gate, no plan is gummi's to hold.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -111,10 +115,19 @@ func coordinatorSwarmTools() []agent.ToolDef {
 					"description": "When true, interrupt any mentioned member that is mid-turn so it stops its current turn and picks up this post immediately instead of waiting for its turn to finish. Use for urgent course corrections, stand-downs, or time-saving redirects.",
 				},
 			}, "text"),
-		mkTool(boardReadToolName,
-			"Read your swarm's board: the ordered feed of posts, each with its sender, number, mentions and time.",
-			map[string]any{"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."}}),
+		swarmBoardReadTool(),
 	}
+}
+
+func swarmBoardReadTool() agent.ToolDef {
+	return mkTool(boardReadToolName,
+		"Read your swarm's board: the ordered feed of posts, each with its sender, number, mentions and time. "+
+			"Long posts are truncated by default with a marker; pass post=<N> to read one post in full or full=true to read all matching posts without per-post truncation.",
+		map[string]any{
+			"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."},
+			"post":  map[string]any{"type": "integer", "description": "Read a single post #N in full without truncation (ignores since)."},
+			"full":  map[string]any{"type": "boolean", "description": "When true, return matching posts in full (subject to a generous total response cap)."},
+		})
 }
 
 // memberBoardTools are the board tools a member carries — the board is the
@@ -126,9 +139,7 @@ func memberBoardTools() []agent.ToolDef {
 				"Address who the post is for with @name, a numbered pool's @prefix, @coordinator, or @all; a mention wakes a waiting member at no cost until then. "+
 				"Workers do not message each other privately: the board is the whole team's talk, in order. When your brief's report format says so, follow it (\"post @verifier [done] …\").",
 			map[string]any{"text": str("The post. Name who it is for with @mentions in the words.")}, "text"),
-		mkTool(boardReadToolName,
-			"Read your swarm's board: the ordered feed of posts, each with its sender, number, mentions and time.",
-			map[string]any{"since": map[string]any{"type": "integer", "description": "Only posts numbered above this; empty reads the whole board."}}),
+		swarmBoardReadTool(),
 	}
 }
 
@@ -335,8 +346,12 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	// The brief is the board's first word about the member: posted so every
 	// member sees who owns what. It names the member, but wakes nobody —
 	// the member's opening turn already carries it.
+	from := domain.CoordinatorName
+	if tw, twRole, ok, _ := e.teamworkOfSession(ctx, agentSession.ID); ok && tw.Swarm == role.swarm.ID && twRole != "" {
+		from = twRole
+	}
 	if _, err := e.cfg.Store.AppendPost(ctx, domain.SwarmPost{
-		Swarm: role.swarm.ID, From: domain.CoordinatorName,
+		Swarm: role.swarm.ID, From: from,
 		Text: fmt.Sprintf("@%s your brief: %s", name, brief), Mentions: []string{name}, At: e.now(),
 	}); err != nil {
 		return "", fmt.Errorf("added @%s (%s) but could not post its brief: %w", name, child.ID, err)
@@ -349,12 +364,148 @@ func (e *Engine) swarmMemberAddText(ctx context.Context, agentSession domain.Ses
 	return fmt.Sprintf("added @%s as session %s, working in %s; its brief is on the board; you are woken when it ends a turn", name, child.ID, where), nil
 }
 
-// swarmMemberCopy cuts a member's working copy: a git worktree under the
-// workspace's .gummi/swarm/<swarm>/<name>, cut from the base the member's
-// coordinator works in — the workspace, or the teamwork's directory when
-// the roster serves one (DESIGN §3y) — the one narrow place gummi runs
-// git (DESIGN §3x, the amended no-git rule). A base that is not a git
-// checkout has no copies: its members share the one tree.
+const (
+	nonGitCopyMaxFiles = 10000
+	nonGitCopyMaxBytes = 512 << 20 // 512 MiB
+)
+
+func shouldSkipCopyEntry(rel string, isDir bool) bool {
+	if isDir {
+		switch filepath.Base(rel) {
+		case ".git", ".gummi", "node_modules":
+			return true
+		}
+	}
+	return false
+}
+
+func copyFilePreserve(src, dst string, mode fs.FileMode) (int64, error) {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
+		return 0, err
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return 0, err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode.Perm())
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return n, err
+}
+
+func copyDirFallback(src, dst string) error {
+	_ = rmtree.RemoveAll(dst)
+	if err := os.MkdirAll(dst, 0o750); err != nil {
+		return err
+	}
+	var files int
+	var totalBytes int64
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == src {
+			return nil
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if shouldSkipCopyEntry(rel, true) {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(dst, rel), 0o750)
+		}
+		if d.Type()&fs.ModeSymlink != 0 || !d.Type().IsRegular() {
+			return nil
+		}
+		files++
+		if files > nonGitCopyMaxFiles {
+			return fmt.Errorf("non-git workspace copy exceeded %d files", nonGitCopyMaxFiles)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if totalBytes+info.Size() > nonGitCopyMaxBytes {
+			return fmt.Errorf("non-git workspace copy exceeded %d bytes", nonGitCopyMaxBytes)
+		}
+		n, err := copyFilePreserve(p, filepath.Join(dst, rel), info.Mode())
+		if err != nil {
+			return err
+		}
+		totalBytes += n
+		return nil
+	})
+	if err != nil {
+		_ = rmtree.RemoveAll(dst)
+		return err
+	}
+	return nil
+}
+
+func (e *Engine) applyDirtyState(base, dst string) error {
+	// 1. Tracked changes (staged + unstaged) relative to HEAD.
+	diffCmd := e.gitCmd(base, "diff", "--binary", "HEAD")
+	var diffOut, diffErr bytes.Buffer
+	diffCmd.Stdout = &diffOut
+	diffCmd.Stderr = &diffErr
+	if err := diffCmd.Run(); err != nil {
+		return fmt.Errorf("snapshotting dirty tracked changes: %w: %s", err, strings.TrimSpace(diffErr.String()))
+	}
+	if diffOut.Len() > 0 {
+		applyCmd := e.gitCmd(dst, "apply", "--whitespace=nowarn", "-")
+		applyCmd.Stdin = bytes.NewReader(diffOut.Bytes())
+		if out, err := applyCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("applying dirty tracked changes: %w: %s", err, strings.TrimSpace(string(out)))
+		}
+	}
+	// 2. Untracked non-ignored files.
+	lsCmd := e.gitCmd(base, "ls-files", "--others", "--exclude-standard", "-z")
+	lsOut, err := lsCmd.Output()
+	if err != nil {
+		return fmt.Errorf("listing untracked files: %w", err)
+	}
+	for _, entry := range bytes.Split(lsOut, []byte{0}) {
+		if len(entry) == 0 {
+			continue
+		}
+		rel := string(entry)
+		if rel == ".gummi" || strings.HasPrefix(rel, ".gummi"+string(filepath.Separator)) || strings.HasPrefix(rel, ".gummi/") {
+			continue
+		}
+		srcPath := filepath.Join(base, filepath.FromSlash(rel))
+		info, err := os.Lstat(srcPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			continue
+		}
+		if _, err := copyFilePreserve(srcPath, filepath.Join(dst, filepath.FromSlash(rel)), info.Mode()); err != nil {
+			return fmt.Errorf("copying untracked file %s: %w", rel, err)
+		}
+	}
+	return nil
+}
+
+// swarmMemberCopy cuts a member's working copy: a detached git worktree under
+// the workspace's .gummi/swarm/<swarm>/<name> (with dirty changes and
+// untracked files snapshotted from the base without mutating it), cut from
+// the base the member's coordinator works in — the workspace, or the
+// teamwork's directory when the roster serves one (DESIGN §3y). When the base
+// is not a git checkout (or has no commits yet), falls back to a safe
+// directory copy skipping .git, .gummi, and node_modules.
 func (e *Engine) swarmMemberCopy(sw domain.Swarm, name string, want bool) (string, error) {
 	if !want {
 		return "", nil
@@ -363,21 +514,33 @@ func (e *Engine) swarmMemberCopy(sw domain.Swarm, name string, want bool) (strin
 	if tw, ok, _ := e.cfg.Store.TeamworkBySwarm(context.Background(), sw.ID); ok && tw.Dir != "" {
 		base = tw.Dir
 	}
-	if out, err := exec.CommandContext(context.Background(), "git", "-C", base, "rev-parse", "--is-inside-work-tree").Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
-		return "", errors.New("this workspace is not a git checkout, so it has no copies to give: its members share the one tree, or the person makes the workspace a checkout")
-	}
 	path := gummidir.Path(e.cfg.Workspace.Root, "swarm", sw.ID, name)
-	cmd := e.gitCmd(base, "worktree", "add", path)
+	isGit := false
+	if out, err := e.gitCmd(base, "rev-parse", "--is-inside-work-tree").Output(); err == nil && strings.TrimSpace(string(out)) == "true" {
+		if err := e.gitCmd(base, "rev-parse", "--verify", "HEAD").Run(); err == nil {
+			isGit = true
+		}
+	}
+	if !isGit {
+		if err := copyDirFallback(base, path); err != nil {
+			return "", fmt.Errorf("copying workspace for @%s: %w", name, err)
+		}
+		return path, nil
+	}
+	cmd := e.gitCmd(base, "worktree", "add", "--detach", path, "HEAD")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("cutting @%s's copy of the workspace: %w: %s", name, err, strings.TrimSpace(string(out)))
+	}
+	if err := e.applyDirtyState(base, path); err != nil {
+		e.dropWorktree(sw.ID, path)
+		return "", fmt.Errorf("copying dirty state for @%s: %w", name, err)
 	}
 	return path, nil
 }
 
 // dropWorktree removes a member's working copy, copy and record alike —
-// what the member left in it that was never landed goes with it. The
-// worktree belongs to the base its roster's coordinator works in: the
-// workspace, or a teamwork's directory.
+// what the member left in it that was never landed goes with it. Works for
+// both git worktrees and non-git copy directories.
 func (e *Engine) dropWorktree(swarm, path string) {
 	if path == "" {
 		return
@@ -386,7 +549,7 @@ func (e *Engine) dropWorktree(swarm, path string) {
 	if tw, ok, _ := e.cfg.Store.TeamworkBySwarm(context.Background(), swarm); ok && tw.Dir != "" {
 		base = tw.Dir
 	}
-	cmd := e.gitCmd(base, "worktree", "remove", path)
+	cmd := e.gitCmd(base, "worktree", "remove", "--force", path)
 	_, _ = cmd.CombinedOutput()
 	_ = rmtree.RemoveAll(path)
 }
@@ -577,6 +740,22 @@ func (ff *FreeformSession) runSwarmCommand(ctx context.Context, args string) (ha
 	if err != nil {
 		return true, err
 	}
+	if tw, twRole, ok, err := e.teamworkOfSession(ctx, f.ID); err != nil {
+		return true, err
+	} else if ok {
+		sess, err := ff.ensureConversation(ctx)
+		if err != nil {
+			return true, err
+		}
+		msg := fmt.Sprintf("this session is already the %s of a teamwork — /swarm cannot start a separate swarm here.", twRole)
+		if tw.Project != "" {
+			msg = fmt.Sprintf("this session is already the %s of teamwork %q — /swarm cannot start a separate swarm here.", twRole, tw.Project)
+		}
+		sess.appendToolDone("gummi /swarm", false, msg)
+		e.persist(sess)
+		e.send(Event{Session: ff.id, Stage: f.Stage, Kind: EventUpdated})
+		return true, nil
+	}
 	role, onBoard, err := e.swarmRoleOf(ctx, f)
 	if err != nil {
 		return true, err
@@ -648,10 +827,20 @@ func (e *Engine) swarmMemberArg(ctx context.Context, role swarmRole, args json.R
 }
 
 // boardOf is the board a session posts on, and the name it posts under: a
-// member its @name; a plain swarm's coordinator "coordinator"; a
-// teamwork's Sentinel "sentinel" and its orchestrator "orchestrator". ok
-// is false for a session with no board to post on.
+// teamwork's Sentinel "sentinel", its orchestrator "orchestrator" (and any
+// future teamwork role such as Success Auditor); a plain swarm's coordinator
+// "coordinator"; a member its @name. ok is false for a session with no board
+// to post on.
 func (e *Engine) boardOf(ctx context.Context, f domain.Session) (domain.Swarm, string, bool, error) {
+	if tw, role, ok, err := e.teamworkOfSession(ctx, f.ID); err != nil {
+		return domain.Swarm{}, "", false, err
+	} else if ok && tw.Swarm != "" {
+		sw, err := e.cfg.Store.SwarmByID(ctx, tw.Swarm)
+		if err != nil {
+			return domain.Swarm{}, "", false, err
+		}
+		return sw, role, true, nil
+	}
 	if sw, ok, err := e.cfg.Store.SwarmOf(ctx, f.ID); err != nil {
 		return domain.Swarm{}, "", false, err
 	} else if ok {
@@ -665,15 +854,6 @@ func (e *Engine) boardOf(ctx context.Context, f domain.Session) (domain.Swarm, s
 			return domain.Swarm{}, "", false, err
 		}
 		return sw, m.Name, m.OnRoster(), nil
-	}
-	if tw, role, ok, err := e.teamworkOfSession(ctx, f.ID); err != nil {
-		return domain.Swarm{}, "", false, err
-	} else if ok && tw.Swarm != "" {
-		sw, err := e.cfg.Store.SwarmByID(ctx, tw.Swarm)
-		if err != nil {
-			return domain.Swarm{}, "", false, err
-		}
-		return sw, role, true, nil
 	}
 	return domain.Swarm{}, "", false, nil
 }
@@ -761,11 +941,14 @@ func (e *Engine) boardRoleTargets(ctx context.Context, sw domain.Swarm, from, te
 		if tw.Sentinel != "" {
 			roleByWord[domain.SentinelName] = boardTarget{name: domain.SentinelName, session: tw.Sentinel}
 		}
+		if tw.SuccessAuditor != "" {
+			roleByWord[domain.SuccessAuditorName] = boardTarget{name: domain.SuccessAuditorName, session: tw.SuccessAuditor}
+		}
 	}
 	var out []boardTarget
 	seen := map[domain.SessionID]bool{}
 	for _, tok := range strings.Fields(text) {
-		tok = strings.Trim(tok, `.,;:!?()"`)
+		tok = strings.Trim(tok, ".,;:!?()\"'`[]")
 		if !strings.HasPrefix(tok, "@") {
 			continue
 		}
@@ -774,8 +957,8 @@ func (e *Engine) boardRoleTargets(ctx context.Context, sw domain.Swarm, from, te
 		if !ok || t.session == "" || seen[t.session] {
 			continue
 		}
-		// Never self-wake: a teamwork orchestrator posts as "coordinator" on
-		// its own swarm, so skip both @coordinator and @orchestrator from it.
+		// Never self-wake: a teamwork orchestrator posts as "orchestrator" (or
+		// legacy "coordinator") on its own swarm, so skip both from it.
 		if word == from || (from == domain.CoordinatorName && t.session == sw.Coordinator) || (from == domain.OrchestratorName && t.session == sw.Coordinator) {
 			continue
 		}
@@ -880,12 +1063,43 @@ func (e *Engine) wakeMentions(ctx context.Context, sw domain.Swarm, n int, fromI
 	return res
 }
 
-// boardReadText answers the board's feed from a post on.
+const (
+	boardReadDefaultPostRunes = 1600
+	boardReadFullCapRunes     = 40000
+)
+
+func formatBoardPost(p domain.SwarmPost, limit int) string {
+	text := strings.TrimSpace(p.Text)
+	if limit > 0 {
+		if r := []rune(text); len(r) > limit {
+			return fmt.Sprintf("#%d %s → %s: %s… [truncated — call board_read(post=%d) for full text]",
+				p.N, p.From, mentionWords(p.Mentions), string(r[:limit]), p.N)
+		}
+	}
+	return fmt.Sprintf("#%d %s → %s: %s", p.N, p.From, mentionWords(p.Mentions), text)
+}
+
+// boardReadOnText answers the board's feed from a post on, a single post #N
+// in full, or all matching posts in full up to a generous total response cap.
 func (e *Engine) boardReadOnText(ctx context.Context, sw domain.Swarm, args json.RawMessage) (string, error) {
 	var a struct {
-		Since int `json:"since"`
+		Since int  `json:"since"`
+		Post  int  `json:"post"`
+		Full  bool `json:"full"`
 	}
 	_ = json.Unmarshal(args, &a)
+	if a.Post > 0 {
+		posts, err := e.cfg.Store.PostsSince(ctx, sw.ID, a.Post-1)
+		if err != nil {
+			return "", err
+		}
+		for _, p := range posts {
+			if p.N == a.Post {
+				return formatBoardPost(p, 0), nil
+			}
+		}
+		return fmt.Sprintf("post #%d not found on this board", a.Post), nil
+	}
 	posts, err := e.cfg.Store.PostsSince(ctx, sw.ID, a.Since)
 	if err != nil {
 		return "", err
@@ -894,8 +1108,27 @@ func (e *Engine) boardReadOnText(ctx context.Context, sw domain.Swarm, args json
 		return "the board is empty: no post since #" + fmt.Sprint(a.Since), nil
 	}
 	var b strings.Builder
-	for _, p := range posts {
-		fmt.Fprintf(&b, "#%d %s → %s: %s\n", p.N, p.From, mentionWords(p.Mentions), headOf(p.Text, 400))
+	totalRunes := 0
+	for i, p := range posts {
+		limit := boardReadDefaultPostRunes
+		if a.Full {
+			limit = 0
+		}
+		line := formatBoardPost(p, limit)
+		lineRunes := len([]rune(line))
+		if a.Full && totalRunes+lineRunes > boardReadFullCapRunes {
+			if i == 0 {
+				line = formatBoardPost(p, boardReadFullCapRunes)
+				b.WriteString(line)
+				break
+			}
+			lastN := posts[i-1].N
+			fmt.Fprintf(&b, "[truncated — total response cap reached at #%d; call board_read(since=%d, full=true) or board_read(post=N) for remaining posts]\n", lastN, lastN)
+			break
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+		totalRunes += lineRunes + 1
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
 }

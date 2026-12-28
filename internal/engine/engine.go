@@ -375,14 +375,17 @@ func (e *Engine) locate(ctx context.Context, f domain.Session) (string, error) {
 }
 
 // teamworkDirOf is the project directory of the teamwork a session serves —
-// as its Sentinel, its orchestrator, or a member of the orchestrator's
-// roster. ok is false for a session outside any teamwork, or one whose
-// teamwork has no directory yet.
+// as its Sentinel, its orchestrator, its success auditor, or a member of the
+// orchestrator's roster. ok is false for a session outside any teamwork, or
+// one whose teamwork has no directory yet.
 func (e *Engine) teamworkDirOf(ctx context.Context, id domain.SessionID) (string, bool) {
 	if tw, ok, err := e.cfg.Store.TeamworkOf(ctx, id); err == nil && ok {
 		return tw.Dir, tw.Dir != ""
 	}
 	if tw, ok, err := e.cfg.Store.TeamworkByOrchestrator(ctx, id); err == nil && ok {
+		return tw.Dir, tw.Dir != ""
+	}
+	if tw, ok, err := e.cfg.Store.TeamworkBySuccessAuditor(ctx, id); err == nil && ok {
 		return tw.Dir, tw.Dir != ""
 	}
 	m, ok, err := e.cfg.Store.MemberOfSession(ctx, id)

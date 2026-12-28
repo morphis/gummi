@@ -137,7 +137,34 @@ function lineage () {
   btn.addEventListener('click', () => {
     const all = childrenOf(r.id)
     const open = all.filter(k => k.status !== 'done' && k.status !== 'retired')
-    openMenu(btn, (open.length ? open : all).map(k => ({ label: k.title, hint: liveLine(k), testid: `child-${k.id}`, onClick: () => ctx.select(k.id) })), { testid: 'session-children' })
+    const base = (open.length ? open : all).map(k => ({ label: k.title, hint: liveLine(k), testid: `child-${k.id}`, onClick: () => ctx.select(k.id) }))
+    if (!r.teamwork) {
+      openMenu(btn, base, { testid: 'session-children' })
+      return
+    }
+    const seen = new Set(base.map(it => it.testid))
+    get(sessionPath(r.id, 'swarm')).then((sw) => {
+      const items = [...base]
+      const addLead = (id, label, hint) => {
+        if (!id || id === r.id) return
+        const tid = `child-${id}`
+        if (seen.has(tid)) return
+        seen.add(tid)
+        items.push({ label, hint, testid: tid, onClick: () => ctx.select(id) })
+      }
+      const roleLabels = { orchestrator: 'Project Orchestrator', 'success-auditor': 'Success Auditor' }
+      for (const m of sw?.members || []) {
+        if (roleLabels[m.name]) addLead(m.session, roleLabels[m.name], m.state || 'open')
+      }
+      if (sw?.teamwork?.orchestrator) addLead(sw.teamwork.orchestrator, 'Project Orchestrator', 'open')
+      if (!items.length) {
+        items.push({ label: 'Open Teamwork pane', hint: r.teamwork.project || r.teamwork.phase, testid: 'child-teamwork-pane', onClick: () => ctx.setTab('swarm') })
+      }
+      openMenu(btn, items, { testid: 'session-children' })
+    }).catch(() => {
+      const items = base.length ? base : [{ label: 'Open Teamwork pane', hint: r.teamwork.project || r.teamwork.phase, testid: 'child-teamwork-pane', onClick: () => ctx.setTab('swarm') }]
+      openMenu(btn, items, { testid: 'session-children' })
+    })
   })
   return h('span', { class: 'lineage', testid: 'session-started-sessions' }, 'started ', btn)
 }

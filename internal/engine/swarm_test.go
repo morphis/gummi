@@ -365,17 +365,47 @@ func TestARemovedMemberIsGoneForGood(t *testing.T) {
 	}
 }
 
-// TestAMemberWorksInItsOwnCopy: the coordinator's copy is a git worktree
-// under the workspace's .gummi, Engine.locate answers it, and removal
-// deletes it. In a workspace that is not a git checkout, a copy is refused.
+// TestAMemberWorksInItsOwnCopy: the coordinator's copy is a detached git
+// worktree under the workspace's .gummi, Engine.locate answers it, and removal
+// deletes it. In a workspace that is not a git checkout, a copy falls back to
+// a safe directory copy skipping .git, .gummi, and node_modules.
 func TestAMemberWorksInItsOwnCopy(t *testing.T) {
 	e, _, f, sw := swarmEngine(t)
 	ctx := context.Background()
 
-	// not a git checkout: no copies to give
-	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgsCopy(t, "parser", "own the parser", 4, true)); err == nil ||
-		!strings.Contains(err.Error(), "not a git checkout") {
-		t.Fatalf("a copy outside a checkout = %v, want it refused", err)
+	// not a git checkout: safe directory copy fallback
+	if err := os.WriteFile(filepath.Join(e.cfg.Workspace.Root, "hello.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(e.cfg.Workspace.Root, "node_modules", "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.cfg.Workspace.Root, "node_modules", "pkg", "index.js"), []byte("ignored"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.swarmMemberAddText(ctx, f, swarmRole{coordinator: true, swarm: sw}, memberArgsCopy(t, "fallback", "own the fallback copy", 4, true)); err != nil {
+		t.Fatalf("a copy outside a checkout = %v, want directory copy fallback", err)
+	}
+	fbID := memberOf(t, e, sw, "fallback")
+	fbMember, ok, _ := e.cfg.Store.MemberOfSession(ctx, fbID)
+	if !ok || fbMember.CopyPath == "" {
+		t.Fatalf("@fallback reads %+v, want a copy path", fbMember)
+	}
+	if b, err := os.ReadFile(filepath.Join(fbMember.CopyPath, "hello.txt")); err != nil || string(b) != "hi" {
+		t.Fatalf("@fallback copy hello.txt = %q (%v), want \"hi\"", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(fbMember.CopyPath, "node_modules")); !os.IsNotExist(err) {
+		t.Fatalf("@fallback copy should skip node_modules: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(fbMember.CopyPath, ".gummi")); !os.IsNotExist(err) {
+		t.Fatalf("@fallback copy should skip .gummi: %v", err)
+	}
+	waitIdle(t, e, fbID)
+	if _, err := e.swarmMemberRemoveText(ctx, f, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "fallback"})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(fbMember.CopyPath); !os.IsNotExist(err) {
+		t.Fatalf("@fallback's copy survived its removal: %v", err)
 	}
 
 	// make the workspace a git checkout with one commit
@@ -404,22 +434,22 @@ func TestAMemberWorksInItsOwnCopy(t *testing.T) {
 	if !strings.Contains(out, "its own copy of the workspace") {
 		t.Fatalf("the add says %q", out)
 	}
-	child := startedChild(t, e, f.ID)
-	m, ok, _ := e.cfg.Store.MemberOfSession(ctx, child.ID)
+	parserID := memberOf(t, e, sw, "parser")
+	m, ok, _ := e.cfg.Store.MemberOfSession(ctx, parserID)
 	if !ok || m.CopyPath == "" {
 		t.Fatalf("@parser reads %+v, want a copy path", m)
 	}
 	if _, err := os.Stat(m.CopyPath); err != nil {
 		t.Fatalf("@parser's copy: %v", err)
 	}
-	member, err := e.cfg.Store.GetSession(ctx, child.ID)
+	member, err := e.cfg.Store.GetSession(ctx, parserID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if wd, lerr := e.locate(ctx, member); lerr != nil || wd != m.CopyPath {
 		t.Fatalf("locate = %q (%v), want the copy %q", wd, lerr, m.CopyPath)
 	}
-	waitIdle(t, e, child.ID)
+	waitIdle(t, e, parserID)
 	if _, err := e.swarmMemberRemoveText(ctx, f, swarmRole{coordinator: true, swarm: sw}, jsonArgs(t, map[string]any{"name": "parser"})); err != nil {
 		t.Fatal(err)
 	}

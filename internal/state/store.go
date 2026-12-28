@@ -343,15 +343,16 @@ CREATE TABLE IF NOT EXISTS swarm_posts (
 -- coordinates the roster (a swarm whose coordinator is the orchestrator);
 -- the ledger is rows the coordinator maintains with tools.
 CREATE TABLE IF NOT EXISTS teamworks (
-	id          TEXT PRIMARY KEY,
-	sentinel    TEXT NOT NULL UNIQUE,
-	swarm       TEXT NOT NULL,
-	orchestrator TEXT NOT NULL DEFAULT '',
-	project     TEXT NOT NULL DEFAULT '',
-	dir         TEXT NOT NULL DEFAULT '',
-	phase       TEXT NOT NULL DEFAULT 'scoping',
-	integrity   TEXT NOT NULL DEFAULT 'development',
-	created_at  TEXT NOT NULL
+	id              TEXT PRIMARY KEY,
+	sentinel        TEXT NOT NULL UNIQUE,
+	swarm           TEXT NOT NULL,
+	orchestrator    TEXT NOT NULL DEFAULT '',
+	success_auditor TEXT NOT NULL DEFAULT '',
+	project         TEXT NOT NULL DEFAULT '',
+	dir             TEXT NOT NULL DEFAULT '',
+	phase           TEXT NOT NULL DEFAULT 'scoping',
+	integrity       TEXT NOT NULL DEFAULT 'development',
+	created_at      TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS teamwork_milestones (
 	teamwork   TEXT NOT NULL,
@@ -1038,6 +1039,7 @@ var migrations = []string{
 	// Stack membership and order (internal/domain/stack.go). Empty stack
 	// id reads as "not stacked", which every pre-existing session is.
 	`ALTER TABLE sessions ADD COLUMN stack_id TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE teamworks ADD COLUMN success_auditor TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE sessions ADD COLUMN stack_pos INTEGER NOT NULL DEFAULT 0`,
 	`CREATE INDEX IF NOT EXISTS sessions_stack ON sessions(stack_id)`,
 	// The commit a check baseline was measured on. Empty for a baseline

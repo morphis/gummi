@@ -350,6 +350,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		}
 		// the sessions this one starts, steers, answers and closes (DESIGN
 		// §30), and the schedules it proposes
+		isOrchestrator := e.isTeamworkOrchestrator(ctx, f.ID)
 		if !f.IsChild() {
 			own := agentTools()
 			extra = append(extra, own...)
@@ -359,7 +360,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 				hint += agentToolHintNoAllowance
 			}
 			hints = append(hints, hint)
-		} else if e.isTeamworkOrchestrator(ctx, f.ID) {
+		} else if isOrchestrator {
 			// A teamwork's Project Orchestrator is a child session that
 			// coordinates its own roster (DESIGN §35, decision 42): give it
 			// session_answer and session_escalate so worker questions go
@@ -374,8 +375,16 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		if role, on, err := e.swarmRoleOf(ctx, f); err == nil && on {
 			var swarm []agent.ToolDef
 			if role.coordinator {
-				swarm = coordinatorSwarmTools()
-				hints = append(hints, swarmCoordinatorHint)
+				if isOrchestrator {
+					// A teamwork's Project Orchestrator carries its own
+					// hint (teamworkOrchestratorHint) and a named swarm;
+					// omit swarm_start and swarmCoordinatorHint, and use
+					// the teamwork-aware board_post description.
+					swarm = orchestratorSwarmTools()
+				} else {
+					swarm = coordinatorSwarmTools()
+					hints = append(hints, swarmCoordinatorHint)
+				}
 			} else {
 				isSwarmMember = true
 				swarm = memberBoardTools()
@@ -407,9 +416,15 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 	}
 
 	var outputTokenMax int
-	if isSwarmMember {
-		// Cap single-step output on swarm workers so runaway thinking loops
-		// cannot pin a local inference slot for 10+ minutes.
+	disableSubagents := isSwarmMember
+	if !disableSubagents {
+		if _, ok, err := e.cfg.Store.TeamworkBySuccessAuditor(ctx, f.ID); err == nil && ok {
+			disableSubagents = true
+		}
+	}
+	if disableSubagents {
+		// Cap single-step output on swarm workers and success auditors so
+		// runaway thinking loops cannot pin a local inference slot for 10+ minutes.
 		outputTokenMax = swarmMemberOutputTokenMax
 	}
 
@@ -422,7 +437,7 @@ func (ff *FreeformSession) spawn(ctx context.Context, seed []Message, resumeID s
 		MaxCredits:       backendCap(f, budget),
 		Tools:            tools,
 		OutputTokenMax:   outputTokenMax,
-		DisableSubagents: isSwarmMember,
+		DisableSubagents: disableSubagents,
 		MCPSockPath:      mcpPath,
 		GummiSessionID:   string(ff.id),
 		// The session lives past its turns, so the backend's own watch

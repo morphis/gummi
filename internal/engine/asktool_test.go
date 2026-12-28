@@ -555,6 +555,23 @@ func TestDispatchClientToolContextCancel(t *testing.T) {
 	}
 }
 
+// TestDispatchClientToolSwarmMemberStop verifies swarm_member_stop routes
+// through handleSwarmTool instead of returning "unknown tool".
+func TestDispatchClientToolSwarmMemberStop(t *testing.T) {
+	e := newEngine(t, agent.NewFake("ack"))
+	f := freeformSession(1, "Swarm coord")
+	seedSession(t, e, f)
+	s := attach(t, e, f)
+	waitTurn(t, e)
+	res, err := e.DispatchClientTool(context.Background(), s, swarmMemberStopToolName, json.RawMessage(`{"name":"worker"}`))
+	if err != nil {
+		t.Fatalf("dispatch err = %v", err)
+	}
+	if strings.Contains(res, "unknown tool") {
+		t.Fatalf("swarm_member_stop was rejected as unknown tool: %q", res)
+	}
+}
+
 // seedSession stores f, once, for a test whose engine has not seen it yet.
 func seedSession(t *testing.T, e *Engine, f domain.Session) {
 	t.Helper()
