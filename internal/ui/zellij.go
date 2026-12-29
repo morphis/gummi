@@ -59,3 +59,17 @@ func (m *Shell) editorKeyHint() string {
 	}
 	return "ctrl+g"
 }
+
+func (m *Shell) modelKeyHint() string {
+	if m.zellij {
+		return "f4"
+	}
+	return "alt+m"
+}
+
+func (m *Shell) budgetKeyHint() string {
+	if m.zellij {
+		return "f5"
+	}
+	return "alt+b"
+}

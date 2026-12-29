@@ -47,6 +47,7 @@ type remoteState struct {
 	snaps        map[domain.SessionID]engine.Snapshot
 	threads      map[domain.SessionID][]webapi.Item
 	defaultAgent webapi.SessionModel
+	formLoaded   bool
 	viewers      []webapi.Viewer
 
 	// Monotonic request sequence numbers so out-of-order HTTP responses never
@@ -94,6 +95,13 @@ type (
 		id   domain.SessionID
 		text string
 		err  error
+	}
+	remoteSwarmMsg struct {
+		id    domain.SessionID
+		swarm webapi.Swarm
+		open  bool
+		found bool
+		err   error
 	}
 )
 
@@ -160,7 +168,6 @@ func runRemoteStreamLoop(ctx context.Context, client *webclient.Client, initialS
 			backoff = min(backoff*2, 5*time.Second)
 			continue
 		}
-		backoff = 250 * time.Millisecond
 		reconnected := everConnected
 		everConnected = true
 		if reconnected {
@@ -173,6 +180,7 @@ func runRemoteStreamLoop(ctx context.Context, client *webclient.Client, initialS
 		}
 		// Close the stream promptly when ctx cancels so Next() unblocks.
 		stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
+		sawEvent := false
 		for {
 			ev, nerr := stream.Next()
 			if nerr != nil {
@@ -188,8 +196,24 @@ func runRemoteStreamLoop(ctx context.Context, client *webclient.Client, initialS
 						return
 					}
 				}
+				if !sawEvent {
+					select {
+					case <-time.After(backoff):
+					case <-ctx.Done():
+						return
+					}
+					backoff = min(backoff*2, 5*time.Second)
+				} else {
+					select {
+					case <-time.After(backoff):
+					case <-ctx.Done():
+						return
+					}
+				}
 				break
 			}
+			sawEvent = true
+			backoff = 250 * time.Millisecond
 			if ev.ID != "" {
 				since = ev.ID
 			}
@@ -381,17 +405,44 @@ func (m *Shell) updateRemote(msg tea.Msg) (tea.Cmd, bool) {
 	case remoteFormMsg:
 		if msg.err == nil {
 			f := msg.form
+			prevPrefill := m.envelopePrefill()
 			m.envelope = f.Envelope
 			sm := f.Models
 			m.modelCatalog = &sm
 			m.remote.defaultAgent = sm.Default
-			if !m.draftEnvSet {
+			if !m.draftEnvSet || (!m.remote.formLoaded && m.draftEnvelope == prevPrefill) {
 				m.draftEnvelope = m.envelopePrefill()
 			}
-			// Refresh any open model picker dialog.
+			m.remote.formLoaded = true
+			// Refresh any open model or effort picker dialog.
 			if mp, ok := m.Overlay.Top().(*modelPickerDialog); ok {
 				mp.models = sm
 			}
+			if ep, ok := m.Overlay.Top().(*effortPickerDialog); ok {
+				ep.models = sm
+			}
+		}
+		return nil, true
+
+	case remoteSwarmMsg:
+		if msg.err != nil {
+			if msg.open {
+				m.notice = noticeMsg{text: sanitize(formatRemoteErr(msg.err)), isErr: true, id: msg.id}
+			}
+			return nil, true
+		}
+		if !msg.found {
+			if msg.open {
+				m.notice = noticeMsg{text: m.sessionName(msg.id) + ": no active swarm or teamwork", id: msg.id}
+			}
+			return nil, true
+		}
+		if sd, ok := m.Overlay.Top().(*swarmOverlayDialog); ok && sd.sessionID == msg.id {
+			sd.updateSwarm(msg.swarm)
+			return nil, true
+		}
+		if msg.open {
+			m.Overlay.Push(newSwarmOverlayDialog(m, msg.swarm).setSession(msg.id))
 		}
 		return nil, true
 
@@ -558,11 +609,14 @@ func (m *Shell) handleRemoteEvent(msg remoteEventMsg) tea.Cmd {
 		m.remote.lost = false
 		m.notice = noticeMsg{text: "reconnected to gummi web"}
 		var cmds []tea.Cmd
-		cmds = append(cmds, m.remoteLoadWorkspaceCmd())
+		cmds = append(cmds, m.remoteLoadWorkspaceCmd(), m.remoteLoadFormCmd())
 		if m.sessionOpen && !m.draftActive {
 			if cur := m.selectedID(); cur != "" {
 				cmds = append(cmds, m.remoteLoadSessionCmd(cur))
 			}
+		}
+		if cmd := m.refreshOpenSwarmOverlay(); cmd != nil {
+			cmds = append(cmds, cmd)
 		}
 		return tea.Batch(cmds...)
 	}
@@ -593,7 +647,11 @@ func (m *Shell) handleRemoteEvent(msg remoteEventMsg) tea.Cmd {
 	ch := *ev.Change
 	switch ch.Kind {
 	case webapi.ChangeWorkspace:
-		return m.remoteLoadWorkspaceCmd()
+		cmds := []tea.Cmd{m.remoteLoadWorkspaceCmd()}
+		if cmd := m.refreshOpenSwarmOverlay(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		return tea.Batch(cmds...)
 	case webapi.ChangeSession:
 		id := domain.SessionID(ch.ID)
 		if ch.Gone {
@@ -604,14 +662,20 @@ func (m *Shell) handleRemoteEvent(msg remoteEventMsg) tea.Cmd {
 			return m.remoteLoadWorkspaceCmd()
 		}
 		if id != "" {
+			var cmds []tea.Cmd
 			if m.sessionOpen && !m.draftActive && m.selectedID() == id {
-				return m.remoteLoadSessionCmd(id)
+				cmds = append(cmds, m.remoteLoadSessionCmd(id))
+			} else {
+				// Evict stale cache for non-selected sessions rather than firing
+				// unbounded background HTTP fetches for every session ever visited.
+				delete(m.remote.sessions, id)
+				delete(m.remote.snaps, id)
+				delete(m.remote.threads, id)
 			}
-			// Evict stale cache for non-selected sessions rather than firing
-			// unbounded background HTTP fetches for every session ever visited.
-			delete(m.remote.sessions, id)
-			delete(m.remote.snaps, id)
-			delete(m.remote.threads, id)
+			if cmd := m.refreshOpenSwarmOverlay(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			return tea.Batch(cmds...)
 		}
 	case webapi.ChangeLive:
 		id := domain.SessionID(ch.ID)
@@ -946,6 +1010,26 @@ func (m *Shell) remoteRowBusyWord(id domain.SessionID) string {
 	return "working"
 }
 
+func (m *Shell) remoteRowWatching(id domain.SessionID) bool {
+	if m.remote == nil {
+		return false
+	}
+	if wr, ok := m.remote.rows[id]; ok {
+		return wr.Status == webapi.StatusWatching
+	}
+	return false
+}
+
+func (m *Shell) remoteRowTeam(id domain.SessionID) (summary, kind string, ok bool) {
+	if m.remote == nil {
+		return "", "", false
+	}
+	if wr, exists := m.remote.rows[id]; exists && wr.Team != "" {
+		return wr.Team, wr.TeamKind, true
+	}
+	return "", "", false
+}
+
 func (m *Shell) remoteSessionSnap(id domain.SessionID) (engine.Snapshot, bool) {
 	if m.remote == nil {
 		return engine.Snapshot{}, false
@@ -1053,7 +1137,13 @@ func (m *Shell) remoteSendLine(f domain.Session, text string, images []engine.At
 func (m *Shell) remoteAnswerAsk(id domain.SessionID, optionID, words string) tea.Cmd {
 	d := m.remoteDecision(id)
 	if d == nil {
-		return m.remoteSendLine(domain.Session{ID: id, Kind: domain.KindFreeform}, words, nil)
+		trimmed := strings.TrimSpace(words)
+		if trimmed == "" {
+			return func() tea.Msg {
+				return noticeMsg{text: "the question is no longer open — refreshing", isErr: true, id: id, reload: true}
+			}
+		}
+		return m.remoteSendLine(domain.Session{ID: id, Kind: domain.KindFreeform}, trimmed, nil)
 	}
 	client := m.remote.client
 	ctx := m.remote.ctx
@@ -1069,6 +1159,30 @@ func (m *Shell) remoteAnswerAsk(id domain.SessionID, optionID, words string) tea
 			return noticeMsg{text: sanitize(formatRemoteErr(err)), isErr: true, id: id, reload: true}
 		}
 		return noticeMsg{clearInbox: id, reload: true}
+	}
+}
+
+func (m *Shell) remoteSettleCmd(id domain.SessionID) tea.Cmd {
+	name := m.sessionName(id)
+	return m.remoteRunAction(id, "settle", webapi.ActionRequest{}, name+": left as it is — your next line starts a fresh turn")
+}
+
+func (m *Shell) remoteLoadSwarmCmd(id domain.SessionID, open bool) tea.Cmd {
+	if m.remote == nil || id == "" {
+		return nil
+	}
+	client := m.remote.client
+	ctx := m.remote.ctx
+	return func() tea.Msg {
+		sw, err := client.Swarm(ctx, string(id))
+		if err != nil {
+			var apiErr *webclient.APIError
+			if errors.As(err, &apiErr) && apiErr.Status == 404 {
+				return remoteSwarmMsg{id: id, open: open, found: false}
+			}
+			return remoteSwarmMsg{id: id, open: open, err: err}
+		}
+		return remoteSwarmMsg{id: id, swarm: sw, open: open, found: true}
 	}
 }
 

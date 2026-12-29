@@ -32,6 +32,7 @@ const (
 type todoCache struct {
 	id    domain.SessionID
 	n     int
+	sig   uint64
 	todos []threadfold.Todo
 	ok    bool
 }
@@ -75,11 +76,12 @@ func (m *Shell) storedTodos(id domain.SessionID, events []state.SessionEvent) []
 	if len(events) == 0 {
 		return nil
 	}
-	if m.todoMemo.ok && m.todoMemo.id == id && m.todoMemo.n == len(events) {
+	sig := eventsCacheHash(events)
+	if m.todoMemo.ok && m.todoMemo.id == id && m.todoMemo.n == len(events) && m.todoMemo.sig == sig {
 		return m.todoMemo.todos
 	}
 	t := threadfold.LatestTodos(threadfold.Items(events))
-	m.todoMemo = todoCache{id: id, n: len(events), todos: t, ok: true}
+	m.todoMemo = todoCache{id: id, n: len(events), sig: sig, todos: t, ok: true}
 	return t
 }
 
@@ -148,9 +150,13 @@ func todoPanelLines(s *theme.Styles, todos []threadfold.Todo, collapsed bool, ke
 		}
 	}
 	choose(capRows)
+	showMore := false
 	if len(pick) < len(todos) {
-		capRows = max(capRows-1, 1)
-		choose(capRows)
+		if capRows >= 2 {
+			capRows--
+			choose(capRows)
+			showMore = true
+		}
 	}
 	for i, t := range todos {
 		if !pick[i] {
@@ -158,8 +164,10 @@ func todoPanelLines(s *theme.Styles, todos []threadfold.Todo, collapsed bool, ke
 		}
 		out = append(out, todoRow(s, t, w))
 	}
-	if hidden := len(todos) - len(pick); hidden > 0 {
-		out = append(out, "  "+s.Faint.Render(fmt.Sprintf("+%d more", hidden)))
+	if showMore {
+		if hidden := len(todos) - len(pick); hidden > 0 {
+			out = append(out, "  "+s.Faint.Render(fmt.Sprintf("+%d more", hidden)))
+		}
 	}
 	return out
 }

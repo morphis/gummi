@@ -152,8 +152,8 @@ func TestToolDiffLinesCapAndNarrowWidth(t *testing.T) {
 			{
 				lines := expandedActivityBoxWithKey(s, []engine.Message{msg}, w, "alt+o")
 				joined := stripANSI(strings.Join(lines, "\n"))
-				if !strings.Contains(joined, "… 8 more lines · alt+o") {
-					t.Errorf("theme=%s w=%d missing cap footer:\n%s", name, w, joined)
+				if !strings.Contains(joined, "… 8 more lines") || strings.Contains(joined, "… 8 more lines · alt+o") {
+					t.Errorf("theme=%s w=%d bad cap footer:\n%s", name, w, joined)
 				}
 				if !strings.Contains(joined, "+ var veryLong") {
 					t.Errorf("theme=%s w=%d missing addition line:\n%s", name, w, joined)

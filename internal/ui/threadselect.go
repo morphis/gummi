@@ -251,7 +251,15 @@ func selectionText(plain []string, r0, c0, r1, c1, width int) string {
 			}
 			if !prev.code && !l.code && prev.text != "" && next != "" && !isListStart(next) &&
 				prev.full+1+ansi.StringWidth(word) > width {
-				b.WriteByte(' ')
+				prevNoSpace := !strings.Contains(strings.TrimRight(prev.text, " "), " ")
+				lastTok := prev.text
+				if sp := strings.LastIndexByte(lastTok, ' '); sp >= 0 {
+					lastTok = lastTok[sp+1:]
+				}
+				hardBreak := prev.full >= width && (prevNoSpace || strings.Contains(lastTok, "://") || strings.Contains(lastTok, "/"))
+				if !hardBreak {
+					b.WriteByte(' ')
+				}
 				t = next
 			} else {
 				b.WriteByte('\n')

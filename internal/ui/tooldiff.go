@@ -199,6 +199,7 @@ func parseUnifiedPatch(text, fallbackPath string) []diffFile {
 	rawLines := splitDiffLines(text)
 	var files []diffFile
 	var cur *diffFile
+	var pendingDelPath string
 	ensureFile := func(path string) {
 		if cur != nil && len(cur.lines) > 0 {
 			files = append(files, *cur)
@@ -208,17 +209,26 @@ func parseUnifiedPatch(text, fallbackPath string) []diffFile {
 	for _, line := range rawLines {
 		switch {
 		case strings.HasPrefix(line, "*** Update File: "):
+			pendingDelPath = ""
 			ensureFile(strings.TrimSpace(strings.TrimPrefix(line, "*** Update File: ")))
 		case strings.HasPrefix(line, "*** Add File: "):
+			pendingDelPath = ""
 			ensureFile(strings.TrimSpace(strings.TrimPrefix(line, "*** Add File: ")))
 		case strings.HasPrefix(line, "*** Delete File: "):
+			pendingDelPath = ""
 			ensureFile(strings.TrimSpace(strings.TrimPrefix(line, "*** Delete File: ")))
 		case strings.HasPrefix(line, "*** Begin Patch"), strings.HasPrefix(line, "*** End Patch"),
 			strings.HasPrefix(line, "*** End of File"), strings.HasPrefix(line, "diff --git "),
 			strings.HasPrefix(line, "index "):
 			continue
 		case strings.HasPrefix(line, "--- "):
-			// Keep existing path or wait for +++ line.
+			p := strings.TrimSpace(strings.TrimPrefix(line, "--- "))
+			p = strings.TrimPrefix(p, "a/")
+			if p != "" && p != "/dev/null" {
+				pendingDelPath = p
+			} else {
+				pendingDelPath = ""
+			}
 			continue
 		case strings.HasPrefix(line, "+++ "):
 			p := strings.TrimSpace(strings.TrimPrefix(line, "+++ "))
@@ -229,7 +239,14 @@ func parseUnifiedPatch(text, fallbackPath string) []diffFile {
 				} else if cur.path == "" {
 					cur.path = p
 				}
+			} else if pendingDelPath != "" {
+				if cur == nil || len(cur.lines) > 0 {
+					ensureFile(pendingDelPath)
+				} else if cur.path == "" {
+					cur.path = pendingDelPath
+				}
 			}
+			pendingDelPath = ""
 		case strings.HasPrefix(line, "@@"):
 			if cur == nil {
 				cur = &diffFile{path: fallbackPath}
@@ -408,7 +425,7 @@ func compactContext(ops []diffLine, ctx int) []diffLine {
 // toolDiffLines renders a tool call's inline unified diff (if it is an
 // edit/write/patch call with structured input), indented and bounded to w
 // columns and diffMaxLines lines.
-func toolDiffLines(s *theme.Styles, tool, detail, content string, input json.RawMessage, parent string, w int, toggleKey string) []string {
+func toolDiffLines(s *theme.Styles, tool, detail, content string, input json.RawMessage, parent string, w int) []string {
 	if len(input) == 0 {
 		return nil
 	}
@@ -468,9 +485,6 @@ func toolDiffLines(s *theme.Styles, tool, detail, content string, input json.Raw
 	}
 	if more := totalBody - shown; more > 0 {
 		footer := fmt.Sprintf("… %d more line%s", more, plural(more))
-		if toggleKey != "" {
-			footer += " · " + toggleKey
-		}
 		out = append(out, indent+s.Faint.Render(ansi.Truncate(footer, avail, "…")))
 	}
 	return out

@@ -185,7 +185,7 @@ func (m *Shell) activateHit(hr hitRegion) tea.Cmd {
 	case hitNewSession:
 		m.railScrollPinned = false
 		m.OpenNewSession()
-		return nil
+		return m.remoteSyncFocusCmd()
 	case hitSessionRow:
 		if hr.index >= 0 && hr.index < len(m.rows) {
 			m.railScrollPinned = false
@@ -272,17 +272,38 @@ func (m *Shell) activateHit(hr hitRegion) tea.Cmd {
 			return m.submitDraft(text)
 		}
 		if r, ok := m.selected(); ok && m.sessionOpen {
+			m.resetCompletions()
+			m.resetHistory()
 			text := strings.TrimSpace(m.threadInput.Value())
-			if text != "" {
-				m.resetCompletions()
-				m.threadScroll = 0
-				return m.submitThreadLine(r, text)
+			if text == "" {
+				if m.sessionBusy(r) {
+					return m.parkVerb()
+				}
+				if !m.threadFreeForm {
+					if d := m.visibleDecision(r); d != nil {
+						m.syncDecision(d)
+						m.threadScroll = 0
+						return m.answerDecision(r, d)
+					}
+					if m.openDecision(r) != nil {
+						m.notice = noticeMsg{text: "the decision needs more room than this window has — make the terminal taller to answer it", isErr: true}
+						return nil
+					}
+					if r.F.IsFreeform() && len(m.threadAttachments[r.F.ID]) > 0 {
+						m.threadScroll = 0
+						return m.sendThreadMessage(r.F, "")
+					}
+				}
+				m.railFocused = false
+				m.focusThreadInput()
+				return nil
 			}
-			if m.sessionBusy(r) {
-				return m.parkVerb()
+			m.threadScroll = 0
+			if r.F.IsFreeform() && strings.EqualFold(text, "/effort") {
+				m.threadInput.Reset()
+				return m.openEffortPicker()
 			}
-			m.railFocused = false
-			m.focusThreadInput()
+			return m.submitThreadLine(r, text)
 		}
 		return nil
 	case hitComposer:

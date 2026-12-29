@@ -62,6 +62,9 @@ func tryAttachWeb(held *state.InstanceHeldError) (err error, ok bool) {
 
 	shell := buildAttachedShell(client, ws)
 	defer shell.CloseRemote()
+	if f, ferr := client.Form(ctx); ferr == nil {
+		shell.SetEnvelope(f.Envelope)
+	}
 	shell.OpenNewSession()
 	p := tea.NewProgram(shell)
 	defer quitOnHangup(p)()

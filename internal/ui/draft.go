@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
@@ -175,7 +177,8 @@ func titleWord(s string) string {
 	if s == "" {
 		return ""
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	r, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // workspaceName returns the short workspace directory name (or instance name).
@@ -242,7 +245,8 @@ func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "shift+enter", "alt+enter":
 		m.threadInput.InsertString("\n")
-		return nil
+		m.draftText = m.threadInput.Value()
+		return m.refreshCompletions(nil)
 	case "esc":
 		m.draftText = m.threadInput.Value()
 		if len(m.rows) > 0 {
@@ -255,7 +259,6 @@ func (m *Shell) handleDraftKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.threadInput.Blur()
 			return nil
 		}
-		m.threadInput.Blur()
 		return nil
 	case "enter":
 		m.resetCompletions()
@@ -356,11 +359,17 @@ func (m *Shell) draftView(w, h int) string {
 	var head []string
 	_, fullModel, shortModel := m.draftModelDisplay()
 	repo := m.workspaceName()
+	modelKey := "alt+m"
+	budgetKey := "alt+b"
+	if m.zellij {
+		modelKey = "f4"
+		budgetKey = "f5"
+	}
 	if !emptyWS {
 		if compact {
 			// Compact <100: title + budget live in top bar; 1-line subheader here.
 			left := s.Muted.Render("in " + repo)
-			right := s.Faint.Render("alt+b budget · alt+m model")
+			right := s.Faint.Render(budgetKey + " budget · " + modelKey + " model")
 			gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 			head = append(head,
 				s.FillPanel(sidePad+left+strings.Repeat(" ", gap)+right, w),
@@ -375,7 +384,7 @@ func (m *Shell) draftView(w, h int) string {
 			if untitled {
 				tStyled = s.Muted.Render(title)
 			}
-			bRight := s.Muted.Render("Budget ") + s.Subtle.Bold(true).Render(m.draftBudgetWords()) + " " + s.Faint.Render("(alt+b)")
+			bRight := s.Muted.Render("Budget ") + s.Subtle.Bold(true).Render(m.draftBudgetWords()) + " " + s.Faint.Render("("+budgetKey+")")
 			tRoom := max(inner-ansi.StringWidth(bRight)-2, 8)
 			tStyled = ansi.Truncate(tStyled, tRoom, "…")
 			gap := max(inner-ansi.StringWidth(tStyled)-ansi.StringWidth(bRight), 1)
@@ -384,7 +393,7 @@ func (m *Shell) draftView(w, h int) string {
 			if m.draftEffort != "" {
 				modelLine += " · " + m.draftEffort
 			}
-			line2 := s.Muted.Render("in "+repo) + s.Faint.Render(" · ") + s.Muted.Render(modelLine) + " " + s.Faint.Render("(alt+m to switch)")
+			line2 := s.Muted.Render("in "+repo) + s.Faint.Render(" · ") + s.Muted.Render(modelLine) + " " + s.Faint.Render("("+modelKey+" to switch)")
 			head = append(head,
 				s.FillPanel(sidePad+line1, w),
 				s.FillPanel(sidePad+ansi.Truncate(line2, inner, "…"), w),
@@ -401,11 +410,11 @@ func (m *Shell) draftView(w, h int) string {
 	if m.draftEffort != "" {
 		chip += " · " + m.draftEffort
 	}
-	modelSeg := s.ModelDot.Render("■") + " " + s.Subtle.Render(chip) + " " + s.Faint.Render("alt+m")
+	modelSeg := s.ModelDot.Render("■") + " " + s.Subtle.Render(chip) + " " + s.Faint.Render(modelKey)
 	compLeft := modelSeg
 	budgetSeg := ""
 	if !compact {
-		budgetSeg = s.Muted.Render("Budget "+m.draftBudgetWords()) + " " + s.Faint.Render("alt+b")
+		budgetSeg = s.Muted.Render("Budget "+m.draftBudgetWords()) + " " + s.Faint.Render(budgetKey)
 		compLeft += s.Faint.Render(" · ") + budgetSeg
 	}
 	ctaSeg := s.ComposerCTA.Render("↵ start")

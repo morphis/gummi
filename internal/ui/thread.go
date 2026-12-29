@@ -35,6 +35,7 @@ type threadScrollCacheKey struct {
 	eventsLen     int
 	transcriptLen int
 	lastMsgLen    int
+	lastMsgHash   uint64
 	outputs       bool
 	focusMode     bool
 	composerH     int
@@ -45,6 +46,11 @@ type threadScrollCacheKey struct {
 	attachCount   int
 	todoRows      int
 	todoFolded    bool
+	todoShown     bool
+	findMode      findMode
+	busy          bool
+	sending       bool
+	hasErr        bool
 }
 
 func (m *Shell) threadInnerWidth(w int) int {
@@ -60,7 +66,7 @@ func (m *Shell) threadInnerWidth(w int) int {
 }
 
 func (m *Shell) currentThreadScrollKey(r sessionRow, w, h int, hasDecision bool) threadScrollCacheKey {
-	tLen, lastLen := m.threadTranscriptStats(r.F.ID)
+	tLen, lastLen, lastHash, busy, hasErr := m.threadTranscriptSig(r.F.ID)
 	return threadScrollCacheKey{
 		session:       r.F.ID,
 		w:             w,
@@ -68,6 +74,7 @@ func (m *Shell) currentThreadScrollKey(r sessionRow, w, h int, hasDecision bool)
 		eventsLen:     len(m.sessionEvents[r.F.ID]),
 		transcriptLen: tLen,
 		lastMsgLen:    lastLen,
+		lastMsgHash:   lastHash,
 		outputs:       m.threadOutputs,
 		focusMode:     m.focusMode,
 		composerH:     m.threadInput.Height(),
@@ -78,25 +85,41 @@ func (m *Shell) currentThreadScrollKey(r sessionRow, w, h int, hasDecision bool)
 		attachCount:   len(m.threadAttachments[r.F.ID]),
 		todoRows:      m.todoRows,
 		todoFolded:    m.todoCollapsed,
+		todoShown:     m.todoShown,
+		findMode:      m.find.mode,
+		busy:          busy,
+		sending:       m.turnSending[r.F.ID] != "",
+		hasErr:        hasErr,
 	}
 }
 
-func (m *Shell) threadTranscriptStats(id domain.SessionID) (n, lastLen int) {
+func (m *Shell) threadTranscriptSig(id domain.SessionID) (n, lastLen int, lastHash uint64, busy, hasErr bool) {
 	if m.remote != nil {
 		if snap, ok := m.remoteSessionSnap(id); ok {
 			n = len(snap.Transcript)
+			busy = snap.Busy || snap.Auditing
+			hasErr = snap.Err != nil
 			if n > 0 {
-				lastLen = len(snap.Transcript[n-1].Content)
+				last := snap.Transcript[n-1].Content
+				lastLen = len(last)
+				lastHash = quickStringHash(last)
 			}
 		}
-		return n, lastLen
+		return
 	}
 	if m.engine != nil {
 		if ff := m.engine.Freeform(id); ff != nil {
-			return ff.TranscriptStats()
+			n, lastLen = ff.TranscriptStats()
+			snap := ff.Snapshot()
+			busy = snap.Busy || snap.Auditing
+			hasErr = snap.Err != nil
+			if len(snap.Transcript) > 0 {
+				last := snap.Transcript[len(snap.Transcript)-1].Content
+				lastHash = quickStringHash(last)
+			}
 		}
 	}
-	return n, lastLen
+	return
 }
 
 // sessionPageChrome reports extra chrome rows outside threadView (now zero:
@@ -238,45 +261,6 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		foot = append([]string{s.FillPanel("", w)}, footMin...)
 	}
 
-	var strip []string
-	if !measure {
-		stripBudget := 0
-		if h > 0 {
-			stripBudget = max(h-len(foot)-len(head)-2, 4)
-		}
-		for _, l := range m.completionBlock(s, inner, stripBudget) {
-			strip = append(strip, paintRaw(l))
-		}
-	}
-
-	// The todo panel rides in the strip's slot, so composeThread drops it
-	// before the composer or a decision; a completion popup outranks it.
-	todoStrip := false
-	if !measure && len(strip) == 0 && h >= todoMinHeight {
-		todos := m.sessionTodos(r, m.todoLive)
-		if todoVisible(todos, m.todoBusy) {
-			room := h - len(foot) - len(head) - 6
-			for _, l := range todoPanelLines(s, todos, m.todoCollapsed, m.todoKeyHint(), inner, min(room, todoMaxRows+1)) {
-				strip = append(strip, paintRaw(l))
-			}
-			todoStrip = len(strip) > 0
-		}
-	}
-	if !measure {
-		m.todoShown = todoStrip
-		m.todoRows = 0
-		if todoStrip {
-			m.todoRows = len(strip)
-		}
-		if line := m.findLine(s, inner); line != "" {
-			strip = append([]string{paintRaw(line)}, strip...)
-			todoStrip = false
-			// The search line takes a strip row too; keep it in the
-			// scroll-cache key so the bound moves when search opens.
-			m.todoRows = len(strip)
-		}
-	}
-
 	// --- decision: amber-framed card pinned directly above the composer ---
 	budget := 0
 	if h > 0 && !measure {
@@ -298,9 +282,74 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		decision = append([]string{s.FillPanel("", w)}, decisionMin...)
 	}
 
+	var strip []string
+	compShown := false
+	findShown := false
+	if !measure {
+		stripBudget := 0
+		if h > 0 {
+			stripBudget = max(h-len(foot)-len(head)-len(decision)-2, 4)
+		}
+		for _, l := range m.completionBlock(s, inner, stripBudget) {
+			strip = append(strip, paintRaw(l))
+		}
+		compShown = len(strip) > 0
+	}
+
+	// The todo panel rides in the strip's slot, so composeThread drops it
+	// before the composer or a decision; a completion popup outranks it.
+	todoStrip := false
+	if !measure && len(strip) == 0 && h >= todoMinHeight {
+		todos := m.sessionTodos(r, m.todoLive)
+		if todoVisible(todos, m.todoBusy) {
+			findReserve := 0
+			if m.find.mode != findOff {
+				findReserve = 1
+			}
+			room := h - len(foot) - len(head) - len(decision) - findReserve - 6
+			for _, l := range todoPanelLines(s, todos, m.todoCollapsed, m.todoKeyHint(), inner, min(room, todoMaxRows+1)) {
+				strip = append(strip, paintRaw(l))
+			}
+			todoStrip = len(strip) > 0
+		}
+	}
+	if !measure {
+		m.todoShown = todoStrip
+		m.todoRows = 0
+		if todoStrip {
+			m.todoRows = len(strip)
+		}
+		if line := m.findLine(s, inner); line != "" {
+			findShown = true
+			strip = append([]string{paintRaw(line)}, strip...)
+			// The search line takes a strip row too; keep it in the
+			// scroll-cache key so the bound moves when search opens.
+			m.todoRows = len(strip)
+		}
+		// When the strip exceeds the remaining viewport, drop todo rows
+		// before ever dropping the active search/select bar.
+		if findShown && h > 0 {
+			rem := h - len(foot) - len(head) - len(decision)
+			if len(strip) > rem {
+				remMin := h - len(footMin) - len(headMin) - len(decisionMin)
+				if remMin > rem {
+					rem = remMin
+				}
+			}
+			if rem >= 1 && len(strip) > rem {
+				strip = strip[:rem]
+				m.todoRows = len(strip)
+				if len(strip) == 1 {
+					m.todoShown = false
+				}
+			}
+		}
+	}
+
 	if !measure {
 		bodyBudget := bodyWindowBudget(head, headMin, decision, decisionMin, strip, foot, footMin, len(body), h)
 		maxUp := max(len(body)-bodyBudget, 0)
+		m.threadScroll = clamp(m.threadScroll, 0, maxUp)
 		m.threadScrollKey = m.currentThreadScrollKey(r, w, h, len(decisionMin) > 0)
 		m.threadScrollMax = maxUp
 		m.threadScrollValid = true
@@ -316,9 +365,10 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 			}
 		}
 		m.findScroll(len(body), bodyBudget, maxUp)
+		m.threadScroll = clamp(m.threadScroll, 0, maxUp)
 		m.threadTopEvent = -1
 		if len(body) > 0 {
-			start := (len(body) - clamp(m.threadScroll, 0, maxUp)) - bodyBudget
+			start := (len(body) - m.threadScroll) - bodyBudget
 			m.threadTopEvent = body[clamp(start, 0, len(body)-1)].eventAt
 		}
 	}
@@ -350,8 +400,8 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 		}
 		// Activity toggle hits in visible body lines.
 		for i := 0; i < lay.winN && lay.winY+i < len(composed); i++ {
-			plain := ansi.Strip(composed[lay.winY+i])
-			if strings.Contains(plain, "alt+o") || strings.Contains(plain, "ctrl+e") {
+			plain := strings.TrimPrefix(ansi.Strip(composed[lay.winY+i]), sidePad)
+			if strings.HasPrefix(plain, "  ▎ ▸ ") || strings.HasPrefix(plain, "  │ ▾ ") {
 				m.addHit(uv.Rect(colX, m.mainOriginY+lay.winY+i, inner, 1), hitThreadActivity, 0)
 			}
 		}
@@ -364,11 +414,19 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 			}
 		}
 		// Completion popup hits.
-		if lay.stripN > 0 && !todoStrip {
-			m.hits.compPopup = uv.Rect(colX, m.mainOriginY+lay.stripY, inner, lay.stripN)
-			for i, idx := range m.compRowMap {
-				if i < lay.stripN && idx >= 0 {
-					m.addHit(uv.Rect(colX, m.mainOriginY+lay.stripY+i, inner, 1), hitCompletionItem, idx)
+		if lay.stripN > 0 && compShown {
+			stripOff := 0
+			if findShown {
+				stripOff = 1
+			}
+			compY := m.mainOriginY + lay.stripY + stripOff
+			compN := max(lay.stripN-stripOff, 0)
+			if compN > 0 {
+				m.hits.compPopup = uv.Rect(colX, compY, inner, compN)
+				for i, idx := range m.compRowMap {
+					if i < compN && idx >= 0 {
+						m.addHit(uv.Rect(colX, compY+i, inner, 1), hitCompletionItem, idx)
+					}
 				}
 			}
 		}
@@ -381,8 +439,25 @@ func (m *Shell) threadRender(w, h int, measure bool) string {
 				barY := compY + compH - 2
 				mw := min(inner/3, 28)
 				m.addHit(uv.Rect(colX+2, barY, mw, 1), hitModel, 0)
-				cw := min(inner/4, 18)
-				m.addHit(uv.Rect(colX+inner-cw-2, barY, cw, 1), hitComposerCTA, 0)
+				if rowIdx := lay.footY + lay.footLead + compH - 2; rowIdx >= 0 && rowIdx < len(composed) {
+					barPlain := ansi.Strip(composed[rowIdx])
+					for _, label := range []string{"↵ answer", "↵ send", "■ Stop"} {
+						if idx := strings.Index(barPlain, label); idx >= 0 {
+							ctaX := m.mainOriginX + ansi.StringWidth(barPlain[:idx])
+							ctaW := ansi.StringWidth(label)
+							if label == "■ Stop" {
+								rest := barPlain[idx:]
+								if end := strings.Index(rest, " · "); end >= 0 {
+									ctaW = ansi.StringWidth(rest[:end])
+								} else {
+									ctaW = ansi.StringWidth(strings.TrimRight(rest, " │"))
+								}
+							}
+							m.addHit(uv.Rect(ctaX, barY, ctaW, 1), hitComposerCTA, 0)
+							break
+						}
+					}
+				}
 			}
 		}
 	}
@@ -727,7 +802,7 @@ func budgetRingGlyph(pct int) string {
 
 func threadEmptyLine(s *theme.Styles, f domain.Session) string {
 	if f.OneLiner != "" {
-		return s.Subtle.Render(f.OneLiner)
+		return s.Subtle.Render(sanitize(f.OneLiner))
 	}
 	return s.Faint.Render("No messages yet — type below to start.")
 }
@@ -847,7 +922,7 @@ func historyItemLines(s *theme.Styles, it threadfold.Item, w int, showOutput boo
 			}
 			out = append(out, "  "+subagentIndent(s, c.Parent)+eventMarker(s, c.Status)+lineView)
 			if showOutput {
-				out = append(out, toolDiffLines(s, c.Tool, c.Detail, c.Label, c.Input, c.Parent, w, "")...)
+				out = append(out, toolDiffLines(s, c.Tool, c.Detail, c.Label, c.Input, c.Parent, w)...)
 			}
 			if c.Output != "" {
 				status := engine.ToolPending
@@ -903,7 +978,7 @@ func (m *Shell) conversationLines(s *theme.Styles, r sessionRow, snap engine.Sna
 	lines := m.cachedTranscriptLines(r.F.ID, s, snap, w, m.threadOutputs, m.now(), false, m.outputsKeyHint())
 	if snap.Err != nil {
 		for _, l := range strings.Split(wrapError(snap.Err.Error(), max(w-4, 8)), "\n") {
-			lines = append(lines, s.Fill(s.Error.Render("  ✗ "+l), w, s.Theme.ErrorSoft))
+			lines = append(lines, s.Fill(s.Error.Render("  "+l), w, s.Theme.ErrorSoft))
 		}
 		lines = append(lines, "")
 	}
@@ -991,6 +1066,7 @@ func delivered(snap engine.Snapshot, text string) bool {
 
 func (m *Shell) askingLines(s *theme.Styles, text string, w int) []string {
 	out := renderUserMessage(s, "you", text, m.now(), w)
+	out = append(out, "")
 	out = append(out, s.Fill(s.Info.Bold(true).Render("▎")+" "+s.Info.Bold(true).Render(m.spinner()+" Sending…"), w, s.Theme.InfoSoft))
 	return out
 }

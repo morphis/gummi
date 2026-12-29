@@ -1071,6 +1071,7 @@ func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateTracked(tm)
 	}
 	wasSpinning := m.spinning
+	wasTSel := m.tsel.active
 	if req, ok := msg.(*bridgeMsg); ok {
 		// a web request's read or intent (bridge.go), run between two
 		// messages like any other; it reports its own changes.
@@ -1086,7 +1087,10 @@ func (m *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.sweepOrphanDialogs()
 	// Pure no-op messages that cannot alter any visible cell reuse the last
 	// rendered View() so Bubble Tea v2's synchronous render pass costs zero.
-	if m.spinning == wasSpinning && m.isNoOpViewMsg(msg) {
+	// When a drag selection was active before a MouseReleaseMsg, releasing
+	// finalizes selection/clipboard/notice state and must re-render.
+	_, isMouseRelease := msg.(tea.MouseReleaseMsg)
+	if m.spinning == wasSpinning && (!isMouseRelease || !wasTSel) && m.isNoOpViewMsg(msg) {
 		m.viewReusable = true
 	}
 	return model, cmd
@@ -1129,6 +1133,12 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		initial := m.width == 0 && m.height == 0
 		m.width, m.height = msg.Width, msg.Height
+		if m.railFocused && !m.railVisible() {
+			m.railFocused = false
+			if m.draftActive || m.sessionOpen {
+				m.focusThreadInput()
+			}
+		}
 		// On compact terminals (<100 cols) where no side rail fits, launch into
 		// the sessions overview instead of hiding the list behind a full-screen
 		// new-session draft. An empty workspace falls back to draft once loaded.
@@ -1157,16 +1167,25 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		was := m.selectedID()
 		m.rows = msg.rows
 		m.children = msg.children
+		liveRows := make(map[domain.SessionID]bool, len(m.rows))
 		for _, r := range m.rows {
+			liveRows[r.F.ID] = true
 			if r.F.Stage == domain.StageDone {
 				m.inbox.remove(r.F.ID)
 			}
 		}
+		for _, it := range m.inbox.list() {
+			if !liveRows[it.Session] {
+				m.inbox.remove(it.Session)
+			}
+		}
 		m.restoreSel(was)
+		var focusCmd tea.Cmd
 		if m.startupCompact {
 			m.startupCompact = false
 			if len(m.rows) == 0 && !m.draftActive && !m.sessionOpen && !m.headless {
 				m.OpenNewSession()
+				focusCmd = m.remoteSyncFocusCmd()
 			}
 		}
 		var jump tea.Cmd
@@ -1191,7 +1210,7 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// and those are half the narration's cache key, so the pass is
 		// re-checked here too. The other half, and the moment a session
 		// page first has a log to key on at all, is cardEventsMsg.
-		return m, tea.Batch(jump, m.measureToday())
+		return m, tea.Batch(jump, focusCmd, m.measureToday())
 
 	case openDecisionsMsg:
 		// The record is the source: a failed query has nothing to seed
@@ -1220,10 +1239,11 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// succeeded, so drop the attention item it resolved (see
 		// noticeMsg.clearInbox). It runs on the Update goroutine, never
 		// inside a command.
-		if msg.restore != "" && strings.TrimSpace(m.threadInput.Value()) == "" {
+		if msg.restore != "" && msg.id == m.selectedID() && !m.draftActive && strings.TrimSpace(m.threadInput.Value()) == "" {
 			// back into the line it was typed on, and only while nothing
-			// has been typed since — a sentence the user has moved on
-			// from must not reappear under their cursor.
+			// has been typed since and the user is still on that session —
+			// a sentence the user has moved on from must not reappear under
+			// their cursor or leak into another composer.
 			m.threadInput.SetValue(msg.restore)
 		}
 		var reseed tea.Cmd
@@ -1393,12 +1413,17 @@ func (m *Shell) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case spendReportMsg:
-		if msg.err == nil && msg.report != nil {
+		if msg.err != nil {
+			if sd, ok := m.Overlay.Top().(*spendOverlayDialog); ok && sd.preset == msg.preset {
+				sd.setError(msg.err)
+			}
+			return m, nil
+		}
+		if msg.report != nil {
 			m.spendReport = msg.report
 			m.spendWindow = msg.preset
 			if sd, ok := m.Overlay.Top().(*spendOverlayDialog); ok && sd.preset == msg.preset {
-				sd.report = msg.report
-				sd.loading = false
+				sd.setReport(msg.report)
 			}
 		}
 		return m, nil
@@ -1492,7 +1517,7 @@ func (m *Shell) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.railFocused = true
 			m.blurThreadInput()
 		} else if m.sessionOpen {
-			m.leaveSession()
+			return m.leaveSession()
 		} else {
 			return m.openSession()
 		}
@@ -1561,6 +1586,12 @@ func (m *Shell) workspaceKey(key string) tea.Cmd {
 // resize from leaving the scroll step stale.
 func (m *Shell) threadSize() (int, int) {
 	main := m.computeLayout().Main
+	if band := m.noticeBand(max(main.Dx()-4, 0)); len(band) > 0 {
+		mainH := main.Dy()
+		clamped := min(len(band), max(mainH, 0))
+		gapH := min(1, max(mainH-clamped, 0))
+		main = uv.Rect(main.Min.X, main.Min.Y, main.Dx(), max(mainH-clamped-gapH, 0))
+	}
 	crumb, blank := sessionPageChrome(main.Dy())
 	return main.Dx(), max(main.Dy()-crumb-blank, 1)
 }
@@ -1575,6 +1606,9 @@ func (m *Shell) threadSize() (int, int) {
 func (m *Shell) scrollThread(up bool) {
 	_, h := m.threadSize()
 	step := max(h-1, 1)
+	if m.tgeom.ok && m.tgeom.n > 0 {
+		step = m.tgeom.n
+	}
 	if up {
 		m.scrollThreadBy(step)
 		return
@@ -1631,16 +1665,18 @@ func (m *Shell) workspaceVerb(key string) tea.Cmd {
 	case "pgup":
 		if order := m.displayOrder(); len(order) > 0 {
 			m.sel = order[0]
+			m.railScrollPinned = false
 			m.syncActionFocus()
 		}
 	case "pgdown":
 		if order := m.displayOrder(); len(order) > 0 {
 			m.sel = order[len(order)-1]
+			m.railScrollPinned = false
 			m.syncActionFocus()
 		}
 	case "n":
 		m.OpenNewSession()
-		return nil
+		return m.remoteSyncFocusCmd()
 	case "S":
 		return m.openSpendOverlay()
 	case "u":
@@ -1653,9 +1689,10 @@ func (m *Shell) workspaceVerb(key string) tea.Cmd {
 				m.notice = *n
 				return nil
 			}
+			sp, live := m.envelopeSpend(r.F)
 			d := newEnvelopeDialog(r.F, func(to int) tea.Cmd {
 				return m.setEnvelope(r.F.ID, to)
-			})
+			}).withSpend(sp, live)
 			d.onSpend = func() tea.Cmd { return m.openSpendOverlay() }
 			m.Overlay.Push(d)
 		}
@@ -1721,14 +1758,22 @@ func (m *Shell) moveSel(delta int) {
 	if len(order) == 0 {
 		return
 	}
-	pos := 0
+	pos := -1
 	for i, idx := range order {
 		if idx == m.sel {
 			pos = i
 			break
 		}
 	}
-	pos = (pos + delta + len(order)) % len(order)
+	if pos < 0 {
+		if delta > 0 {
+			pos = 0
+		} else {
+			pos = len(order) - 1
+		}
+	} else {
+		pos = (pos + delta + len(order)) % len(order)
+	}
 	m.sel = order[pos]
 	m.railScrollPinned = false
 	m.syncActionFocus()
@@ -1746,6 +1791,7 @@ func (m *Shell) jumpSel(n int) {
 	order := m.displayOrder()
 	if n >= 1 && n <= len(order) {
 		m.sel = order[n-1]
+		m.railScrollPinned = false
 		m.syncActionFocus()
 	}
 }
@@ -1987,16 +2033,26 @@ func (m *Shell) draw(scr uv.Screen) {
 	// main pane. Short notices stay pills.
 	// Every surface goes through mainView below.
 	band := m.noticeBand(max(l.Main.Dx()-4, 0))
+	if maxBand := max(l.Main.Dy(), 0); len(band) > maxBand {
+		band = band[:maxBand]
+	}
 	mainH := l.Main.Dy()
+	gapH := 0
 	if len(band) > 0 {
-		mainH = max(mainH-len(band)-1, 0)
+		gapH = min(1, max(mainH-len(band), 0))
+		mainH = max(mainH-len(band)-gapH, 0)
 	}
 	main := m.mainView(l.Main.Dx(), mainH)
 	mainArea := uv.Rect(l.Main.Min.X, l.Main.Min.Y, l.Main.Dx(), mainH)
 	uv.NewStyledString(main).Draw(scr, mainArea)
 
 	if len(band) > 0 {
-		y := l.Status.Min.Y - len(band)
+		if gapH > 0 {
+			gapY := l.Main.Min.Y + mainH
+			uv.NewStyledString(s.FillPanel("", l.Main.Dx())).
+				Draw(scr, uv.Rect(l.Main.Min.X, gapY, l.Main.Dx(), 1))
+		}
+		y := max(l.Status.Min.Y-len(band), l.Main.Min.Y)
 		var filled []string
 		for _, bl := range band {
 			filled = append(filled, s.FillPanel("  "+bl, l.Main.Dx()))
@@ -2283,7 +2339,7 @@ func (m *Shell) headerBarView(w int) string {
 		pills = append(pills, topPill{text: s.TopRun.Render(m.spinner() + " " + strconv.Itoa(running) + " running")})
 	}
 	if len(m.rows) == 0 && w >= 72 {
-		pills = append(pills, topPill{text: s.TopMuted.Render("Budget " + m.draftBudgetWords() + " (alt+b)"), kind: hitBudget})
+		pills = append(pills, topPill{text: s.TopMuted.Render("Budget " + m.draftBudgetWords() + " (" + m.budgetKeyHint() + ")"), kind: hitBudget})
 	}
 	if m.remote != nil {
 		if m.remote.lost {
@@ -2322,7 +2378,7 @@ func (m *Shell) headerBarView(w int) string {
 			px += pw + 1
 		}
 	}
-	return s.FillPanel(ansi.Truncate(left, max(w-ansi.StringWidth(right), 1), "…")+strings.Repeat(" ", gap)+right, w)
+	return s.FillPanel(ansi.Truncate(left, max(w-ansi.StringWidth(right)-1, 1), "…")+strings.Repeat(" ", gap)+right, w)
 }
 
 func (m *Shell) runningCount() int {

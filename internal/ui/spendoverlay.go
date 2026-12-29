@@ -39,6 +39,7 @@ type spendOverlayDialog struct {
 	cursor   int
 	report   *fleetrun.Report
 	loading  bool
+	err      error
 	rowItems []int // local Y -> entry index (-1 for chrome)
 	tabHits  []spendTabHit
 }
@@ -50,6 +51,21 @@ func newSpendOverlayDialog(m *Shell, preset int, cached *fleetrun.Report) *spend
 		report:  cached,
 		loading: cached == nil,
 	}
+}
+
+// setReport stores a loaded report and clears any loading/error state.
+func (d *spendOverlayDialog) setReport(rep *fleetrun.Report) {
+	d.report = rep
+	d.loading = false
+	d.err = nil
+}
+
+// setError clears loading and records the error so View displays it instead of
+// stale figures under the wrong window label.
+func (d *spendOverlayDialog) setError(err error) {
+	d.report = nil
+	d.loading = false
+	d.err = err
 }
 
 func (*spendOverlayDialog) ID() string { return "spend" }
@@ -136,6 +152,8 @@ func (d *spendOverlayDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "[", "left", "h":
 		if d.preset > 0 {
 			d.preset--
+			d.report = nil
+			d.err = nil
 			d.loading = true
 			return false, d.shell.fetchSpendReportCmd(d.preset)
 		}
@@ -143,6 +161,8 @@ func (d *spendOverlayDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	case "]", "right", "l":
 		if d.preset < len(wsWindows)-1 {
 			d.preset++
+			d.report = nil
+			d.err = nil
 			d.loading = true
 			return false, d.shell.fetchSpendReportCmd(d.preset)
 		}
@@ -155,9 +175,10 @@ func (d *spendOverlayDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 					d.shell.notice = *n
 					return false, nil
 				}
+				sp, live := d.shell.envelopeSpend(r.F)
 				d.shell.Overlay.Push(newEnvelopeDialog(r.F, func(to int) tea.Cmd {
 					return d.shell.setEnvelope(r.F.ID, to)
-				}))
+				}).withSpend(sp, live))
 			}
 		}
 		return false, nil
@@ -193,6 +214,8 @@ func (d *spendOverlayDialog) HandleMouse(msg tea.MouseMsg, localX, localY int) (
 			for _, th := range d.tabHits {
 				if localX >= th.x1 && localX < th.x2 && th.preset != d.preset {
 					d.preset = th.preset
+					d.report = nil
+					d.err = nil
 					d.loading = true
 					return false, d.shell.fetchSpendReportCmd(d.preset)
 				}
@@ -240,8 +263,8 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 	if showAllTabs {
 		// Left border is 1 cell wide, then hLeft + hGap before the tabs.
 		tx := 1 + ansi.StringWidth(hLeft) + hGap
-		for i, lbl := range spendWindowLabels {
-			tw := len(lbl) + 2 // "[" + lbl + "]"
+		for i := range spendWindowLabels {
+			tw := ansi.StringWidth(tabs[i])
 			d.tabHits = append(d.tabHits, spendTabHit{x1: tx, x2: tx + tw, preset: i})
 			tx += tw + 1
 		}
@@ -292,6 +315,11 @@ func (d *spendOverlayDialog) View(s *theme.Styles, w, h int) string {
 		kpi3 = s.TagNeeds.Render(fmt.Sprintf("NEAR BUDGET: %d · %s", nearCount, nearName))
 	}
 	summary := " " + kpi1 + "   " + kpi2 + "   " + kpi3
+	if d.err != nil {
+		summary = " " + s.Error.Render("Error loading "+winLbl+" spend: "+sanitize(d.err.Error()))
+	} else if d.loading {
+		summary = " " + s.Muted.Render(winLbl+": ") + s.Faint.Render("loading…") + "   " + kpi2 + "   " + kpi3
+	}
 	out = append(out, wrapSunk(ansi.Truncate(summary, innerW, "…")))
 	if d.report != nil && len(d.report.ByModel) > 0 {
 		var mParts []string

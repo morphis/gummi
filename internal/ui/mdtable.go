@@ -305,8 +305,14 @@ func renderStackedTable(s *theme.Styles, t mdTable, avail int) []string {
 			out = append(out, sep)
 		}
 		for c, cell := range r {
-			key := t.header[c]
-			spans := append([]inlineSpan{{kind: spanBold, text: key + ": "}}, parseInlineSpans(cell)...)
+			hdrSpans := parseInlineSpans(t.header[c])
+			for i := range hdrSpans {
+				if hdrSpans[i].kind == spanPlain {
+					hdrSpans[i].kind = spanBold
+				}
+			}
+			hdrSpans = append(hdrSpans, inlineSpan{kind: spanBold, text: ": "})
+			spans := append(hdrSpans, parseInlineSpans(cell)...)
 			for i, row := range wrapInlineSpans(spans, max(avail-0, 8), max(avail-2, 8)) {
 				pre := "  "
 				if i > 0 {
@@ -317,7 +323,14 @@ func renderStackedTable(s *theme.Styles, t mdTable, avail int) []string {
 		}
 	}
 	if len(t.rows) == 0 {
-		out = append(out, "  "+renderSpanRow(s, parseInlineSpans(strings.Join(t.header, " | ")), true))
+		spans := parseInlineSpans(strings.Join(t.header, " | "))
+		for i, row := range wrapInlineSpans(spans, max(avail, 8), max(avail-2, 8)) {
+			pre := "  "
+			if i > 0 {
+				pre = "    "
+			}
+			out = append(out, pre+renderSpanRow(s, row, true))
+		}
 	}
 	return out
 }

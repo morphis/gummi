@@ -37,7 +37,11 @@ func resolveComposerEditor() (argv []string, problem string) {
 	if cmdline == "" {
 		cmdline = "vi"
 	}
-	argv = strings.Fields(cmdline)
+	var err error
+	argv, err = splitCommandArgs(cmdline)
+	if err != nil {
+		return nil, "editor: " + err.Error()
+	}
 	if len(argv) == 0 {
 		return nil, "editor: $VISUAL/$EDITOR is empty"
 	}
@@ -45,6 +49,72 @@ func resolveComposerEditor() (argv []string, problem string) {
 		return nil, "editor: " + argv[0] + " not found (set $VISUAL or $EDITOR)"
 	}
 	return argv, ""
+}
+
+// splitCommandArgs splits a command line into argv respecting single quotes,
+// double quotes, and backslash escapes so paths with spaces and quoted flags
+// work in $VISUAL / $EDITOR.
+func splitCommandArgs(cmdline string) ([]string, error) {
+	var args []string
+	var cur strings.Builder
+	inToken := false
+	var quote byte
+	escaped := false
+
+	for i := 0; i < len(cmdline); i++ {
+		c := cmdline[i]
+		if escaped {
+			cur.WriteByte(c)
+			inToken = true
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			if c == '\'' {
+				quote = 0
+			} else {
+				cur.WriteByte(c)
+			}
+			continue
+		}
+		if quote == '"' {
+			if c == '"' {
+				quote = 0
+			} else if c == '\\' && i+1 < len(cmdline) && (cmdline[i+1] == '"' || cmdline[i+1] == '\\' || cmdline[i+1] == '$' || cmdline[i+1] == '`') {
+				escaped = true
+			} else {
+				cur.WriteByte(c)
+			}
+			continue
+		}
+		switch c {
+		case '\\':
+			escaped = true
+			inToken = true
+		case '\'', '"':
+			quote = c
+			inToken = true
+		case ' ', '\t', '\r', '\n':
+			if inToken {
+				args = append(args, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+		default:
+			cur.WriteByte(c)
+			inToken = true
+		}
+	}
+	if escaped {
+		return nil, errors.New("trailing backslash in $VISUAL/$EDITOR")
+	}
+	if quote != 0 {
+		return nil, errors.New("unterminated quote in $VISUAL/$EDITOR")
+	}
+	if inToken {
+		args = append(args, cur.String())
+	}
+	return args, nil
 }
 
 // openComposerEditor writes the current composer text to a temp file under

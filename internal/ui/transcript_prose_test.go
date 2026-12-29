@@ -46,7 +46,7 @@ func TestProseJoinsSoftLineBreaks(t *testing.T) {
 func TestProseQuoteKeepsBarWhenWrapped(t *testing.T) {
 	got := proseRows("> one two three four\n> five six", 16)
 	for _, r := range got {
-		if !strings.HasPrefix(r, "  │ ") {
+		if !strings.HasPrefix(r, "  ┃ ") {
 			t.Errorf("row %q lost the quote bar (rows %q)", r, got)
 		}
 	}

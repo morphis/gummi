@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/morphis/gummi/internal/attachment"
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/state"
@@ -284,7 +285,7 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "shift+enter", "alt+enter":
 		m.threadInput.InsertString("\n")
-		return nil
+		return m.refreshCompletions(&r)
 	case "pgup", "pgdown":
 		// scrolling the conversation is never text, so it works mid-draft
 		m.scrollThread(msg.String() == "pgup")
@@ -307,18 +308,31 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 		// its focus and its draft — the session page hides, it is never
 		// discarded (backlog.go's leaveSession), so coming back finds the
 		// line exactly as it was.
-		m.leaveSession()
-		return nil
+		return m.leaveSession()
 	case "enter":
 		m.resetCompletions()
 		m.resetHistory()
 		text := strings.TrimSpace(m.threadInput.Value())
-		if text != "" && r.F.IsFreeform() {
-			cleaned, ok := m.extractInlineImageMentions(r.F.ID, text)
-			if !ok {
-				return nil
+		if text != "" && r.F.IsFreeform() && m.visibleDecision(r) == nil {
+			if m.remote != nil {
+				cleaned, imgPaths := extractInlineImagePaths(text, m.ws.Root)
+				if len(imgPaths) > 0 {
+					existing := m.threadAttachments[r.F.ID]
+					if len(existing)+len(imgPaths) > attachment.MaxPerRequest {
+						m.notice = noticeMsg{text: fmt.Sprintf("at most %d images per message", attachment.MaxPerRequest), isErr: true, id: r.F.ID}
+						return nil
+					}
+					existing = m.takeThreadAttachments(r.F.ID)
+					m.threadScroll = 0
+					return m.remoteSendWithInlineImages(r.F, strings.TrimSpace(cleaned), existing, imgPaths)
+				}
+			} else {
+				cleaned, ok := m.extractInlineImageMentions(r.F.ID, text)
+				if !ok {
+					return nil
+				}
+				text = strings.TrimSpace(cleaned)
 			}
-			text = strings.TrimSpace(cleaned)
 		}
 		if text == "" {
 			if m.threadFreeForm {
@@ -488,6 +502,15 @@ func (m *Shell) openSessionActions(r sessionRow) {
 // handleThreadPaste routes a bracketed paste into the thread input
 // (shell.go's handlePaste).
 func (m *Shell) handleThreadPaste(msg tea.PasteMsg) tea.Cmd {
+	if m.histSearch.active {
+		pasted := strings.ReplaceAll(strings.ReplaceAll(sanitize(msg.Content), "\r\n", " "), "\n", " ")
+		pasted = strings.ReplaceAll(pasted, "\r", " ")
+		if pasted != "" {
+			m.histSearch.query += pasted
+			m.histSearch.cursor = 0
+		}
+		return nil
+	}
 	if !m.draftActive {
 		if r, ok := m.selected(); ok && r.F.IsFreeform() {
 			if path, isImg := parseImagePastePath(msg.Content, m.ws.Root); isImg {
@@ -919,10 +942,31 @@ func (m *Shell) isProjectCommand(r sessionRow, text string) bool {
 	if m.engine != nil {
 		if ff := m.engine.Freeform(r.F.ID); ff != nil {
 			cmds = ff.Commands()
+		} else if m.ws.Root != "" {
+			cmds = append(cmds, cachedProjectCommands(m.ws.Root)...)
 		}
 	}
-	_, _, ok := engine.FindProjectCommand(cmds, text)
-	return ok
+	if _, _, ok := engine.FindProjectCommand(cmds, text); ok {
+		return true
+	}
+	if m.remote != nil {
+		word, ok := strings.CutPrefix(strings.TrimSpace(text), "/")
+		if ok {
+			fields := strings.Fields(word)
+			if len(fields) > 0 {
+				want := "/" + strings.ToLower(fields[0])
+				if m.comp.knownRemoteCmds[r.F.ID][want] {
+					return true
+				}
+				for _, it := range m.comp.items {
+					if strings.HasPrefix(it.Text, "/") && strings.ToLower(strings.TrimSpace(it.Text)) == want {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // rewindFreeform takes a freeform conversation back to before the last
@@ -960,6 +1004,8 @@ func (m *Shell) rewindFreeform(r sessionRow) tea.Cmd {
 	m.rewound[r.F.ID] = text
 	m.threadInput.SetValue(text)
 	m.threadInput.CursorEnd()
+	m.resetCompletions()
+	m.resetHistory()
 	m.notice = noticeMsg{text: r.F.Name() + ": rewound to before your last message — edit and send it, or alt+z to go further back. What it changed in the workspace stays.", id: r.F.ID}
 	return nil
 }
@@ -992,6 +1038,9 @@ func (m *Shell) unqueueFreeform(r sessionRow) tea.Cmd {
 	}
 	if text, ok := ff.Unqueue(len(q) - 1); ok {
 		m.threadInput.SetValue(text)
+		m.threadInput.CursorEnd()
+		m.resetCompletions()
+		m.resetHistory()
 	}
 	return nil
 }
@@ -1098,7 +1147,11 @@ func (m *Shell) inputBlock(s *theme.Styles, r sessionRow, w, h int) string {
 	}
 	left := s.ModelDot.Render("■") + " " + s.Subtle.Render(chip)
 	if !m.compactMode() {
-		left += " " + s.Faint.Render("alt+m")
+		mk := "alt+m"
+		if m.zellij {
+			mk = "f4"
+		}
+		left += " " + s.Faint.Render(mk)
 	}
 
 	var right string

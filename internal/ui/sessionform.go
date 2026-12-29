@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/ui/theme"
@@ -130,6 +131,9 @@ func (d *sessionForm) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	d.errText = ""
 	var cmd tea.Cmd
 	d.text, cmd = d.text.Update(key)
+	if cmd != nil {
+		cmd = subscription(cmd)
+	}
 	return false, cmd
 }
 
@@ -138,11 +142,15 @@ func (d *sessionForm) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	d.errText = ""
 	var cmd tea.Cmd
 	d.text, cmd = d.text.Update(msg)
+	if cmd != nil {
+		cmd = subscription(cmd)
+	}
 	return cmd
 }
 
 // View implements overlay.Dialog.
 func (d *sessionForm) View(s *theme.Styles, w, h int) string {
+	styleFormTextarea(&d.text, s)
 	dw, dh := dialogDescSize(w, h, 8)
 	d.text.SetWidth(dw)
 	d.text.SetHeight(dh)
@@ -154,6 +162,28 @@ func (d *sessionForm) View(s *theme.Styles, w, h int) string {
 	}
 	b.WriteString("\n" + s.Faint.Render("enter start · shift+enter newline · esc cancel"))
 	return s.RenderDialog(b.String(), 0)
+}
+
+func styleFormTextarea(in *textarea.Model, s *theme.Styles) {
+	if s == nil {
+		return
+	}
+	plain := lipgloss.NewStyle()
+	st := in.Styles()
+	st.Focused.Base = plain
+	st.Focused.CursorLine = plain
+	st.Focused.EndOfBuffer = plain
+	st.Focused.Text = s.Base
+	st.Focused.Placeholder = s.Faint
+	st.Focused.Prompt = s.KeyHint
+	st.Blurred.Base = plain
+	st.Blurred.CursorLine = plain
+	st.Blurred.EndOfBuffer = plain
+	st.Blurred.Text = s.Subtle
+	st.Blurred.Placeholder = s.Faint
+	st.Blurred.Prompt = s.Faint
+	st.Cursor.Color = s.Theme.Accent
+	in.SetStyles(st)
 }
 
 // openSessionForm builds the new-session form. It does not push it.

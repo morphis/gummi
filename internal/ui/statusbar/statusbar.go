@@ -98,7 +98,11 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 	// to the key just pressed, on screen for a moment and nowhere else
 	// afterwards), and never the mode pill at index 0, which is where
 	// "locked" announces itself.
-	for lw+ansi.StringWidth(rightStr)+1 > width {
+	minGap := 2
+	if lw == 0 {
+		minGap = 1
+	}
+	for lw+ansi.StringWidth(rightStr)+minGap > width {
 		i := lastSheddablePill(left)
 		if i < 0 {
 			break
@@ -116,7 +120,7 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 	// considered (lastSheddable), the same protection the trailing escape
 	// hatch always had, generalized to whichever row a surface declared
 	// load-bearing.
-	for lw+ansi.StringWidth(rightStr)+1 > width {
+	for lw+ansi.StringWidth(rightStr)+minGap > width {
 		i := lastSheddable(hs)
 		if i < 0 {
 			break // nothing left we're allowed to drop
@@ -124,7 +128,7 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 		hs = append(hs[:i], hs[i+1:]...)
 		rightStr = joinHints(s, hs)
 	}
-	if lw+ansi.StringWidth(rightStr)+1 > width {
+	if lw+ansi.StringWidth(rightStr)+minGap > width {
 		if hasSticky(hs) {
 			// Only sticky hints (and maybe the escape hatch) are left, and
 			// even those don't fit — including, as here, when the pills
@@ -135,10 +139,10 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 			// pills if that's what it takes, rather than letting an
 			// overlong pill row crowd out the one hint Render must not
 			// silently drop.
-			rw := min(ansi.StringWidth(rightStr), max(width-1, 0))
+			rw := min(ansi.StringWidth(rightStr), max(width-minGap, 0))
 			rightStr = ansi.Truncate(rightStr, rw, "…")
 			rw = ansi.StringWidth(rightStr)
-			leftStr = ansi.Truncate(leftStr, max(width-rw-1, 0), "…")
+			leftStr = ansi.Truncate(leftStr, max(width-rw-minGap, 0), "…")
 			lw = ansi.StringWidth(leftStr)
 		} else if lw+1 > width {
 			// the pills alone don't fit and nothing sheddable survived to
@@ -156,11 +160,14 @@ func Render(s *theme.Styles, width int, pills []Pill, hints []Hint) string {
 		rightPad = rightStr + " "
 	}
 	rw := ansi.StringWidth(rightPad)
-	if lw+rw+1 > width && rightPad != "" {
+	if lw+rw+minGap > width && rightPad != "" {
 		rightPad = rightStr
 		rw = ansi.StringWidth(rightPad)
 	}
-	gap := max(width-lw-rw, 1)
+	gap := max(width-lw-rw, minGap)
+	if rightPad == "" {
+		gap = max(width-lw, 0)
+	}
 	return s.FillPanel(leftStr+strings.Repeat(" ", gap)+rightPad, width)
 }
 

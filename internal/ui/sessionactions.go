@@ -551,10 +551,12 @@ func (l *sessionActionList) View(s *theme.Styles, w, maxRows int, focused bool) 
 // folding, filtering, and rendering behaviour; the dialog only provides a
 // frame and routes modal keys to it.
 type sessionActionsDialog struct {
-	session string
-	list    *sessionActionList
-	onMove  func(cursor int, expanded bool)
-	onRun   func(sessionAction) tea.Cmd
+	session   string
+	list      *sessionActionList
+	onMove    func(cursor int, expanded bool)
+	onRun     func(sessionAction) tea.Cmd
+	rowOffset int
+	rowIdx    []int // action index for each rendered list row, or -1 for separators/why
 }
 
 func newSessionActionsDialog(session string, list *sessionActionList, onMove func(int, bool), onRun func(sessionAction) tea.Cmd) *sessionActionsDialog {
@@ -600,9 +602,10 @@ func (d *sessionActionsDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 }
 
 // HandleMouse implements overlay.MouseHandler.
-func (d *sessionActionsDialog) HandleMouse(msg tea.MouseMsg, _, _ int) (bool, tea.Cmd) {
-	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
-		switch wheel.Button {
+func (d *sessionActionsDialog) HandleMouse(msg tea.MouseMsg, _, localY int) (bool, tea.Cmd) {
+	switch ev := msg.(type) {
+	case tea.MouseWheelMsg:
+		switch ev.Button {
 		case tea.MouseWheelUp:
 			d.list.Move(-1)
 			d.onMove(d.list.cursor, d.list.expanded)
@@ -610,6 +613,33 @@ func (d *sessionActionsDialog) HandleMouse(msg tea.MouseMsg, _, _ int) (bool, te
 			d.list.Move(1)
 			d.onMove(d.list.cursor, d.list.expanded)
 		}
+	case tea.MouseClickMsg:
+		if ev.Button != tea.MouseLeft {
+			return false, nil
+		}
+		// d.rowOffset tracks the exact offset from dialog top to the first list row.
+		rel := localY - d.rowOffset
+		if rel < 0 || rel >= len(d.rowIdx) {
+			return false, nil
+		}
+		idx := d.rowIdx[rel]
+		if idx < 0 {
+			return false, nil
+		}
+		rows := d.list.rows()
+		if idx >= len(rows) {
+			return false, nil
+		}
+		d.list.cursor = idx
+		d.onMove(d.list.cursor, d.list.expanded)
+		a := rows[idx]
+		if a.id == expandID {
+			d.list.expanded = !d.list.expanded
+			d.list.cursor = clamp(d.list.cursor, 0, d.list.Len()-1)
+			d.onMove(d.list.cursor, d.list.expanded)
+			return false, nil
+		}
+		return true, d.onRun(a)
 	}
 	return false, nil
 }
@@ -623,8 +653,50 @@ func (d *sessionActionsDialog) View(s *theme.Styles, w, h int) string {
 	if ansi.StringWidth(footer) > innerW {
 		footer = "↑↓ · enter run · esc back"
 	}
+	listView := d.list.View(s, innerW, listRows, true)
+	d.rowIdx = d.actionRowMap(innerW, listRows)
+	// Title line (1) + blank line (1) inside RenderDialog (1 border + 1 top padding = 2).
+	d.rowOffset = 4
 	body := s.DialogTitle.Render("actions · "+d.session) + "\n\n" +
-		d.list.View(s, innerW, listRows, true) + "\n\n" +
+		listView + "\n\n" +
 		s.Faint.Render(footer)
 	return s.RenderDialog(body, frameW)
+}
+
+func (d *sessionActionsDialog) actionRowMap(_, maxRows int) []int {
+	rows := d.list.rows()
+	if len(rows) == 0 {
+		return nil
+	}
+	var ids []int
+	cursorLine := 0
+	for i, a := range rows {
+		if a.danger && (i == 0 || !rows[i-1].danger) {
+			ids = append(ids, -1)
+		}
+		if i == d.list.cursor {
+			cursorLine = len(ids)
+		}
+		ids = append(ids, i)
+	}
+	// Explainer row inserted right after the cursor row.
+	insertAt := cursorLine + 1
+	if insertAt <= len(ids) {
+		ids = append(ids[:insertAt:insertAt], append([]int{-1}, ids[insertAt:]...)...)
+	}
+	rowBudget := maxRows
+	if rowBudget > 0 {
+		rowBudget = max(rowBudget-1, 1)
+	}
+	if rowBudget > 0 && len(ids) > rowBudget {
+		start := 0
+		if cursorLine >= rowBudget {
+			start = cursorLine - rowBudget + 1
+		}
+		if start+rowBudget > len(ids) {
+			start = len(ids) - rowBudget
+		}
+		return ids[start : start+rowBudget]
+	}
+	return ids
 }

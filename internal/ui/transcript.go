@@ -95,7 +95,7 @@ func renderTranscriptMessage(s *theme.Styles, msg engine.Message, shortModel str
 		}
 		lines = append(lines, renderUserMessage(s, author, content, at, w)...)
 		for _, img := range msg.Images {
-			lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
+			lines = append(lines, "  "+s.Faint.Render("[image: "+sanitize(img.Name)+"]"))
 		}
 		lines = append(lines, "")
 	case engine.AuthorSystem:
@@ -104,7 +104,7 @@ func renderTranscriptMessage(s *theme.Styles, msg engine.Message, shortModel str
 	default:
 		lines = append(lines, renderAgentMessage(s, "Agent", shortModel, msg.Content, at, w)...)
 		for _, img := range msg.Images {
-			lines = append(lines, "  "+s.Faint.Render("[image: "+img.Name+"]"))
+			lines = append(lines, "  "+s.Faint.Render("[image: "+sanitize(img.Name)+"]"))
 		}
 		lines = append(lines, "")
 	}
@@ -186,7 +186,8 @@ func renderProseWithCode(s *theme.Styles, text string, w int) []string {
 			continue
 		}
 		if inCode {
-			codeLine := "  " + s.Border.Render("│") + " " + tintCodeLine(s, ansi.Truncate(line, max(codeW-2, 8), "…"))
+			expanded := strings.ReplaceAll(line, "\t", "    ")
+			codeLine := "  " + s.Border.Render("│") + " " + tintCodeLine(s, ansi.Truncate(expanded, max(codeW-2, 8), "…"))
 			out = append(out, s.FillSunk(codeLine, w))
 			continue
 		}
@@ -201,6 +202,9 @@ func renderProseWithCode(s *theme.Styles, text string, w int) []string {
 		// its text at 70-odd columns must not come out ragged at another
 		// width. A line ending in two spaces or a backslash is a hard break.
 		for li+1 < len(rawLines) && !isHardBreak(line) && !startsBlock(line) && continuesParagraph(rawLines, li+1) {
+			if q, ok := quoteBody(strings.TrimSpace(line)); ok && q == "" {
+				break
+			}
 			li++
 			next := strings.TrimSpace(rawLines[li])
 			if q, ok := quoteBody(next); ok && isQuote(line) {
@@ -281,8 +285,17 @@ func continuesParagraph(lines []string, i int) bool {
 	if _, marker, _ := splitListPrefix(line, len(line)); marker != "" {
 		return false
 	}
-	if isQuote(line) && !isQuote(lines[i-1]) {
-		return false
+	if isQuote(line) {
+		if !isQuote(lines[i-1]) {
+			return false
+		}
+		q, _ := quoteBody(t)
+		if q == "" {
+			return false
+		}
+		if _, marker, _ := splitListPrefix(q, len(q)); marker != "" {
+			return false
+		}
 	}
 	return true
 }
@@ -340,7 +353,7 @@ func renderProseLine(s *theme.Styles, line string, proseW int) []string {
 	firstPrefix := indent + marker
 	contPrefix := strings.Repeat(" ", ansi.StringWidth(firstPrefix))
 	if q, ok := quoteBody(strings.TrimSpace(line)); ok && marker == "" {
-		firstPrefix, contPrefix, body = indent+"│ ", indent+"│ ", q
+		firstPrefix, contPrefix, body = indent+"┃ ", indent+"┃ ", q
 	}
 	firstW := max(proseW-ansi.StringWidth(firstPrefix), 8)
 	contW := max(proseW-ansi.StringWidth(contPrefix), 8)
@@ -457,7 +470,9 @@ func parseInlineSpans(line string) []inlineSpan {
 		}
 		if line[i] == '[' {
 			if text, url, end, ok := markdownLink(line, i); ok {
-				appendSpan(spanPlain, text)
+				for _, sp := range parseInlineSpans(text) {
+					appendSpan(sp.kind, sp.text)
+				}
 				// The terminal cannot follow a link: a web address the
 				// text does not already show is kept beside it; a file
 				// path (codex names files this way) is dropped for its text.
@@ -913,7 +928,7 @@ func expandedActivityBoxWithKey(s *theme.Styles, run []engine.Message, w int, to
 		}
 		row := " " + subagentIndent(s, msg.Parent) + toolMarker(s, msg.Tool, msg.ToolStatus) + lineView
 		out = append(out, wrapRow(row))
-		for _, dl := range toolDiffLines(s, msg.Tool, msg.Detail, msg.Content, msg.ToolInput, msg.Parent, innerW, toggleKey) {
+		for _, dl := range toolDiffLines(s, msg.Tool, msg.Detail, msg.Content, msg.ToolInput, msg.Parent, innerW) {
 			out = append(out, wrapRow(dl))
 		}
 		for _, ol := range toolOutputLines(s, msg.ToolStatus, msg.ToolOutput, innerW, true) {
@@ -1135,8 +1150,9 @@ func fastStringWidth(s string) int {
 	return len(s)
 }
 
-// wrapText wraps text to width on word boundaries (ANSI-safe), hard-breaking
-// any single unbroken token wider than width so callers never overflow.
+// wrapText wraps text to width on word boundaries (ANSI-safe), preserving
+// leading indentation and internal spacing, and hard-breaking any single
+// unbroken token wider than width so callers never overflow.
 func wrapText(text string, width int) string {
 	if width < 1 {
 		width = 1
@@ -1144,15 +1160,49 @@ func wrapText(text string, width int) string {
 	var out []string
 	var line strings.Builder
 	for _, para := range strings.Split(text, "\n") {
+		if para == "" {
+			out = append(out, "")
+			continue
+		}
+		para = strings.ReplaceAll(para, "\t", "    ")
 		line.Reset()
 		lineW := 0
-		for _, word := range strings.Fields(para) {
+		trimmedLeft := strings.TrimLeft(para, " ")
+		lead := para[:len(para)-len(trimmedLeft)]
+		if trimmedLeft == "" {
+			out = append(out, strings.TrimRight(lead, " "))
+			continue
+		}
+		if leadW := fastStringWidth(lead); leadW < width {
+			line.WriteString(lead)
+			lineW = leadW
+		}
+		i := 0
+		pendingSpace := ""
+		for i < len(trimmedLeft) {
+			if trimmedLeft[i] == ' ' {
+				j := i + 1
+				for j < len(trimmedLeft) && trimmedLeft[j] == ' ' {
+					j++
+				}
+				pendingSpace = trimmedLeft[i:j]
+				i = j
+				continue
+			}
+			j := i + 1
+			for j < len(trimmedLeft) && trimmedLeft[j] != ' ' {
+				j++
+			}
+			word := trimmedLeft[i:j]
+			i = j
 			ww := fastStringWidth(word)
+			sw := len(pendingSpace)
 			if ww > width {
-				if lineW > 0 {
-					out = append(out, line.String())
+				if lineW > 0 && strings.TrimSpace(line.String()) != "" {
+					out = append(out, strings.TrimRight(line.String(), " "))
 					line.Reset()
 				}
+				pendingSpace = ""
 				chunks := breakLongWord(word, width)
 				out = append(out, chunks[:len(chunks)-1]...)
 				last := chunks[len(chunks)-1]
@@ -1160,20 +1210,23 @@ func wrapText(text string, width int) string {
 				lineW = fastStringWidth(last)
 				continue
 			}
-			switch {
-			case lineW == 0:
+			if lineW == 0 {
 				line.WriteString(word)
 				lineW = ww
-			case lineW+1+ww <= width:
-				line.WriteByte(' ')
+			} else if strings.TrimSpace(line.String()) == "" && lineW+ww <= width {
 				line.WriteString(word)
-				lineW += 1 + ww
-			default:
-				out = append(out, line.String())
+				lineW += ww
+			} else if lineW+sw+ww <= width {
+				line.WriteString(pendingSpace)
+				line.WriteString(word)
+				lineW += sw + ww
+			} else {
+				out = append(out, strings.TrimRight(line.String(), " "))
 				line.Reset()
 				line.WriteString(word)
 				lineW = ww
 			}
+			pendingSpace = ""
 		}
 		out = append(out, line.String())
 	}

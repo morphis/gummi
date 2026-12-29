@@ -86,8 +86,9 @@ func (d *helpDialog) View(s *theme.Styles, w, h int) string {
 	}
 
 	// chrome: title, blank, blank, hint, plus the frame's border and
-	// padding — what is left is what the lines may use.
-	budget := max(h-6, 1)
+	// padding (4 rows inside + 4 rows frame = 8) — what is left is what
+	// the lines may use.
+	budget := max(h-8, 1)
 	clipped := len(lines) > budget
 	if clipped {
 		d.scroll = min(max(d.scroll, 0), len(lines)-budget)
@@ -205,10 +206,18 @@ func (d *confirmDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 
 func (d *confirmDialog) View(s *theme.Styles, w, h int) string {
 	row := d.ensureButtons()
+	innerW := max(w-6, 20)
+	if w <= 0 {
+		innerW = 60
+	}
 	var b strings.Builder
-	b.WriteString(s.Destructive.Bold(true).Render(d.question) + "\n")
+	for _, line := range strings.Split(wrapText(d.question, innerW), "\n") {
+		b.WriteString(s.Destructive.Bold(true).Render(line) + "\n")
+	}
 	if d.detail != "" {
-		b.WriteString(s.Subtle.Render(d.detail) + "\n")
+		for _, line := range strings.Split(wrapText(d.detail, innerW), "\n") {
+			b.WriteString(s.Subtle.Render(line) + "\n")
+		}
 	}
 	hint := "enter select · ←/→ move · y / n · esc cancel"
 	if d.option != "" {
@@ -216,13 +225,22 @@ func (d *confirmDialog) View(s *theme.Styles, w, h int) string {
 		if d.optionOn {
 			box = "[x] "
 		}
-		b.WriteString("\n" + s.Subtle.Render(box+d.option) + "\n")
+		b.WriteString("\n")
+		for _, line := range strings.Split(wrapText(box+d.option, innerW), "\n") {
+			b.WriteString(s.Subtle.Render(line) + "\n")
+		}
 		hint = "enter select · ←/→ move · y / n · b " + d.option + " · esc cancel"
 	}
-	b.WriteString("\n" + row.View(s, true) + "\n")
+	b.WriteString("\n" + row.View(s, true) + "\n\n")
 	// "y / n", not "y/n accelerators". Round 2 §5 listed "accelerators" as
 	// a word the reader will not know and this is the last dialog carrying
 	// it — on the confirm boxes, which is where a first-time user meets it.
-	b.WriteString("\n" + s.Faint.Render(hint))
+	hintLines := strings.Split(wrapText(hint, innerW), "\n")
+	for i, line := range hintLines {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString(s.Faint.Render(line))
+	}
 	return s.RenderDialog(b.String(), 0)
 }

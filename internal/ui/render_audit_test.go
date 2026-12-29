@@ -14,6 +14,7 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
+	"github.com/morphis/gummi/internal/webapi"
 )
 
 func TestThemeANSI256NoNavyBlueDowngrade(t *testing.T) {
@@ -114,6 +115,39 @@ func TestAllViewsRenderInvariants(t *testing.T) {
 
 		m.Update(tea.KeyPressMsg{Code: '/', Mod: tea.ModAlt})
 		checkFrame("help-dialog", m, w, h)
+		m.Overlay.Pop()
+
+		m.notice = noticeMsg{
+			text:  "something went wrong across several lines with a detailed remedy that wraps past one status pill\nsecond line of the notice\nthird line of the notice",
+			isErr: true,
+		}
+		checkFrame("notice-band", m, w, h)
+		m.notice = noticeMsg{}
+
+		m.Overlay.Push(&confirmDialog{
+			id:       "confirm-audit",
+			question: "Delete this very long session title that would overflow an eighty column terminal if unwrapped?",
+			detail:   "This permanently removes the session record, transcript, and all associated attachments from the local store.",
+			option:   "include nested child sessions in deletion",
+		})
+		checkFrame("confirm-dialog", m, w, h)
+		m.Overlay.Pop()
+
+		m.Overlay.Push(newSwarmOverlayDialog(m, webapi.Swarm{
+			ID:   "sw-audit",
+			Name: "Audit Swarm",
+		}))
+		checkFrame("swarm-overlay", m, w, h)
+		m.Overlay.Pop()
+
+		m.find.mode = findEdit
+		m.find.session = m.selectedID()
+		m.find.query = "session"
+		checkFrame("thread-find", m, w, h)
+		m.find = threadFind{}
+
+		m.openEffortPicker()
+		checkFrame("effort-picker", m, w, h)
 		m.Overlay.Pop()
 	}
 }

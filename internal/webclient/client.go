@@ -309,6 +309,13 @@ func (c *Client) Live(ctx context.Context, id string) (webapi.Live, error) {
 	return out, err
 }
 
+// Swarm fetches GET /api/sessions/{id}/swarm.
+func (c *Client) Swarm(ctx context.Context, id string) (webapi.Swarm, error) {
+	var out webapi.Swarm
+	err := c.doJSON(ctx, http.MethodGet, "/api/sessions/"+url.PathEscape(id)+"/swarm", nil, &out)
+	return out, err
+}
+
 // Form fetches GET /api/form (default envelope and live model catalogs).
 func (c *Client) Form(ctx context.Context) (webapi.Form, error) {
 	var out webapi.Form

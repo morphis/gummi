@@ -23,9 +23,9 @@ func TestDialogDescSize(t *testing.T) {
 	}{
 		{"golden small area", 60, 20, 54, 7},
 		{"golden large area", 200, 60, 104, 20},
-		{"width just under the floor's trigger point stays at the floor", 51, 20, descWidthMin, 7},
+		{"width just under the floor's trigger point clamps to fit", 51, 20, 45, 7},
 		{"width past the ceiling's trigger point clamps to the ceiling", 111, 20, descWidthMax, 7},
-		{"height just under the floor's trigger point stays at the floor", 60, 16, 54, descHeightMin},
+		{"height just under the floor's trigger point clamps to fit", 60, 16, 54, 3},
 		{"height past the ceiling's trigger point clamps to the ceiling", 60, 100, 54, descHeightMax},
 	}
 	for _, c := range cases {
@@ -187,10 +187,9 @@ func TestWorkspaceNOpensTheDoor(t *testing.T) {
 		t.Fatalf("n should open inline draft thread (no modal): draft=%v dialogs=%v", m.draftActive, m.Overlay.HasDialogs())
 	}
 	m = press(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.threadInput.Focused() {
-		t.Fatal("esc did not blur the empty draft composer")
+	if !m.threadInput.Focused() {
+		t.Fatal("esc in empty workspace should keep the draft composer focused")
 	}
-	m = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = typeString(t, m, "Dark mode")
 	m = press(t, m, keyEnter)
 	if m.Overlay.HasDialogs() || len(m.rows) != 1 {

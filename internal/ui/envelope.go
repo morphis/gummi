@@ -22,6 +22,8 @@ const (
 // (+$20, +$10), and a custom dollar input.
 type envelopeDialog struct {
 	session   domain.Session
+	spend     domain.Spend
+	live      float64
 	input     textinput.Model
 	styledFor *theme.Styles
 	buttons   *buttonRow
@@ -40,10 +42,19 @@ func newEnvelopeDialog(f domain.Session, onSubmit func(int) tea.Cmd) *envelopeDi
 	in.Focus()
 	return &envelopeDialog{
 		session:  f,
+		spend:    f.Spend,
 		input:    in,
 		onSubmit: onSubmit,
 		buttons:  newButtonRow(button{label: "Cancel"}, button{label: "Set"}),
 	}
+}
+
+// withSpend overrides the displayed spend with live + child-folded figures
+// (matching the header, rail, and Spend overlay).
+func (d *envelopeDialog) withSpend(sp domain.Spend, live float64) *envelopeDialog {
+	d.spend = sp
+	d.live = live
+	return d
 }
 
 func (d *envelopeDialog) ID() string { return "envelope" }
@@ -146,7 +157,10 @@ func (d *envelopeDialog) View(s *theme.Styles, w, _ int) string {
 		return bdr.Render("│") + s.FillSunk(str, innerW) + bdr.Render("│")
 	}
 
-	spent := d.session.Spend.CreditEquivalent()
+	spent := d.spend.CreditEquivalent()
+	if d.live > 0 {
+		spent = d.live
+	}
 	env := float64(d.session.Budget.Envelope)
 	pct := 0
 	near := false
@@ -171,7 +185,7 @@ func (d *envelopeDialog) View(s *theme.Styles, w, _ int) string {
 	hGap := max(innerW-ansi.StringWidth(hLeft)-ansi.StringWidth(hRight), 1)
 
 	// Big figure + Unicode progress bar.
-	spentStr := estMark(d.session.Spend) + domain.FormatDollars(spent)
+	spentStr := estMark(d.spend) + domain.FormatDollars(spent)
 	fig := " " + s.Base.Bold(true).Render(spentStr) + " " + s.Muted.Render("of "+now+" budget")
 	barW := max(innerW-9, 12)
 	barRow := " " + renderProgressBar(s, pct, barW, near) + " "
@@ -191,8 +205,11 @@ func (d *envelopeDialog) View(s *theme.Styles, w, _ int) string {
 	if near {
 		remStyled = s.Warning.Bold(true).Render(remStr)
 	}
-	toks := fmt.Sprintf("%s in · %s out", humanTokens(d.session.Spend.InputTokens), humanTokens(d.session.Spend.OutputTokens))
-	stat1 := " " + s.Muted.Render("Remaining ") + remStyled + "   " + s.Muted.Render("Tokens ") + s.Subtle.Render(toks)
+	stat1 := " " + s.Muted.Render("Remaining ") + remStyled
+	if d.spend.InputTokens > 0 || d.spend.OutputTokens > 0 {
+		toks := fmt.Sprintf("%s in · %s out", humanTokens(d.spend.InputTokens), humanTokens(d.spend.OutputTokens))
+		stat1 += "   " + s.Muted.Render("Tokens ") + s.Subtle.Render(toks)
+	}
 
 	// Quick raise chips.
 	next20 := compactDollars(env + 2000)

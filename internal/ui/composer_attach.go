@@ -18,6 +18,8 @@ import (
 	"github.com/morphis/gummi/internal/domain"
 	"github.com/morphis/gummi/internal/engine"
 	"github.com/morphis/gummi/internal/ui/theme"
+	"github.com/morphis/gummi/internal/webapi"
+	"github.com/morphis/gummi/internal/webclient"
 )
 
 // attachmentAddedMsg delivers the result of storing a local image file in
@@ -225,12 +227,15 @@ func (m *Shell) takeThreadAttachments(session domain.SessionID) []engine.Attachm
 	return cur
 }
 
-// tryAttachTrailingMention checks whether the trailing token in the composer
-// is @path pointing to an existing local image file. If so, it removes that
-// token from the composer and returns an attach command.
+// tryAttachTrailingMention checks whether the @path token ending at (or
+// containing) the cursor points to an existing local image file. If so, it
+// removes that token from the composer, preserves text after the cursor, and
+// returns an attach command.
 func (m *Shell) tryAttachTrailingMention(session domain.SessionID) (tea.Cmd, bool) {
 	val := m.threadInput.Value()
-	trimmedRight := strings.TrimRight(val, " \t")
+	cursor := m.composerCursorOffset()
+	before := val[:cursor]
+	trimmedRight := strings.TrimRight(before, " \t")
 	if trimmedRight == "" {
 		return nil, false
 	}
@@ -245,30 +250,76 @@ func (m *Shell) tryAttachTrailingMention(session domain.SessionID) (tea.Cmd, boo
 	if !ok {
 		return nil, false
 	}
-	m.threadInput.SetValue(strings.TrimRight(prefix, " \t"))
-	m.threadInput.CursorEnd()
+	left := strings.TrimRight(prefix, " \t")
+	right := val[cursor:]
+	next := left + right
+	m.threadInput.SetValue(next)
+	m.setComposerCursorOffset(next, len(left))
 	m.resetCompletions()
 	return m.attachImageCmd(session, path), true
+}
+
+// extractInlineImagePaths scans text for @path tokens pointing to existing
+// local image files, returning the text with those tokens removed while
+// preserving newlines and indentation, along with the resolved file paths.
+func extractInlineImagePaths(text, wsRoot string) (cleaned string, imagePaths []string) {
+	if !strings.Contains(text, "@") {
+		return text, nil
+	}
+	var out strings.Builder
+	i := 0
+	for i < len(text) {
+		// Copy newlines directly.
+		if text[i] == '\n' || text[i] == '\r' {
+			out.WriteByte(text[i])
+			i++
+			continue
+		}
+		// Copy horizontal whitespace run.
+		wsStart := i
+		for i < len(text) && (text[i] == ' ' || text[i] == '\t') {
+			i++
+		}
+		ws := text[wsStart:i]
+		if i >= len(text) || text[i] == '\n' || text[i] == '\r' {
+			out.WriteString(ws)
+			continue
+		}
+		// Read non-whitespace token.
+		tokStart := i
+		for i < len(text) && text[i] != ' ' && text[i] != '\t' && text[i] != '\n' && text[i] != '\r' {
+			i++
+		}
+		tok := text[tokStart:i]
+		if path, isImg := resolveImageMention(tok, wsRoot); isImg {
+			imagePaths = append(imagePaths, path)
+			// Only keep ws when it is leading indentation on a line that still
+			// has content after this token. In the middle of a line, drop the
+			// whitespace before the removed token so adjacent words keep a
+			// single separator instead of becoming two spaces.
+			atLineStart := out.Len() == 0 || out.String()[out.Len()-1] == '\n' || out.String()[out.Len()-1] == '\r'
+			hasMoreOnLine := i < len(text) && text[i] != '\n' && text[i] != '\r'
+			if atLineStart && hasMoreOnLine {
+				out.WriteString(ws)
+			}
+			continue
+		}
+		out.WriteString(ws)
+		out.WriteString(tok)
+	}
+	if len(imagePaths) == 0 {
+		return text, nil
+	}
+	return out.String(), imagePaths
 }
 
 // extractInlineImageMentions scans text on submit for any remaining @path
 // tokens pointing to existing local image files, stores them via
 // internal/attachment.Store, appends them to the session's pending
-// attachments, and returns the text with those tokens removed.
+// attachments, and returns the text with those tokens removed while
+// preserving newlines and indentation.
 func (m *Shell) extractInlineImageMentions(session domain.SessionID, text string) (cleaned string, ok bool) {
-	if !strings.Contains(text, "@") {
-		return text, true
-	}
-	fields := strings.Fields(text)
-	var imagePaths []string
-	var kept []string
-	for _, tok := range fields {
-		if path, isImg := resolveImageMention(tok, m.ws.Root); isImg {
-			imagePaths = append(imagePaths, path)
-			continue
-		}
-		kept = append(kept, tok)
-	}
+	cleaned, imagePaths := extractInlineImagePaths(text, m.ws.Root)
 	if len(imagePaths) == 0 {
 		return text, true
 	}
@@ -296,7 +347,51 @@ func (m *Shell) extractInlineImageMentions(session domain.SessionID, text string
 		}
 	}
 	m.threadAttachments[session] = cur
-	return strings.Join(kept, " "), true
+	return cleaned, true
+}
+
+// remoteSendWithInlineImages uploads inline @image paths asynchronously off
+// Bubble Tea's Update loop and then sends the turn with all attachment IDs.
+func (m *Shell) remoteSendWithInlineImages(f domain.Session, text string, existing []engine.AttachmentRef, imagePaths []string) tea.Cmd {
+	m.threadInput.Reset()
+	if m.turnSending == nil {
+		m.turnSending = map[domain.SessionID]string{}
+	}
+	m.turnSending[f.ID] = text
+	id := f.ID
+	client := m.remote.client
+	ctx := m.remote.ctx
+	against := m.remoteAgainstToken(id)
+	refs := append([]engine.AttachmentRef(nil), existing...)
+	paths := append([]string(nil), imagePaths...)
+	return func() tea.Msg {
+		for _, p := range paths {
+			ref, err := m.uploadRemoteImage(p)
+			if err != nil {
+				return turnSentMsg{id: id, err: errors.New(formatAttachErr(filepath.Base(p), err))}
+			}
+			if !slices.ContainsFunc(refs, func(r engine.AttachmentRef) bool { return r.ID == ref.ID }) {
+				refs = append(refs, ref)
+			}
+		}
+		var attachments []string
+		for _, im := range refs {
+			attachments = append(attachments, im.ID)
+		}
+		_, err := client.Send(ctx, string(id), webapi.SendRequest{
+			Text:        text,
+			Against:     against,
+			Attachments: attachments,
+		})
+		if err != nil {
+			var apiErr *webclient.APIError
+			if errors.As(err, &apiErr) && apiErr.Body.Error == webapi.ConflictBusy && apiErr.Body.Text != "" {
+				return noticeMsg{text: "agent is busy — line returned to composer", restore: apiErr.Body.Text, id: id}
+			}
+			return turnSentMsg{id: id, err: errors.New(formatRemoteErr(err))}
+		}
+		return turnSentMsg{id: id}
+	}
 }
 
 // attachmentChipLines renders the attached image chips ("[image: name.png]")

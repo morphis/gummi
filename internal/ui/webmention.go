@@ -69,11 +69,92 @@ func cachedRepoFiles(dir string) []string {
 // whether it ends with one at all: the token after the last blank, so a
 // mention can sit anywhere in a sentence the person is still typing.
 func mentionWord(text string) (string, bool) {
-	tok := text
-	if i := strings.LastIndexAny(text, " \t\n"); i >= 0 {
-		tok = text[i+1:]
+	w, _, _, ok := mentionWordAt(text, len(text))
+	return w, ok
+}
+
+// mentionWordAt finds the "@word" token containing (or ending at) byte offset
+// cursor in text. It returns the word without its "@", the token's [start, end)
+// byte offsets in text, and whether that token starts with "@".
+func mentionWordAt(text string, cursor int) (word string, start, end int, ok bool) {
+	if cursor < 0 {
+		cursor = 0
 	}
-	return strings.CutPrefix(tok, "@")
+	if cursor > len(text) {
+		cursor = len(text)
+	}
+	start = cursor
+	for start > 0 && !isMentionBoundary(text[start-1]) {
+		start--
+	}
+	end = cursor
+	for end < len(text) && !isMentionBoundary(text[end]) {
+		end++
+	}
+	tok := text[start:end]
+	word, ok = strings.CutPrefix(tok, "@")
+	if !ok {
+		return "", 0, 0, false
+	}
+	return word, start, end, true
+}
+
+func isMentionBoundary(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+// composerCursorOffset returns the byte offset inside m.threadInput.Value()
+// corresponding to the textarea's current (Line, Column).
+func (m *Shell) composerCursorOffset() int {
+	val := m.threadInput.Value()
+	targetLine := m.threadInput.Line()
+	targetCol := m.threadInput.Column()
+	line := 0
+	col := 0
+	for i, r := range val {
+		if line == targetLine && col == targetCol {
+			return i
+		}
+		if r == '\n' {
+			if line == targetLine {
+				return i
+			}
+			line++
+			col = 0
+			continue
+		}
+		col++
+	}
+	return len(val)
+}
+
+// setComposerCursorOffset moves m.threadInput's cursor to the given byte
+// offset in val.
+func (m *Shell) setComposerCursorOffset(val string, offset int) {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(val) {
+		offset = len(val)
+	}
+	targetLine := 0
+	targetCol := 0
+	for _, r := range val[:offset] {
+		if r == '\n' {
+			targetLine++
+			targetCol = 0
+			continue
+		}
+		targetCol++
+	}
+	m.threadInput.CursorStart()
+	for m.threadInput.Line() > 0 {
+		m.threadInput.CursorUp()
+	}
+	for range targetLine {
+		m.threadInput.CursorDown()
+	}
+	m.threadInput.SetCursorColumn(targetCol)
 }
 
 // fileCompletions offers the worktree's files a partly typed "@word"

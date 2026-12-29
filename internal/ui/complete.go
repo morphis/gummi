@@ -56,13 +56,14 @@ func cachedProjectCommands(dir string) []engine.ProjectCommand {
 const completionMaxVisible = 6
 
 type composerComplete struct {
-	items     []webapi.Completion
-	cursor    int
-	touched   bool
-	dismissed bool
-	query     string
-	session   domain.SessionID
-	seq       uint64
+	items           []webapi.Completion
+	cursor          int
+	touched         bool
+	dismissed       bool
+	query           string
+	session         domain.SessionID
+	seq             uint64
+	knownRemoteCmds map[domain.SessionID]map[string]bool
 }
 
 type composerCompleteMsg struct {
@@ -89,6 +90,24 @@ func (m *Shell) completionsVisible() bool {
 // POST /api/sessions/{id}/composer, local project command scan, or git
 // ls-files) only if it still matches the current composer text and session.
 func (m *Shell) applyCompletionMsg(msg composerCompleteMsg) {
+	if msg.session != "" && m.remote != nil {
+		for _, it := range msg.items {
+			if !strings.HasPrefix(it.Text, "/") {
+				continue
+			}
+			cmd := strings.ToLower(strings.TrimSpace(it.Text))
+			if cmd == "" || cmd == "/" || strings.ContainsAny(cmd, " \t\n") {
+				continue
+			}
+			if m.comp.knownRemoteCmds == nil {
+				m.comp.knownRemoteCmds = map[domain.SessionID]map[string]bool{}
+			}
+			if m.comp.knownRemoteCmds[msg.session] == nil {
+				m.comp.knownRemoteCmds[msg.session] = map[string]bool{}
+			}
+			m.comp.knownRemoteCmds[msg.session][cmd] = true
+		}
+	}
 	if msg.seq != m.comp.seq || m.comp.dismissed {
 		return
 	}
@@ -181,7 +200,7 @@ func (m *Shell) refreshCompletions(r *sessionRow) tea.Cmd {
 		return nil
 	}
 
-	if word, ok := mentionWord(text); ok {
+	if word, _, _, ok := mentionWordAt(text, m.composerCursorOffset()); ok {
 		m.comp.seq++
 		seq := m.comp.seq
 		// Narrow any existing file completions immediately to avoid flicker.
@@ -262,11 +281,13 @@ func draftSlashCompletions(word string) []webapi.Completion {
 	builtins := []webapi.Completion{
 		{Text: "/grill-me ", Detail: "interview me relentlessly about a plan or idea until every design decision is resolved", Group: "session"},
 		{Text: "/swarm ", Detail: "start a swarm: the task in the same breath", Group: "session"},
+		{Text: "/teamwork ", Detail: "run a teamwork: the goal in the same breath", Group: "session"},
 		{Text: "/model ", Detail: "pick agent and model for this session", Group: "session"},
 		{Text: "/effort ", Detail: "pick reasoning effort for this model", Group: "session"},
 		{Text: "/budget ", Detail: "set dollar budget for this session", Group: "session"},
 		{Text: "/spend ", Detail: "open workspace spend overview", Group: "session"},
 		{Text: "/focus ", Detail: "toggle focus mode (hide/show rail)", Group: "session"},
+		{Text: "/mouse ", Detail: "toggle mouse reporting", Group: "session"},
 		{Text: "/theme ", Detail: "switch light / dark theme", Group: "session"},
 		{Text: "/help ", Detail: "show keyboard shortcuts", Group: "session"},
 	}
@@ -426,12 +447,24 @@ func (m *Shell) acceptCompletion(c webapi.Completion) tea.Cmd {
 	if strings.HasPrefix(c.Text, "@") && !m.draftActive {
 		if r, ok := m.selected(); ok && r.F.IsFreeform() {
 			if path, isImg := resolveImageMention(strings.TrimSpace(c.Text), m.ws.Root); isImg {
+				cursor := m.composerCursorOffset()
 				var next string
-				if idx := strings.LastIndexAny(cur, " \t\n"); idx >= 0 {
-					next = strings.TrimRight(cur[:idx+1], " \t")
+				var nextPos int
+				if _, start, end, found := mentionWordAt(cur, cursor); found {
+					left := strings.TrimRight(cur[:start], " \t")
+					right := cur[end:]
+					if left != "" && right != "" && !strings.HasPrefix(right, " ") && !strings.HasPrefix(right, "\t") && !strings.HasPrefix(right, "\n") {
+						next = left + " " + right
+					} else {
+						next = left + right
+					}
+					nextPos = len(left)
+				} else {
+					next = cur
+					nextPos = cursor
 				}
 				m.threadInput.SetValue(next)
-				m.threadInput.CursorEnd()
+				m.setComposerCursorOffset(next, nextPos)
 				m.resetCompletions()
 				m.comp.query = next
 				return m.attachImageCmd(r.F.ID, path)
@@ -439,17 +472,30 @@ func (m *Shell) acceptCompletion(c webapi.Completion) tea.Cmd {
 		}
 	}
 	var next string
+	var nextPos int
 	if strings.HasPrefix(c.Text, "@") {
-		if idx := strings.LastIndexAny(cur, " \t\n"); idx >= 0 {
-			next = cur[:idx+1] + c.Text
+		cursor := m.composerCursorOffset()
+		if _, start, end, found := mentionWordAt(cur, cursor); found {
+			right := cur[end:]
+			insert := c.Text
+			if strings.HasSuffix(insert, " ") && (strings.HasPrefix(right, " ") || strings.HasPrefix(right, "\t")) {
+				insert = strings.TrimSuffix(insert, " ")
+			}
+			next = cur[:start] + insert + right
+			nextPos = start + len(insert)
+		} else if idx := strings.LastIndexAny(cur[:cursor], " \t\n"); idx >= 0 {
+			next = cur[:idx+1] + c.Text + cur[cursor:]
+			nextPos = idx + 1 + len(c.Text)
 		} else {
-			next = c.Text
+			next = c.Text + cur[cursor:]
+			nextPos = len(c.Text)
 		}
 	} else {
 		next = c.Text
+		nextPos = len(next)
 	}
 	m.threadInput.SetValue(next)
-	m.threadInput.CursorEnd()
+	m.setComposerCursorOffset(next, nextPos)
 	if m.draftActive {
 		m.draftText = next
 	}
@@ -527,10 +573,14 @@ func (m *Shell) runDraftSlashBuiltin(text string) (tea.Cmd, bool) {
 		m.draftText = ""
 		m.Overlay.Push(m.helpOverlay())
 		return nil, true
-	case "grill-me":
+	case "grill-me", "swarm", "teamwork":
 		return m.submitDraft(text), true
 	}
-	// If it matches a workspace project command file, submit it as a new session.
+	// If it matches a session built-in command or workspace project command file,
+	// submit it as a new session.
+	if _, _, ok := engine.FindProjectCommand(engine.SessionCommands(), text); ok {
+		return m.submitDraft(text), true
+	}
 	if m.ws.Root != "" {
 		if _, _, ok := engine.FindProjectCommand(cachedProjectCommands(m.ws.Root), text); ok {
 			return m.submitDraft(text), true

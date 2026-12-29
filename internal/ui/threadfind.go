@@ -86,6 +86,9 @@ func (m *Shell) handleFindKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	switch key {
 	case "esc":
 		f.mode = findOff
+		if m.sessionOpen && !m.draftActive {
+			m.threadInput.Focus()
+		}
 		return nil, true
 	case "pgup", "pgdown":
 		m.scrollThread(key == "pgup")
@@ -107,6 +110,9 @@ func (m *Shell) handleFindKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			if f.sel >= 0 && f.sel < len(f.items) {
 				text := f.items[f.sel].text
 				f.mode = findOff
+				if m.sessionOpen && !m.draftActive {
+					m.threadInput.Focus()
+				}
 				return m.copyText(text), true
 			}
 		case "ctrl+f":
@@ -148,7 +154,8 @@ func (m *Shell) handleFindKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		f.query += " "
 	default:
 		if t := msg.Key().Text; t != "" && msg.Key().Mod&(tea.ModAlt|tea.ModCtrl) == 0 {
-			f.query += t
+			clean := strings.NewReplacer("\r", "", "\n", " ", "\t", " ").Replace(sanitize(t))
+			f.query += clean
 		} else {
 			return nil, true
 		}
@@ -158,13 +165,20 @@ func (m *Shell) handleFindKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 }
 
 func (m *Shell) startFind() {
-	m.find = threadFind{mode: findEdit, session: m.selectedID(), query: m.find.query, pick: true}
-	if m.find.query == "" {
-		m.find.pick = false
+	m.resetCompletions()
+	m.threadInput.Blur()
+	m.find = threadFind{
+		mode:    findEdit,
+		session: m.selectedID(),
+		query:   m.find.query,
+		pick:    m.find.query != "",
+		viewTop: m.find.viewTop,
 	}
 }
 
 func (m *Shell) startSelect() {
+	m.resetCompletions()
+	m.threadInput.Blur()
 	m.find = threadFind{mode: findSelect, session: m.selectedID(), sel: -1, reveal: true}
 }
 
@@ -287,9 +301,26 @@ func normFind(s string) string { return strings.ToLower(strings.Join(strings.Fie
 func srcKey(text string) string {
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
-		if l != "" && !strings.HasPrefix(l, "```") {
-			k := normFind(l)
-			return string([]rune(k)[:min(len([]rune(k)), 12)])
+		if l == "" || strings.HasPrefix(l, "```") {
+			continue
+		}
+		// Strip leading markdown block markers so headings, quotes, lists,
+		// tables, and inline-styled opening words match rendered body text.
+		if h, ok := stripMarkdownHeading(l); ok {
+			l = h
+		} else if q, ok := quoteBody(l); ok {
+			l = q
+		} else if _, mk, rest := splitListPrefix(l, len(l)); mk != "" {
+			l = rest
+		}
+		if strings.HasPrefix(l, "|") {
+			l = strings.ReplaceAll(l, "|", " ")
+		}
+		l = strings.NewReplacer("`", "", "**", "", "__", "", "~~", "", "*", "").Replace(l)
+		k := normFind(l)
+		if k != "" {
+			r := []rune(k)
+			return string(r[:min(len(r), 12)])
 		}
 	}
 	return ""
@@ -305,8 +336,11 @@ func copyItems(plain []string, srcs []copySrc) []copyItem {
 		start, end int
 	}
 	var ranges []rng
+	isStatusStrip := func(p string) bool {
+		return strings.HasPrefix(p, "▎ ") && (strings.Contains(p, "Working…") || strings.Contains(p, "Sending…") || strings.Contains(p, engine.ObjectiveAuditing+"…"))
+	}
 	isUserRow := func(p string) bool {
-		return strings.HasPrefix(p, "▎ ") && !strings.Contains(p, "Working…") && !strings.Contains(p, "…")
+		return strings.HasPrefix(p, "▎ ") && !isStatusStrip(p)
 	}
 	isAgent := func(p string) bool { return strings.HasPrefix(p, "◆ Agent") || strings.HasPrefix(p, "· gummi") }
 	for i := 0; i < len(plain); i++ {
@@ -323,9 +357,9 @@ func copyItems(plain []string, srcs []copySrc) []copyItem {
 			}
 			ranges = append(ranges, rng{false, i, j})
 			i = j - 1
-		case isUserRow(p) && (i == 0 || !strings.HasPrefix(plain[i-1], "▎ ")):
+		case isUserRow(p) && (i == 0 || !isUserRow(plain[i-1])):
 			j := i + 1
-			for j < len(plain) && strings.HasPrefix(plain[j], "▎ ") {
+			for j < len(plain) && isUserRow(plain[j]) {
 				j++
 			}
 			ranges = append(ranges, rng{true, i, j})
@@ -436,20 +470,38 @@ func (m *Shell) applyFind(s *theme.Styles, id domain.SessionID, body []bodyRow) 
 	if q == "" {
 		return
 	}
-	qw := ansi.StringWidth(q)
 	for i, p := range plain {
-		lp := strings.ToLower(p)
-		if len(lp) != len(p) {
-			lp = p
+		var lpBuf strings.Builder
+		byteToCell := make([]int, 0, len(p)+1)
+		cell := 0
+		for _, r := range p {
+			rs := string(r)
+			rw := ansi.StringWidth(rs)
+			lr := strings.ToLower(rs)
+			for k := 0; k < len(lr); k++ {
+				byteToCell = append(byteToCell, cell)
+			}
+			lpBuf.WriteString(lr)
+			cell += rw
 		}
+		byteToCell = append(byteToCell, cell)
+		lp := lpBuf.String()
 		for off := 0; ; {
 			k := strings.Index(lp[off:], q)
 			if k < 0 {
 				break
 			}
 			at := off + k
-			from := ansi.StringWidth(p[:at])
-			f.matches = append(f.matches, findMatch{row: i, from: from, to: from + qw})
+			endByte := at + len(q)
+			if endByte >= len(byteToCell) {
+				break
+			}
+			from := byteToCell[at]
+			to := byteToCell[endByte]
+			if to <= from {
+				to = from + ansi.StringWidth(q)
+			}
+			f.matches = append(f.matches, findMatch{row: i, from: from, to: to})
 			off = at + max(len(q), 1)
 		}
 	}
@@ -537,8 +589,14 @@ func (m *Shell) findLine(s *theme.Styles, inner int) string {
 		if f.mode == findEdit {
 			cursor = s.Accent.Render("▏")
 		}
-		left := s.AccentBold.Render("search ") + s.Base.Render(f.query) + cursor
+		prefix := s.AccentBold.Render("search ")
 		right := s.Faint.Render(pos + "  ↵ next · esc close")
+		qBudget := max(inner-ansi.StringWidth(prefix)-ansi.StringWidth(cursor)-ansi.StringWidth(right)-1, 4)
+		qDisp := f.query
+		if ansi.StringWidth(qDisp) > qBudget {
+			qDisp = "…" + ansi.Cut(qDisp, ansi.StringWidth(qDisp)-qBudget+1, ansi.StringWidth(qDisp))
+		}
+		left := prefix + s.Base.Render(qDisp) + cursor
 		gap := max(inner-ansi.StringWidth(left)-ansi.StringWidth(right), 1)
 		return left + strings.Repeat(" ", gap) + right
 	case findSelect:

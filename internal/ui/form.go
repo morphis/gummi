@@ -30,8 +30,18 @@ const dialogStatusBarMargin = 1
 // varies per dialog and by whether optional fields like repo render), so
 // each View computes and passes its own rather than sharing one constant.
 func dialogDescSize(w, h, staticRows int) (width, height int) {
-	width = clamp(w-dialogFrameChromeW, descWidthMin, descWidthMax)
-	height = clamp(h-dialogFrameChromeH-staticRows-dialogStatusBarMargin, descHeightMin, descHeightMax)
+	availW := w - dialogFrameChromeW
+	if availW < descWidthMin {
+		width = max(availW, 1)
+	} else {
+		width = clamp(availW, descWidthMin, descWidthMax)
+	}
+	availH := h - dialogFrameChromeH - staticRows - dialogStatusBarMargin
+	if availH < descHeightMin {
+		height = max(availH, 1)
+	} else {
+		height = clamp(availH, descHeightMin, descHeightMax)
+	}
 	return width, height
 }
 

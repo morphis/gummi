@@ -32,7 +32,6 @@ type paletteDialog struct {
 	styledFor *theme.Styles
 	items     []paletteItem
 	cursor    int
-	scroll    int
 	rowItems  []int // local Y -> filtered item index (-1 for chrome/headers)
 }
 
@@ -104,7 +103,6 @@ func (d *paletteDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 	d.input, cmd = d.input.Update(key)
 	if d.input.Value() != prev {
 		d.cursor = 0
-		d.scroll = 0
 	}
 	if cmd != nil {
 		cmd = subscription(cmd)
@@ -116,7 +114,6 @@ func (d *paletteDialog) HandlePaste(msg tea.PasteMsg) tea.Cmd {
 	var cmd tea.Cmd
 	d.input, cmd = d.input.Update(msg)
 	d.cursor = 0
-	d.scroll = 0
 	if cmd != nil {
 		cmd = subscription(cmd)
 	}
@@ -441,6 +438,17 @@ func (m *Shell) openPalette(initialFilter string) {
 			search:  "spend cost stats budget money overview week today",
 			run: func() tea.Cmd {
 				return m.openSpendOverlay()
+			},
+		},
+		paletteItem{
+			section: "WORKSPACE",
+			glyph:   "❖",
+			tone:    "muted",
+			label:   "Swarm / teamwork overlay",
+			key:     "g w",
+			search:  "swarm teamwork board milestones members overlay roster",
+			run: func() tea.Cmd {
+				return m.openSwarmOverlay()
 			},
 		},
 		paletteItem{

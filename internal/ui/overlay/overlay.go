@@ -37,7 +37,10 @@ func (st *Stack) Len() int { return len(st.dialogs) }
 func (st *Stack) HasDialogs() bool { return len(st.dialogs) > 0 }
 
 // Push opens a dialog on top of the stack.
-func (st *Stack) Push(d Dialog) { st.dialogs = append(st.dialogs, d) }
+func (st *Stack) Push(d Dialog) {
+	st.dialogs = append(st.dialogs, d)
+	st.lastRect = uv.Rectangle{}
+}
 
 // Pop closes the top dialog and returns it (nil when empty).
 func (st *Stack) Pop() Dialog {
@@ -46,6 +49,7 @@ func (st *Stack) Pop() Dialog {
 	}
 	d := st.dialogs[len(st.dialogs)-1]
 	st.dialogs = st.dialogs[:len(st.dialogs)-1]
+	st.lastRect = uv.Rectangle{}
 	return d
 }
 
@@ -109,6 +113,7 @@ func (st *Stack) removeAt(i int) {
 		return
 	}
 	st.dialogs = append(st.dialogs[:i], st.dialogs[i+1:]...)
+	st.lastRect = uv.Rectangle{}
 }
 
 // Paster is an optional Dialog extension: dialogs hosting a text input
@@ -154,6 +159,9 @@ func (st *Stack) HandleMouse(msg tea.MouseMsg) (consumed bool, cmd tea.Cmd) {
 		}
 	}
 	if mh, ok := st.dialogs[idx].(MouseHandler); ok {
+		if st.lastRect.Empty() {
+			return true, nil
+		}
 		lx := m.X - st.lastRect.Min.X
 		ly := m.Y - st.lastRect.Min.Y
 		done, cmd := mh.HandleMouse(msg, lx, ly)

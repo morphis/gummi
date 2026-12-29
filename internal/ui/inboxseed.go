@@ -97,18 +97,33 @@ func filterChildBudgetDecisions(ctx context.Context, store *state.Store, open ma
 
 // refreshInboxFromDecisions brings the needs-you queue in line with the
 // record after another process wrote to it: a stop it raised is seeded
-// like one found at startup, and one it answered — a session with no open
-// decision left, that this workspace is not driving — leaves the queue. Only
-// the kinds the record holds are dropped: a failed session is this
-// workspace's own knowledge and has no row to be missing from.
+// like one found at startup, an existing item whose open decision kind or
+// text changed is updated, and one it answered or settled — a session with
+// no open decision left — leaves the queue.
 func (m *Shell) refreshInboxFromDecisions(open map[domain.SessionID][]state.OpenDecision) {
-	m.seedInboxFromDecisions(open)
+	for id, decs := range open {
+		dec, ok := decisions.Rank(decs)
+		if !ok {
+			continue
+		}
+		lane, ok := decisions.Attention(dec.Kind)
+		if !ok {
+			continue
+		}
+		kind := attnKind(lane)
+		item := attnItem{Session: id, Kind: kind, Text: dec.Question, At: dec.At}
+		if cur, existed := m.inbox.get(id); !existed {
+			m.inbox.seed(item)
+		} else if cur.Kind != kind || cur.Text != dec.Question {
+			m.inbox.put(item)
+		}
+	}
 	for _, it := range m.inbox.list() {
 		if _, still := open[it.Session]; still {
 			continue
 		}
 		switch it.Kind {
-		case attnQuestion, attnBudget:
+		case attnQuestion, attnBudget, attnFailure:
 		default:
 			continue
 		}

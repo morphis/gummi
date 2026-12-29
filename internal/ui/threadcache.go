@@ -41,6 +41,7 @@ type historyCacheKey struct {
 	lastStatus string
 	lastOutLen int
 	lastHash   uint64
+	allHash    uint64
 }
 
 type transcriptCacheKey struct {
@@ -74,6 +75,21 @@ type transcriptBlockSig struct {
 	lastOutLen int
 }
 
+func eventsCacheHash(events []state.SessionEvent) uint64 {
+	h := fnv.New64a()
+	var buf [32]byte
+	for _, ev := range events {
+		binary.LittleEndian.PutUint64(buf[0:8], uint64(ev.Seq)) //nolint:gosec // hash mixing
+		binary.LittleEndian.PutUint64(buf[8:16], uint64(len(ev.Payload)))
+		binary.LittleEndian.PutUint64(buf[16:24], uint64(len(ev.Output)))
+		binary.LittleEndian.PutUint64(buf[24:32], quickStringHash(ev.Payload))
+		_, _ = h.Write(buf[:])
+		_, _ = h.Write([]byte(ev.Status))
+		_, _ = h.Write([]byte{0})
+	}
+	return h.Sum64()
+}
+
 func makeHistoryKey(id domain.SessionID, s *theme.Styles, w int, outputs bool, events []state.SessionEvent) historyCacheKey {
 	k := historyCacheKey{
 		session: id,
@@ -91,6 +107,7 @@ func makeHistoryKey(id domain.SessionID, s *theme.Styles, w int, outputs bool, e
 		k.lastStatus = last.Status
 		k.lastOutLen = len(last.Output)
 		k.lastHash = quickStringHash(last.Payload)
+		k.allHash = eventsCacheHash(events)
 	}
 	return k
 }
@@ -144,15 +161,23 @@ func activityBlockSig(run []engine.Message, live bool) transcriptBlockSig {
 		_, _ = h.Write([]byte(msg.Tool))
 		_, _ = h.Write([]byte{0})
 		_, _ = h.Write([]byte(msg.Parent))
-		// Mix content length + bounded sample + timestamps (minute/second precision).
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(msg.Detail))
+		_, _ = h.Write([]byte{0})
+		// Mix lengths + bounded samples + timestamps (second precision).
 		ch := quickStringHash(msg.Content)
 		oh := quickStringHash(msg.ToolOutput)
 		ih := quickStringHash(string(msg.ToolInput))
-		var buf [32]byte
+		dh := quickStringHash(msg.Detail)
+		var buf [64]byte
 		binary.LittleEndian.PutUint64(buf[0:8], ch)
 		binary.LittleEndian.PutUint64(buf[8:16], oh)
 		binary.LittleEndian.PutUint64(buf[16:24], ih)
-		binary.LittleEndian.PutUint64(buf[24:32], uint64(msg.At.Unix())) //nolint:gosec // timestamp hash mixing
+		binary.LittleEndian.PutUint64(buf[24:32], dh)
+		binary.LittleEndian.PutUint64(buf[32:40], uint64(len(msg.Content)))
+		binary.LittleEndian.PutUint64(buf[40:48], uint64(len(msg.ToolOutput)))
+		binary.LittleEndian.PutUint64(buf[48:56], uint64(len(msg.ToolInput)))
+		binary.LittleEndian.PutUint64(buf[56:64], uint64(msg.At.Unix())) //nolint:gosec // timestamp hash mixing
 		_, _ = h.Write(buf[:])
 	}
 	return transcriptBlockSig{

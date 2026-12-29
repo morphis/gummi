@@ -31,11 +31,15 @@ type swarmTabHit struct {
 // straight to the first child/member session waiting on Needs you.
 type swarmOverlayDialog struct {
 	shell        *Shell
+	sessionID    domain.SessionID
 	swarm        webapi.Swarm
 	tab          int
 	cursor       int
 	expandedPost int // post N expanded in full on Board tab (0 = none)
 	scroll       int
+	postOffset   int // line scroll offset within a tall expanded post
+	lastInnerW   int
+	lastBudget   int
 	rowItems     []int // local Y -> item index (-1 for chrome)
 	tabHits      []swarmTabHit
 	gPending     bool
@@ -47,6 +51,18 @@ func newSwarmOverlayDialog(m *Shell, sw webapi.Swarm) *swarmOverlayDialog {
 		swarm: sw,
 		tab:   swarmTabBoard,
 	}
+}
+
+func (d *swarmOverlayDialog) setSession(id domain.SessionID) *swarmOverlayDialog {
+	d.sessionID = id
+	return d
+}
+
+// updateSwarm refreshes the overlay's snapshot in place while preserving tab,
+// cursor, and expanded post selection.
+func (d *swarmOverlayDialog) updateSwarm(sw webapi.Swarm) {
+	d.swarm = sw
+	d.clampCursor()
 }
 
 func (*swarmOverlayDialog) ID() string { return "swarm" }
@@ -96,6 +112,7 @@ func (d *swarmOverlayDialog) setTab(tab int) {
 	d.tab = tab
 	d.cursor = 0
 	d.scroll = 0
+	d.postOffset = 0
 	d.expandedPost = 0
 }
 
@@ -172,13 +189,37 @@ func (d *swarmOverlayDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 		}
 		return false, nil
 	case "up", "k":
+		if d.tab == swarmTabBoard && d.postOffset > 0 {
+			d.postOffset--
+			return false, nil
+		}
 		if d.cursor > 0 {
 			d.cursor--
+			d.postOffset = 0
 		}
 		return false, nil
 	case "down", "j":
+		if d.tab == swarmTabBoard && d.expandedPost != 0 && d.cursor >= 0 && d.cursor < len(d.swarm.Posts) {
+			p := d.swarm.Posts[d.cursor]
+			if p.N == d.expandedPost {
+				innerW := d.lastInnerW
+				if innerW <= 0 {
+					innerW = 60
+				}
+				budget := d.lastBudget
+				if budget <= 0 {
+					budget = 12
+				}
+				lines := 1 + len(wrapBoardPostLines(p.Text, innerW))
+				if d.postOffset < lines-budget {
+					d.postOffset++
+					return false, nil
+				}
+			}
+		}
 		if d.cursor < d.itemCount()-1 {
 			d.cursor++
+			d.postOffset = 0
 		}
 		return false, nil
 	case "enter":
@@ -191,6 +232,7 @@ func (d *swarmOverlayDialog) HandleKey(key tea.KeyPressMsg) (bool, tea.Cmd) {
 				} else {
 					d.expandedPost = n
 				}
+				d.postOffset = 0
 			}
 		case swarmTabMembers:
 			if d.cursor >= 0 && d.cursor < len(d.swarm.Members) {
@@ -251,9 +293,17 @@ func (d *swarmOverlayDialog) HandleMouse(msg tea.MouseMsg, localX, localY int) (
 func (d *swarmOverlayDialog) View(s *theme.Styles, w, h int) string {
 	d.clampCursor()
 	boxW := min(max(w-4, 48), 116)
-	innerW := max(boxW-2, 24)
+	if w > 0 && boxW > w {
+		boxW = w
+	}
+	innerW := max(boxW-2, 1)
 	boxH := max(h-2, 12)
-	bodyBudget := max(boxH-6, 3)
+	if h > 0 && boxH > h {
+		boxH = h
+	}
+	bodyBudget := max(boxH-6, 1)
+	d.lastInnerW = innerW
+	d.lastBudget = bodyBudget
 
 	bdr := s.Base.Foreground(s.Theme.AccentLine)
 	sep := s.Separator
@@ -291,7 +341,8 @@ func (d *swarmOverlayDialog) View(s *theme.Styles, w, h int) string {
 	}
 	hLeft := " " + s.DialogTitle.Render(headTitle)
 	hRight := strings.Join(tabParts, " ") + " "
-	if ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+2 > innerW {
+	showAllTabs := ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+2 <= innerW
+	if !showAllTabs {
 		hRight = s.TagRec.Render("["+swarmTabLabels[d.tab]+"]") + " "
 		if ansi.StringWidth(hLeft)+ansi.StringWidth(hRight)+2 > innerW {
 			hLeft = ansi.Truncate(hLeft, max(innerW-ansi.StringWidth(hRight)-1, 8), "…")
@@ -299,12 +350,14 @@ func (d *swarmOverlayDialog) View(s *theme.Styles, w, h int) string {
 	}
 	hGap := max(innerW-ansi.StringWidth(hLeft)-ansi.StringWidth(hRight), 1)
 	d.tabHits = nil
-	tx := 1 + ansi.StringWidth(hLeft) + hGap
-	for _, tid := range activeTabs {
-		lbl := "[" + swarmTabLabels[tid] + "]"
-		tw := ansi.StringWidth(lbl)
-		d.tabHits = append(d.tabHits, swarmTabHit{x1: tx, x2: tx + tw, tab: tid})
-		tx += tw + 1
+	if showAllTabs {
+		tx := 1 + ansi.StringWidth(hLeft) + hGap
+		for _, tid := range activeTabs {
+			lbl := "[" + swarmTabLabels[tid] + "]"
+			tw := ansi.StringWidth(lbl)
+			d.tabHits = append(d.tabHits, swarmTabHit{x1: tx, x2: tx + tw, tab: tid})
+			tx += tw + 1
+		}
 	}
 
 	out := []string{
@@ -374,6 +427,18 @@ func (d *swarmOverlayDialog) View(s *theme.Styles, w, h int) string {
 	return strings.Join(out, "\n")
 }
 
+func wrapBoardPostLines(text string, innerW int) []string {
+	wrapped := ansi.Hardwrap(sanitize(text), max(innerW-4, 16), true)
+	return strings.Split(wrapped, "\n")
+}
+
+func (d *swarmOverlayDialog) boardPostLines(p webapi.SwarmPost, innerW int) int {
+	if d.expandedPost == p.N {
+		return 1 + len(wrapBoardPostLines(p.Text, innerW))
+	}
+	return 1
+}
+
 func (d *swarmOverlayDialog) renderBoard(s *theme.Styles, innerW, budget int) ([]string, []int) {
 	posts := d.swarm.Posts
 	if len(posts) == 0 {
@@ -381,12 +446,26 @@ func (d *swarmOverlayDialog) renderBoard(s *theme.Styles, innerW, budget int) ([
 	}
 	if d.cursor < d.scroll {
 		d.scroll = d.cursor
-	}
-	if d.cursor >= d.scroll+budget {
-		d.scroll = d.cursor - budget + 1
+		d.postOffset = 0
 	}
 	if d.scroll < 0 {
 		d.scroll = 0
+	}
+	// Advance scroll so d.cursor's rendered lines fit within budget (or start
+	// at d.cursor when the cursor post itself is taller than budget).
+	for d.scroll < d.cursor {
+		used := 0
+		for i := d.scroll; i <= d.cursor; i++ {
+			used += d.boardPostLines(posts[i], innerW)
+		}
+		if used <= budget {
+			break
+		}
+		d.scroll++
+		d.postOffset = 0
+	}
+	if d.expandedPost != posts[d.cursor].N {
+		d.postOffset = 0
 	}
 	var lines []string
 	var idxs []int
@@ -403,14 +482,19 @@ func (d *swarmOverlayDialog) renderBoard(s *theme.Styles, innerW, budget int) ([
 		header := fmt.Sprintf("#%d %s%s", p.N, sanitize(p.From), sanitize(ment))
 		body := strings.ReplaceAll(sanitize(p.Text), "\n", " ")
 		if d.expandedPost == p.N {
-			lines = append(lines, " "+s.Accent.Render(header))
-			idxs = append(idxs, i)
-			wrapped := ansi.Hardwrap(sanitize(p.Text), max(innerW-4, 16), true)
-			for _, wl := range strings.Split(wrapped, "\n") {
-				if len(lines) >= budget {
-					break
-				}
-				lines = append(lines, "   "+wl)
+			postLines := make([]string, 0, 1+budget)
+			postLines = append(postLines, " "+s.Accent.Render(header))
+			for _, wl := range wrapBoardPostLines(p.Text, innerW) {
+				postLines = append(postLines, "   "+wl)
+			}
+			startOff := 0
+			if i == d.cursor {
+				maxOff := max(len(postLines)-budget, 0)
+				d.postOffset = clamp(d.postOffset, 0, maxOff)
+				startOff = d.postOffset
+			}
+			for j := startOff; j < len(postLines) && len(lines) < budget; j++ {
+				lines = append(lines, postLines[j])
 				idxs = append(idxs, i)
 			}
 			continue
@@ -553,10 +637,35 @@ func (m *Shell) openSwarmOverlay() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	if m.remote != nil {
+		return m.remoteLoadSwarmCmd(r.F.ID, true)
+	}
 	sw, found, err := m.webSwarm(context.Background(), r.F.ID)
-	if err != nil || !found {
+	if err != nil {
+		m.notice = noticeMsg{text: sanitize(err.Error()), isErr: true, id: r.F.ID}
 		return nil
 	}
-	m.Overlay.Push(newSwarmOverlayDialog(m, sw))
+	if !found {
+		m.notice = noticeMsg{text: r.F.Name() + ": no active swarm or teamwork", id: r.F.ID}
+		return nil
+	}
+	m.Overlay.Push(newSwarmOverlayDialog(m, sw).setSession(r.F.ID))
+	return nil
+}
+
+// refreshOpenSwarmOverlay refreshes an open swarmOverlayDialog from local
+// state or remotely from gummi web.
+func (m *Shell) refreshOpenSwarmOverlay() tea.Cmd {
+	sd, ok := m.Overlay.Top().(*swarmOverlayDialog)
+	if !ok || sd.sessionID == "" {
+		return nil
+	}
+	if m.remote != nil {
+		return m.remoteLoadSwarmCmd(sd.sessionID, false)
+	}
+	sw, found, err := m.webSwarm(context.Background(), sd.sessionID)
+	if err == nil && found {
+		sd.updateSwarm(sw)
+	}
 	return nil
 }

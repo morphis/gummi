@@ -160,7 +160,7 @@ func (m *Shell) webRow(r sessionRow) webapi.Row {
 			verb = engine.ObjectiveAuditing
 		}
 		row.Running = &webapi.RowRunning{Verb: verb}
-	case ff != nil && ff.Watching():
+	case ff != nil && ff.Watching() || (m.remote != nil && m.remoteRowWatching(f.ID)):
 		row.Status = webapi.StatusWatching
 	default:
 		row.Status = webapi.StatusIdle
@@ -189,7 +189,18 @@ type teamActivityState struct {
 // teamActivity rolls up the live state of a teamwork Sentinel's or swarm
 // coordinator's hidden child sessions without doing IO.
 func (m *Shell) teamActivity(r sessionRow) teamActivityState {
-	if r.F.Stage == domain.StageDone || len(r.TeamMembers) == 0 {
+	if r.F.Stage == domain.StageDone {
+		return teamActivityState{}
+	}
+	if len(r.TeamMembers) == 0 {
+		if m.remote != nil {
+			if sum, kind, ok := m.remoteRowTeam(r.F.ID); ok {
+				if kind == "" {
+					kind = "team"
+				}
+				return teamActivityState{HasTeam: true, Kind: kind, Summary: sum}
+			}
+		}
 		return teamActivityState{}
 	}
 	var (

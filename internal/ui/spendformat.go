@@ -80,6 +80,15 @@ func (m *Shell) liveSessionSpent(id domain.SessionID) float64 {
 // A child live mid-step counts the fresher of its row and its session.
 func (m *Shell) envelopeSpend(f domain.Session) (sp domain.Spend, live float64) {
 	sp = f.Spend
+	// In remote mode, wr.Spend returned by gummi web already folds hidden
+	// children and dispatched descendants into the parent session's Spend.
+	if m.remote != nil {
+		row := f.Spend.CreditEquivalent()
+		if l := m.liveSessionSpent(f.ID); l > row {
+			return sp, l
+		}
+		return sp, 0
+	}
 	fresher := func(id domain.SessionID, row float64) (float64, bool) {
 		if l := m.liveSessionSpent(id); l > row {
 			return l, true

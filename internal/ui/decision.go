@@ -510,7 +510,11 @@ func (m *Shell) syncDecision(d *threadDecision) {
 		// unconditionally to 0, so a manual pick made before the user
 		// started typing prose survives.
 		m.decisionAimed = false
-		m.decisionCursor = clamp(m.decisionAimBase, 0, n-1)
+		if n == 0 {
+			m.decisionCursor = 0
+		} else {
+			m.decisionCursor = clamp(m.decisionAimBase, 0, n-1)
+		}
 	}
 }
 
@@ -656,7 +660,9 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	// Filter synthetic Chat option out of the numbered rows in the card: the
 	// footer inside the card explicitly tells the user they can type directly.
 	visibleOpts := options
+	chatIdx := -1
 	if d.ask != nil {
+		chatIdx = len(d.ask.Options)
 		visibleOpts = make([]decisions.Option, 0, len(options))
 		for _, o := range options {
 			if o.Chat {
@@ -664,17 +670,24 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 			}
 			visibleOpts = append(visibleOpts, o)
 		}
-		if len(visibleOpts) == 0 {
-			visibleOpts = options
-		}
 	}
 
-	// Build question lines (up to 3 lines on compact, 4 on wide).
-	qCap := pickerQuestionLines
-	if maxRows > 0 && maxRows <= 12 {
-		qCap = 2
-	}
+	// Build question lines; expand beyond pickerQuestionLines when vertical
+	// space permits so long questions aren't permanently truncated.
 	qWrapped := strings.Split(wrapText(sanitize(d.question), max(innerW-2, 10)), "\n")
+	var qCap int
+	if maxRows == 0 {
+		qCap = len(qWrapped)
+	} else if maxRows <= 12 {
+		qCap = 2
+	} else {
+		optReserve := min(len(visibleOpts), 4)
+		footReserve := 0
+		if d.ask != nil {
+			footReserve = 2
+		}
+		qCap = max(pickerQuestionLines, maxRows-4-footReserve-optReserve)
+	}
 	if len(qWrapped) > qCap {
 		qWrapped = qWrapped[:qCap]
 		qWrapped[qCap-1] = ansi.Truncate(qWrapped[qCap-1], max(innerW-3, 6), "") + "…"
@@ -685,13 +698,15 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	}
 
 	// Footer line inside the card (for asks). When the cursor lands on the
-	// synthetic "Chat about this" option (index len(visibleOpts)), highlight
+	// synthetic "Chat about this" option (index len(d.ask.Options)), highlight
 	// this footer row so keyboard navigation never lands on an invisible state.
+	// Also show the footer on short terminals (7 <= maxRows < 10) when the
+	// cursor sits on it or when there are no numbered options.
 	var footRows []string
 	var footMap []int
-	showFoot := d.ask != nil && (maxRows == 0 || maxRows >= 10)
+	showFoot := d.ask != nil && (maxRows == 0 || maxRows >= 10 || m.decisionCursor == chatIdx || len(visibleOpts) == 0)
 	if showFoot {
-		chatSel := m.decisionCursor == len(visibleOpts)
+		chatSel := m.decisionCursor == chatIdx
 		ft := " Or type your own answer below — goes straight to the agent."
 		if innerW < 62 {
 			ft = " Or type your own answer below."
@@ -708,7 +723,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 		} else {
 			footRows = append(footRows, wrapPanel(s.Faint.Render(ansi.Truncate(ft, innerW, "…"))))
 		}
-		footMap = append(footMap, len(visibleOpts))
+		footMap = append(footMap, chatIdx)
 	}
 
 	// Reserve chrome rows: top border + header + header divider + qRows + footRows + bottom border.
@@ -716,7 +731,7 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	optBudget := 999
 	if maxRows > 0 {
 		optBudget = maxRows - chromeRows
-		if optBudget <= 0 {
+		if (len(visibleOpts) > 0 && optBudget <= 0) || (len(visibleOpts) == 0 && optBudget < 0) {
 			return nil, nil
 		}
 	}
@@ -724,6 +739,22 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 	// Decide whether we can afford detail lines for options.
 	showAllDetails := optBudget >= len(visibleOpts)*2
 	showSelDetail := optBudget >= len(visibleOpts)+1
+	extraDetailRows := 0
+	if maxRows > 0 && len(visibleOpts) > 0 {
+		baseUsed := len(visibleOpts)
+		if showAllDetails {
+			for _, o := range visibleOpts {
+				if strings.TrimSpace(o.Detail) != "" {
+					baseUsed++
+				}
+			}
+		} else if showSelDetail && m.decisionCursor >= 0 && m.decisionCursor < len(visibleOpts) && strings.TrimSpace(visibleOpts[m.decisionCursor].Detail) != "" {
+			baseUsed++
+		}
+		extraDetailRows = max(optBudget-baseUsed, 0)
+	} else if maxRows == 0 {
+		extraDetailRows = 8
+	}
 
 	renderOpt := func(i int, opt decisions.Option, withDetail bool) []string {
 		isSel := i == m.decisionCursor
@@ -781,11 +812,23 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 			if isSel {
 				detStyle = s.BandTextDim
 			}
-			det := indent + detStyle.Render(ansi.Truncate(sanitize(oneLineText(opt.Detail)), max(innerW-len(indent)-1, 8), "…"))
-			if isSel {
-				rows = append(rows, bdr.Render("│")+s.Band(det, innerW, armed)+bdr.Render("│"))
-			} else {
-				rows = append(rows, wrapPanel(det))
+			detMaxW := max(innerW-len(indent)-1, 8)
+			detLines := strings.Split(wrapText(sanitize(opt.Detail), detMaxW), "\n")
+			detCap := 1
+			if isSel && extraDetailRows > 0 {
+				detCap = 1 + min(extraDetailRows, 3)
+			}
+			if len(detLines) > detCap {
+				detLines = detLines[:detCap]
+				detLines[detCap-1] = ansi.Truncate(detLines[detCap-1], max(detMaxW-1, 6), "") + "…"
+			}
+			for _, dl := range detLines {
+				det := indent + detStyle.Render(dl)
+				if isSel {
+					rows = append(rows, bdr.Render("│")+s.Band(det, innerW, armed)+bdr.Render("│"))
+				} else {
+					rows = append(rows, wrapPanel(det))
+				}
 			}
 		}
 		return rows
@@ -843,18 +886,19 @@ func (m *Shell) framedDecisionCard(s *theme.Styles, d *threadDecision, r session
 // stripRecommendedTag extracts a "(Recommended)" / "(recommended)" marker from
 // an option label so it renders as a crisp right-aligned badge.
 func stripRecommendedTag(label string) (string, bool) {
-	lower := strings.ToLower(strings.TrimSpace(label))
+	trimmed := strings.TrimSpace(label)
+	lower := strings.ToLower(trimmed)
 	for _, suf := range []string{" (recommended)", " [recommended]"} {
 		if strings.HasSuffix(lower, suf) {
-			return strings.TrimSpace(label[:len(label)-len(suf)]), true
+			return strings.TrimSpace(trimmed[:len(trimmed)-len(suf)]), true
 		}
 	}
 	for _, pre := range []string{"(recommended) ", "[recommended] "} {
 		if strings.HasPrefix(lower, pre) {
-			return strings.TrimSpace(label[len(pre):]), true
+			return strings.TrimSpace(trimmed[len(pre):]), true
 		}
 	}
-	return label, false
+	return trimmed, false
 }
 
 // narrationBlock renders the stop's paragraph — the rows that sit above

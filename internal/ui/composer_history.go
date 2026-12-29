@@ -93,6 +93,7 @@ func (m *Shell) handleHistoryArrow(r sessionRow, up bool) bool {
 				m.hist.idx++
 				m.threadInput.SetValue(m.hist.entries[m.hist.idx])
 				m.threadInput.CursorEnd()
+				m.resetCompletions()
 			}
 			return true
 		}
@@ -101,9 +102,11 @@ func (m *Shell) handleHistoryArrow(r sessionRow, up bool) bool {
 			m.hist.idx--
 			m.threadInput.SetValue(m.hist.entries[m.hist.idx])
 			m.threadInput.CursorEnd()
+			m.resetCompletions()
 		} else {
 			m.hist = composerHistory{}
 			m.threadInput.Reset()
+			m.resetCompletions()
 		}
 		return true
 	}
@@ -127,6 +130,7 @@ func (m *Shell) handleHistoryArrow(r sessionRow, up bool) bool {
 	}
 	m.threadInput.SetValue(entries[0])
 	m.threadInput.CursorEnd()
+	m.resetCompletions()
 	return true
 }
 

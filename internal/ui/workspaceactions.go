@@ -141,6 +141,9 @@ func (m *Shell) runSessionAction(a sessionAction) tea.Cmd {
 		// you. Record a pause so the durable DecisionKindFailure stays settled
 		// across restarts and refreshes.
 		if r, ok := m.selected(); ok {
+			if m.remote != nil {
+				return m.remoteSettleCmd(r.F.ID)
+			}
 			m.inbox.remove(r.F.ID)
 			m.notice = noticeMsg{text: r.F.Name() + ": left as it is — your next line starts a fresh turn", id: r.F.ID}
 			if m.store != nil {

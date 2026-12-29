@@ -140,7 +140,13 @@ func (m *Shell) freeformObjective(r sessionRow) *domain.Objective {
 }
 
 func (m *Shell) freeformWatching(r sessionRow) bool {
-	if !r.F.IsFreeform() || m.engine == nil {
+	if !r.F.IsFreeform() {
+		return false
+	}
+	if m.remote != nil {
+		return m.remoteRowWatching(r.F.ID)
+	}
+	if m.engine == nil {
 		return false
 	}
 	ff := m.engine.Freeform(r.F.ID)
@@ -347,6 +353,9 @@ func (m *Shell) workspaceCounts() string {
 	}
 	counts := map[rowGroup]int{}
 	for _, r := range m.rows {
+		if r.TeamChild && m.priorityOfRow(r) != prioNeeds {
+			continue
+		}
 		counts[groupOfRow(r.F)]++
 	}
 	var parts []string
@@ -387,7 +396,7 @@ func (m *Shell) openSession() tea.Cmd {
 // rail visible, focus shifts cleanly to the rail while keeping the split
 // preview alive; on compact terminals (<100 cols), it returns to the full-screen
 // session list.
-func (m *Shell) leaveSession() {
+func (m *Shell) leaveSession() tea.Cmd {
 	m.clearTransientNotice()
 	m.resetCompletions()
 	m.resetHistory()
@@ -398,12 +407,16 @@ func (m *Shell) leaveSession() {
 		m.railFocused = true
 		m.threadInput.Blur()
 		m.blurActions()
-		return
+		return nil
 	}
 	m.sessionOpen = false
 	m.railFocused = false
 	m.threadInput.Blur()
 	m.blurActions()
+	if m.remote != nil {
+		return m.remoteSyncFocusCmd()
+	}
+	return nil
 }
 
 func (m *Shell) saveThreadDraft(id domain.SessionID) {
@@ -521,8 +534,7 @@ func (m *Shell) sessionListKey(key string) (tea.Cmd, bool) {
 	}
 	switch key {
 	case "esc", "left":
-		m.leaveSession()
-		return nil, true
+		return m.leaveSession(), true
 	case "j", "down":
 		m.moveAction(1)
 		return nil, true

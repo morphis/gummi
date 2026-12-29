@@ -64,14 +64,15 @@ func (m *Shell) railView(w, h int) string {
 
 	// Top: "+ New session" row + subtle divider.
 	var top []string
+	newActive := m.draftActive && !m.railFocused
 	newLeft := " " + s.AccentBold.Render("+") + " " + s.Subtle.Render("New session")
-	if m.draftActive {
+	if newActive {
 		newLeft = s.AccentBold.Render("▎") + s.AccentBold.Render("+") + " " + s.Base.Bold(true).Render("New session")
 	}
 	newRight := s.Faint.Render("n") + " "
 	gap := max(inner-ansi.StringWidth(newLeft)-ansi.StringWidth(newRight), 1)
 	newLine := newLeft + strings.Repeat(" ", gap) + newRight
-	if m.draftActive {
+	if newActive {
 		top = append(top, paintRaw(s.Band(newLine, inner, true)))
 	} else {
 		top = append(top, paint(newLine))
@@ -117,7 +118,7 @@ func (m *Shell) railView(w, h int) string {
 				hRow = 2
 			}
 			heights[i] = hRow
-			if !m.draftActive && e.row == m.sel {
+			if !newActive && e.row == m.sel {
 				selStart = totalRows
 				selEnd = totalRows + hRow
 			}
@@ -177,7 +178,7 @@ func (m *Shell) railView(w, h int) string {
 			var meta railLineMeta
 			switch {
 			case e.session:
-				selected := !m.draftActive && e.row == m.sel
+				selected := !newActive && e.row == m.sel
 				rendered = m.railLines(e.row, selected, inner)
 				meta = railLineMeta{kind: hitSessionRow, index: e.row}
 			case e.fold:
@@ -238,22 +239,30 @@ func (m *Shell) railView(w, h int) string {
 func (m *Shell) railRowHasSubLine(idx int) bool {
 	r := m.rows[idx]
 	f := r.F
-	if !f.IsFreeform() {
+	if !f.IsFreeform() || f.Stage == domain.StageDone {
 		return false
 	}
 	if it, needs := m.inbox.get(f.ID); needs {
 		return cleanNeedsLine(it.Text) != ""
 	}
-	if m.sessionBusy(r) {
+	selfBusy := m.sessionBusy(r)
+	if selfBusy {
 		return true
 	}
-	if f.Stage == domain.StageDone {
+	ta := m.teamActivity(r)
+	if ta.HasTeam && ta.Working > 0 {
+		return true
+	}
+	if r.Schedule != nil {
+		return true
+	}
+	if m.freeformWatching(r) {
+		return true
+	}
+	if ta.HasTeam {
 		return false
 	}
-	if r.Schedule != nil || r.LastReply != "" {
-		return true
-	}
-	return m.freeformWatching(r)
+	return r.LastReply != ""
 }
 
 func renderRailGroupHeader(s *theme.Styles, g priorityGroup, label string, count, inner int) string {
