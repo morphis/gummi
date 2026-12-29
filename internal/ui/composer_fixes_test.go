@@ -109,6 +109,42 @@ func TestIsProjectCommandLocalUnopenedAndRemote(t *testing.T) {
 	}
 }
 
+func TestRemoteSessionSlashModelOpensModelPicker(t *testing.T) {
+	mr, host := attachedToFakeHost(t)
+	mr.sessionOpen = true
+	rr := mr.rows[mr.sel]
+	mr.threadInput.Focus()
+	mr.threadInput.SetValue("/model")
+	mr.comp.session = rr.F.ID
+	mr.comp.query = "/model"
+	// Server completion includes session UI commands (Group: "session").
+	// These must NOT be cached as project commands.
+	mr.applyCompletionMsg(composerCompleteMsg{
+		seq:     mr.comp.seq,
+		session: rr.F.ID,
+		query:   "/model",
+		items: []webapi.Completion{
+			{Text: "/model", Detail: "switch the agent and model", Group: "session"},
+			{Text: "/budget", Detail: "raise or set budget", Group: "session"},
+		},
+	})
+	if mr.isProjectCommand(rr, "/model") {
+		t.Fatal("session UI verb /model must not be classified as a project command")
+	}
+	if mr.isProjectCommand(rr, "/budget") {
+		t.Fatal("session UI verb /budget must not be classified as a project command")
+	}
+	mr.handleThreadInputKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if _, ok := mr.Overlay.Top().(*modelPickerDialog); !ok {
+		t.Fatalf("expected *modelPickerDialog on Enter for /model, got %T", mr.Overlay.Top())
+	}
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if len(host.sends) != 0 {
+		t.Fatalf("/model must not send a chat turn, got sends=%+v", host.sends)
+	}
+}
+
 func TestExtractInlineImagePathsPreservesNewlinesAndIndent(t *testing.T) {
 	dir := t.TempDir()
 	shot := writePNG(t, dir, "shot.png")

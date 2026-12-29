@@ -95,6 +95,13 @@ func (m *Shell) applyCompletionMsg(msg composerCompleteMsg) {
 			if !strings.HasPrefix(it.Text, "/") {
 				continue
 			}
+			// Only project and agent/backend slash commands should bypass the
+			// command palette and route as a freeform turn. Session UI actions
+			// (Group == "session", e.g. /model, /effort, /budget, /close) must
+			// stay routed to their UI pickers/palette.
+			if it.Group != "project" && it.Group != "agent" {
+				continue
+			}
 			cmd := strings.ToLower(strings.TrimSpace(it.Text))
 			if cmd == "" || cmd == "/" || strings.ContainsAny(cmd, " \t\n") {
 				continue

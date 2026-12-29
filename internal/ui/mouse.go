@@ -299,6 +299,10 @@ func (m *Shell) activateHit(hr hitRegion) tea.Cmd {
 				return nil
 			}
 			m.threadScroll = 0
+			if r.F.IsFreeform() && strings.EqualFold(text, "/model") {
+				m.threadInput.Reset()
+				return m.openModelPicker()
+			}
 			if r.F.IsFreeform() && strings.EqualFold(text, "/effort") {
 				m.threadInput.Reset()
 				return m.openEffortPicker()

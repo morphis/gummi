@@ -362,6 +362,10 @@ func (m *Shell) handleThreadInputKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		m.threadScroll = 0 // jump to the latest on send, as the pane did
+		if r.F.IsFreeform() && strings.EqualFold(text, "/model") {
+			m.threadInput.Reset()
+			return m.openModelPicker()
+		}
 		if r.F.IsFreeform() && strings.EqualFold(text, "/effort") {
 			m.threadInput.Reset()
 			return m.openEffortPicker()
@@ -959,7 +963,7 @@ func (m *Shell) isProjectCommand(r sessionRow, text string) bool {
 					return true
 				}
 				for _, it := range m.comp.items {
-					if strings.HasPrefix(it.Text, "/") && strings.ToLower(strings.TrimSpace(it.Text)) == want {
+					if (it.Group == "project" || it.Group == "agent") && strings.HasPrefix(it.Text, "/") && strings.ToLower(strings.TrimSpace(it.Text)) == want {
 						return true
 					}
 				}
